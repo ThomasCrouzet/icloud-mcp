@@ -296,20 +296,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          mkdir -p build
-          version="$VERSION"
-          for target in linux/amd64 linux/arm64 darwin/arm64; do
-            os="${target%/*}"
-            arch="${target#*/}"
-            out="build/icloud-mcp-$os-$arch"
-            echo "::group::build $target"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -buildvcs=false \
-              -ldflags="-s -w -X main.version=${version}" \
-              -o "$out" ./cmd/icloud-mcp
-            file "$out"
-            echo "::endgroup::"
-          done
+          make release-binaries VERSION="$VERSION" BINARIES=build
 
       - name: Write the transfer checksums
         run: |
@@ -330,18 +317,24 @@ jobs:
 
   # The only job with the Apple signing material: the certificate, its password,
   # and the App Store Connect key. GitHub-hosted macOS only. It runs no checkout,
-  # no Go command, no make target, no cache action, and no script from this
-  # repository, so a compromised build cannot read the key. The unsigned
-  # binaries arrive as an artifact from release-build.
+  # no Go command, no make target, no cache action, no script from this
+  # repository, and no binary built from this repository, so a compromised build
+  # cannot read the key. The unsigned binaries arrive as an artifact.
+  #
+  # A tag run pauses here until a required reviewer approves the release
+  # environment. A manual dispatch signs only on main; on another branch the
+  # build is validated without the Apple material.
   sign-macos:
     name: sign and notarize darwin arm64
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native && github.ref == 'refs/heads/main')
     needs: [release-build]
     runs-on: macos-15
     timeout-minutes: 45
     environment: release
     permissions:
       contents: read
+    outputs:
+      signed_sha256: ${{ steps.record.outputs.sha256 }}
     steps:
       - name: Verify the runner and the Apple tools
         run: |
@@ -400,6 +393,9 @@ jobs:
             $(security list-keychains -d user | tr -d '"')
           security find-identity -v -p codesigning "$keychain" \
             | grep -F -- "$APPLE_SIGNING_IDENTITY"
+          # The key is in the keychain now. The file is not needed again.
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          test ! -e "$RUNNER_TEMP/certificate.p12"
 
       - name: Sign the darwin binary
         # A Go binary carries an ad hoc signature on arm64. The forced signature
@@ -458,13 +454,17 @@ jobs:
               --issuer "$APPLE_API_ISSUER"
             exit 1
           fi
+          # The key file is not needed after the submission. The cleanup step
+          # repeats this removal on every failure path.
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+          test ! -e "$RUNNER_TEMP/AuthKey.p8"
 
       - name: Verify the signature and the notarization
         # Every gate is blocking. A skipped gate publishes a binary that
-        # Gatekeeper rejects.
+        # Gatekeeper rejects. No step in this job runs the binary: the native
+        # smoke job runs the packed bytes later.
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          VERSION_VALUE: ${{ needs.release-build.outputs.version }}
         run: |
           set -euo pipefail
           cd unsigned || exit 1
@@ -493,20 +493,19 @@ jobs:
           assessment=$(spctl -a -vvv -t install "$binary" 2>&1 || true)
           printf '%s\n' "$assessment"
           grep -q 'source=Notarized Developer ID' <<< "$assessment"
-          # The artifact transfer drops the executable bit. The mode is not part
-          # of the signature, so restoring it leaves the signed bytes unchanged.
-          chmod 755 "$binary"
-          version_output=$(./"$binary" -version)
-          printf 'darwin_arm64: %s\n' "$version_output"
-          test "$version_output" = "$VERSION_VALUE"
 
-      - name: Record the signed bytes
+      - name: Record the signed digest
+        # The job output is what the packaging job trusts. The file travels in
+        # the artifact as a record that a reviewer can compare.
+        id: record
         run: |
           set -euo pipefail
           mkdir -p signed
           cp unsigned/icloud-mcp-darwin-arm64 signed/
-          ( cd signed && sha256sum icloud-mcp-darwin-arm64 > signed.sha256 )
-          cat signed/signed.sha256
+          cd signed
+          sha256sum icloud-mcp-darwin-arm64 > signed.sha256
+          cat signed.sha256
+          echo "sha256=$(cut -d' ' -f1 signed.sha256)" >> "$GITHUB_OUTPUT"
 
       - name: Upload the signed darwin binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -540,18 +539,28 @@ jobs:
           fi
           echo 'The signing material is removed.'
 
-  # Package the exact bytes that the signing job produced. Only tag pushes reach
-  # this job, so artifact bytes produced by an untrusted pull request cannot be
-  # promoted. Native jobs and publication download this same immutable artifact.
+  # Package the exact bytes that the signing job produced. On a tag run the
+  # signing result is mandatory, so a failed or skipped signature cannot ship.
+  # A manual dispatch on another branch packages the unsigned bytes, which keeps
+  # native validation available without the Apple material.
   release-candidates:
     name: package release candidates
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
+    if: always() && needs.ci.result == 'success' && needs.secrets.result == 'success' && needs.release-metadata.result == 'success' && needs.release-build.result == 'success' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native))
     needs: [ci, secrets, release-metadata, release-build, sign-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Require the signed darwin bytes on a tag
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.sign-macos.result }}" != 'success' ]; then
+            echo 'A tag run needs the signed and notarized darwin binary.' >&2
+            exit 1
+          fi
 
       - name: Resolve release version
         id: version
@@ -571,26 +580,28 @@ jobs:
           path: build
 
       - name: Download the signed darwin binary
+        if: needs.sign-macos.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-signed-darwin-${{ steps.version.outputs.value }}
           path: signed
 
       - name: Assemble the signed release binaries
+        if: needs.sign-macos.result == 'success'
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.value }}
+          SIGNED_SHA256: ${{ needs.sign-macos.outputs.signed_sha256 }}
         run: |
           set -euo pipefail
+          test -n "$SIGNED_SHA256"
           ( cd build && sha256sum -c build-digests.txt )
           test -s signed/signed.sha256
           ( cd signed && sha256sum -c signed.sha256 )
-          unsigned_darwin=$(sha256sum build/icloud-mcp-darwin-arm64 | cut -d" " -f1)
-          signed_darwin=$(cut -d" " -f1 signed/signed.sha256)
-          test "$unsigned_darwin" != "$signed_darwin" || {
-            echo "The darwin binary is not signed: the bytes did not change." >&2
-            exit 1
-          }
+          # The artifact record and the job output must agree, and the received
+          # bytes must equal the digest that the signing job reported.
+          test "$(cut -d" " -f1 signed/signed.sha256)" = "$SIGNED_SHA256"
+          test "$(sha256sum signed/icloud-mcp-darwin-arm64 | cut -d" " -f1)" = "$SIGNED_SHA256"
+          test "$(sha256sum build/icloud-mcp-darwin-arm64 | cut -d" " -f1)" != "$SIGNED_SHA256"
           mkdir -p binaries
           cp build/icloud-mcp-linux-amd64 build/icloud-mcp-linux-arm64 binaries/
           cp signed/icloud-mcp-darwin-arm64 binaries/
@@ -598,7 +609,19 @@ jobs:
           # of the code signature, so the signed bytes stay unchanged.
           chmod 755 binaries/icloud-mcp-linux-amd64 binaries/icloud-mcp-linux-arm64 \
             binaries/icloud-mcp-darwin-arm64
-          sha256sum binaries/icloud-mcp-darwin-arm64
+
+      - name: Assemble the unsigned validation binaries
+        if: needs.sign-macos.result == 'skipped'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'No signature in this run: the darwin bytes stay unsigned.'
+          ( cd build && sha256sum -c build-digests.txt )
+          mkdir -p binaries
+          cp build/icloud-mcp-linux-amd64 build/icloud-mcp-linux-arm64 \
+            build/icloud-mcp-darwin-arm64 binaries/
+          chmod 755 binaries/icloud-mcp-linux-amd64 binaries/icloud-mcp-linux-arm64 \
+            binaries/icloud-mcp-darwin-arm64
 
       - name: Package the archives from the signed binaries
         env:
@@ -608,6 +631,7 @@ jobs:
       - name: Build and verify MCPB bundles
         env:
           VERSION: ${{ steps.version.outputs.value }}
+          SIGNED_SHA256: ${{ needs.sign-macos.outputs.signed_sha256 }}
         run: |
           set -euo pipefail
           tag="$VERSION"
@@ -627,13 +651,24 @@ jobs:
             python3 -m zipfile -t "$bundle" >/dev/null
           done
           (cd dist && sha256sum icloud-mcp-"${tag}"-*.mcpb >>"icloud-mcp-${tag}-checksums.txt")
-          # The darwin bundle hash cannot exist before the signature. Compare it
-          # with the signed checksums file and require the packed executable to
-          # be the signed binary byte for byte.
-          python3 scripts/check_release.py packages \
-            --dir dist --server server.json \
-            --signed-platform darwin/arm64 \
-            --signed-binary darwin/arm64=binaries/icloud-mcp-darwin-arm64
+          # The darwin bundle hash cannot exist before the signature. On a tag
+          # run it is checked against the release checksums, and the packed
+          # executable against the digest that the signing job reported.
+          packages_args=(--dir dist --server server.json)
+          if [ "${{ github.event_name }}" = 'push' ]; then
+            packages_args+=(--signed-platform darwin/arm64)
+            packages_args+=(--signed-digest "darwin/arm64=$SIGNED_SHA256")
+          else
+            # A dispatch validates the build, not the release: each bundle hash
+            # comes from this run's checksums file, so a tree away from the
+            # release is not compared with the published hashes.
+            packages_args+=(--signed-platform linux/amd64 --signed-platform linux/arm64)
+            packages_args+=(--signed-platform darwin/arm64)
+            if [ -n "$SIGNED_SHA256" ]; then
+              packages_args+=(--signed-digest "darwin/arm64=$SIGNED_SHA256")
+            fi
+          fi
+          python3 scripts/check_release.py packages "${packages_args[@]}"
 
       - name: Record candidate digests
         env:

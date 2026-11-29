@@ -132,26 +132,43 @@ jobs:
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$file"
           done
+          for file in release-assets/*checksums.txt; do
+            if [ ! -f "$file.sig" ] || [ ! -f "$file.pem" ]; then
+              echo "::error::missing signature for $file; the darwin hash check reads this file"
+              exit 1
+            fi
+            "${RUNNER_TEMP}/bin/cosign" verify-blob \
+              --certificate "$file.pem" --signature "$file.sig" \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$issuer" "$file"
+          done
 
       - name: Verify bundle hashes and platforms
         # The darwin bundle carries a Developer ID signature and an Apple
         # notarization ticket, so its bytes cannot exist before the tag run
-        # signs them. Its hash comes from the signed checksums file that the
-        # previous step verified with cosign. The recorded value below is the
-        # hash the release published; commit it to server.json on main after
-        # this workflow succeeds.
+        # signs them. Its hash is checked against the release checksums file,
+        # which the previous step verified with cosign. The runner copy of
+        # server.json records that hash for the publication record. The
+        # committed placeholder is not compared, so main needs no follow-up
+        # commit.
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/check_release.py packages \
-            --dir release-assets --server server.json \
-            --signed-platform darwin/arm64 --confirm-signed
+          packages_args=(--dir release-assets --server server.json --confirm-signed)
+          if python3 scripts/check_release.py packages --help | grep -q -- '--signed-platform'; then
+            packages_args+=(--signed-platform darwin/arm64)
+          else
+            echo "::warning::this tag predates signed darwin bundles; skipping the signed-bundle rule"
+          fi
+          python3 scripts/check_release.py packages "${packages_args[@]}"
           recorded=$(python3 -c 'import json; entries = json.load(open("server.json"))["packages"]; print(next(p["fileSha256"] for p in entries if "darwin" in p["identifier"]))')
           echo "signed darwin bundle fileSha256: $recorded"
           {
             echo "### Signed darwin bundle hash"
             echo ""
-            echo "Commit this value to server.json on main after publication."
+            echo "Published darwin bundle hash. The committed server.json keeps the"
+            echo "local unsigned placeholder; registry verification reads this value"
+            echo "from the published checksums file."
             echo ""
             echo '```'
             echo "$recorded"
@@ -178,7 +195,8 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3 4 5 6; do
-            if python3 scripts/check_release.py registry --server server.json; then
+            if python3 scripts/check_release.py registry --server server.json \
+              --signed-platform darwin/arm64 --checksums-dir release-assets; then
               exit 0
             fi
             if [ "$attempt" -lt 6 ]; then

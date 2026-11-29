@@ -68,7 +68,8 @@ def write_release(root, version=VERSION, changelog="", packages=None, remotes=No
     )
 
 
-def write_bundle(root, filename, version=VERSION, os_name="linux", arch="amd64"):
+def write_bundle(root, filename, version=VERSION, os_name="linux", arch="amd64",
+                 payload=executable_payload):
     platform = {"linux": "linux", "darwin": "darwin", "windows": "win32"}[os_name]
     entry = "server/icloud-mcp.exe" if os_name == "windows" else "server/icloud-mcp"
     manifest = {
@@ -83,7 +84,7 @@ def write_bundle(root, filename, version=VERSION, os_name="linux", arch="amd64")
     path = root / filename
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", json.dumps(manifest))
-        archive.writestr(entry, executable_payload)
+        archive.writestr(entry, payload)
     return path
 
 
@@ -102,10 +103,22 @@ def write_checksums(dist, names):
     (dist / f"{tag}-checksums.txt").write_text("".join(lines), encoding="ascii")
 
 
-def write_signed_binary(root, payload=executable_payload):
-    path = root / "signed-icloud-mcp"
-    path.write_bytes(payload)
-    return path
+def digest_of_bytes(payload):
+    return hashlib.sha256(payload).hexdigest()
+
+
+def write_published_checksums(root, names, digests=None):
+    digests = digests or {}
+    directory = root / "published"
+    directory.mkdir(exist_ok=True)
+    (directory / f"icloud-mcp-v{VERSION}-checksums.txt").write_text(
+        "".join(
+            f"{digests.get(name, digest_of_bytes(executable_payload))}  {name}\n"
+            for name in names
+        ),
+        encoding="ascii",
+    )
+    return directory
 
 
 def digest_of(path):
@@ -114,7 +127,7 @@ def digest_of(path):
 
 class RegistryHandler(BaseHTTPRequestHandler):
     version = VERSION
-    packages = None
+    packages: list | None = None
     error = None
 
     def do_GET(self):
@@ -320,6 +333,9 @@ class ReleaseCheckTests(unittest.TestCase):
         write_release(self.root, packages=entries)
         return dist, entries
 
+    def signed_digests(self, payload=executable_payload):
+        return {"darwin/arm64": digest_of_bytes(payload)}
+
     def test_signed_platform_reads_the_release_checksums(self):
         self.signed_dist()
         with self.assertRaises(check_release.MetadataError):
@@ -328,10 +344,64 @@ class ReleaseCheckTests(unittest.TestCase):
             self.root,
             "dist",
             signed_platforms=["darwin/arm64"],
-            signed_binaries={"darwin/arm64": str(write_signed_binary(self.root))},
+            signed_digests=self.signed_digests(),
         )
         self.assertTrue(bundles[2]["signed"])
         self.assertFalse(bundles[0]["signed"])
+
+    def test_unsigned_darwin_bytes_fail_the_signed_digest(self):
+        # The defect that B2 reported: an unsigned package must not pass merely
+        # because the same job copied the bytes it later compared.
+        dist, _ = self.signed_dist()
+        for name in (f"icloud-mcp-v{VERSION}-darwin-arm64.mcpb",
+                     f"icloud-mcp-v{VERSION}-darwin-arm64.tar.gz"):
+            path = dist / name
+            if name.endswith(".mcpb"):
+                write_bundle(dist, name, os_name="darwin", arch="arm64",
+                             payload=b"unsigned bytes\n")
+            else:
+                write_archive(dist, name, b"unsigned bytes\n")
+            self.assertTrue(path.is_file())
+        (dist / f"icloud-mcp-v{VERSION}-checksums.txt").unlink()
+        write_checksums(dist, [f"icloud-mcp-v{VERSION}-darwin-arm64.mcpb",
+                               f"icloud-mcp-v{VERSION}-darwin-arm64.tar.gz"])
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_packages_dir(
+                self.root,
+                "dist",
+                signed_platforms=["darwin/arm64"],
+                signed_digests=self.signed_digests(),
+            )
+
+    def test_archive_and_bundle_executable_mismatch_fails_unsigned(self):
+        dist = self.root / "dist"
+        dist.mkdir()
+        path = write_bundle(dist, bundle_name(VERSION, "linux", "amd64"))
+        write_archive(dist, bundle_name(VERSION, "linux", "amd64").replace(".mcpb", ".tar.gz"),
+                      b"different bytes\n")
+        write_release(self.root, packages=[package_entry(digest=digest_of(path))])
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_packages_dir(self.root, "dist")
+
+    def test_archive_and_bundle_executable_mismatch_fails_signed(self):
+        dist, _ = self.signed_dist()
+        name = f"icloud-mcp-v{VERSION}-darwin-arm64"
+        write_archive(dist, f"{name}.tar.gz", b"different bytes\n")
+        # Keep the checksums file honest so only the executable comparison fails.
+        checksums = dist / f"icloud-mcp-v{VERSION}-checksums.txt"
+        lines = [
+            line for line in checksums.read_text(encoding="ascii").splitlines()
+            if f"{name}.tar.gz" not in line
+        ]
+        lines.insert(0, f"{digest_of(dist / f'{name}.tar.gz')}  {name}.tar.gz")
+        checksums.write_text("\n".join(lines) + "\n", encoding="ascii")
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_packages_dir(
+                self.root,
+                "dist",
+                signed_platforms=["darwin/arm64"],
+                signed_digests=self.signed_digests(),
+            )
 
     def test_signed_platform_requires_the_listed_checksums(self):
         self.signed_dist()
@@ -341,16 +411,14 @@ class ReleaseCheckTests(unittest.TestCase):
                 self.root, "dist", signed_platforms=["darwin/arm64"]
             )
 
-    def test_signed_platform_rejects_a_different_signed_binary(self):
+    def test_signed_platform_rejects_a_different_signed_digest(self):
         self.signed_dist()
         with self.assertRaises(check_release.MetadataError):
             check_release.validate_packages_dir(
                 self.root,
                 "dist",
                 signed_platforms=["darwin/arm64"],
-                signed_binaries={
-                    "darwin/arm64": str(write_signed_binary(self.root, b"other bytes"))
-                },
+                signed_digests=self.signed_digests(b"other bytes"),
             )
 
     def test_signed_platform_rejects_an_archive_that_differs(self):
@@ -377,13 +445,13 @@ class ReleaseCheckTests(unittest.TestCase):
         self.assertEqual(darwin["fileSha256"], bundles[2]["sha256"])
         check_release.validate_packages_dir(self.root, "dist")
 
-    def test_signed_binary_requires_a_signed_platform(self):
+    def test_signed_digest_requires_a_signed_platform(self):
         self.signed_dist()
         with self.assertRaises(check_release.MetadataError):
             check_release.validate_packages_dir(
                 self.root,
                 "dist",
-                signed_binaries={"darwin/arm64": str(write_signed_binary(self.root))},
+                signed_digests=self.signed_digests(),
             )
 
     def test_registry_packages_match(self):
@@ -391,6 +459,90 @@ class ReleaseCheckTests(unittest.TestCase):
         write_release(self.root, packages=packages)
         RegistryHandler.packages = packages
         self.assertEqual(check_release.validate_registry(self.root, self.registry), VERSION)
+
+    def test_published_checksums_name_accepts_bundles(self):
+        base = "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.1"
+        for suffix in ("tar.gz", "mcpb"):
+            self.assertEqual(
+                check_release.published_checksums_name(
+                    f"{base}/icloud-mcp-v1.3.1-darwin-arm64.{suffix}"
+                ),
+                "icloud-mcp-v1.3.1-checksums.txt",
+            )
+        with self.assertRaises(check_release.MetadataError):
+            check_release.published_checksums_name(f"{base}/notes.txt")
+
+    def registry_signed(self, published_digest):
+        packages = [package_entry(), package_entry(os_name="darwin", arch="arm64",
+                                                  digest="0" * 64)]
+        write_release(self.root, packages=packages)
+        RegistryHandler.packages = [
+            dict(packages[0]),
+            dict(packages[1], fileSha256=published_digest),
+        ]
+        directory = write_published_checksums(
+            self.root,
+            [bundle_name(VERSION, "linux", "amd64"),
+             bundle_name(VERSION, "darwin", "arm64")],
+            {bundle_name(VERSION, "darwin", "arm64"): published_digest},
+        )
+        return directory
+
+    def test_registry_signed_platform_reads_the_published_checksums(self):
+        published = hashlib.sha256(b"published darwin bundle").hexdigest()
+        directory = self.registry_signed(published)
+        self.assertEqual(
+            check_release.validate_registry(
+                self.root,
+                self.registry,
+                signed_platforms=["darwin/arm64"],
+                checksums_dir=str(directory),
+            ),
+            VERSION,
+        )
+        # The Windows-style shortcut must not work: without the rule, the
+        # placeholder in server.json is compared and the check fails.
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_registry(self.root, self.registry)
+
+    def test_registry_signed_platform_rejects_a_hash_outside_the_checksums(self):
+        published = hashlib.sha256(b"published darwin bundle").hexdigest()
+        directory = self.registry_signed(published)
+        self.assertNotEqual(published, "e" * 64)
+        RegistryHandler.packages[1]["fileSha256"] = "e" * 64
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_registry(
+                self.root,
+                self.registry,
+                signed_platforms=["darwin/arm64"],
+                checksums_dir=str(directory),
+            )
+
+    def test_registry_signed_platform_requires_the_checksums_entry(self):
+        published = hashlib.sha256(b"published darwin bundle").hexdigest()
+        self.registry_signed(published)
+        directory = write_published_checksums(
+            self.root, [bundle_name(VERSION, "linux", "amd64")]
+        )
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_registry(
+                self.root,
+                self.registry,
+                signed_platforms=["darwin/arm64"],
+                checksums_dir=str(directory),
+            )
+
+    def test_registry_unsigned_platform_still_checks_server_json(self):
+        published = hashlib.sha256(b"published darwin bundle").hexdigest()
+        directory = self.registry_signed(published)
+        RegistryHandler.packages[0]["fileSha256"] = "b" * 64
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_registry(
+                self.root,
+                self.registry,
+                signed_platforms=["darwin/arm64"],
+                checksums_dir=str(directory),
+            )
 
     def test_registry_packages_mismatch_fails(self):
         packages = [package_entry()]

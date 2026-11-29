@@ -228,12 +228,14 @@ installer.
 
 ### macOS signature and Gatekeeper
 
-From the next release, the `darwin-arm64` executable inside the archive and the
-bundle is signed with a Developer ID Application certificate for Team
-`7LJSG2GM3X` and notarized by Apple before it is packaged. The executable is a
-bare Mach-O file, so it carries no stapled ticket. Gatekeeper fetches the
-notarization ticket from Apple at the first launch, which needs a network
-connection. Every release through `v1.3.1` is unsigned.
+From the first release after `v1.3.1`, the `darwin-arm64` executable inside the
+archive and the bundle is signed with a Developer ID Application certificate for
+Team `7LJSG2GM3X` and notarized by Apple before it is packaged. This paragraph
+describes the intended behavior; verify it on the release you download until a
+signed release has been checked on a Mac. The executable is a bare Mach-O file,
+so it carries no stapled ticket. Gatekeeper fetches the notarization ticket from
+Apple at the first launch, which needs a network connection and applies to a
+quarantined download. Every release through `v1.3.1` is unsigned.
 
 After extraction, check the signature:
 

@@ -74,33 +74,57 @@ jobs:
 
 
 class SecretTests(unittest.TestCase):
-    def test_run_bodies_and_job_env_are_reported(self):
+    def scope_errors(self, document):
+        errors = []
+        guard.check_secret_scope("fixture", guard.parse(document, "fixture"), errors)
+        return errors
+
+    def test_secret_scope_allows_only_signing_step_env(self):
         document = """
 jobs:
-  leaky-run:
+  sign-macos:
+    steps:
+      - name: allowed
+        env:
+          CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE }}
+        run: echo ok
+  other:
     env:
       TOKEN: ${{ secrets.JOB_TOKEN }}
     steps:
       - name: shell
         run: echo "${{ secrets.RUN_TOKEN }}"
-  clean:
-    steps:
-      - name: shell
+      - name: step-env
         env:
           TOKEN: ${{ secrets.STEP_TOKEN }}
-        run: echo "$TOKEN"
+        run: echo ok
       - name: action
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ secrets.WITH_TOKEN }}
 """
-        workflow = guard.parse(document, "fixture")
-        findings = guard.secret_findings("fixture", workflow)
-        self.assertEqual(len(findings), 2, findings)
-        self.assertTrue(any("run body" in finding for finding in findings))
-        self.assertTrue(any("env 'TOKEN'" in finding for finding in findings))
-        self.assertEqual(guard.secret_names(workflow["jobs"]["clean"], "fixture"),
-                         ["STEP_TOKEN", "WITH_TOKEN"])
+        errors = self.scope_errors(document)
+        self.assertEqual(len(errors), 4, errors)
+        self.assertTrue(all("'other'" in error for error in errors), errors)
+        self.assertEqual(
+            guard.secret_names(guard.parse(document, "fixture")["jobs"]["other"], "fixture"),
+            ["STEP_TOKEN", "WITH_TOKEN"],
+        )
+
+    def test_tojson_and_bracket_forms_are_reported(self):
+        document = """
+jobs:
+  build:
+    steps:
+      - name: all secrets
+        env:
+          ALL: ${{ toJSON(secrets) }}
+        run: echo "${{ secrets['APPLE_API_KEY_P8'] }}"
+"""
+        errors = self.scope_errors(document)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any("env 'ALL'" in error for error in errors), errors)
+        self.assertTrue(any("shell line" in error for error in errors), errors)
 
     def test_injected_secret_in_a_run_body_fails_the_guard(self):
         injected = ci_text().replace(
@@ -147,6 +171,13 @@ class SigningJobTests(unittest.TestCase):
         job["steps"].insert(0, {"name": "Verify", "run": "bash scripts/package_release.sh"})
         errors = self.check(workflow)
         self.assertTrue(any("scripts/" in error for error in errors), errors)
+
+    def test_binary_execution_is_rejected(self):
+        workflow = load_real()
+        job = signing_job(workflow)
+        job["steps"].insert(-1, {"name": "Run it", "run": './icloud-mcp-darwin-arm64 -version'})
+        errors = self.check(workflow)
+        self.assertTrue(any("executes a binary" in error for error in errors), errors)
 
     def test_job_environment_secret_is_rejected(self):
         workflow = load_real()
@@ -212,5 +243,132 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(any("reads a secret" in error for error in errors), errors)
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+class MutationTests(unittest.TestCase):
+    """Every mutation that the review applied must fail the guard.
+
+    Each case rewrites one workflow in a temporary directory and runs the same
+    entry point that make check-workflows runs.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.files = {
+            path.name: path.read_text(encoding="utf-8")
+            for path in WORKFLOWS.glob("*.yml")
+        }
+
+    def run_mutation(self, name, old, new, count=1):
+        text = self.files[name]
+        self.assertIn(old, text, f"the mutation target is gone: {name}")
+        mutated = text.replace(old, new, count)
+        self.assertNotEqual(mutated, text)
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / ".github" / "workflows"
+            target.mkdir(parents=True)
+            for filename, content in self.files.items():
+                (target / filename).write_text(
+                    mutated if filename == name else content, encoding="utf-8"
+                )
+            return guard.main([temporary])
+
+    def test_m1_continue_on_error_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "      - name: Notarize the darwin binary\n",
+                "      - name: Notarize the darwin binary\n        continue-on-error: true\n",
+            ),
+            1,
+        )
+
+    def test_m2_ignored_notarization_failure_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "            exit 1\n          fi\n          status=$(jq",
+                "            true\n          fi\n          status=$(jq",
+            ),
+            1,
+        )
+
+    def test_m3_dispatch_publication_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "    name: sign and publish release candidates\n    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
+                "    name: sign and publish release candidates\n    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.native",
+            ),
+            1,
+        )
+
+    def test_m4_always_release_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "    name: sign and publish release candidates\n    if: github.event_name == 'push'",
+                "    name: sign and publish release candidates\n    if: always() && github.event_name == 'push'",
+            ),
+            1,
+        )
+
+    def test_m5_unsigned_darwin_packaging_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "          cp signed/icloud-mcp-darwin-arm64 binaries/\n",
+                "          cp build/icloud-mcp-darwin-arm64 binaries/\n",
+            ),
+            1,
+        )
+
+    def test_m6_tojson_secret_env_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "      - name: Build the release binaries\n        env:\n",
+                "      - name: Build the release binaries\n        env:\n          ALL: ${{ toJSON(secrets) }}\n",
+            ),
+            1,
+        )
+
+    def test_m7_bracket_secret_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "          make release-binaries VERSION=\"$VERSION\" BINARIES=build\n",
+                "          echo ${{ secrets['APPLE_API_KEY_P8'] }}\n          make release-binaries VERSION=\"$VERSION\" BINARIES=build\n",
+            ),
+            1,
+        )
+
+    def test_m8_non_blocking_spctl_gate_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "          grep -q 'source=Notarized Developer ID' <<< \"$assessment\"\n",
+                "          grep -q 'source=Notarized Developer ID' <<< \"$assessment\" || true\n",
+            ),
+            1,
+        )
+
+    def test_m9_dropped_mcpb_signature_loop_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "          for file in release-assets/*.mcpb; do\n",
+                "          for file in release-assets/none-*.mcpb; do\n",
+            ),
+            1,
+        )
+
+    def test_m10_skipped_sign_step_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "      - name: Sign the darwin binary\n",
+                "      - name: Sign the darwin binary\n        if: false\n",
+            ),
+            1,
+        )
+

@@ -509,22 +509,32 @@ them in separate jobs. `release-build` compiles the three binaries with Go
 `sign-macos` runs on `macos-15` in the `release` environment, signs the
 `darwin-arm64` binary with Developer ID, notarizes it, checks the signature,
 the hardened runtime, the team identifier, the architecture, and the install
-assessment, and uploads the signed bytes. `release-candidates` packages the
+assessment, and uploads the signed bytes. It never runs the binary: the native
+smoke job runs the packed bytes later, when the keychain and the App Store
+Connect key are gone. `release-candidates` packages the
 archives from those signed bytes with `make release-package`, builds one MCPB
 bundle per target, appends the bundle hashes to the checksums file, validates
-`server.json` package hashes, and writes `candidate-digests.txt`. It also
-requires the executable inside the darwin archive and bundle to equal the
-signed binary byte for byte. It uploads the directory as one immutable
+the `server.json` package hashes for Linux, and writes `candidate-digests.txt`.
+It also requires the executable inside the darwin archive and bundle to equal
+the digest that the signing job reports, and it fails a tag run that has no
+signed darwin binary. It uploads the directory as one immutable
 artifact. Only tag pushes and explicit manual `native` runs reach these jobs,
 so files produced by an untrusted pull request cannot be promoted.
 
 The signed `darwin-arm64` bundle hash cannot exist before the signature, so
 `scripts/check_release.py packages` reads it from the release checksums file and
-compares the packed executable with the signed binary. The publication
-workflow records the verified hash in its copy of `server.json` before
-`publisher publish`, and the maintainer commits that value to `main` after the
-release. The Linux bundle hashes stay reproducible and are checked against the
-committed `server.json`.
+compares the packed executable with the digest that the signing job reports.
+The publication workflow records the verified hash in its copy of `server.json`
+before `publisher publish`. `scripts/check_release.py registry` applies the same
+rule against the published checksums file, which it verifies with cosign when
+the tool is available, so `main` needs no follow-up commit. The Linux bundle
+hashes stay reproducible and are checked against the committed `server.json`.
+
+A tag run pauses at `sign-macos` until a required reviewer approves the
+`release` environment. A manual `native` dispatch signs only on `main`; on
+another branch it packages unsigned darwin bytes and skips the published-hash
+comparison, so branch validation does not need the Apple material. A dispatch
+never publishes.
 
 The three native jobs download that artifact and run no compiler for the
 product. Each verifies `candidate-digests.txt`, extracts the exact archive and

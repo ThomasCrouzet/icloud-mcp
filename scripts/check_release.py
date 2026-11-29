@@ -8,24 +8,34 @@ Commands:
 
 A signed platform has no reproducible hash before the signature exists. Name it
 with --signed-platform; its bundle hash is then read from the release checksums
-file, and the executable inside the bundle must equal the executable inside the
-matching archive. Publication adds --confirm-signed to record that verified hash
-in server.json.
+file, and the executable inside the bundle must equal the digest that the
+signing job reported. Publication adds --confirm-signed to record that verified
+hash in the runner copy of server.json.
+
+The registry command applies the same rule to the Registry record: for a signed
+platform, the published fileSha256 must equal the entry in the published release
+checksums file, not the local placeholder in server.json. The checksums file is
+verified with cosign when the tool is available.
 
 Run from the repository root. Exit status is zero only on success. Metadata
-validation does not use the network. Registry validation fails closed on a
-missing record, a mismatch, or an unreadable response.
+validation does not use the network. Registry validation needs the Registry API
+and the release download, and it fails closed on a missing record, a mismatch,
+or an unreadable response.
 """
 
 import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
+import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 import urllib.error
 import urllib.parse
-import tarfile
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -37,6 +47,9 @@ NAME_PATTERN = re.compile(r"^[A-Za-z0-9.-]+/[A-Za-z0-9._-]+$")
 SHA256_PATTERN = re.compile(r"^[a-f0-9]{64}$")
 PLATFORM_PATTERN = re.compile(r"-(linux|darwin|windows)-(amd64|arm64)\.mcpb$")
 BUNDLE_NAME = re.compile(r"^icloud-mcp-(.+)-(linux|darwin|windows)-(amd64|arm64)\.mcpb$")
+ARCHIVE_NAME = re.compile(r"^icloud-mcp-(.+)-(linux|darwin|windows)-(amd64|arm64)\.tar\.gz$")
+COSIGN_IDENTITY = "https://github.com/{repo}/.github/workflows/ci.yml@refs/tags/{tag}"
+COSIGN_ISSUER = "https://token.actions.githubusercontent.com"
 TARGET_PATTERN = re.compile(r"^(linux|darwin|windows)/(amd64|arm64)$")
 
 
@@ -204,8 +217,84 @@ def latest_registry_version(versions, name):
     return latest[0], latest[1], latest[2]
 
 
+def release_asset_base(identifier):
+    parsed = urllib.parse.urlparse(identifier)
+    directory, _filename = posixpath.split(parsed.path)
+    return f"{parsed.scheme}://{parsed.netloc}{directory}"
+
+
+def published_checksums_name(identifier):
+    filename = PurePosixPath(urllib.parse.urlparse(identifier).path).name
+    match = ARCHIVE_NAME.match(filename) or BUNDLE_NAME.match(filename)
+    if match is None:
+        raise MetadataError(
+            f"package identifier does not name a release asset: {filename}"
+        )
+    return f"icloud-mcp-{match.group(1)}-checksums.txt"
+
+
+def fetch_bytes(url):
+    request = urllib.request.Request(
+        url, headers={"Accept": "*/*", "User-Agent": "icloud-mcp-release-check"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.read()
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise MetadataError(f"cannot download {url}: {exc}") from exc
+
+
+def cosign_verify(path, repository, tag, cosign):
+    for suffix in (".pem", ".sig"):
+        if not Path(f"{path}{suffix}").is_file():
+            raise MetadataError(f"missing cosign sidecar for the checksums file: {path}{suffix}")
+    command = [
+        cosign,
+        "verify-blob",
+        "--certificate",
+        f"{path}.pem",
+        "--signature",
+        f"{path}.sig",
+        "--certificate-identity",
+        COSIGN_IDENTITY.format(repo=repository, tag=tag),
+        "--certificate-oidc-issuer",
+        COSIGN_ISSUER,
+        str(path),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise MetadataError(
+            "the published checksums file does not carry a valid cosign signature: "
+            f"{(result.stderr or result.stdout).strip()}"
+        )
+
+
+def download_published_checksums(server, identifier, repository, tag):
+    name = published_checksums_name(identifier)
+    base = release_asset_base(identifier)
+    directory = Path(tempfile.mkdtemp(prefix="icloud-mcp-checksums."))
+    for suffix in ("", ".pem", ".sig"):
+        target = directory / f"{name}{suffix}"
+        target.write_bytes(fetch_bytes(f"{base}/{name}{suffix}"))
+    cosign = shutil.which("cosign")
+    if cosign:
+        cosign_verify(directory / name, repository, tag, cosign)
+        print(f"published checksums: cosign signature verified with {cosign}")
+    else:
+        print(
+            "published checksums: cosign is not installed, so the file is "
+            "trusted over HTTPS only"
+        )
+    return directory
+
+
 def validate_registry(
-    root, registry=DEFAULT_REGISTRY, name=DEFAULT_NAME, server_path=None
+    root,
+    registry=DEFAULT_REGISTRY,
+    name=DEFAULT_NAME,
+    server_path=None,
+    signed_platforms=(),
+    checksums_dir=None,
 ):
     server, _ = validate_metadata(root, name=name, server_path=server_path)
     version, _meta, published = latest_registry_version(
@@ -216,21 +305,67 @@ def validate_registry(
             f"registry version {version} does not match server.json version {server['version']}"
         )
     local_packages = server.get("packages") or []
-    if local_packages:
-        published_packages = published.get("packages")
-        if not isinstance(published_packages, list) or not published_packages:
-            raise MetadataError("registry latest version has no packages")
-        expected = sorted(
-            (package["identifier"], package["fileSha256"]) for package in local_packages
-        )
-        actual = sorted(
-            (package.get("identifier"), package.get("fileSha256"))
-            for package in published_packages
-            if isinstance(package, dict)
-        )
-        if len(actual) != len(published_packages):
+    if not local_packages:
+        return server["version"]
+    published_packages = published.get("packages")
+    if not isinstance(published_packages, list) or not published_packages:
+        raise MetadataError("registry latest version has no packages")
+    by_identifier = {}
+    for entry in published_packages:
+        if not isinstance(entry, dict) or not entry.get("identifier"):
             raise MetadataError("registry latest version has an invalid package entry")
-        if expected != actual:
+        by_identifier[entry["identifier"]] = entry
+    if len(by_identifier) != len(local_packages):
+        raise MetadataError(
+            "registry packages do not match server.json identifiers and hashes"
+        )
+
+    signed_names = set(signed_platforms or ())
+    for value in signed_names:
+        if not TARGET_PATTERN.match(value):
+            raise MetadataError(f"signed platform must be os/arch: {value}")
+    checksums = {}
+    if signed_names:
+        signed_identifiers = [
+            package["identifier"]
+            for package in local_packages
+            if target_name(*package_platform(package["identifier"])[1:]) in signed_names
+        ]
+        if not signed_identifiers:
+            raise MetadataError("no package matches a signed platform")
+        if checksums_dir is None:
+            raise MetadataError("a signed platform needs the published checksums file")
+        directory = Path(checksums_dir)
+        files = sorted(directory.glob("*checksums.txt"))
+        if len(files) != 1:
+            raise MetadataError(
+                f"expected exactly one published checksums file in {directory}"
+            )
+        checksums = parse_checksums(files[0].read_text(encoding="ascii"), files[0])
+
+    for package in local_packages:
+        identifier = package["identifier"]
+        filename, os_name, arch = package_platform(identifier)
+        platform_name = target_name(os_name, arch)
+        entry = by_identifier.get(identifier)
+        if entry is None:
+            raise MetadataError(
+                f"registry does not list the package {identifier}; it lists "
+                f"{sorted(by_identifier)}"
+            )
+        published_hash = entry.get("fileSha256")
+        if platform_name in signed_names:
+            expected = checksums.get(filename)
+            if expected is None:
+                raise MetadataError(
+                    f"the published checksums file does not list {filename}"
+                )
+            if published_hash != expected:
+                raise MetadataError(
+                    "registry bundle hash does not match the published checksums "
+                    f"for {platform_name}: {published_hash} != {expected}"
+                )
+        elif published_hash != package["fileSha256"]:
             raise MetadataError(
                 "registry packages do not match server.json identifiers and hashes"
             )
@@ -348,7 +483,7 @@ def validate_packages_dir(
     name=DEFAULT_NAME,
     server_path=None,
     signed_platforms=(),
-    signed_binaries=None,
+    signed_digests=None,
     confirm_signed=False,
 ):
     server, _ = validate_metadata(root, name=name, server_path=server_path)
@@ -363,12 +498,12 @@ def validate_packages_dir(
     for value in signed_names:
         if not TARGET_PATTERN.match(value):
             raise MetadataError(f"signed platform must be os/arch: {value}")
-    binaries = dict(signed_binaries or {})
-    for value in binaries:
+    digests = dict(signed_digests or {})
+    for value, digest in digests.items():
         if value not in signed_names:
-            raise MetadataError(
-                f"signed binary {value} has no matching signed platform"
-            )
+            raise MetadataError(f"signed digest {value} has no matching signed platform")
+        if not SHA256_PATTERN.match(digest):
+            raise MetadataError(f"signed digest is not a sha256 value: {value}={digest}")
 
     seen = set()
     bundles = []
@@ -435,10 +570,10 @@ def validate_packages_dir(
                     f"archive and bundle executables differ for {platform_name}: "
                     f"{filename}"
                 )
-        if platform_name in binaries:
-            if sha256_file(Path(binaries[platform_name])) != executable_sha:
+        if platform_name in digests:
+            if executable_sha != digests[platform_name]:
                 raise MetadataError(
-                    f"packaged executable does not match the signed binary "
+                    f"packaged executable does not match the signed digest "
                     f"for {platform_name}: {filename}"
                 )
         if platform_name in signed_names:
@@ -473,29 +608,50 @@ def command_metadata(args):
 
 
 def command_registry(args):
+    server, _ = validate_metadata(
+        args.root, name=args.name, server_path=getattr(args, "server", "") or None
+    )
+    checksums_dir = args.checksums_dir
+    if args.signed_platform and not checksums_dir:
+        identifier = next(
+            package["identifier"]
+            for package in server["packages"]
+            if "darwin" in package["identifier"]
+        )
+        repository = server["name"].replace("io.github.", "", 1)
+        tag = f"v{server['version']}"
+        directory = download_published_checksums(
+            server, identifier, repository, tag
+        )
+        checksums_dir = str(directory)
     version = validate_registry(
-        args.root, args.registry, args.name, getattr(args, "server", "")
+        args.root,
+        args.registry,
+        args.name,
+        getattr(args, "server", ""),
+        signed_platforms=args.signed_platform,
+        checksums_dir=checksums_dir,
     )
     print(f"release metadata: registry, server.json, and CHANGELOG.md agree on {version}")
     return 0
 
 
 def command_packages(args):
-    binaries = {}
-    for value in args.signed_binary or []:
-        platform, separator, path = value.partition("=")
-        if not separator or not platform or not path:
-            raise MetadataError(f"signed binary must be os/arch=PATH: {value}")
-        if platform in binaries:
-            raise MetadataError(f"signed binary named twice: {platform}")
-        binaries[platform] = path
+    digests = {}
+    for value in args.signed_digest or []:
+        platform, separator, digest = value.partition("=")
+        if not separator or not platform or not digest:
+            raise MetadataError(f"signed digest must be os/arch=SHA256: {value}")
+        if platform in digests:
+            raise MetadataError(f"signed digest named twice: {platform}")
+        digests[platform] = digest
     bundles = validate_packages_dir(
         args.root,
         args.dir,
         args.name,
         getattr(args, "server", None),
         signed_platforms=args.signed_platform,
-        signed_binaries=binaries,
+        signed_digests=digests,
         confirm_signed=args.confirm_signed,
     )
     print(
@@ -524,6 +680,18 @@ def build_parser():
     registry = subcommands.add_parser("registry", help="verify published registry state")
     registry.add_argument("--registry", default=DEFAULT_REGISTRY)
     registry.add_argument("--server", default="", help="alternate server.json path")
+    registry.add_argument(
+        "--signed-platform",
+        action="append",
+        default=[],
+        metavar="OS/ARCH",
+        help="platform whose registry hash must equal the published release checksums",
+    )
+    registry.add_argument(
+        "--checksums-dir",
+        default="",
+        help="directory that holds the published checksums file; verify it with cosign first",
+    )
     registry.set_defaults(func=command_registry)
 
     packages = subcommands.add_parser(
@@ -539,11 +707,11 @@ def build_parser():
         help="platform signed after packaging; compare its bundle with the release checksums",
     )
     packages.add_argument(
-        "--signed-binary",
+        "--signed-digest",
         action="append",
         default=[],
-        metavar="OS/ARCH=PATH",
-        help="signed executable that the packaged bytes must equal",
+        metavar="OS/ARCH=SHA256",
+        help="sha256 of the signed executable that the packaged bytes must equal",
     )
     packages.add_argument(
         "--confirm-signed",

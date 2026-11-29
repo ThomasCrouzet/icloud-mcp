@@ -125,24 +125,26 @@ token.
 
 Do not publish before every earlier gate passes. The order is fixed:
 
-1. Build the release archives locally and compute the bundle hashes with the
-   pinned Go version.
-2. Put the bundle URLs and SHA-256 values in `server.json`. Leave the
-   `darwin-arm64` hash as the local value; the signed bytes differ and the
-   publication workflow records the real hash.
+1. Build the release archives and bundles locally with the pinned Go version,
+   then append the bundle hashes to the checksums file.
+2. Put the bundle URLs and SHA-256 values in `server.json`. The local
+   `darwin-arm64` value is a placeholder: the release publishes signed bytes, and
+   the registry check reads the signed hash from the published checksums file.
 3. Validate release metadata and package hashes.
-4. Commit and tag. CI builds the binaries, signs and notarizes the
-   `darwin-arm64` binary, packages the archives and bundles from the signed
-   bytes, runs the native bundle smoke matrix, signs everything with cosign,
-   and creates the signed GitHub Release.
+4. Commit and tag. A tag run pauses at the signing job until a required reviewer
+   approves the `release` environment. Then CI builds the binaries, signs and
+   notarizes the `darwin-arm64` binary, packages the archives and bundles from
+   the signed bytes, runs the native bundle smoke matrix, signs everything with
+   cosign, and creates the signed GitHub Release.
 5. CI dispatches the Registry workflow after the release exists. A release
    created with `GITHUB_TOKEN` does not emit a second workflow run, so the
    dispatch is explicit.
-6. The Registry workflow verifies hashes and signatures, records the signed
-   darwin bundle hash, publishes with GitHub OIDC, and verifies the published
-   packages and version.
-7. Commit the recorded `darwin-arm64` `fileSha256` from the workflow summary to
-   `server.json` on `main`, then run `make check-registry`.
+6. The Registry workflow verifies hashes and signatures, including the checksums
+   file, records the signed darwin bundle hash, publishes with GitHub OIDC, and
+   verifies the published packages and version.
+7. Run `make check-registry`. It compares each Linux hash with `server.json` and
+   the `darwin-arm64` hash with the published checksums file, so no follow-up
+   commit is needed on `main`.
 
 ### 1. Build and verify bundles
 
@@ -157,6 +159,7 @@ for target in linux/amd64 linux/arm64 darwin/arm64; do
     --source "dist/icloud-mcp-$VERSION-${target%/*}-${target#*/}.tar.gz" \
     --target "$target" --version "$VERSION"
 done
+(cd dist && sha256sum icloud-mcp-"$VERSION"-*.mcpb >>"icloud-mcp-$VERSION-checksums.txt")
 python3 scripts/mcpb.py verify \
   "dist/icloud-mcp-$VERSION-linux-amd64.mcpb"
 ```
@@ -205,7 +208,7 @@ Do not include a package for a platform that has no bundle. Do not include a
 
 ```bash
 make check-release-metadata
-python3 scripts/check_release.py packages --dir dist
+python3 scripts/check_release.py packages --dir dist --signed-platform darwin/arm64
 python3 -m unittest scripts/test_mcpb.py scripts/test_check_release.py -v
 ```
 
@@ -283,9 +286,12 @@ make check-registry
 ```
 
 `make check-registry` compares the latest published version and, when
-`server.json` has packages, the exact identifier and `fileSha256` set. A missing
-package, an extra package, or a hash mismatch fails. Report success only after
-this command passes.
+`server.json` has packages, the exact identifier set. It compares each Linux
+`fileSha256` with `server.json`, and the `darwin-arm64` hash with the published
+checksums file, which it downloads and verifies with cosign when the tool is
+installed. A missing package, an extra package, a hash mismatch, or a failed
+signature fails. Report success only after this command passes. No follow-up
+commit on `main` is needed.
 
 ### Rollback
 

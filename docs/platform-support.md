@@ -17,7 +17,7 @@ natively. A successful cross-compilation is not a runtime support claim.
 Definitions:
 
 - **Compiled in CI** means a `CGO_ENABLED=0` build finishes for the target.
-- **Published archive** means `make release-all` packages the target and the
+- **Published archive** means the release build packages the target and the
   tagged release uploads it with checksums and Cosign signatures.
 - **Archive verified** means the native job extracts the archive produced by the
   release build and checks `icloud-mcp-vX.Y.Z-checksums.txt`. Cosign signature

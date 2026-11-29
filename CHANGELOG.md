@@ -7,25 +7,44 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- The `darwin-arm64` executable is signed with a Developer ID Application
-  certificate and notarized by Apple before it is packed into the release
-  archive and the MCPB bundle. A first launch on macOS passes the Gatekeeper
-  check through an online notarization lookup.
+- The release workflow signs the `darwin-arm64` executable with a Developer ID
+  Application certificate and notarizes it before it is packed into the archive
+  and the MCPB bundle. A first launch on macOS passes the Gatekeeper check
+  through an online notarization lookup. Releases through `v1.3.1` are unsigned.
+- The signing job reports the sha256 of the notarized binary as a job output and
+  writes it into the signed artifact. The packaging job requires the packed
+  executable to equal that digest.
+- `make release-binaries` cross-compiles the three targets for `release-all` and
+  the CI build job, so one place owns the build flags.
 - `make release-package` packages binaries that another step built, with the
   `release-all` archive layout and checksums order.
 - `scripts/check_release_workflow.py` and `make check-workflows` guard the
-  release workflows: no secret in a shell line or a job environment, no
-  repository code in the signing job, and the signing gates are present.
+  release workflows: no secret reference outside a signing step env, no
+  `continue-on-error`, no extra step condition, no non-blocking signing gate,
+  no repository code or repository binary in the signing job, and an exact
+  release condition. A unit test applies ten known mutations and requires each
+  one to fail.
 
 ### Changed
-- The tag workflow now builds in `release-build`, signs in `sign-macos`, and
-  packages in `release-candidates`. The signing job holds the only copy of the
-  Apple material.
+- The tag workflow builds in `release-build`, signs in `sign-macos`, and packages
+  in `release-candidates`. The signing job holds the only copy of the Apple
+  material, deletes the certificate file after the import and the App Store
+  Connect key after the submission, and runs no binary built from this
+  repository.
 - `scripts/check_release.py packages` accepts `--signed-platform` and
-  `--signed-binary`. A signed bundle hash is verified against the release
-  checksums and the packed executable against the signed binary.
-- The publication workflow records the signed darwin bundle hash in
-  `server.json` before it publishes, and prints it for the follow-up commit.
+  `--signed-digest`. A signed bundle hash is verified against the release
+  checksums, and the packed executable against the digest that the signing job
+  reported.
+- `scripts/check_release.py registry` accepts `--signed-platform` and
+  `--checksums-dir`. The `darwin-arm64` registry hash is compared with the
+  published checksums file, which is verified with cosign when available, so
+  `main` needs no follow-up commit after a release.
+- The publication workflow verifies the checksums file signature and records the
+  published darwin hash in its own copy of `server.json`.
+- A tag run pauses at the signing job until a required reviewer approves the
+  `release` environment. A manual `native` dispatch signs only on `main`; on
+  another branch it packages unsigned darwin bytes and skips the published-hash
+  comparison.
 
 ## [1.3.1] - 2026-11-27
 

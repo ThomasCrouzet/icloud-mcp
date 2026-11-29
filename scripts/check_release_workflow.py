@@ -2,18 +2,24 @@
 """Guard the release workflows that build, sign, package, and publish assets.
 
 Checks:
-    Secret handling: no secrets.NAME reference sits in a run body or a job-level
-    env. The runner substitutes a step env or a step with before the shell
-    starts; a reference in a shell line reaches the process table and the log.
+    Secret handling: a secret reference may appear only in a step env or a step
+    with value inside sign-macos. A reference in a job env, in a shell line, in
+    another job, or in the toJSON(secrets) form is an error. The runner
+    substitutes a step env value before the shell starts; a shell line reaches
+    the process table and the log.
     Signing isolation: sign-macos runs on GitHub-hosted macOS, declares the
-    release environment, reads only the seven Apple secrets, and runs no
-    checkout, no repository script, no package manager, and no cache action.
+    release environment, reads exactly the seven Apple secrets, and runs no
+    checkout, no repository script, no package manager, no cache action, and no
+    binary built from this repository.
     Signing gates: the hardened runtime, timestamp, identifier, team identifier,
-    architecture, notarization, and install assessment gates are present, and
-    no stapling step exists for a bare Mach-O file.
-    Order: the packaging job consumes the signed artifact, packages it with
-    make release-package, and checks the packed executable against the signed
-    binary. Publication follows the native matrix.
+    architecture, notarization, and install assessment gates are present and
+    blocking. The certificate and the App Store Connect key are deleted as soon
+    as they are unused. No step staples a bare Mach-O file.
+    Order: the packaging job compares the packed executable with the digest that
+    the signing job reports, packages it with make release-package, and fails a
+    tag run that has no signature.
+    Conditions: no continue-on-error, no extra step condition, and an exact
+    release job condition, so a dispatch cannot publish.
 
 The parser reads the workflow subset that these files use: mappings, block
 scalars, and sequences of mappings. Run from the repository root:
@@ -29,9 +35,14 @@ import sys
 from pathlib import Path
 
 WORKFLOW_DIR = Path(".github/workflows")
-SECRET = re.compile(r"secrets\.([A-Za-z0-9_]+)")
+SECRET_REFERENCE = re.compile(r"toJSON\s*\(\s*secrets\s*\)|secrets\s*[.\[]")
+SECRET_NAME = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 PINNED_ARTIFACT = re.compile(r"^actions/(?:download|upload)-artifact@[0-9a-f]{40}$")
 BLOCK_SCALAR = ("|", "|-", "|+", ">", ">-", ">+")
+SIGN_JOB = "sign-macos"
+PACKAGING_JOB = "release-candidates"
+RELEASE_JOB = "release"
+RELEASE_CONDITION = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
 EXPECTED_SIGN_SECRETS = [
     "APPLE_API_ISSUER",
     "APPLE_API_KEY",
@@ -54,6 +65,9 @@ FORBIDDEN_REPOSITORY_CODE = (
     "npx ",
     "pip ",
 )
+# spctl exits non-zero on a rejection, so its output is captured and the grep
+# below is the gate. Every other entry must sit on a blocking line.
+NON_BLOCKING_GATES = ("spctl -a -vvv -t install",)
 REQUIRED_SIGN_GATES = (
     "umask 077",
     "security create-keychain",
@@ -72,11 +86,20 @@ REQUIRED_SIGN_GATES = (
     "ditto -c -k",
     "xcrun notarytool submit",
     "--wait --timeout 30m --output-format json",
-    "if [ \"$status\" != 'Accepted' ]; then",
     "xcrun notarytool log",
-    "chmod 755",
-    "-version",
 )
+ALLOWED_STEP_CONDITIONS = {
+    SIGN_JOB: {
+        "Remove the signing material": "always()",
+    },
+    PACKAGING_JOB: {
+        "Require the signed darwin bytes on a tag": "github.event_name == 'push'",
+        "Download the signed darwin binary": "needs.sign-macos.result == 'success'",
+        "Assemble the signed release binaries": "needs.sign-macos.result == 'success'",
+        "Assemble the unsigned validation binaries": "needs.sign-macos.result == 'skipped'",
+    },
+    RELEASE_JOB: {},
+}
 
 
 class WorkflowError(Exception):
@@ -212,38 +235,110 @@ def run_text(job, label):
     )
 
 
+def step_by_name(job, label, name):
+    for step in steps(job, label):
+        if step.get("name") == name:
+            return step
+    return None
+
+
+def references_secret(value):
+    return bool(SECRET_REFERENCE.search(str(value)))
+
+
 def secret_names(job, label):
     found = set()
     for step in steps(job, label):
         for value in list((step.get("env") or {}).values()) + list(
             (step.get("with") or {}).values()
         ):
-            found.update(SECRET.findall(str(value)))
+            found.update(SECRET_NAME.findall(str(value)))
     return sorted(found)
 
 
-def secret_findings(label, workflow):
-    findings = []
+def segment(body, start, end):
+    index = body.find(start)
+    if index < 0:
+        return ""
+    stop = body.find(end, index + len(start))
+    if stop < 0:
+        return body[index:]
+    return body[index : stop + len(end)]
+
+
+def gate_line_violations(body):
+    errors = []
+    for gate in REQUIRED_SIGN_GATES:
+        lines = [line for line in body.splitlines() if gate in line]
+        if not lines:
+            errors.append(f"the gate {gate!r} is absent")
+            continue
+        if gate in NON_BLOCKING_GATES:
+            continue
+        for line in lines:
+            if "|| true" in line or "|| :" in line:
+                errors.append(f"the gate {gate!r} is not blocking: {line.strip()!r}")
+    return errors
+
+
+def check_secret_scope(label, workflow, errors):
     for name, job in jobs(workflow, label).items():
-        if not isinstance(job, dict):
-            raise WorkflowError(f"{label}: job {name} must be a mapping")
         for key, value in (job.get("env") or {}).items():
-            if SECRET.search(str(value)):
-                findings.append(f"{label}: job {name!r} env {key!r}")
+            if references_secret(value):
+                errors.append(f"{label}: job {name!r} env {key!r} references a secret")
         for index, step in enumerate(steps(job, label), start=1):
-            body = step.get("run")
-            if body and SECRET.search(body):
-                findings.append(
-                    f"{label}: job {name!r} step {index} "
-                    f"{step.get('name')!r}: run body"
+            body = step.get("run") or ""
+            if references_secret(body):
+                errors.append(
+                    f"{label}: job {name!r} step {index} {step.get('name')!r}: "
+                    "a shell line references a secret"
                 )
-    return findings
+            if name == SIGN_JOB:
+                continue
+            for key, value in (step.get("env") or {}).items():
+                if references_secret(value):
+                    errors.append(
+                        f"{label}: job {name!r} step {index} env {key!r} "
+                        "references a secret"
+                    )
+            for key, value in (step.get("with") or {}).items():
+                if references_secret(value):
+                    errors.append(
+                        f"{label}: job {name!r} step {index} with {key!r} "
+                        "references a secret"
+                    )
+    for key, value in (workflow.get("env") or {}).items():
+        if references_secret(value):
+            errors.append(f"{label}: workflow env {key!r} references a secret")
+
+
+def check_step_conditions(label, workflow, errors):
+    for name, job in jobs(workflow, label).items():
+        if name not in ALLOWED_STEP_CONDITIONS:
+            continue
+        for index, step in enumerate(steps(job, label), start=1):
+            if "continue-on-error" in step:
+                errors.append(f"{label}: job {name!r} step {index} sets continue-on-error")
+            condition = step.get("if")
+            if condition is None:
+                continue
+            expected = ALLOWED_STEP_CONDITIONS.get(name, {}).get(step.get("name", ""))
+            if expected is None:
+                errors.append(
+                    f"{label}: job {name!r} step {index} {step.get('name')!r} "
+                    f"has the unexpected condition {condition!r}"
+                )
+            elif condition != expected:
+                errors.append(
+                    f"{label}: job {name!r} step {step.get('name')!r} condition "
+                    f"must be {expected!r}, not {condition!r}"
+                )
 
 
 def check_signing_job(label, workflow, errors):
-    signing = jobs(workflow, label).get("sign-macos")
+    signing = jobs(workflow, label).get(SIGN_JOB)
     if not isinstance(signing, dict):
-        errors.append(f"{label}: job 'sign-macos' is absent")
+        errors.append(f"{label}: job {SIGN_JOB!r} is absent")
         return
     if signing.get("environment") != "release":
         errors.append(f"{label}: sign-macos environment must be release")
@@ -255,6 +350,12 @@ def check_signing_job(label, workflow, errors):
         errors.append(f"{label}: sign-macos must need release-build")
     if signing.get("env") is not None:
         errors.append(f"{label}: sign-macos must not declare a job-level env")
+    outputs = signing.get("outputs") or {}
+    if outputs.get("signed_sha256") != "${{ steps.record.outputs.sha256 }}":
+        errors.append(f"{label}: sign-macos must output the signed digest from steps.record")
+    condition = signing.get("if") or ""
+    if "github.ref == 'refs/heads/main'" not in condition:
+        errors.append(f"{label}: a dispatch may sign only on main")
 
     for index, step in enumerate(steps(signing, label), start=1):
         uses = step.get("uses", "")
@@ -266,6 +367,11 @@ def check_signing_job(label, workflow, errors):
                 errors.append(
                     f"{label}: sign-macos step {index} runs repository code {word!r}"
                 )
+        if re.search(r"(^|\n)\s*\./", body) or "-version" in body:
+            errors.append(
+                f"{label}: sign-macos step {index} executes a binary built from "
+                "this repository"
+            )
         if "set -x" in body:
             errors.append(f"{label}: sign-macos step {index} traces its commands")
 
@@ -285,17 +391,35 @@ def check_signing_job(label, workflow, errors):
         errors.append(f"{label}: sign-macos secrets are {naming}")
 
     text = run_text(signing, label)
-    for gate in REQUIRED_SIGN_GATES:
-        if gate not in text:
-            errors.append(f"{label}: sign-macos lacks the gate {gate!r}")
+    errors.extend(f"{label}: sign-macos {error}" for error in gate_line_violations(text))
     if "stapler" in text:
         errors.append(f"{label}: a bare Mach-O file cannot hold a stapled ticket")
     if "-t exec" in text:
         errors.append(f"{label}: spctl -t exec always rejects a bare executable")
 
+    submit_failure = segment(text, "if ! submit", "\nfi")
+    if "exit 1" not in submit_failure or "notarytool log" not in submit_failure:
+        errors.append(f"{label}: a failed notarization request must print the log and exit 1")
+    status_gate = segment(text, "if [ \"$status\" != 'Accepted' ]; then", "\nfi")
+    if "exit 1" not in status_gate or "notarytool log" not in status_gate:
+        errors.append(f"{label}: a rejected notarization must print the log and exit 1")
+
+    import_step = step_by_name(signing, label, "Import the signing identity")
+    import_body = (import_step or {}).get("run") or ""
+    if 'rm -f "$RUNNER_TEMP/certificate.p12"' not in import_body:
+        errors.append(f"{label}: the certificate file must be deleted after the import")
+    notary_step = step_by_name(signing, label, "Notarize the darwin binary")
+    notary_body = (notary_step or {}).get("run") or ""
+    if 'rm -f "$RUNNER_TEMP/AuthKey.p8"' not in notary_body:
+        errors.append(f"{label}: the App Store Connect key must be deleted after the submission")
+    record_step = step_by_name(signing, label, "Record the signed digest")
+    record_body = (record_step or {}).get("run") or ""
+    if "signed.sha256" not in record_body or "$GITHUB_OUTPUT" not in record_body:
+        errors.append(f"{label}: the signed digest step must write a file and a job output")
+
     last = steps(signing, label)[-1]
-    if last.get("if") != "always()":
-        errors.append(f"{label}: the last sign-macos step must run always()")
+    if last.get("name") != "Remove the signing material":
+        errors.append(f"{label}: the last sign-macos step must remove the signing material")
     cleanup = last.get("run") or ""
     for required in (
         "security list-keychains -d user -s",
@@ -313,7 +437,7 @@ def check_signing_job(label, workflow, errors):
 def check_pipeline(label, workflow, errors):
     all_jobs = jobs(workflow, label)
     for name, job in all_jobs.items():
-        if name == "sign-macos":
+        if name == SIGN_JOB:
             continue
         if secret_names(job, label):
             errors.append(f"{label}: job {name!r} reads a secret")
@@ -323,12 +447,22 @@ def check_pipeline(label, workflow, errors):
     if workflow.get("permissions") != {"contents": "read"}:
         errors.append(f"{label}: workflow permissions must be contents: read only")
 
-    packaging = all_jobs.get("release-candidates")
+    build = all_jobs.get("release-build")
+    if not isinstance(build, dict):
+        errors.append(f"{label}: job 'release-build' is absent")
+    else:
+        text = run_text(build, label)
+        if "make release-binaries" not in text:
+            errors.append(f"{label}: release-build must use make release-binaries")
+        if "go build" in text:
+            errors.append(f"{label}: release-build must not repeat the build flags")
+
+    packaging = all_jobs.get(PACKAGING_JOB)
     if not isinstance(packaging, dict):
         errors.append(f"{label}: job 'release-candidates' is absent")
         return
     packaging_needs = need_names(packaging)
-    for needed in ("release-build", "sign-macos"):
+    for needed in ("release-build", SIGN_JOB):
         if needed not in packaging_needs:
             errors.append(f"{label}: release-candidates must need {needed}")
     if packaging.get("runs-on") != "ubuntu-latest":
@@ -337,14 +471,22 @@ def check_pipeline(label, workflow, errors):
     text = run_text(packaging, label)
     for required in (
         "make release-package",
+        "cp signed/icloud-mcp-darwin-arm64 binaries/",
+        'test "$(cut -d" " -f1 signed/signed.sha256)" = "$SIGNED_SHA256"',
+        'test "$(sha256sum signed/icloud-mcp-darwin-arm64 | cut -d" " -f1)" = "$SIGNED_SHA256"',
+        '--signed-digest "darwin/arm64=$SIGNED_SHA256"',
         "--signed-platform darwin/arm64",
-        "--signed-binary darwin/arm64=binaries/icloud-mcp-darwin-arm64",
-        "icloud-mcp",
     ):
         if required not in text:
             errors.append(f"{label}: release-candidates lacks {required!r}")
+    if "cp build/icloud-mcp-darwin-arm64 binaries/" in text:
+        errors.append(f"{label}: release-candidates must not package the unsigned darwin bytes")
     if "go build" in text:
         errors.append(f"{label}: release-candidates must not compile the product")
+    require = step_by_name(packaging, label, "Require the signed darwin bytes on a tag")
+    require_body = (require or {}).get("run") or ""
+    if "needs.sign-macos.result" not in require_body or "exit 1" not in require_body:
+        errors.append(f"{label}: a tag run must fail without a signed darwin binary")
 
     names = []
     for step in steps(packaging, label):
@@ -360,17 +502,16 @@ def check_pipeline(label, workflow, errors):
     elif "release-candidates" not in need_names(smoke):
         errors.append(f"{label}: native-release-smoke must need release-candidates")
 
-    publish = all_jobs.get("release")
+    publish = all_jobs.get(RELEASE_JOB)
     if not isinstance(publish, dict):
-        errors.append(f"{label}: job 'release' is absent")
+        errors.append(f"{label}: job {RELEASE_JOB!r} is absent")
         return
-    if not any(need in need_names(publish) for need in ("release-candidates", "native-release-smoke")):
-        errors.append(f"{label}: release must follow the tested candidates")
     if "native-release-smoke" not in need_names(publish):
         errors.append(f"{label}: release must need native-release-smoke")
-    condition = publish.get("if") or ""
-    if "github.event_name == 'push'" not in condition:
-        errors.append(f"{label}: release must run on a tag push only")
+    if publish.get("if") != RELEASE_CONDITION:
+        errors.append(
+            f"{label}: the release condition must be exactly {RELEASE_CONDITION!r}"
+        )
     text = run_text(publish, label)
     if "sign-blob --yes" not in text:
         errors.append(f"{label}: release does not sign the candidate bytes")
@@ -386,8 +527,15 @@ def check_registry_workflow(label, workflow, errors):
         errors.append(f"{label}: publish job is absent")
         return
     text = run_text(publish, label)
+    for loop in (
+        "for file in release-assets/*.tar.gz; do",
+        "for file in release-assets/*.mcpb; do",
+        "for file in release-assets/*checksums.txt; do",
+    ):
+        if loop not in text:
+            errors.append(f"{label}: publish-registry does not verify {loop.split()[3]}")
     for required in (
-        "cosign\" verify-blob",
+        '" verify-blob',
         "--signed-platform darwin/arm64",
         "--confirm-signed",
         '" publish server.json',
@@ -409,7 +557,8 @@ def main(argv=None):
         for path in paths:
             workflow = load(path)
             loaded[path.name] = workflow
-            errors.extend(secret_findings(path.name, workflow))
+            check_secret_scope(path.name, workflow, errors)
+            check_step_conditions(path.name, workflow, errors)
         if "ci.yml" not in loaded:
             raise WorkflowError("ci.yml is absent")
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
@@ -425,7 +574,7 @@ def main(argv=None):
         return 1
     print(
         "release workflow checks passed: "
-        f"{len(loaded)} workflows, signing job isolated, gates present"
+        f"{len(loaded)} workflows, signing job isolated, gates blocking"
     )
     return 0
 

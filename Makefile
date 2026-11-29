@@ -25,7 +25,7 @@ BUILDFLAGS := -trimpath -buildvcs=false -ldflags='$(LDFLAGS)'
 TARGETS  := linux/amd64 linux/arm64 darwin/arm64
 RELEASE_FILES := LICENSE THIRD_PARTY_NOTICES.md
 
-.PHONY: build check-release-version check-release-clean check-release-metadata check-release-candidates check-registry check-docs check-platforms check-workflows release release-all release-package install test protocol-evidence bench-smoke bench-full lint vet cover clean help
+.PHONY: build check-release-version check-release-clean check-release-metadata check-release-candidates check-registry check-docs check-platforms check-workflows release release-binaries release-all release-package install test protocol-evidence bench-smoke bench-full lint vet cover clean help
 
 build: ## Build a local binary with the host toolchain. Include VERSION (default dev).
 	@mkdir -p $(BIN_DIR)
@@ -55,8 +55,8 @@ check-release-candidates: ## Self-test exact release candidate digest verificati
 	python3 scripts/verify_release_candidates.py selftest
 	python3 -m unittest scripts/test_verify_release_candidates.py
 
-check-registry: ## Verify the published registry matches server.json and the changelog.
-	python3 scripts/check_release.py registry
+check-registry: ## Verify the published registry against server.json and the published checksums.
+	python3 scripts/check_release.py registry --signed-platform darwin/arm64
 
 check-docs: ## Check public documentation against source and itself. No network.
 	python3 scripts/check_docs.py
@@ -108,6 +108,15 @@ release: check-release-version check-release-clean ## Static linux/arm64 archive
 		ln "$$stage/$$archive" "$$dist/$$archive"; \
 		ln "$$stage/$$checksums" "$$dist/$$checksums"
 
+# release-binaries compiles TARGETS into BINARIES=DIR. release-all and the CI
+# build job call it, so the build flags exist in one place.
+release-binaries: check-release-version ## Cross-compile TARGETS into BINARIES=DIR.
+	@test -n "$(BINARIES)" || { \
+		echo "Set BINARIES to the output directory for $(PROJECT)-<os>-<arch>" >&2; \
+		exit 1; \
+	}
+	bash scripts/build_release_binaries.sh "$(VERSION)" "$(BINARIES)"
+
 release-all: check-release-version check-release-clean ## Cross-compile and package all TARGETS with the host toolchain.
 	@set -eu; \
 		mkdir -p "$(DIST_DIR)"; \
@@ -126,12 +135,8 @@ release-all: check-release-version check-release-clean ## Cross-compile and pack
 		}; \
 		trap cleanup_stage 0; \
 		mkdir -p "$$stage/bin"; \
-		for target in $(TARGETS); do \
-			os=$${target%/*}; arch=$${target#*/}; \
-			echo "Building $$target"; \
-			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build $(BUILDFLAGS) \
-				-o "$$stage/bin/$(PROJECT)-$$os-$$arch" ./cmd/$(PROJECT); \
-		done; \
+		$(MAKE) --no-print-directory release-binaries \
+			VERSION="$(VERSION)" BINARIES="$$stage/bin" || exit 1; \
 		bash scripts/package_release.sh "$(VERSION)" "$$stage/bin" "$(DIST_DIR)"
 
 # release-package archives binaries that another step already built, for example
