@@ -226,9 +226,12 @@ the expected read-only shape without a host or account.
    keyless, then creates the GitHub Release. The checksum file includes the MCPB
    hashes.
 3. `server.json` records the MCPB identifier URL and `fileSha256` for each
-   claimed platform. `scripts/check_release.py packages` recomputes the hash.
-   The release job fails before signing when a hash is wrong or a claimed
-   platform is missing.
+   claimed platform. `scripts/check_release.py packages` recomputes each hash.
+   For `darwin/arm64` the tag run compares the bundle with the release checksums
+   file and the packed executable with the digest that the signing job
+   reported, because the signed bytes cannot exist before the job runs. The
+   release job fails before signing when a hash is wrong or a claimed platform
+   is missing.
 4. The Registry publication workflow verifies every archive and bundle hash and
    signature again before `mcp-publisher publish`. Verify a downloaded bundle
    with cosign:
