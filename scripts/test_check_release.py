@@ -8,8 +8,10 @@ registry or the network.
 """
 
 import hashlib
+import io
 import json
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -22,6 +24,7 @@ import check_release  # noqa: E402
 
 NAME = "io.github.ThomasCrouzet/icloud-mcp"
 DIGEST = "a" * 64
+executable_payload = b"signed executable bytes\n"
 VERSION = "0.5.0"
 
 
@@ -80,6 +83,28 @@ def write_bundle(root, filename, version=VERSION, os_name="linux", arch="amd64")
     path = root / filename
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", json.dumps(manifest))
+        archive.writestr(entry, executable_payload)
+    return path
+
+
+def write_archive(root, filename, payload=executable_payload):
+    path = root / filename
+    with tarfile.open(path, "w:gz") as archive:
+        info = tarfile.TarInfo("icloud-mcp")
+        info.size = len(payload)
+        archive.addfile(info, io.BytesIO(payload))
+    return path
+
+
+def write_checksums(dist, names):
+    lines = [f"{digest_of(dist / name)}  {name}\n" for name in names]
+    tag = bundle_name(VERSION, "linux", "amd64").split("-linux-amd64.mcpb")[0]
+    (dist / f"{tag}-checksums.txt").write_text("".join(lines), encoding="ascii")
+
+
+def write_signed_binary(root, payload=executable_payload):
+    path = root / "signed-icloud-mcp"
+    path.write_bytes(payload)
     return path
 
 
@@ -275,6 +300,91 @@ class ReleaseCheckTests(unittest.TestCase):
         write_release(self.root, packages=[package_entry(digest=digest_of(path))])
         with self.assertRaises(check_release.MetadataError):
             check_release.validate_packages_dir(self.root, "dist")
+
+    def signed_dist(self):
+        dist = self.root / "dist"
+        dist.mkdir(exist_ok=True)
+        entries = []
+        names = []
+        for os_name, arch in (("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64")):
+            filename = bundle_name(VERSION, os_name, arch)
+            path = write_bundle(dist, filename, os_name=os_name, arch=arch)
+            write_archive(dist, filename.replace(".mcpb", ".tar.gz"))
+            names.extend([filename, filename.replace(".mcpb", ".tar.gz")])
+            entries.append(package_entry(os_name=os_name, arch=arch, digest=digest_of(path)))
+        write_checksums(dist, names)
+        # The signed darwin hash cannot exist before the signature does.
+        for entry in entries:
+            if "darwin" in entry["identifier"]:
+                entry["fileSha256"] = "0" * 64
+        write_release(self.root, packages=entries)
+        return dist, entries
+
+    def test_signed_platform_reads_the_release_checksums(self):
+        self.signed_dist()
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_packages_dir(self.root, "dist")
+        bundles = check_release.validate_packages_dir(
+            self.root,
+            "dist",
+            signed_platforms=["darwin/arm64"],
+            signed_binaries={"darwin/arm64": str(write_signed_binary(self.root))},
+        )
+        self.assertTrue(bundles[2]["signed"])
+        self.assertFalse(bundles[0]["signed"])
+
+    def test_signed_platform_requires_the_listed_checksums(self):
+        self.signed_dist()
+        (self.root / "dist" / f"icloud-mcp-v{VERSION}-checksums.txt").unlink()
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_packages_dir(
+                self.root, "dist", signed_platforms=["darwin/arm64"]
+            )
+
+    def test_signed_platform_rejects_a_different_signed_binary(self):
+        self.signed_dist()
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_packages_dir(
+                self.root,
+                "dist",
+                signed_platforms=["darwin/arm64"],
+                signed_binaries={
+                    "darwin/arm64": str(write_signed_binary(self.root, b"other bytes"))
+                },
+            )
+
+    def test_signed_platform_rejects_an_archive_that_differs(self):
+        dist, _ = self.signed_dist()
+        write_archive(
+            dist,
+            bundle_name(VERSION, "darwin", "arm64").replace(".mcpb", ".tar.gz"),
+            b"other bytes",
+        )
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_packages_dir(
+                self.root, "dist", signed_platforms=["darwin/arm64"]
+            )
+
+    def test_confirm_signed_records_the_verified_hash(self):
+        self.signed_dist()
+        bundles = check_release.validate_packages_dir(
+            self.root, "dist", signed_platforms=["darwin/arm64"], confirm_signed=True
+        )
+        server = json.loads((self.root / "server.json").read_text(encoding="utf-8"))
+        darwin = next(
+            package for package in server["packages"] if "darwin" in package["identifier"]
+        )
+        self.assertEqual(darwin["fileSha256"], bundles[2]["sha256"])
+        check_release.validate_packages_dir(self.root, "dist")
+
+    def test_signed_binary_requires_a_signed_platform(self):
+        self.signed_dist()
+        with self.assertRaises(check_release.MetadataError):
+            check_release.validate_packages_dir(
+                self.root,
+                "dist",
+                signed_binaries={"darwin/arm64": str(write_signed_binary(self.root))},
+            )
 
     def test_registry_packages_match(self):
         packages = [package_entry()]

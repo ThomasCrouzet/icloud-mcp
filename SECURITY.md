@@ -101,6 +101,22 @@ must contain at least one recipient.
 
 Implementation details: [docs/security.md](docs/security.md).
 
+## Release artifacts
+
+Release archives, MCPB bundles, and the checksums file carry a cosign keyless
+signature from the tag workflow. The `darwin-arm64` executable is also signed
+with a Developer ID Application certificate and notarized by Apple before it is
+packed into the archive and the bundle. From the next release, a first launch on
+macOS therefore passes the Gatekeeper check with an online notarization lookup.
+Releases through `v1.3.1` are unsigned for Apple platforms.
+
+The Apple certificate, its password, and the App Store Connect key live only in
+the `release` environment of the repository. The signing job declares that
+environment, runs on a GitHub-hosted macOS runner, and runs no repository code.
+An ephemeral keychain holds the certificate for the length of the job and is
+removed on every path. See [release verification](docs/testing.md) for the
+checks that a downloaded asset must pass.
+
 ## Reporting a vulnerability
 
 Report security issues privately through GitHub

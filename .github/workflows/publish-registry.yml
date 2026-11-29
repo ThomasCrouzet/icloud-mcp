@@ -134,11 +134,29 @@ jobs:
           done
 
       - name: Verify bundle hashes and platforms
+        # The darwin bundle carries a Developer ID signature and an Apple
+        # notarization ticket, so its bytes cannot exist before the tag run
+        # signs them. Its hash comes from the signed checksums file that the
+        # previous step verified with cosign. The recorded value below is the
+        # hash the release published; commit it to server.json on main after
+        # this workflow succeeds.
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/check_release.py packages \
-            --dir release-assets --server server.json
+            --dir release-assets --server server.json \
+            --signed-platform darwin/arm64 --confirm-signed
+          recorded=$(python3 -c 'import json; entries = json.load(open("server.json"))["packages"]; print(next(p["fileSha256"] for p in entries if "darwin" in p["identifier"]))')
+          echo "signed darwin bundle fileSha256: $recorded"
+          {
+            echo "### Signed darwin bundle hash"
+            echo ""
+            echo "Commit this value to server.json on main after publication."
+            echo ""
+            echo '```'
+            echo "$recorded"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install pinned mcp-publisher
         shell: bash

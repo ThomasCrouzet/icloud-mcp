@@ -20,9 +20,10 @@ Definitions:
 - **Published archive** means `make release-all` packages the target and the
   tagged release uploads it with checksums and Cosign signatures.
 - **Archive verified** means the native job extracts the archive produced by the
-  release build and checks `icloud-mcp-vX.Y.Z-checksums.txt`. Signature
-  verification is a separate release step because signing happens after the
-  native smoke job.
+  release build and checks `icloud-mcp-vX.Y.Z-checksums.txt`. Cosign signature
+  verification is a separate release step because it happens after the native
+  smoke job. On `darwin/arm64` the executable is also signed with a Developer ID
+  certificate and notarized before packaging.
 - **Native executed** means the extracted binary reports the release version,
   fails closed on an empty configuration, completes a synthetic MCP
   initialize and `tools/list` over stdio, and exits cleanly on SIGTERM. The

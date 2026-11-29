@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Tests for scripts/check_release_workflow.py. Run from the repository root:
+
+    python3 -m unittest scripts/test_check_release_workflow.py
+
+The tests read the real workflows and mutate them in memory, so a check cannot
+pass by accident on a synthetic copy. One test writes an injected secret to a
+temporary workflow directory and requires the guard to fail.
+"""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_release_workflow as guard  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github" / "workflows"
+CI = WORKFLOWS / "ci.yml"
+
+
+def load_real():
+    return guard.load(CI)
+
+
+def ci_text():
+    return CI.read_text(encoding="utf-8")
+
+
+def signing_job(workflow):
+    return workflow["jobs"]["sign-macos"]
+
+
+class ParserTests(unittest.TestCase):
+    def test_mappings_block_scalars_and_steps(self):
+        document = """
+name: Fixture
+on:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      value: ${{ steps.version.outputs.value }}
+    steps:
+      - name: Resolve
+        id: version
+        shell: bash
+        run: |
+          echo "one" >> "$GITHUB_OUTPUT"
+          echo "two" >> "$GITHUB_OUTPUT"
+      - name: Action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+"""
+        workflow = guard.parse(document, "fixture")
+        build = workflow["jobs"]["build"]
+        self.assertEqual(build["runs-on"], "ubuntu-latest")
+        self.assertEqual(len(build["steps"]), 2)
+        self.assertIn('echo "two" >> "$GITHUB_OUTPUT"', build["steps"][0]["run"])
+        self.assertIn("actions/checkout@", build["steps"][1]["uses"])
+        self.assertEqual(build["steps"][1]["with"]["fetch-depth"], "0")
+
+    def test_unparsed_line_fails(self):
+        with self.assertRaises(guard.WorkflowError):
+            guard.parse("jobs:\n  build:\n    runs-on: x\n   steps: []\n", "fixture")
+
+    def test_repository_workflows_pass(self):
+        self.assertEqual(guard.main([str(ROOT)]), 0)
+
+
+class SecretTests(unittest.TestCase):
+    def test_run_bodies_and_job_env_are_reported(self):
+        document = """
+jobs:
+  leaky-run:
+    env:
+      TOKEN: ${{ secrets.JOB_TOKEN }}
+    steps:
+      - name: shell
+        run: echo "${{ secrets.RUN_TOKEN }}"
+  clean:
+    steps:
+      - name: shell
+        env:
+          TOKEN: ${{ secrets.STEP_TOKEN }}
+        run: echo "$TOKEN"
+      - name: action
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ secrets.WITH_TOKEN }}
+"""
+        workflow = guard.parse(document, "fixture")
+        findings = guard.secret_findings("fixture", workflow)
+        self.assertEqual(len(findings), 2, findings)
+        self.assertTrue(any("run body" in finding for finding in findings))
+        self.assertTrue(any("env 'TOKEN'" in finding for finding in findings))
+        self.assertEqual(guard.secret_names(workflow["jobs"]["clean"], "fixture"),
+                         ["STEP_TOKEN", "WITH_TOKEN"])
+
+    def test_injected_secret_in_a_run_body_fails_the_guard(self):
+        injected = ci_text().replace(
+            "      - name: Write the transfer checksums\n",
+            "      - name: Injected leak\n"
+            "        run: echo \"${{ secrets.APPLE_CERTIFICATE }}\"\n\n"
+            "      - name: Write the transfer checksums\n",
+            1,
+        )
+        self.assertIn("Injected leak", injected)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / ".github" / "workflows"
+            target.mkdir(parents=True)
+            for path in WORKFLOWS.glob("*.yml"):
+                text = injected if path.name == "ci.yml" else path.read_text(encoding="utf-8")
+                (target / path.name).write_text(text, encoding="utf-8")
+            self.assertEqual(guard.main([str(root)]), 1)
+
+
+class SigningJobTests(unittest.TestCase):
+    def check(self, workflow):
+        errors = []
+        guard.check_signing_job("ci.yml", workflow, errors)
+        return errors
+
+    def test_real_signing_job_passes(self):
+        self.assertEqual(self.check(load_real()), [])
+
+    def test_checkout_step_is_rejected(self):
+        workflow = load_real()
+        job = signing_job(workflow)
+        job["steps"].insert(0, {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        })
+        errors = self.check(workflow)
+        self.assertTrue(any("repository code" in error or "uses" in error for error in errors),
+                        errors)
+
+    def test_repository_script_is_rejected(self):
+        workflow = load_real()
+        job = signing_job(workflow)
+        job["steps"].insert(0, {"name": "Verify", "run": "bash scripts/package_release.sh"})
+        errors = self.check(workflow)
+        self.assertTrue(any("scripts/" in error for error in errors), errors)
+
+    def test_job_environment_secret_is_rejected(self):
+        workflow = load_real()
+        signing_job(workflow)["env"] = {"TOKEN": "${{ secrets.APPLE_CERTIFICATE }}"}
+        errors = self.check(workflow)
+        self.assertTrue(any("job-level env" in error for error in errors), errors)
+
+    def test_missing_gate_is_rejected(self):
+        workflow = load_real()
+        job = signing_job(workflow)
+        job["steps"] = [step for step in job["steps"] if step.get("name") != "Notarize the darwin binary"]
+        errors = self.check(workflow)
+        self.assertTrue(any("notarytool" in error for error in errors), errors)
+
+    def test_stapling_is_rejected(self):
+        workflow = load_real()
+        job = signing_job(workflow)
+        job["steps"].insert(-1, {"name": "Staple", "run": "xcrun stapler staple icloud-mcp-darwin-arm64"})
+        errors = self.check(workflow)
+        self.assertTrue(any("stapled" in error for error in errors), errors)
+
+    def test_unpinned_action_is_rejected(self):
+        workflow = load_real()
+        job = signing_job(workflow)
+        job["steps"].insert(0, {"name": "Download", "uses": "actions/download-artifact@v8"})
+        errors = self.check(workflow)
+        self.assertTrue(any("actions/download-artifact@v8" in error for error in errors), errors)
+
+    def test_secret_set_is_exact(self):
+        workflow = load_real()
+        job = signing_job(workflow)
+        for step in job["steps"]:
+            if "env" in step:
+                step["env"].pop("APPLE_TEAM_ID", None)
+        errors = self.check(workflow)
+        self.assertTrue(any("secrets are" in error for error in errors), errors)
+
+
+class PipelineTests(unittest.TestCase):
+    def check(self, workflow):
+        errors = []
+        guard.check_pipeline("ci.yml", workflow, errors)
+        return errors
+
+    def test_real_pipeline_passes(self):
+        self.assertEqual(self.check(load_real()), [])
+
+    def test_packaging_job_must_need_signing(self):
+        workflow = load_real()
+        job = workflow["jobs"]["release-candidates"]
+        job["needs"] = "[ci, secrets, release-metadata, release-build]"
+        errors = self.check(workflow)
+        self.assertTrue(any("must need sign-macos" in error for error in errors), errors)
+
+    def test_build_job_must_not_read_secrets(self):
+        workflow = load_real()
+        workflow["jobs"]["release-build"]["steps"].append({
+            "name": "Leak",
+            "env": {"TOKEN": "${{ secrets.APPLE_TEAM_ID }}"},
+            "run": "true",
+        })
+        errors = self.check(workflow)
+        self.assertTrue(any("reads a secret" in error for error in errors), errors)
+
+
+if __name__ == "__main__":
+    unittest.main()

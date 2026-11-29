@@ -17,7 +17,11 @@ You must use Go 1.26.0 or newer. `make release VERSION=v1.2.3` uses a
 digest-pinned Go 1.26.11 image. It builds and packages static linux/arm64.
 `make release-all VERSION=v1.2.3` uses the host toolchain. It cross-compiles
 and packages linux/amd64, linux/arm64, and darwin/arm64. GitHub tag releases
-use this target after CI and gitleaks succeed.
+build the binaries, sign and notarize the darwin binary, and package the signed
+bytes.
+`make release-package VERSION=v1.2.3 BINARIES=dir` packages binaries that
+another step already built. It keeps the `release-all` archive layout and needs
+no clean tree.
 
 Release targets require a version such as `v1.2.3` and a clean worktree. They
 refuse to replace existing output files. They also make SHA-256 checksums.
@@ -33,7 +37,9 @@ published-state verification are separate checks.
    section for that version.
 2. Build the release archives and MCPB bundles with the pinned Go version,
    then add one `packages` entry per bundle with its immutable URL and
-   SHA-256. See [the Registry procedure](docs/distribution/registry.md).
+   SHA-256. See [the Registry procedure](docs/distribution/registry.md). The
+   local `darwin-arm64` bundle is unsigned, so its hash differs from the signed
+   release asset. Record the local value; publication records the signed value.
 3. Run `make check-release-metadata`. It validates local files and uses no
    network. It passes before the tag exists or the registry contains the next
    version.
@@ -43,8 +49,9 @@ published-state verification are separate checks.
    job runs on pull requests and `main`; it does not depend on the registry.
 6. Create and push the `vX.Y.Z` tag after the maintainer approves the version.
    The tag job reruns CI, the secret scan, and release metadata. It then builds
-   the archives and bundles, runs the native bundle smoke matrix, checks the
-   package hashes, signs every asset, creates the GitHub Release, and
+   the binaries, signs and notarizes the darwin binary, packages the archives
+   and bundles from those bytes, runs the native bundle smoke matrix, checks
+   the package hashes, signs every asset, creates the GitHub Release, and
    dispatches Registry publication.
 7. Watch the Registry workflow. It verifies hashes and signatures with GitHub
    OIDC, publishes, and verifies the published packages.
@@ -52,6 +59,10 @@ published-state verification are separate checks.
    exit with status zero. The manual `published registry verification` workflow
    runs the same command.
 9. Read the registry API. Confirm the version, packages, and `updatedAt` value.
+10. Copy the signed `darwin-arm64` `fileSha256` from the publication workflow
+    summary into `server.json`, commit it to `main`, and run
+    `make check-registry`. The Apple signature makes those bytes unique to the
+    release run, so this value cannot exist before the tag.
 
 If the Registry workflow fails after the release exists, keep the tag and
 release. Fix the failed condition and rerun the workflow for that tag. Do not

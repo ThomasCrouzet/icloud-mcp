@@ -25,7 +25,7 @@ BUILDFLAGS := -trimpath -buildvcs=false -ldflags='$(LDFLAGS)'
 TARGETS  := linux/amd64 linux/arm64 darwin/arm64
 RELEASE_FILES := LICENSE THIRD_PARTY_NOTICES.md
 
-.PHONY: build check-release-version check-release-clean check-release-metadata check-release-candidates check-registry check-docs check-platforms release release-all install test protocol-evidence bench-smoke bench-full lint vet cover clean help
+.PHONY: build check-release-version check-release-clean check-release-metadata check-release-candidates check-registry check-docs check-platforms check-workflows release release-all release-package install test protocol-evidence bench-smoke bench-full lint vet cover clean help
 
 build: ## Build a local binary with the host toolchain. Include VERSION (default dev).
 	@mkdir -p $(BIN_DIR)
@@ -65,6 +65,10 @@ check-docs: ## Check public documentation against source and itself. No network.
 check-platforms: ## Check platform claims against Makefile TARGETS and the CI matrix.
 	python3 scripts/check_platforms.py
 	python3 -m unittest scripts/test_check_platforms.py
+
+check-workflows: ## Guard the release workflows: secret handling, signing isolation, and gates.
+	python3 scripts/check_release_workflow.py .
+	python3 -m unittest scripts/test_check_release_workflow.py
 
 release: check-release-version check-release-clean ## Static linux/arm64 archive with a fixed Go 1.26.11 container.
 	@set -eu; \
@@ -107,57 +111,40 @@ release: check-release-version check-release-clean ## Static linux/arm64 archive
 release-all: check-release-version check-release-clean ## Cross-compile and package all TARGETS with the host toolchain.
 	@set -eu; \
 		mkdir -p "$(DIST_DIR)"; \
-		dist="$$(cd "$(DIST_DIR)" && pwd -P)"; \
-		checksums="$(PROJECT)-$(VERSION)-checksums.txt"; \
-		archives=; \
-		for target in $(TARGETS); do \
-			os=$${target%/*}; arch=$${target#*/}; \
-			archives="$$archives $(PROJECT)-$(VERSION)-$$os-$$arch.tar.gz"; \
-		done; \
-		outputs="$$archives $$checksums"; \
-		for output in $$outputs; do \
-			if [ -e "$$dist/$$output" ] || [ -L "$$dist/$$output" ]; then \
-				echo "release output already exists: $$dist/$$output" >&2; \
-				exit 1; \
-			fi; \
-		done; \
-		stage="$$(mktemp -d "$$dist/.release-$(VERSION).XXXXXX")"; \
+		stage="$$(mktemp -d "$(DIST_DIR)/.build-$(VERSION).XXXXXX")"; \
 		cleanup_stage() { \
 			status=$$?; \
 			if [ "$$status" -eq 0 ]; then \
 				if ! find "$$stage" -depth -delete; then \
 					status=1; \
-					echo "Release staging cleanup failed: $$stage" >&2; \
+					echo "Build staging cleanup failed: $$stage" >&2; \
 				fi; \
 			else \
-				echo "Release staging retained: $$stage" >&2; \
+				echo "Build staging retained: $$stage" >&2; \
 			fi; \
 			exit "$$status"; \
 		}; \
 		trap cleanup_stage 0; \
+		mkdir -p "$$stage/bin"; \
 		for target in $(TARGETS); do \
 			os=$${target%/*}; arch=$${target#*/}; \
-			binary="$$stage/$(PROJECT)-$$os-$$arch"; \
-			package="$$stage/package-$$os-$$arch"; \
-			archive="$(PROJECT)-$(VERSION)-$$os-$$arch.tar.gz"; \
 			echo "Building $$target"; \
 			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build $(BUILDFLAGS) \
-				-o "$$binary" ./cmd/$(PROJECT); \
-			mkdir -p "$$package"; \
-			cp "$$binary" "$$package/$(PROJECT)"; \
-			cp $(RELEASE_FILES) "$$package/"; \
-			COPYFILE_DISABLE=1 tar -czf "$$stage/$$archive" -C "$$package" $(PROJECT) $(RELEASE_FILES); \
+				-o "$$stage/bin/$(PROJECT)-$$os-$$arch" ./cmd/$(PROJECT); \
 		done; \
-		(cd "$$stage" && shasum -a 256 \
-			$(PROJECT)-$(VERSION)-linux-amd64.tar.gz \
-			$(PROJECT)-$(VERSION)-linux-arm64.tar.gz \
-			$(PROJECT)-$(VERSION)-darwin-arm64.tar.gz \
-			>"$$checksums"); \
-		for output in $$archives; do \
-			ln "$$stage/$$output" "$$dist/$$output"; \
-		done; \
-		ln "$$stage/$$checksums" "$$dist/$$checksums"; \
-		ls -la "$$dist"
+		bash scripts/package_release.sh "$(VERSION)" "$$stage/bin" "$(DIST_DIR)"
+
+# release-package archives binaries that another step already built, for example
+# the signed darwin binary from the release signing job. It keeps the archive
+# layout and checksums order of release-all. It does not require a clean tree,
+# because the binaries are downloaded build artifacts.
+release-package: check-release-version ## Package prebuilt BINARIES=DIR into archives and checksums.
+	@test -n "$(BINARIES)" || { \
+		echo "Set BINARIES to a directory of prebuilt $(PROJECT)-<os>-<arch> binaries" >&2; \
+		exit 1; \
+	}
+	@mkdir -p "$(DIST_DIR)"
+	bash scripts/package_release.sh "$(VERSION)" "$(BINARIES)" "$(DIST_DIR)"
 
 install: build ## Build a host-compatible binary and copy it to INSTALL_DIR.
 	mkdir -p $(INSTALL_DIR)

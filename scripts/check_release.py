@@ -6,6 +6,12 @@ Commands:
     packages   Verify built .mcpb files against server.json package hashes.
     registry   Validate the published registry version without changing files.
 
+A signed platform has no reproducible hash before the signature exists. Name it
+with --signed-platform; its bundle hash is then read from the release checksums
+file, and the executable inside the bundle must equal the executable inside the
+matching archive. Publication adds --confirm-signed to record that verified hash
+in server.json.
+
 Run from the repository root. Exit status is zero only on success. Metadata
 validation does not use the network. Registry validation fails closed on a
 missing record, a mismatch, or an unreadable response.
@@ -19,6 +25,7 @@ import re
 import sys
 import urllib.error
 import urllib.parse
+import tarfile
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -29,6 +36,8 @@ VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z.-]+)?$")
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9.-]+/[A-Za-z0-9._-]+$")
 SHA256_PATTERN = re.compile(r"^[a-f0-9]{64}$")
 PLATFORM_PATTERN = re.compile(r"-(linux|darwin|windows)-(amd64|arm64)\.mcpb$")
+BUNDLE_NAME = re.compile(r"^icloud-mcp-(.+)-(linux|darwin|windows)-(amd64|arm64)\.mcpb$")
+TARGET_PATTERN = re.compile(r"^(linux|darwin|windows)/(amd64|arm64)$")
 
 
 class MetadataError(Exception):
@@ -261,7 +270,87 @@ def bundle_manifest(path):
     return manifest
 
 
-def validate_packages_dir(root, dist, name=DEFAULT_NAME, server_path=None):
+def target_name(os_name, arch):
+    return f"{os_name}/{arch}"
+
+
+def release_tag(filename):
+    match = BUNDLE_NAME.match(filename)
+    if match is None:
+        raise MetadataError(f"bundle name does not carry a release tag: {filename}")
+    return match.group(1)
+
+
+def parse_checksums(text, label):
+    digests = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) != 2 or not SHA256_PATTERN.match(parts[0]):
+            raise MetadataError(f"malformed checksum line in {label}: {line!r}")
+        value, name = parts
+        if name in digests:
+            raise MetadataError(f"duplicate checksum entry in {label}: {name}")
+        digests[name] = value
+    if not digests:
+        raise MetadataError(f"checksums file is empty: {label}")
+    return digests
+
+
+def release_checksums(dist_dir, filename):
+    tag = release_tag(filename)
+    path = dist_dir / f"icloud-mcp-{tag}-checksums.txt"
+    if not path.is_file():
+        raise MetadataError(f"missing release checksums file: {path}")
+    try:
+        text = path.read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise MetadataError(f"cannot read release checksums {path}: {exc}") from exc
+    return parse_checksums(text, path)
+
+
+def bundle_executable_sha(path, entry):
+    try:
+        with zipfile.ZipFile(path) as archive:
+            data = archive.read(entry)
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        raise MetadataError(f"cannot read bundle executable {path}: {exc}") from exc
+    return hashlib.sha256(data).hexdigest()
+
+
+def archive_executable_sha(path):
+    try:
+        with tarfile.open(path, "r:gz") as archive:
+            for member in archive.getmembers():
+                if member.name in ("icloud-mcp", "./icloud-mcp") and member.isfile():
+                    stream = archive.extractfile(member)
+                    if stream is None:
+                        break
+                    digest = hashlib.sha256()
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                    return digest.hexdigest()
+    except (OSError, tarfile.TarError) as exc:
+        raise MetadataError(f"cannot read release archive {path}: {exc}") from exc
+    raise MetadataError(f"release archive has no icloud-mcp executable: {path}")
+
+
+def record_signed_hashes(root, server, server_path, changes):
+    path = Path(server_path) if server_path else root / "server.json"
+    path.write_text(json.dumps(server, indent=2, ensure_ascii=True) + "\n",
+                    encoding="utf-8")
+    for platform, digest in sorted(changes.items()):
+        print(f"server.json: recorded {platform} fileSha256 {digest} in {path}")
+
+
+def validate_packages_dir(
+    root,
+    dist,
+    name=DEFAULT_NAME,
+    server_path=None,
+    signed_platforms=(),
+    signed_binaries=None,
+    confirm_signed=False,
+):
     server, _ = validate_metadata(root, name=name, server_path=server_path)
     packages = server.get("packages")
     if not packages:
@@ -270,13 +359,26 @@ def validate_packages_dir(root, dist, name=DEFAULT_NAME, server_path=None):
     if not dist_dir.is_absolute():
         dist_dir = root / dist_dir
 
+    signed_names = set(signed_platforms or ())
+    for value in signed_names:
+        if not TARGET_PATTERN.match(value):
+            raise MetadataError(f"signed platform must be os/arch: {value}")
+    binaries = dict(signed_binaries or {})
+    for value in binaries:
+        if value not in signed_names:
+            raise MetadataError(
+                f"signed binary {value} has no matching signed platform"
+            )
+
     seen = set()
     bundles = []
+    changes = {}
     platform_names = {"linux": "linux", "darwin": "darwin", "windows": "win32"}
     for package in packages:
         identifier = package["identifier"]
         filename, os_name, arch = package_platform(identifier)
         platform = (os_name, arch)
+        platform_name = target_name(os_name, arch)
         if platform in seen:
             raise MetadataError(f"server.json claims platform twice: {os_name}/{arch}")
         seen.add(platform)
@@ -284,7 +386,19 @@ def validate_packages_dir(root, dist, name=DEFAULT_NAME, server_path=None):
         if not path.is_file():
             raise MetadataError(f"missing bundle for claimed platform: {path}")
         actual_sha = sha256_file(path)
-        if actual_sha != package["fileSha256"]:
+        checksums = {}
+        if platform_name in signed_names:
+            checksums = release_checksums(dist_dir, filename)
+            expected = checksums.get(filename)
+            if expected is None:
+                raise MetadataError(
+                    f"release checksums do not list the signed bundle: {filename}"
+                )
+            if actual_sha != expected:
+                raise MetadataError(
+                    f"bundle hash does not match the release checksums: {path}"
+                )
+        elif actual_sha != package["fileSha256"]:
             raise MetadataError(
                 f"bundle hash does not match server.json: {path}"
             )
@@ -303,14 +417,46 @@ def validate_packages_dir(root, dist, name=DEFAULT_NAME, server_path=None):
         )
         if entry != expected_entry:
             raise MetadataError(f"bundle entry point is wrong: {path}")
+        executable_sha = bundle_executable_sha(path, entry)
+        archive = dist_dir / filename.replace(".mcpb", ".tar.gz")
+        if platform_name in signed_names or archive.exists():
+            if not archive.is_file():
+                raise MetadataError(
+                    f"missing release archive for a signed platform: {archive}"
+                )
+            if platform_name in signed_names:
+                if checksums.get(archive.name) != sha256_file(archive):
+                    raise MetadataError(
+                        f"release archive does not match the release checksums: "
+                        f"{archive}"
+                    )
+            if archive_executable_sha(archive) != executable_sha:
+                raise MetadataError(
+                    f"archive and bundle executables differ for {platform_name}: "
+                    f"{filename}"
+                )
+        if platform_name in binaries:
+            if sha256_file(Path(binaries[platform_name])) != executable_sha:
+                raise MetadataError(
+                    f"packaged executable does not match the signed binary "
+                    f"for {platform_name}: {filename}"
+                )
+        if platform_name in signed_names:
+            changes[platform_name] = actual_sha
+            if confirm_signed:
+                package["fileSha256"] = actual_sha
         bundles.append(
             {
                 "path": str(path),
-                "platform": f"{os_name}/{arch}",
+                "platform": platform_name,
                 "sha256": actual_sha,
                 "version": manifest["version"],
+                "signed": platform_name in signed_names,
+                "executable_sha256": executable_sha,
             }
         )
+    if confirm_signed and changes:
+        record_signed_hashes(root, server, server_path, changes)
     return bundles
 
 
@@ -335,15 +481,31 @@ def command_registry(args):
 
 
 def command_packages(args):
+    binaries = {}
+    for value in args.signed_binary or []:
+        platform, separator, path = value.partition("=")
+        if not separator or not platform or not path:
+            raise MetadataError(f"signed binary must be os/arch=PATH: {value}")
+        if platform in binaries:
+            raise MetadataError(f"signed binary named twice: {platform}")
+        binaries[platform] = path
     bundles = validate_packages_dir(
-        args.root, args.dir, args.name, getattr(args, "server", None)
+        args.root,
+        args.dir,
+        args.name,
+        getattr(args, "server", None),
+        signed_platforms=args.signed_platform,
+        signed_binaries=binaries,
+        confirm_signed=args.confirm_signed,
     )
     print(
         "release packages: "
         + ", ".join(
-            f"{bundle['platform']} {bundle['sha256']}" for bundle in bundles
+            f"{bundle['platform']} {bundle['sha256']}"
+            + (" (signed, from the release checksums)" if bundle["signed"] else "")
+            for bundle in bundles
         )
-        + " match server.json"
+        + " verified"
     )
     return 0
 
@@ -369,6 +531,25 @@ def build_parser():
     )
     packages.add_argument("--dir", default="dist", help="directory with .mcpb files")
     packages.add_argument("--server", default="", help="alternate server.json path")
+    packages.add_argument(
+        "--signed-platform",
+        action="append",
+        default=[],
+        metavar="OS/ARCH",
+        help="platform signed after packaging; compare its bundle with the release checksums",
+    )
+    packages.add_argument(
+        "--signed-binary",
+        action="append",
+        default=[],
+        metavar="OS/ARCH=PATH",
+        help="signed executable that the packaged bytes must equal",
+    )
+    packages.add_argument(
+        "--confirm-signed",
+        action="store_true",
+        help="record the verified signed bundle hash in server.json",
+    )
     packages.set_defaults(func=command_packages)
     return parser
 

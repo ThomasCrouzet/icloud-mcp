@@ -216,10 +216,12 @@ the expected read-only shape without a host or account.
 
 ## Trust chain
 
-1. The tag workflow builds the release archives, builds one deterministic MCPB
-   bundle per target from those archives, and verifies every bundle before
-   signing. The native smoke matrix runs each extracted bundle on its own
-   platform before the release job starts.
+1. The tag workflow builds the binaries, signs and notarizes the `darwin-arm64`
+   binary with Developer ID, builds one MCPB bundle per target from the signed
+   bytes, and verifies every bundle. The native smoke matrix runs each
+   extracted bundle on its own platform before the release job starts. On macOS,
+   Gatekeeper fetches the notarization ticket at the first launch because a bare
+   executable cannot hold a stapled ticket.
 2. `ci.yml` signs each archive, bundle, and the checksum file with cosign
    keyless, then creates the GitHub Release. The checksum file includes the MCPB
    hashes.

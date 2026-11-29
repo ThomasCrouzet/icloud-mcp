@@ -125,18 +125,24 @@ token.
 
 Do not publish before every earlier gate passes. The order is fixed:
 
-1. Build the release archives locally and compute the deterministic bundle
-   hashes with the pinned Go version.
-2. Put the bundle URLs and SHA-256 values in `server.json`.
+1. Build the release archives locally and compute the bundle hashes with the
+   pinned Go version.
+2. Put the bundle URLs and SHA-256 values in `server.json`. Leave the
+   `darwin-arm64` hash as the local value; the signed bytes differ and the
+   publication workflow records the real hash.
 3. Validate release metadata and package hashes.
-4. Commit and tag. CI builds the archives, rebuilds and verifies each bundle,
-   runs the native bundle smoke matrix, signs everything, and creates the
-   signed GitHub Release.
+4. Commit and tag. CI builds the binaries, signs and notarizes the
+   `darwin-arm64` binary, packages the archives and bundles from the signed
+   bytes, runs the native bundle smoke matrix, signs everything with cosign,
+   and creates the signed GitHub Release.
 5. CI dispatches the Registry workflow after the release exists. A release
    created with `GITHUB_TOKEN` does not emit a second workflow run, so the
    dispatch is explicit.
-6. The Registry workflow verifies hashes and signatures, publishes with GitHub
-   OIDC, and verifies the published packages and version.
+6. The Registry workflow verifies hashes and signatures, records the signed
+   darwin bundle hash, publishes with GitHub OIDC, and verifies the published
+   packages and version.
+7. Commit the recorded `darwin-arm64` `fileSha256` from the workflow summary to
+   `server.json` on `main`, then run `make check-registry`.
 
 ### 1. Build and verify bundles
 
@@ -157,6 +163,17 @@ python3 scripts/mcpb.py verify \
 
 Run `verify` only on a host of the same platform. Use
 `scripts/check_release.py packages` for the other platforms.
+
+A local build is unsigned. The release `darwin-arm64` bytes are signed and
+notarized in CI, so their bundle hash exists only after the tag run. Check a
+local candidate with `--signed-platform darwin/arm64`, which reads the darwin
+bundle hash from the local checksums file and still verifies the Linux hashes
+against `server.json`:
+
+```bash
+python3 scripts/check_release.py packages --dir dist \
+  --signed-platform darwin/arm64
+```
 
 ### 2. Add package records
 
@@ -202,15 +219,18 @@ wrong bundle version, and a wrong bundle platform.
 CI creates the release after the tag passes CI, gitleaks, release metadata, and
 the native smoke jobs. The release job then:
 
-1. Rebuilds every archive and bundle from the tag.
-2. Verifies each bundle and checks it against `server.json`.
-3. Appends the MCPB hashes to the checksums file.
-4. Signs the archives, bundles, and checksums with cosign keyless.
-5. Creates the GitHub Release with all signed assets.
-6. Dispatches `.github/workflows/publish-registry.yml` for that tag.
+1. Builds the binaries and signs and notarizes the `darwin-arm64` binary.
+2. Packages every archive and bundle from those bytes.
+3. Verifies each bundle, each Linux hash against `server.json`, and the packed
+   darwin executable against the signed binary.
+4. Appends the MCPB hashes to the checksums file.
+5. Signs the archives, bundles, and checksums with cosign keyless.
+6. Creates the GitHub Release with all signed assets.
+7. Dispatches `.github/workflows/publish-registry.yml` for that tag.
 
-The release job fails before signing when a claimed platform is missing, a
-bundle hash differs from `server.json`, or a bundle verification fails.
+The release fails before cosign signing when a claimed platform is missing, a
+Linux bundle hash differs from `server.json`, the packed darwin executable
+differs from the signed binary, or a bundle verification fails.
 
 ### 5. Publish with least privilege
 
@@ -230,8 +250,12 @@ permissions:
 
 The release job needs `actions: write` only to dispatch that workflow. The
 Registry workflow does not run on pull requests or `main` pushes. It fails
-closed when an asset is missing, a hash differs from `server.json`, a signature
-fails, or the published packages do not match.
+closed when an asset is missing, a Linux hash differs from the committed
+`server.json`, the darwin bundle does not match the signed checksums file, a
+signature fails, or the published packages do not match. It records the
+verified darwin bundle hash in its copy of `server.json` and prints it in the
+workflow summary, because the Apple signature makes that hash unique to the
+run.
 
 For a manual publisher run from a workstation, use the device flow:
 
