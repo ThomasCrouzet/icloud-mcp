@@ -35,7 +35,10 @@ import sys
 from pathlib import Path
 
 WORKFLOW_DIR = Path(".github/workflows")
-SECRET_REFERENCE = re.compile(r"toJSON\s*\(\s*secrets\s*\)|secrets\s*[.\[]")
+# needs.secrets.result names a job, not a secret, so it must not match.
+SECRET_REFERENCE = re.compile(
+    r"toJSON\s*\(\s*secrets\s*\)|(?<!needs\.)secrets\s*[.\[]"
+)
 SECRET_NAME = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 PINNED_ARTIFACT = re.compile(r"^actions/(?:download|upload)-artifact@[0-9a-f]{40}$")
 BLOCK_SCALAR = ("|", "|-", "|+", ">", ">-", ">+")

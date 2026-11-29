@@ -111,6 +111,16 @@ jobs:
             ["STEP_TOKEN", "WITH_TOKEN"],
         )
 
+    def test_job_result_named_secrets_is_not_a_secret(self):
+        document = """
+jobs:
+  other:
+    steps:
+      - name: report
+        run: echo "${{ needs.secrets.result }}"
+"""
+        self.assertEqual(self.scope_errors(document), [])
+
     def test_tojson_and_bracket_forms_are_reported(self):
         document = """
 jobs:
