@@ -125,18 +125,26 @@ token.
 
 Do not publish before every earlier gate passes. The order is fixed:
 
-1. Build the release archives locally and compute the deterministic bundle
-   hashes with the pinned Go version.
-2. Put the bundle URLs and SHA-256 values in `server.json`.
+1. Build the release archives and bundles locally with the pinned Go version,
+   then append the bundle hashes to the checksums file.
+2. Put the bundle URLs and SHA-256 values in `server.json`. The local
+   `darwin-arm64` value is a placeholder: the release publishes signed bytes, and
+   the registry check reads the signed hash from the published checksums file.
 3. Validate release metadata and package hashes.
-4. Commit and tag. CI builds the archives, rebuilds and verifies each bundle,
-   runs the native bundle smoke matrix, signs everything, and creates the
-   signed GitHub Release.
+4. Commit and tag. A tag run pauses at the signing job until a required reviewer
+   approves the `release` environment. Then CI builds the binaries, signs and
+   notarizes the `darwin-arm64` binary, packages the archives and bundles from
+   the signed bytes, runs the native bundle smoke matrix, signs everything with
+   cosign, and creates the signed GitHub Release.
 5. CI dispatches the Registry workflow after the release exists. A release
    created with `GITHUB_TOKEN` does not emit a second workflow run, so the
    dispatch is explicit.
-6. The Registry workflow verifies hashes and signatures, publishes with GitHub
-   OIDC, and verifies the published packages and version.
+6. The Registry workflow verifies hashes and signatures, including the checksums
+   file, records the signed darwin bundle hash, publishes with GitHub OIDC, and
+   verifies the published packages and version.
+7. Run `make check-registry`. It compares each Linux hash with `server.json` and
+   the `darwin-arm64` hash with the published checksums file, so no follow-up
+   commit is needed on `main`.
 
 ### 1. Build and verify bundles
 
@@ -151,12 +159,24 @@ for target in linux/amd64 linux/arm64 darwin/arm64; do
     --source "dist/icloud-mcp-$VERSION-${target%/*}-${target#*/}.tar.gz" \
     --target "$target" --version "$VERSION"
 done
+(cd dist && sha256sum icloud-mcp-"$VERSION"-*.mcpb >>"icloud-mcp-$VERSION-checksums.txt")
 python3 scripts/mcpb.py verify \
   "dist/icloud-mcp-$VERSION-linux-amd64.mcpb"
 ```
 
 Run `verify` only on a host of the same platform. Use
 `scripts/check_release.py packages` for the other platforms.
+
+A local build is unsigned. The release `darwin-arm64` bytes are signed and
+notarized in CI, so their bundle hash exists only after the tag run. Check a
+local candidate with `--signed-platform darwin/arm64`, which reads the darwin
+bundle hash from the local checksums file and still verifies the Linux hashes
+against `server.json`:
+
+```bash
+python3 scripts/check_release.py packages --dir dist \
+  --signed-platform darwin/arm64
+```
 
 ### 2. Add package records
 
@@ -188,7 +208,7 @@ Do not include a package for a platform that has no bundle. Do not include a
 
 ```bash
 make check-release-metadata
-python3 scripts/check_release.py packages --dir dist
+python3 scripts/check_release.py packages --dir dist --signed-platform darwin/arm64
 python3 -m unittest scripts/test_mcpb.py scripts/test_check_release.py -v
 ```
 
@@ -202,15 +222,18 @@ wrong bundle version, and a wrong bundle platform.
 CI creates the release after the tag passes CI, gitleaks, release metadata, and
 the native smoke jobs. The release job then:
 
-1. Rebuilds every archive and bundle from the tag.
-2. Verifies each bundle and checks it against `server.json`.
-3. Appends the MCPB hashes to the checksums file.
-4. Signs the archives, bundles, and checksums with cosign keyless.
-5. Creates the GitHub Release with all signed assets.
-6. Dispatches `.github/workflows/publish-registry.yml` for that tag.
+1. Builds the binaries and signs and notarizes the `darwin-arm64` binary.
+2. Packages every archive and bundle from those bytes.
+3. Verifies each bundle, each Linux hash against `server.json`, and the packed
+   darwin executable against the signed binary.
+4. Appends the MCPB hashes to the checksums file.
+5. Signs the archives, bundles, and checksums with cosign keyless.
+6. Creates the GitHub Release with all signed assets.
+7. Dispatches `.github/workflows/publish-registry.yml` for that tag.
 
-The release job fails before signing when a claimed platform is missing, a
-bundle hash differs from `server.json`, or a bundle verification fails.
+The release fails before cosign signing when a claimed platform is missing, a
+Linux bundle hash differs from `server.json`, the packed darwin executable
+differs from the signed binary, or a bundle verification fails.
 
 ### 5. Publish with least privilege
 
@@ -230,8 +253,12 @@ permissions:
 
 The release job needs `actions: write` only to dispatch that workflow. The
 Registry workflow does not run on pull requests or `main` pushes. It fails
-closed when an asset is missing, a hash differs from `server.json`, a signature
-fails, or the published packages do not match.
+closed when an asset is missing, a Linux hash differs from the committed
+`server.json`, the darwin bundle does not match the signed checksums file, a
+signature fails, or the published packages do not match. It records the
+verified darwin bundle hash in its copy of `server.json` and prints it in the
+workflow summary, because the Apple signature makes that hash unique to the
+run.
 
 For a manual publisher run from a workstation, use the device flow:
 
@@ -259,9 +286,17 @@ make check-registry
 ```
 
 `make check-registry` compares the latest published version and, when
-`server.json` has packages, the exact identifier and `fileSha256` set. A missing
-package, an extra package, or a hash mismatch fails. Report success only after
-this command passes.
+`server.json` has packages, the exact identifier set. It compares each Linux
+`fileSha256` with `server.json`, and the `darwin-arm64` hash with the published
+checksums file, which it downloads and verifies with cosign. A missing package,
+an extra package, a hash mismatch, or a failed signature fails. Report success
+only after this command passes. No follow-up commit on `main` is needed.
+
+Without cosign on `PATH` the command prints a warning and trusts the HTTPS
+transport, because a local checkout may not carry the tool. CI always requires
+it: `make check-registry REQUIRE_COSIGN=1` fails when cosign is missing. The
+`published-registry` job and the publication workflow install cosign with the
+pinned `sigstore/cosign-installer` step before they run the check.
 
 ### Rollback
 

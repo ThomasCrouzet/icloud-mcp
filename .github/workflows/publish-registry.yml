@@ -32,7 +32,6 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       PUBLISHER_VERSION: v1.8.8
-      COSIGN_VERSION: v2.4.1
     steps:
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -99,12 +98,11 @@ jobs:
           (cd release-assets && sha256sum -c "$checksum_file")
 
       - name: Install pinned cosign
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/bin"
-          GOBIN="${RUNNER_TEMP}/bin" \
-            go install "github.com/sigstore/cosign/v2/cmd/cosign@${COSIGN_VERSION}"
+        # The installer puts cosign on PATH for every later step, which the
+        # registry check needs because it looks the tool up on PATH.
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v2.4.1'
 
       - name: Verify release signatures
         shell: bash
@@ -117,7 +115,7 @@ jobs:
               echo "::error::missing signature for $file"
               exit 1
             fi
-            "${RUNNER_TEMP}/bin/cosign" verify-blob \
+            cosign verify-blob \
               --certificate "$file.pem" --signature "$file.sig" \
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$file"
@@ -127,18 +125,54 @@ jobs:
               echo "::error::missing signature for $file; sign and upload the MCPB assets before publication"
               exit 1
             fi
-            "${RUNNER_TEMP}/bin/cosign" verify-blob \
+            cosign verify-blob \
+              --certificate "$file.pem" --signature "$file.sig" \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$issuer" "$file"
+          done
+          for file in release-assets/*checksums.txt; do
+            if [ ! -f "$file.sig" ] || [ ! -f "$file.pem" ]; then
+              echo "::error::missing signature for $file; the darwin hash check reads this file"
+              exit 1
+            fi
+            cosign verify-blob \
               --certificate "$file.pem" --signature "$file.sig" \
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$file"
           done
 
       - name: Verify bundle hashes and platforms
+        # The darwin bundle carries a Developer ID signature and an Apple
+        # notarization ticket, so its bytes cannot exist before the tag run
+        # signs them. Its hash is checked against the release checksums file,
+        # which the previous step verified with cosign. The runner copy of
+        # server.json records that hash for the publication record. The
+        # committed placeholder is not compared, so main needs no follow-up
+        # commit.
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/check_release.py packages \
-            --dir release-assets --server server.json
+          supports() { python3 scripts/check_release.py "$1" --help | grep -q -- "$2"; }
+          packages_args=(--dir release-assets --server server.json)
+          if supports packages --signed-platform; then
+            packages_args+=(--signed-platform darwin/arm64 --confirm-signed)
+          else
+            echo "::warning::this tag predates signed darwin bundles; the darwin hash is not compared with the signed checksums"
+          fi
+          python3 scripts/check_release.py packages "${packages_args[@]}"
+          recorded=$(python3 -c 'import json; entries = json.load(open("server.json"))["packages"]; print(next(p["fileSha256"] for p in entries if "darwin" in p["identifier"]))')
+          echo "signed darwin bundle fileSha256: $recorded"
+          {
+            echo "### Signed darwin bundle hash"
+            echo ""
+            echo "Published darwin bundle hash. The committed server.json keeps the"
+            echo "local unsigned placeholder; registry verification reads this value"
+            echo "from the published checksums file."
+            echo ""
+            echo '```'
+            echo "$recorded"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install pinned mcp-publisher
         shell: bash
@@ -159,13 +193,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          supports() { python3 scripts/check_release.py "$1" --help | grep -q -- "$2"; }
+          registry_args=(--server server.json)
+          if supports registry --signed-platform; then
+            registry_args+=(--signed-platform darwin/arm64 --checksums-dir release-assets)
+          else
+            echo "::warning::this tag predates signed darwin bundles; the registry check reads server.json only"
+          fi
+          if supports registry --require-cosign; then
+            registry_args+=(--require-cosign)
+          else
+            echo "::warning::this tag predates the mandatory cosign check"
+          fi
           for attempt in 1 2 3 4 5 6; do
-            if python3 scripts/check_release.py registry --server server.json; then
+            if python3 scripts/check_release.py registry "${registry_args[@]}"; then
               exit 0
             fi
             if [ "$attempt" -lt 6 ]; then
               sleep 10
             fi
           done
-          echo "::error::published registry state does not match server.json"
+          echo "::error::registry verification failed after 6 attempts; see the errors above"
           exit 1

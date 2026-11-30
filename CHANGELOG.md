@@ -6,6 +6,60 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- The release workflow signs the `darwin-arm64` executable with a Developer ID
+  Application certificate and notarizes it before it is packed into the archive
+  and the MCPB bundle. A first launch on macOS passes the Gatekeeper check
+  through an online notarization lookup. Releases through `v1.3.1` are unsigned.
+- The signing job reports the sha256 of the notarized binary as a job output and
+  writes it into the signed artifact. The packaging job requires the packed
+  executable to equal that digest.
+- `make release-binaries` cross-compiles the three targets. `release-all` and
+  the CI build job call it, so those two share one copy of the build flags.
+- `make release-package` packages binaries that another step built, with the
+  `release-all` archive layout and checksums order.
+- `scripts/check_release_workflow.py` and `make check-workflows` guard the
+  release workflows and the release checks: no secret reference outside a
+  signing step env, no `continue-on-error`, no extra step condition, no
+  non-blocking signing gate, no repository code or repository binary in the
+  signing job, exact job conditions for the signing, packaging, smoke, and
+  release jobs, the signed digest bound to the signing job output, the require
+  step that rejects every result except `success`, the unsigned darwin copy
+  confined to the skipped-signing step, a cosign-verified checksums loop in the
+  publication workflow, exact capability probes, a cosign installer before every
+  cosign-required check, and the `--signed-platform` rule in the Makefile. Unit
+  tests apply every known mutation and require each one to fail.
+- `make check-workflows` also runs `scripts/test_check_release.py`.
+- `check_release.py registry` accepts `--require-cosign`. CI passes it and fails
+  when cosign is missing; a local run warns and trusts the HTTPS transport. The
+  `published-registry` job and the publication workflow install cosign with the
+  pinned `sigstore/cosign-installer` step before the check, and the guard
+  rejects a cosign-required check without that earlier step.
+- The registry verification reports a failed attempt count instead of blaming a
+  hash mismatch for every failure.
+
+### Changed
+- The tag workflow builds in `release-build`, signs in `sign-macos`, and packages
+  in `release-candidates`. The signing job holds the only copy of the Apple
+  material, deletes the certificate file after the import and the App Store
+  Connect key after the submission, and runs no binary built from this
+  repository.
+- `scripts/check_release.py packages` accepts `--signed-platform` and
+  `--signed-digest`. A signed bundle hash is verified against the release
+  checksums, and the packed executable against the digest that the signing job
+  reported.
+- `scripts/check_release.py registry` accepts `--signed-platform` and
+  `--checksums-dir`. The `darwin-arm64` registry hash is compared with the
+  published checksums file, which is verified with cosign when available, so
+  `main` needs no follow-up commit after a release.
+- The publication workflow verifies the checksums file signature and records the
+  published darwin hash in its own copy of `server.json`.
+- A tag run builds first, then pauses at the signing job until a required
+  reviewer approves the `release` environment. A manual `native` dispatch signs
+  only on `main`; on another branch it packages unsigned darwin bytes and skips
+  the published-hash comparison. The smoke job checks the packaging result
+  explicitly, so a skipped signing job no longer skips native validation.
+
 ## [1.3.1] - 2026-11-27
 
 This patch release makes the tool error contract exact. Every argument

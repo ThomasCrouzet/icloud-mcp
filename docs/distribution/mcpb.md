@@ -216,17 +216,22 @@ the expected read-only shape without a host or account.
 
 ## Trust chain
 
-1. The tag workflow builds the release archives, builds one deterministic MCPB
-   bundle per target from those archives, and verifies every bundle before
-   signing. The native smoke matrix runs each extracted bundle on its own
-   platform before the release job starts.
+1. The tag workflow builds the binaries, signs and notarizes the `darwin-arm64`
+   binary with Developer ID, builds one MCPB bundle per target from the signed
+   bytes, and verifies every bundle. The native smoke matrix runs each
+   extracted bundle on its own platform before the release job starts. On macOS,
+   Gatekeeper fetches the notarization ticket at the first launch because a bare
+   executable cannot hold a stapled ticket.
 2. `ci.yml` signs each archive, bundle, and the checksum file with cosign
    keyless, then creates the GitHub Release. The checksum file includes the MCPB
    hashes.
 3. `server.json` records the MCPB identifier URL and `fileSha256` for each
-   claimed platform. `scripts/check_release.py packages` recomputes the hash.
-   The release job fails before signing when a hash is wrong or a claimed
-   platform is missing.
+   claimed platform. `scripts/check_release.py packages` recomputes each hash.
+   For `darwin/arm64` the tag run compares the bundle with the release checksums
+   file and the packed executable with the digest that the signing job
+   reported, because the signed bytes cannot exist before the job runs. The
+   release job fails before signing when a hash is wrong or a claimed platform
+   is missing.
 4. The Registry publication workflow verifies every archive and bundle hash and
    signature again before `mcp-publisher publish`. Verify a downloaded bundle
    with cosign:
