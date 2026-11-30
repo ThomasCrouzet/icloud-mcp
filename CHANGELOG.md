@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-11-30
+
+This patch release is the first release with a signed macOS binary. The tag
+workflow signs and notarizes the `darwin-arm64` executable before it packs the
+archive and the MCPB bundle. It also hardens the release workflows and the
+release checks. No tool, argument, default, or profile changes.
+
 ### Added
 - The release workflow signs the `darwin-arm64` executable with a Developer ID
   Application certificate and notarizes it before it is packed into the archive
