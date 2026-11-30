@@ -106,8 +106,8 @@ Implementation details: [docs/security.md](docs/security.md).
 Release archives, MCPB bundles, and the checksums file carry a cosign keyless
 signature from the tag workflow. The `darwin-arm64` executable is also signed
 with a Developer ID Application certificate and notarized by Apple before it is
-packed into the archive and the bundle. From the next release, a first launch on
-macOS therefore passes the Gatekeeper check with an online notarization lookup.
+packed into the archive and the bundle. From `v1.3.2`, the first signed release, a first
+launch on macOS passes the Gatekeeper check with an online notarization lookup.
 Releases through `v1.3.1` are unsigned for Apple platforms.
 
 The Apple certificate, its password, and the App Store Connect key live only in

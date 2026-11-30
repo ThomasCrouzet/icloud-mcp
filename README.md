@@ -170,23 +170,23 @@ exists, this page does not claim that an MCPB host install was performed.
 ### Path A: MCPB bundle (host installation unverified)
 
 1. Download the bundle for your platform from the
-   [`v1.3.1` release](https://github.com/ThomasCrouzet/icloud-mcp/releases/tag/v1.3.1):
-   [`linux-amd64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.1/icloud-mcp-v1.3.1-linux-amd64.mcpb),
-   [`linux-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.1/icloud-mcp-v1.3.1-linux-arm64.mcpb),
+   [`v1.3.2` release](https://github.com/ThomasCrouzet/icloud-mcp/releases/tag/v1.3.2):
+   [`linux-amd64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.2/icloud-mcp-v1.3.2-linux-amd64.mcpb),
+   [`linux-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.2/icloud-mcp-v1.3.2-linux-arm64.mcpb),
    or
-   [`darwin-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.1/icloud-mcp-v1.3.1-darwin-arm64.mcpb).
+   [`darwin-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.2/icloud-mcp-v1.3.2-darwin-arm64.mcpb).
 2. Download
-   [`icloud-mcp-v1.3.1-checksums.txt`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.1/icloud-mcp-v1.3.1-checksums.txt)
+   [`icloud-mcp-v1.3.2-checksums.txt`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.2/icloud-mcp-v1.3.2-checksums.txt)
    and the matching `.sig` and `.pem` files. Verify the bytes:
 
    ```sh
-   shasum -a 256 -c icloud-mcp-v1.3.1-checksums.txt
+   shasum -a 256 -c icloud-mcp-v1.3.2-checksums.txt
    cosign verify-blob \
-     --certificate icloud-mcp-v1.3.1-linux-amd64.mcpb.pem \
-     --signature icloud-mcp-v1.3.1-linux-amd64.mcpb.sig \
-     --certificate-identity "https://github.com/ThomasCrouzet/icloud-mcp/.github/workflows/ci.yml@refs/tags/v1.3.1" \
+     --certificate icloud-mcp-v1.3.2-linux-amd64.mcpb.pem \
+     --signature icloud-mcp-v1.3.2-linux-amd64.mcpb.sig \
+     --certificate-identity "https://github.com/ThomasCrouzet/icloud-mcp/.github/workflows/ci.yml@refs/tags/v1.3.2" \
      --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-     icloud-mcp-v1.3.1-linux-amd64.mcpb
+     icloud-mcp-v1.3.2-linux-amd64.mcpb
    ```
 
 3. Open the `.mcpb` file in your MCPB-capable host, or use that host's install
@@ -218,7 +218,7 @@ Download the archive for Linux amd64/arm64 or macOS arm64 from the
 checksum and signature, then extract it:
 
 ```sh
-tar -xzf icloud-mcp-v1.3.1-linux-amd64.tar.gz
+tar -xzf icloud-mcp-v1.3.2-linux-amd64.tar.gz
 ./icloud-mcp -version
 ```
 
@@ -228,7 +228,7 @@ installer.
 
 ### macOS signature and Gatekeeper
 
-From the first release after `v1.3.1`, the `darwin-arm64` executable inside the
+From `v1.3.2`, the `darwin-arm64` executable inside the
 archive and the bundle is signed with a Developer ID Application certificate for
 Team `7LJSG2GM3X` and notarized by Apple before it is packaged. This paragraph
 describes the intended behavior; verify it on the release you download until a
