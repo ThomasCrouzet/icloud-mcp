@@ -539,8 +539,10 @@ signing job does not skip it, and a branch keeps native validation. A dispatch
 never publishes.
 
 `make check-registry` verifies the cosign signature of the published checksums
-file. CI requires cosign (`REQUIRE_COSIGN=1`) and fails when it is missing. A
-local run without cosign prints a warning and trusts the HTTPS transport.
+file. CI requires cosign (`REQUIRE_COSIGN=1`) and fails when it is missing, so
+the `published-registry` job and the publication workflow install cosign with
+the pinned `sigstore/cosign-installer` step first. A local run without cosign
+prints a warning and trusts the HTTPS transport.
 
 The three native jobs download that artifact and run no compiler for the
 product. Each verifies `candidate-digests.txt`, extracts the exact archive and

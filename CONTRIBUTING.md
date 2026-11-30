@@ -68,7 +68,8 @@ published-state verification are separate checks.
    exit with status zero. The command downloads the published checksums file and
    verifies its cosign signature. Without cosign on `PATH` it warns and trusts
    the HTTPS transport; pass `REQUIRE_COSIGN=1` to fail instead. CI always
-   requires cosign. For `darwin/arm64` it compares the registry hash with
+   requires cosign, and both workflows install it with the pinned
+   `sigstore/cosign-installer` step before the check runs. For `darwin/arm64` it compares the registry hash with
    the published checksums file, not with the local placeholder, so `main` needs
    no follow-up commit. The manual `published registry verification` workflow
    runs the same command.

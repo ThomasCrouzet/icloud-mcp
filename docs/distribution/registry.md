@@ -294,7 +294,9 @@ only after this command passes. No follow-up commit on `main` is needed.
 
 Without cosign on `PATH` the command prints a warning and trusts the HTTPS
 transport, because a local checkout may not carry the tool. CI always requires
-it: `make check-registry REQUIRE_COSIGN=1` fails when cosign is missing.
+it: `make check-registry REQUIRE_COSIGN=1` fails when cosign is missing. The
+`published-registry` job and the publication workflow install cosign with the
+pinned `sigstore/cosign-installer` step before they run the check.
 
 ### Rollback
 

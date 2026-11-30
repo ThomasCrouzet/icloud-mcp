@@ -32,7 +32,6 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
       PUBLISHER_VERSION: v1.8.8
-      COSIGN_VERSION: v2.4.1
     steps:
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -99,12 +98,11 @@ jobs:
           (cd release-assets && sha256sum -c "$checksum_file")
 
       - name: Install pinned cosign
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/bin"
-          GOBIN="${RUNNER_TEMP}/bin" \
-            go install "github.com/sigstore/cosign/v2/cmd/cosign@${COSIGN_VERSION}"
+        # The installer puts cosign on PATH for every later step, which the
+        # registry check needs because it looks the tool up on PATH.
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v2.4.1'
 
       - name: Verify release signatures
         shell: bash
@@ -117,7 +115,7 @@ jobs:
               echo "::error::missing signature for $file"
               exit 1
             fi
-            "${RUNNER_TEMP}/bin/cosign" verify-blob \
+            cosign verify-blob \
               --certificate "$file.pem" --signature "$file.sig" \
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$file"
@@ -127,7 +125,7 @@ jobs:
               echo "::error::missing signature for $file; sign and upload the MCPB assets before publication"
               exit 1
             fi
-            "${RUNNER_TEMP}/bin/cosign" verify-blob \
+            cosign verify-blob \
               --certificate "$file.pem" --signature "$file.sig" \
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$file"
@@ -137,7 +135,7 @@ jobs:
               echo "::error::missing signature for $file; the darwin hash check reads this file"
               exit 1
             fi
-            "${RUNNER_TEMP}/bin/cosign" verify-blob \
+            cosign verify-blob \
               --certificate "$file.pem" --signature "$file.sig" \
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$file"
@@ -215,5 +213,5 @@ jobs:
               sleep 10
             fi
           done
-          echo "::error::published registry state does not match server.json"
+          echo "::error::registry verification failed after 6 attempts; see the errors above"
           exit 1

@@ -249,9 +249,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Install pinned cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v2.4.1'
+
       - name: Check published registry state
-        # cosign is preinstalled on the runner. The check must fail rather than
-        # trust a checksums file over HTTPS alone.
+        # The check fails rather than trust a checksums file over HTTPS alone,
+        # so cosign must be installed above.
         run: make check-registry REQUIRE_COSIGN=1
 
   # Build the candidate binaries once at the tagged commit, without a secret.

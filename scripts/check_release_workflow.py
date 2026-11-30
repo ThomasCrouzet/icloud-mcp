@@ -25,8 +25,11 @@ Checks:
     dispatch cannot publish and a skipped signing job cannot skip native
     validation.
     Publication: the checksums loop carries a blocking cosign verification, and
-    the registry verification keeps the signed-platform rule. The Makefile
-    check-registry and check-workflows targets keep their commands.
+    the registry verification keeps the signed-platform rule. Each capability
+    probe names exactly its own flag, so the rule cannot downgrade to a warning.
+    A job that passes --require-cosign installs cosign in an earlier step, with
+    a commit-pinned installer and the release version that the tests use. The
+    Makefile check-registry and check-workflows targets keep their commands.
 
 The parser reads the workflow subset that these files use: mappings, block
 scalars, and sequences of mappings. Run from the repository root:
@@ -88,6 +91,15 @@ REQUIRE_STEP_BODY = (
     "fi",
 )
 COPY_COMMAND = re.compile(r"\b(?:cp|install|mv)\b")
+COSIGN_INSTALLER = "sigstore/cosign-installer@"
+COSIGN_RELEASE = "v2.4.1"
+COSIGN_REQUIRED = ("--require-cosign", "REQUIRE_COSIGN=1")
+REGISTRY_PROBES = (
+    "supports packages --signed-platform",
+    "supports registry --signed-platform",
+    "supports registry --require-cosign",
+)
+REGISTRY_CHECK_COMMAND = "make check-registry REQUIRE_COSIGN=1"
 MAKEFILE_CHECK_REGISTRY = (
     "python3 scripts/check_release.py registry --signed-platform darwin/arm64"
 )
@@ -539,6 +551,15 @@ def check_pipeline(label, workflow, errors):
             errors.append(f"{label}: release-candidates must need {needed}")
     if packaging.get("runs-on") != "ubuntu-latest":
         errors.append(f"{label}: release-candidates must run on ubuntu-latest")
+    registry_job = all_jobs.get("published-registry")
+    if isinstance(registry_job, dict):
+        registry_step = step_by_name(registry_job, label, "Check published registry state")
+        if (registry_step or {}).get("run", "").strip() != REGISTRY_CHECK_COMMAND:
+            errors.append(
+                f"{label}: the published-registry job must run "
+                f"{REGISTRY_CHECK_COMMAND!r}"
+            )
+
     if packaging.get("if") != PACKAGING_CONDITION:
         errors.append(
             f"{label}: the release-candidates condition must be exactly "
@@ -696,6 +717,62 @@ def check_registry_workflow(label, workflow, errors):
             errors.append(
                 f"{label}: the registry verification step lacks {required!r}"
             )
+    # Each probe names exactly its own flag. A probe that asks about another
+    # flag always fails, so the signed rule would silently downgrade to a
+    # warning on the current tag.
+    for probe in REGISTRY_PROBES:
+        if probe not in text:
+            errors.append(f"{label}: publish-registry must probe with {probe!r}")
+    if "::error::registry verification failed after 6 attempts" not in text:
+        errors.append(
+            f"{label}: the registry verification must not blame a hash mismatch "
+            "for every failure"
+        )
+
+
+def is_commit_pin(reference):
+    _, _, ref = reference.partition("@")
+    return bool(re.fullmatch(r"[0-9a-f]{40}", ref))
+
+
+def check_cosign_installs(label, workflow, errors):
+    """A job cannot ask for cosign unless an earlier step installs it.
+
+    check_release.py looks cosign up on PATH. A job that passes --require-cosign
+    without installing the tool first fails at runtime, so the installer step
+    must come earlier and must pin the release and the commit.
+    """
+    for name, job in jobs(workflow, label).items():
+        job_steps = steps(job, label)
+        needed = None
+        for index, step in enumerate(job_steps):
+            body = step.get("run") or ""
+            if any(marker in body for marker in COSIGN_REQUIRED):
+                needed = index
+                break
+        if needed is None:
+            continue
+        install = None
+        for index, step in enumerate(job_steps[:needed]):
+            uses = step.get("uses") or ""
+            if not uses.startswith(COSIGN_INSTALLER):
+                continue
+            if not is_commit_pin(uses):
+                errors.append(
+                    f"{label}: job {name!r} must pin the cosign installer to a commit"
+                )
+            release = str((step.get("with") or {}).get("cosign-release", "")).strip("'\"")
+            if release != COSIGN_RELEASE:
+                errors.append(
+                    f"{label}: job {name!r} must install cosign {COSIGN_RELEASE}"
+                )
+            install = index
+            break
+        if install is None:
+            errors.append(
+                f"{label}: job {name!r} passes a cosign-required check but installs "
+                "cosign in no earlier step"
+            )
 
 
 def makefile_recipes(text):
@@ -758,6 +835,8 @@ def main(argv=None):
         if "publish-registry.yml" in loaded:
             check_registry_workflow("publish-registry.yml", loaded["publish-registry.yml"], errors)
         check_makefile(root, errors)
+        for filename, workflow in loaded.items():
+            check_cosign_installs(filename, workflow, errors)
     except WorkflowError as exc:
         print(f"release workflow error: {exc}", file=sys.stderr)
         return 1

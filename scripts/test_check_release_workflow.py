@@ -466,6 +466,104 @@ class MutationTests(unittest.TestCase):
         with mutated_tree(mutated, "publish-registry.yml") as temporary:
             self.assertEqual(guard.main([temporary]), 1)
 
+    def test_r3_1_publish_registry_without_the_cosign_installer_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "      - name: Install pinned cosign\n"
+                "        # The installer puts cosign on PATH for every later step, which the\n"
+                "        # registry check needs because it looks the tool up on PATH.\n"
+                "        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4\n"
+                "        with:\n"
+                "          cosign-release: 'v2.4.1'\n",
+                "",
+            ),
+            1,
+        )
+
+    def test_r3_1_published_registry_job_without_the_installer_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "      - name: Install pinned cosign\n"
+                "        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4\n"
+                "        with:\n"
+                "          cosign-release: 'v2.4.1'\n\n",
+                "",
+            ),
+            1,
+        )
+
+    def test_r3_1_installer_without_a_commit_pin_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4",
+                "sigstore/cosign-installer@v4 # v4.1.4",
+            ),
+            1,
+        )
+
+    def test_r3_1_installer_with_another_release_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "          cosign-release: 'v2.4.1'\n",
+                "          cosign-release: 'v2.6.0'\n",
+            ),
+            1,
+        )
+
+    def test_r3_2_packages_probe_that_names_another_flag_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "          if supports packages --signed-platform; then\n",
+                "          if supports packages --no-such-flag; then\n",
+            ),
+            1,
+        )
+
+    def test_r3_2_signed_platform_probe_that_names_another_flag_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "          if supports registry --signed-platform; then\n            registry_args+=",
+                "          if supports registry --no-such-flag; then\n            registry_args+=",
+            ),
+            1,
+        )
+
+    def test_r3_2_require_cosign_probe_that_names_another_flag_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "          if supports registry --require-cosign; then\n",
+                "          if supports registry --no-such-flag; then\n",
+            ),
+            1,
+        )
+
+    def test_r3_2_published_registry_job_without_require_cosign_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "        run: make check-registry REQUIRE_COSIGN=1\n",
+                "        run: make check-registry\n",
+            ),
+            1,
+        )
+
+    def test_r3_1_registry_verify_message_names_the_attempts(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "          echo \"::error::registry verification failed after 6 attempts; see the errors above\"\n",
+                "          echo \"::error::published registry state does not match server.json\"\n",
+            ),
+            1,
+        )
+
     def test_n2_smoke_job_that_loses_the_result_check_is_rejected(self):
         self.assertEqual(
             self.run_mutation(

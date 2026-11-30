@@ -26,11 +26,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   release jobs, the signed digest bound to the signing job output, the require
   step that rejects every result except `success`, the unsigned darwin copy
   confined to the skipped-signing step, a cosign-verified checksums loop in the
-  publication workflow, and the `--signed-platform` rule in the Makefile. Unit
+  publication workflow, exact capability probes, a cosign installer before every
+  cosign-required check, and the `--signed-platform` rule in the Makefile. Unit
   tests apply every known mutation and require each one to fail.
 - `make check-workflows` also runs `scripts/test_check_release.py`.
 - `check_release.py registry` accepts `--require-cosign`. CI passes it and fails
-  when cosign is missing; a local run warns and trusts the HTTPS transport.
+  when cosign is missing; a local run warns and trusts the HTTPS transport. The
+  `published-registry` job and the publication workflow install cosign with the
+  pinned `sigstore/cosign-installer` step before the check, and the guard
+  rejects a cosign-required check without that earlier step.
+- The registry verification reports a failed attempt count instead of blaming a
+  hash mismatch for every failure.
 
 ### Changed
 - The tag workflow builds in `release-build`, signs in `sign-macos`, and packages
