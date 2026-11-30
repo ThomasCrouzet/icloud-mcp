@@ -8,6 +8,7 @@ pass by accident on a synthetic copy. One test writes an injected secret to a
 temporary workflow directory and requires the guard to fail.
 """
 
+import contextlib
 import sys
 import tempfile
 import unittest
@@ -31,6 +32,25 @@ def ci_text():
 
 def signing_job(workflow):
     return workflow["jobs"]["sign-macos"]
+
+
+@contextlib.contextmanager
+def mutated_tree(mutated, name, makefile=None):
+    """Write every workflow plus the Makefile into a temporary tree.
+
+    ``mutated`` replaces the workflow called ``name``. With ``name`` None the
+    workflows stay as they are and ``makefile`` replaces the real Makefile.
+    """
+    with tempfile.TemporaryDirectory() as temporary:
+        target = Path(temporary) / ".github" / "workflows"
+        target.mkdir(parents=True)
+        for path in WORKFLOWS.glob("*.yml"):
+            text = mutated if path.name == name else path.read_text(encoding="utf-8")
+            (target / path.name).write_text(text, encoding="utf-8")
+        if makefile is None:
+            makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        (Path(temporary) / "Makefile").write_text(makefile, encoding="utf-8")
+        yield temporary
 
 
 class ParserTests(unittest.TestCase):
@@ -145,14 +165,8 @@ jobs:
             1,
         )
         self.assertIn("Injected leak", injected)
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            target = root / ".github" / "workflows"
-            target.mkdir(parents=True)
-            for path in WORKFLOWS.glob("*.yml"):
-                text = injected if path.name == "ci.yml" else path.read_text(encoding="utf-8")
-                (target / path.name).write_text(text, encoding="utf-8")
-            self.assertEqual(guard.main([str(root)]), 1)
+        with mutated_tree(injected, "ci.yml") as temporary:
+            self.assertEqual(guard.main([temporary]), 1)
 
 
 class SigningJobTests(unittest.TestCase):
@@ -267,19 +281,16 @@ class MutationTests(unittest.TestCase):
             path.name: path.read_text(encoding="utf-8")
             for path in WORKFLOWS.glob("*.yml")
         }
+        cls.makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
 
     def run_mutation(self, name, old, new, count=1):
-        text = self.files[name]
-        self.assertIn(old, text, f"the mutation target is gone: {name}")
-        mutated = text.replace(old, new, count)
-        self.assertNotEqual(mutated, text)
-        with tempfile.TemporaryDirectory() as temporary:
-            target = Path(temporary) / ".github" / "workflows"
-            target.mkdir(parents=True)
-            for filename, content in self.files.items():
-                (target / filename).write_text(
-                    mutated if filename == name else content, encoding="utf-8"
-                )
+        source = self.makefile if name == "Makefile" else self.files[name]
+        self.assertIn(old, source, f"the mutation target is gone: {name}")
+        mutated = source.replace(old, new, count)
+        self.assertNotEqual(mutated, source)
+        makefile = mutated if name == "Makefile" else None
+        workflow_name = None if name == "Makefile" else name
+        with mutated_tree(mutated, workflow_name, makefile=makefile) as temporary:
             return guard.main([temporary])
 
     def test_m1_continue_on_error_is_rejected(self):
@@ -323,11 +334,144 @@ class MutationTests(unittest.TestCase):
         )
 
     def test_m5_unsigned_darwin_packaging_is_rejected(self):
+        # The round-1 form: package build/ and neutralise the inequality test.
         self.assertEqual(
             self.run_mutation(
                 "ci.yml",
                 "          cp signed/icloud-mcp-darwin-arm64 binaries/\n",
                 "          cp build/icloud-mcp-darwin-arm64 binaries/\n",
+            ),
+            1,
+        )
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                '          test "$(sha256sum build/icloud-mcp-darwin-arm64 | cut -d" " -f1)" != "$SIGNED_SHA256"\n',
+                "          true\n",
+            ),
+            1,
+        )
+
+    def test_m5b_unsigned_darwin_copy_after_the_signed_copy_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "          cp signed/icloud-mcp-darwin-arm64 binaries/\n",
+                "          cp signed/icloud-mcp-darwin-arm64 binaries/\n"
+                "          cp -f build/icloud-mcp-darwin-arm64 binaries/\n",
+            ),
+            1,
+        )
+
+    def test_n1_signed_digest_read_from_the_artifact_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                '          test -n "$SIGNED_SHA256"\n',
+                '          SIGNED_SHA256=$(cut -d" " -f1 signed/signed.sha256)\n'
+                '          test -n "$SIGNED_SHA256"\n',
+            ),
+            1,
+        )
+
+    def test_n1b_signed_digest_env_from_a_file_hash_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "          SIGNED_SHA256: ${{ needs.sign-macos.outputs.signed_sha256 }}\n"
+                "        run: |\n          set -euo pipefail\n          tag=",
+                "          SIGNED_SHA256: ${{ hashFiles('binaries/icloud-mcp-darwin-arm64') }}\n"
+                "        run: |\n          set -euo pipefail\n          tag=",
+            ),
+            1,
+        )
+
+    def test_n2_require_step_early_exit_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "          set -euo pipefail\n          if [ \"${{ needs.sign-macos.result }}\" != 'success' ]; then\n",
+                "          set -euo pipefail\n          exit 0\n"
+                "          if [ \"${{ needs.sign-macos.result }}\" != 'success' ]; then\n",
+            ),
+            1,
+        )
+
+    def test_n2b_require_step_that_only_rejects_failure_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "if [ \"${{ needs.sign-macos.result }}\" != 'success' ]; then",
+                "if [ \"${{ needs.sign-macos.result }}\" = 'failure' ]; then",
+            ),
+            1,
+        )
+
+    def test_n3_widened_sign_condition_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "|| (github.event_name == 'workflow_dispatch' && inputs.native && github.ref == 'refs/heads/main')",
+                "|| (github.event_name == 'workflow_dispatch' && inputs.native) || github.ref == 'refs/heads/main'",
+            ),
+            1,
+        )
+
+    def test_n3b_negated_main_check_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "&& inputs.native && github.ref == 'refs/heads/main')",
+                "&& inputs.native && !(github.ref == 'refs/heads/main') || github.ref == 'refs/heads/main')",
+            ),
+            1,
+        )
+
+    def test_n4b_makefile_registry_check_without_the_signed_rule_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "Makefile",
+                "\tpython3 scripts/check_release.py registry --signed-platform darwin/arm64 \\\n",
+                "\tpython3 scripts/check_release.py registry \\\n",
+            ),
+            1,
+        )
+
+    def test_n4c_registry_verify_step_without_the_signed_rule_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "            registry_args+=(--signed-platform darwin/arm64 --checksums-dir release-assets)\n",
+                "",
+            ),
+            1,
+        )
+
+    def test_n5a_checksums_loop_that_continues_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "publish-registry.yml",
+                "          for file in release-assets/*checksums.txt; do\n",
+                "          for file in release-assets/*checksums.txt; do\n            continue\n",
+            ),
+            1,
+        )
+
+    def test_n5b_non_blocking_checksums_verification_is_rejected(self):
+        text = self.files["publish-registry.yml"]
+        needle = '--certificate-oidc-issuer "$issuer" "$file"\n'
+        self.assertEqual(text.count(needle), 3)
+        last = text.rindex(needle)
+        mutated = text[:last] + needle.replace("\n", " || true\n") + text[last + len(needle):]
+        with mutated_tree(mutated, "publish-registry.yml") as temporary:
+            self.assertEqual(guard.main([temporary]), 1)
+
+    def test_n2_smoke_job_that_loses_the_result_check_is_rejected(self):
+        self.assertEqual(
+            self.run_mutation(
+                "ci.yml",
+                "    if: ${{ !cancelled() && needs.release-candidates.result == 'success' && ",
+                "    if: ${{ (",
             ),
             1,
         )
@@ -381,4 +525,8 @@ class MutationTests(unittest.TestCase):
             ),
             1,
         )
+
+
+if __name__ == "__main__":
+    unittest.main()
 

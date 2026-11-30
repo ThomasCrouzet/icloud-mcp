@@ -526,15 +526,21 @@ The signed `darwin-arm64` bundle hash cannot exist before the signature, so
 compares the packed executable with the digest that the signing job reports.
 The publication workflow records the verified hash in its copy of `server.json`
 before `publisher publish`. `scripts/check_release.py registry` applies the same
-rule against the published checksums file, which it verifies with cosign when
-the tool is available, so `main` needs no follow-up commit. The Linux bundle
-hashes stay reproducible and are checked against the committed `server.json`.
+rule against the published checksums file, which it verifies with cosign, so
+`main` needs no follow-up commit. The Linux bundle hashes stay reproducible and
+are checked against the committed `server.json`.
 
 A tag run pauses at `sign-macos` until a required reviewer approves the
 `release` environment. A manual `native` dispatch signs only on `main`; on
 another branch it packages unsigned darwin bytes and skips the published-hash
-comparison, so branch validation does not need the Apple material. A dispatch
+comparison, so branch validation does not need the Apple material. The smoke
+job keeps an explicit `needs.release-candidates.result` check, so the skipped
+signing job does not skip it, and a branch keeps native validation. A dispatch
 never publishes.
+
+`make check-registry` verifies the cosign signature of the published checksums
+file. CI requires cosign (`REQUIRE_COSIGN=1`) and fails when it is missing. A
+local run without cosign prints a warning and trusts the HTTPS transport.
 
 The three native jobs download that artifact and run no compiler for the
 product. Each verifies `candidate-digests.txt`, extracts the exact archive and

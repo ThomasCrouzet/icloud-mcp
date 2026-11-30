@@ -15,7 +15,8 @@ hash in the runner copy of server.json.
 The registry command applies the same rule to the Registry record: for a signed
 platform, the published fileSha256 must equal the entry in the published release
 checksums file, not the local placeholder in server.json. The checksums file is
-verified with cosign when the tool is available.
+verified with cosign. Add --require-cosign to fail when the tool is missing; a
+local run without it prints a warning and trusts the HTTPS transport.
 
 Run from the repository root. Exit status is zero only on success. Metadata
 validation does not use the network. Registry validation needs the Registry API
@@ -269,23 +270,37 @@ def cosign_verify(path, repository, tag, cosign):
         )
 
 
-def download_published_checksums(server, identifier, repository, tag):
+def download_published_checksums(identifier):
     name = published_checksums_name(identifier)
     base = release_asset_base(identifier)
     directory = Path(tempfile.mkdtemp(prefix="icloud-mcp-checksums."))
     for suffix in ("", ".pem", ".sig"):
         target = directory / f"{name}{suffix}"
         target.write_bytes(fetch_bytes(f"{base}/{name}{suffix}"))
+    return directory
+
+
+def verify_published_checksums(directory, repository, tag, require_cosign):
+    files = sorted(Path(directory).glob("*checksums.txt"))
+    if len(files) != 1:
+        raise MetadataError(
+            f"expected exactly one checksums file in {directory}, found {len(files)}"
+        )
     cosign = shutil.which("cosign")
-    if cosign:
-        cosign_verify(directory / name, repository, tag, cosign)
-        print(f"published checksums: cosign signature verified with {cosign}")
-    else:
+    if cosign is None:
+        if require_cosign:
+            raise MetadataError(
+                "cosign is required for this check and is not installed: "
+                "the published checksums file cannot be trusted on the HTTPS "
+                "transport alone"
+            )
         print(
             "published checksums: cosign is not installed, so the file is "
             "trusted over HTTPS only"
         )
-    return directory
+        return
+    cosign_verify(files[0], repository, tag, cosign)
+    print(f"published checksums: cosign signature verified with {cosign}")
 
 
 def validate_registry(
@@ -607,31 +622,50 @@ def command_metadata(args):
     return 0
 
 
+def selected_identifier(server, platforms):
+    for platform in platforms:
+        os_name, separator, arch = platform.partition("/")
+        if not separator or not os_name or not arch:
+            raise MetadataError(f"signed platform must be os/arch: {platform}")
+        suffix = f"-{os_name}-{arch}.mcpb"
+        for package in server["packages"]:
+            if package["identifier"].endswith(suffix):
+                return package["identifier"]
+        raise MetadataError(
+            f"server.json has no package for the signed platform {platform}"
+        )
+    raise MetadataError("no signed platform was named")
+
+
 def command_registry(args):
     server, _ = validate_metadata(
         args.root, name=args.name, server_path=getattr(args, "server", "") or None
     )
     checksums_dir = args.checksums_dir
-    if args.signed_platform and not checksums_dir:
-        identifier = next(
-            package["identifier"]
-            for package in server["packages"]
-            if "darwin" in package["identifier"]
-        )
+    directory = None
+    try:
         repository = server["name"].replace("io.github.", "", 1)
         tag = f"v{server['version']}"
-        directory = download_published_checksums(
-            server, identifier, repository, tag
+        if args.signed_platform and not checksums_dir:
+            directory = download_published_checksums(
+                selected_identifier(server, args.signed_platform)
+            )
+            checksums_dir = str(directory)
+        if args.signed_platform:
+            verify_published_checksums(
+                checksums_dir, repository, tag, args.require_cosign
+            )
+        version = validate_registry(
+            args.root,
+            args.registry,
+            args.name,
+            getattr(args, "server", ""),
+            signed_platforms=args.signed_platform,
+            checksums_dir=checksums_dir,
         )
-        checksums_dir = str(directory)
-    version = validate_registry(
-        args.root,
-        args.registry,
-        args.name,
-        getattr(args, "server", ""),
-        signed_platforms=args.signed_platform,
-        checksums_dir=checksums_dir,
-    )
+    finally:
+        if directory is not None:
+            shutil.rmtree(directory, ignore_errors=True)
     print(f"release metadata: registry, server.json, and CHANGELOG.md agree on {version}")
     return 0
 
@@ -690,7 +724,12 @@ def build_parser():
     registry.add_argument(
         "--checksums-dir",
         default="",
-        help="directory that holds the published checksums file; verify it with cosign first",
+        help="directory that holds the published checksums file",
+    )
+    registry.add_argument(
+        "--require-cosign",
+        action="store_true",
+        help="fail when cosign is missing instead of trusting the HTTPS transport",
     )
     registry.set_defaults(func=command_registry)
 

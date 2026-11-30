@@ -17,9 +17,16 @@ Checks:
     as they are unused. No step staples a bare Mach-O file.
     Order: the packaging job compares the packed executable with the digest that
     the signing job reports, packages it with make release-package, and fails a
-    tag run that has no signature.
-    Conditions: no continue-on-error, no extra step condition, and an exact
-    release job condition, so a dispatch cannot publish.
+    tag run that has no signature. The digest name is bound to the signing job
+    output on both consuming steps, and the unsigned bytes may enter the
+    packaging input only in the step that runs when signing was skipped.
+    Conditions: no continue-on-error, no extra step condition, and exact job
+    conditions for the signing, packaging, smoke, and release jobs, so a
+    dispatch cannot publish and a skipped signing job cannot skip native
+    validation.
+    Publication: the checksums loop carries a blocking cosign verification, and
+    the registry verification keeps the signed-platform rule. The Makefile
+    check-registry and check-workflows targets keep their commands.
 
 The parser reads the workflow subset that these files use: mappings, block
 scalars, and sequences of mappings. Run from the repository root:
@@ -46,6 +53,49 @@ SIGN_JOB = "sign-macos"
 PACKAGING_JOB = "release-candidates"
 RELEASE_JOB = "release"
 RELEASE_CONDITION = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+# The dispatch leg of the signing job names main. A substring test would accept
+# a widened condition, so the whole expression is compared.
+SIGN_CONDITION = (
+    "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
+    "(github.event_name == 'workflow_dispatch' && inputs.native && "
+    "github.ref == 'refs/heads/main')"
+)
+# !cancelled() instead of always(): a cancelled run must not start more jobs.
+PACKAGING_CONDITION = (
+    "${{ !cancelled() && needs.ci.result == 'success' && "
+    "needs.secrets.result == 'success' && "
+    "needs.release-metadata.result == 'success' && "
+    "needs.release-build.result == 'success' && "
+    "((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
+    "(github.event_name == 'workflow_dispatch' && inputs.native)) }}"
+)
+# The explicit result check keeps the smoke job alive when the signing job is
+# skipped. The implicit success() would cover the whole needs chain and skip
+# native validation of a branch dispatch.
+SMOKE_CONDITION = (
+    "${{ !cancelled() && needs.release-candidates.result == 'success' && "
+    "((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
+    "(github.event_name == 'workflow_dispatch' && inputs.native)) }}"
+)
+SIGNED_DIGEST_ENV = "${{ needs.sign-macos.outputs.signed_sha256 }}"
+UNSIGNED_FALLBACK_CONDITION = "needs.sign-macos.result == 'skipped'"
+REQUIRE_STEP_CONDITION = "github.event_name == 'push'"
+REQUIRE_STEP_BODY = (
+    "set -euo pipefail",
+    "if [ \"${{ needs.sign-macos.result }}\" != 'success' ]; then",
+    "echo 'A tag run needs the signed and notarized darwin binary.' >&2",
+    "exit 1",
+    "fi",
+)
+COPY_COMMAND = re.compile(r"\b(?:cp|install|mv)\b")
+MAKEFILE_CHECK_REGISTRY = (
+    "python3 scripts/check_release.py registry --signed-platform darwin/arm64"
+)
+MAKEFILE_CHECK_WORKFLOWS = (
+    "python3 scripts/check_release_workflow.py .",
+    "python3 -m unittest scripts/test_check_release_workflow.py",
+    "python3 -m unittest scripts/test_check_release.py",
+)
 EXPECTED_SIGN_SECRETS = [
     "APPLE_API_ISSUER",
     "APPLE_API_KEY",
@@ -238,6 +288,24 @@ def run_text(job, label):
     )
 
 
+def logical_lines(body):
+    """Join backslash continuations so one command is one line."""
+    lines = []
+    pending = ""
+    for line in body.splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        if text.endswith("\\"):
+            pending += text[:-1].rstrip() + " "
+            continue
+        lines.append(pending + text)
+        pending = ""
+    if pending:
+        lines.append(pending.rstrip())
+    return lines
+
+
 def step_by_name(job, label, name):
     for step in steps(job, label):
         if step.get("name") == name:
@@ -356,9 +424,10 @@ def check_signing_job(label, workflow, errors):
     outputs = signing.get("outputs") or {}
     if outputs.get("signed_sha256") != "${{ steps.record.outputs.sha256 }}":
         errors.append(f"{label}: sign-macos must output the signed digest from steps.record")
-    condition = signing.get("if") or ""
-    if "github.ref == 'refs/heads/main'" not in condition:
-        errors.append(f"{label}: a dispatch may sign only on main")
+    if signing.get("if") != SIGN_CONDITION:
+        errors.append(
+            f"{label}: the sign-macos condition must be exactly {SIGN_CONDITION!r}"
+        )
 
     for index, step in enumerate(steps(signing, label), start=1):
         uses = step.get("uses", "")
@@ -470,6 +539,11 @@ def check_pipeline(label, workflow, errors):
             errors.append(f"{label}: release-candidates must need {needed}")
     if packaging.get("runs-on") != "ubuntu-latest":
         errors.append(f"{label}: release-candidates must run on ubuntu-latest")
+    if packaging.get("if") != PACKAGING_CONDITION:
+        errors.append(
+            f"{label}: the release-candidates condition must be exactly "
+            f"{PACKAGING_CONDITION!r}"
+        )
 
     text = run_text(packaging, label)
     for required in (
@@ -477,19 +551,71 @@ def check_pipeline(label, workflow, errors):
         "cp signed/icloud-mcp-darwin-arm64 binaries/",
         'test "$(cut -d" " -f1 signed/signed.sha256)" = "$SIGNED_SHA256"',
         'test "$(sha256sum signed/icloud-mcp-darwin-arm64 | cut -d" " -f1)" = "$SIGNED_SHA256"',
+        'test "$(sha256sum build/icloud-mcp-darwin-arm64 | cut -d" " -f1)" != "$SIGNED_SHA256"',
         '--signed-digest "darwin/arm64=$SIGNED_SHA256"',
         "--signed-platform darwin/arm64",
     ):
         if required not in text:
             errors.append(f"{label}: release-candidates lacks {required!r}")
-    if "cp build/icloud-mcp-darwin-arm64 binaries/" in text:
-        errors.append(f"{label}: release-candidates must not package the unsigned darwin bytes")
     if "go build" in text:
         errors.append(f"{label}: release-candidates must not compile the product")
+
+    signed_env_steps = (
+        "Assemble the signed release binaries",
+        "Build and verify MCPB bundles",
+    )
+    for name in signed_env_steps:
+        step = step_by_name(packaging, label, name)
+        if step is None:
+            errors.append(f"{label}: step {name!r} is absent")
+            continue
+        if (step.get("env") or {}).get("SIGNED_SHA256") != SIGNED_DIGEST_ENV:
+            errors.append(
+                f"{label}: step {name!r} must bind SIGNED_SHA256 to "
+                f"{SIGNED_DIGEST_ENV}"
+            )
+
+    for index, step in enumerate(steps(packaging, label), start=1):
+        body = step.get("run") or ""
+        if re.search(r"(?m)^\s*(?:export\s+)?SIGNED_SHA256=", body):
+            errors.append(
+                f"{label}: release-candidates step {index} sets SIGNED_SHA256 "
+                "from the artifact instead of the signing job output"
+            )
+    if "hashFiles(" in text:
+        errors.append(f"{label}: release-candidates must not derive the signed digest from a file")
+
+    # The unsigned darwin bytes may enter binaries/ only in the step that runs
+    # when the signing job was skipped.
+    for index, step in enumerate(steps(packaging, label), start=1):
+        for line in logical_lines(step.get("run") or ""):
+            if (
+                COPY_COMMAND.search(line)
+                and "build/icloud-mcp-darwin-arm64" in line
+                and "binaries/" in line
+                and step.get("if") != UNSIGNED_FALLBACK_CONDITION
+            ):
+                errors.append(
+                    f"{label}: release-candidates step {index} copies the unsigned "
+                    f"darwin bytes into binaries/ outside the skipped-signing step: "
+                    f"{line!r}"
+                )
+
     require = step_by_name(packaging, label, "Require the signed darwin bytes on a tag")
-    require_body = (require or {}).get("run") or ""
-    if "needs.sign-macos.result" not in require_body or "exit 1" not in require_body:
-        errors.append(f"{label}: a tag run must fail without a signed darwin binary")
+    if require is None:
+        errors.append(f"{label}: the require-signed step is absent")
+    else:
+        if require.get("if") != REQUIRE_STEP_CONDITION:
+            errors.append(
+                f"{label}: the require-signed step condition must be exactly "
+                f"{REQUIRE_STEP_CONDITION!r}"
+            )
+        require_lines = logical_lines(require.get("run") or "")
+        if tuple(require_lines) != REQUIRE_STEP_BODY:
+            errors.append(
+                f"{label}: the require-signed step must reject every result except "
+                f"success, found {require_lines!r}"
+            )
 
     names = []
     for step in steps(packaging, label):
@@ -502,8 +628,15 @@ def check_pipeline(label, workflow, errors):
     smoke = all_jobs.get("native-release-smoke")
     if not isinstance(smoke, dict):
         errors.append(f"{label}: job 'native-release-smoke' is absent")
-    elif "release-candidates" not in need_names(smoke):
-        errors.append(f"{label}: native-release-smoke must need release-candidates")
+    else:
+        if "release-candidates" not in need_names(smoke):
+            errors.append(f"{label}: native-release-smoke must need release-candidates")
+        if smoke.get("if") != SMOKE_CONDITION:
+            errors.append(
+                f"{label}: the native-release-smoke condition must be exactly "
+                f"{SMOKE_CONDITION!r}, so a skipped signing job does not skip "
+                "native validation"
+            )
 
     publish = all_jobs.get(RELEASE_JOB)
     if not isinstance(publish, dict):
@@ -530,21 +663,77 @@ def check_registry_workflow(label, workflow, errors):
         errors.append(f"{label}: publish job is absent")
         return
     text = run_text(publish, label)
-    for loop in (
-        "for file in release-assets/*.tar.gz; do",
-        "for file in release-assets/*.mcpb; do",
-        "for file in release-assets/*checksums.txt; do",
-    ):
-        if loop not in text:
-            errors.append(f"{label}: publish-registry does not verify {loop.split()[3]}")
+    for asset in ("*.tar.gz", "*.mcpb", "*checksums.txt"):
+        body = segment(text, f"for file in release-assets/{asset}; do", "\ndone")
+        if not body:
+            errors.append(
+                f"{label}: publish-registry does not verify release-assets/{asset}"
+            )
+            continue
+        if "verify-blob" not in body:
+            errors.append(
+                f"{label}: the release-assets/{asset} loop does not verify a signature"
+            )
+        for word in ("continue", "|| true", "|| :"):
+            if word in body:
+                errors.append(
+                    f"{label}: the release-assets/{asset} loop can skip a "
+                    f"signature with {word!r}"
+                )
     for required in (
-        '" verify-blob',
         "--signed-platform darwin/arm64",
+        "--checksums-dir release-assets",
+        "--require-cosign",
         "--confirm-signed",
         '" publish server.json',
     ):
         if required not in text:
             errors.append(f"{label}: publish-registry lacks {required!r}")
+    verify = step_by_name(publish, label, "Verify published packages")
+    verify_body = (verify or {}).get("run") or ""
+    for required in ("--signed-platform darwin/arm64", "--checksums-dir release-assets"):
+        if required not in verify_body:
+            errors.append(
+                f"{label}: the registry verification step lacks {required!r}"
+            )
+
+
+def makefile_recipes(text):
+    recipes = {}
+    current = None
+    for raw in text.splitlines():
+        if raw.startswith("\t") and current:
+            recipes.setdefault(current, []).append(raw.strip())
+            continue
+        if raw and not raw.startswith((" ", "\t", "#")):
+            current = raw.split(":", 1)[0].strip() if ":" in raw else None
+        elif raw and not raw.startswith("\t"):
+            current = None
+    return recipes
+
+
+def check_makefile(root, errors):
+    path = root / "Makefile"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"Makefile: cannot read {path}: {exc}")
+        return
+    recipes = makefile_recipes(text)
+    registry = "\n".join(
+        logical_lines("\n".join(recipes.get("check-registry", [])))
+    )
+    if MAKEFILE_CHECK_REGISTRY not in registry:
+        errors.append(
+            f"Makefile: the check-registry target must run "
+            f"{MAKEFILE_CHECK_REGISTRY!r}"
+        )
+    workflows = "\n".join(
+        logical_lines("\n".join(recipes.get("check-workflows", [])))
+    )
+    for required in MAKEFILE_CHECK_WORKFLOWS:
+        if required not in workflows:
+            errors.append(f"Makefile: the check-workflows target lacks {required!r}")
 
 
 def main(argv=None):
@@ -568,6 +757,7 @@ def main(argv=None):
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
         if "publish-registry.yml" in loaded:
             check_registry_workflow("publish-registry.yml", loaded["publish-registry.yml"], errors)
+        check_makefile(root, errors)
     except WorkflowError as exc:
         print(f"release workflow error: {exc}", file=sys.stderr)
         return 1

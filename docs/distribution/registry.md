@@ -288,10 +288,13 @@ make check-registry
 `make check-registry` compares the latest published version and, when
 `server.json` has packages, the exact identifier set. It compares each Linux
 `fileSha256` with `server.json`, and the `darwin-arm64` hash with the published
-checksums file, which it downloads and verifies with cosign when the tool is
-installed. A missing package, an extra package, a hash mismatch, or a failed
-signature fails. Report success only after this command passes. No follow-up
-commit on `main` is needed.
+checksums file, which it downloads and verifies with cosign. A missing package,
+an extra package, a hash mismatch, or a failed signature fails. Report success
+only after this command passes. No follow-up commit on `main` is needed.
+
+Without cosign on `PATH` the command prints a warning and trusts the HTTPS
+transport, because a local checkout may not carry the tool. CI always requires
+it: `make check-registry REQUIRE_COSIGN=1` fails when cosign is missing.
 
 ### Rollback
 

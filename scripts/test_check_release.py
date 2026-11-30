@@ -10,12 +10,15 @@ registry or the network.
 import hashlib
 import io
 import json
+import os
+import shutil
 import sys
 import tarfile
 import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -571,6 +574,148 @@ class ReleaseCheckTests(unittest.TestCase):
         ]
         with self.assertRaises(check_release.MetadataError):
             check_release.validate_registry(self.root, self.registry)
+
+
+class CosignTests(unittest.TestCase):
+    """The published checksums file must carry a verified cosign signature.
+
+    The fake cosign records its arguments, so the identity and the issuer are
+    checked, not only the exit status.
+    """
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="icloud-mcp-cosign-test."))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.directory = self.root / "release-assets"
+        self.directory.mkdir()
+        self.checksums = self.directory / f"icloud-mcp-v{VERSION}-checksums.txt"
+        self.checksums.write_text(f"{DIGEST}  {bundle_name(VERSION, 'linux', 'amd64')}\n",
+                                  encoding="ascii")
+        self.repository = "ThomasCrouzet/icloud-mcp"
+        self.tag = f"v{VERSION}"
+
+    def write_sidecars(self):
+        for suffix in (".pem", ".sig"):
+            Path(f"{self.checksums}{suffix}").write_text("sidecar\n", encoding="ascii")
+
+    def fake_cosign(self, temporary, exit_code=0):
+        binary = Path(temporary) / "cosign"
+        binary.write_text(
+            "#!/bin/sh\n"
+            "printf '%s\\n' \"$@\" > \"$COSIGN_ARGS_FILE\"\n"
+            f"exit {exit_code}\n",
+            encoding="ascii",
+        )
+        binary.chmod(0o755)
+        return str(Path(temporary))
+
+    def test_missing_sidecar_is_rejected(self):
+        with self.assertRaises(check_release.MetadataError) as raised:
+            check_release.cosign_verify(self.checksums, self.repository, self.tag, "cosign")
+        self.assertIn("missing cosign sidecar", str(raised.exception))
+
+    def test_cosign_failure_is_rejected(self):
+        self.write_sidecars()
+        with tempfile.TemporaryDirectory() as temporary:
+            path = self.fake_cosign(temporary, exit_code=1)
+            with self.assertRaises(check_release.MetadataError) as raised:
+                check_release.cosign_verify(
+                    self.checksums, self.repository, self.tag, f"{path}/cosign"
+                )
+        self.assertIn("valid cosign signature", str(raised.exception))
+
+    def test_cosign_success_uses_the_release_identity(self):
+        self.write_sidecars()
+        arguments = self.root / "args.txt"
+        with tempfile.TemporaryDirectory() as temporary:
+            path = self.fake_cosign(temporary)
+            with mock.patch.dict(os.environ, {
+                "PATH": path, "COSIGN_ARGS_FILE": str(arguments),
+            }):
+                check_release.verify_published_checksums(
+                    self.directory, self.repository, self.tag, require_cosign=True
+                )
+        recorded = arguments.read_text(encoding="utf-8").splitlines()
+        identity = (
+            f"https://github.com/{self.repository}/.github/workflows/"
+            f"ci.yml@refs/tags/{self.tag}"
+        )
+        self.assertEqual(recorded[0], "verify-blob")
+        self.assertIn(identity, recorded)
+        self.assertIn("https://token.actions.githubusercontent.com", recorded)
+        self.assertEqual(recorded[-1], str(self.checksums))
+        self.assertIn("--certificate", recorded)
+        self.assertIn("--signature", recorded)
+
+    def test_require_cosign_without_cosign_is_rejected(self):
+        self.write_sidecars()
+        empty = self.root / "empty-bin"
+        empty.mkdir()
+        with mock.patch.dict(os.environ, {"PATH": str(empty)}):
+            with self.assertRaises(check_release.MetadataError) as raised:
+                check_release.verify_published_checksums(
+                    self.directory, self.repository, self.tag, require_cosign=True
+                )
+        self.assertIn("cosign is required", str(raised.exception))
+
+    def test_local_run_without_cosign_warns_and_continues(self):
+        self.write_sidecars()
+        empty = self.root / "empty-bin"
+        empty.mkdir()
+        stdout = io.StringIO()
+        with mock.patch.dict(os.environ, {"PATH": str(empty)}):
+            with mock.patch("sys.stdout", stdout):
+                check_release.verify_published_checksums(
+                    self.directory, self.repository, self.tag, require_cosign=False
+                )
+        self.assertIn("trusted over HTTPS only", stdout.getvalue())
+
+    def test_checksums_directory_must_hold_one_file(self):
+        self.write_sidecars()
+        (self.directory / f"icloud-mcp-v{VERSION}-other-checksums.txt").write_text(
+            f"{DIGEST}  {bundle_name(VERSION, 'linux', 'amd64')}\n", encoding="ascii"
+        )
+        with self.assertRaises(check_release.MetadataError) as raised:
+            check_release.verify_published_checksums(
+                self.directory, self.repository, self.tag, require_cosign=False
+            )
+        self.assertIn("exactly one checksums file", str(raised.exception))
+
+    def test_registry_download_directory_is_removed(self):
+        server = {"name": NAME, "version": VERSION, "packages": [package_entry()]}
+        created = self.root / "download"
+        created.mkdir()
+        arguments = mock.Mock(
+            root=self.root, name=NAME, server="", registry="", signed_platform=["linux/amd64"],
+            checksums_dir="", require_cosign=False,
+        )
+        with mock.patch.object(check_release, "validate_metadata", return_value=(server, "")), \
+                mock.patch.object(check_release, "validate_registry", return_value=VERSION), \
+                mock.patch.object(
+                    check_release, "download_published_checksums", return_value=created
+                ) as download, \
+                mock.patch.object(check_release, "verify_published_checksums"):
+            check_release.command_registry(arguments)
+        download.assert_called_once()
+        self.assertFalse(created.exists())
+
+    def test_selected_identifier_follows_the_named_platform(self):
+        server = {
+            "packages": [
+                package_entry(os_name="linux", arch="amd64"),
+                package_entry(os_name="windows", arch="amd64"),
+            ]
+        }
+        self.assertEqual(
+            check_release.selected_identifier(server, ["windows/amd64"]),
+            package_entry(os_name="windows", arch="amd64")["identifier"],
+        )
+        with self.assertRaises(check_release.MetadataError) as raised:
+            check_release.selected_identifier(server, ["darwin/arm64"])
+        self.assertIn("no package for the signed platform", str(raised.exception))
+        with self.assertRaises(check_release.MetadataError) as raised:
+            check_release.selected_identifier(server, ["amd64"])
+        self.assertIn("must be os/arch", str(raised.exception))
 
 
 if __name__ == "__main__":

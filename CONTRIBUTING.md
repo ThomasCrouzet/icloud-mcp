@@ -20,8 +20,8 @@ and packages linux/amd64, linux/arm64, and darwin/arm64. GitHub tag releases
 build the binaries, sign and notarize the darwin binary, and package the signed
 bytes.
 `make release-binaries VERSION=v1.2.3 BINARIES=dir` cross-compiles the three
-targets. `release-all` and the CI build job call it, so one place owns the build
-flags.
+targets. `release-all` and the CI build job call it, so those two share one copy
+of the build flags. `make build` and the container target keep their own.
 `make release-package VERSION=v1.2.3 BINARIES=dir` packages binaries that
 another step already built. It keeps the `release-all` archive layout and needs
 no clean tree.
@@ -54,28 +54,32 @@ published-state verification are separate checks.
 5. Merge the change to `main`. CI and gitleaks must pass. The `release metadata`
    job runs on pull requests and `main`; it does not depend on the registry.
 6. Create and push the `vX.Y.Z` tag after the maintainer approves the version.
-   The tag run pauses at the signing job until a required reviewer approves the
-   `release` environment. After approval it reruns CI, the secret scan, and
-   release metadata. It then builds
-   the binaries, signs and notarizes the darwin binary, packages the archives
-   and bundles from those bytes, runs the native bundle smoke matrix, checks
-   the package hashes, signs every asset, creates the GitHub Release, and
-   and dispatches Registry publication.
+   The tag run first reruns CI, the secret scan, and release metadata, and
+   builds the binaries. It then pauses at the signing job until a required
+   reviewer approves the `release` environment. After approval it signs and
+   notarizes the darwin binary, packages the archives and bundles from those
+   signed bytes, runs the native bundle smoke matrix, checks the package hashes,
+   signs every asset, creates the GitHub Release, and dispatches Registry
+   publication.
 7. Watch the Registry workflow. It verifies hashes and signatures with GitHub
    OIDC, reads the signed darwin hash from the published checksums file,
    publishes, and verifies the published packages.
 8. Run `make check-registry`. It verifies the published registry state and must
-   exit with status zero. For `darwin/arm64` it compares the registry hash with
+   exit with status zero. The command downloads the published checksums file and
+   verifies its cosign signature. Without cosign on `PATH` it warns and trusts
+   the HTTPS transport; pass `REQUIRE_COSIGN=1` to fail instead. CI always
+   requires cosign. For `darwin/arm64` it compares the registry hash with
    the published checksums file, not with the local placeholder, so `main` needs
    no follow-up commit. The manual `published registry verification` workflow
    runs the same command.
 9. Read the registry API. Confirm the version, packages, and `updatedAt` value.
 
 A `workflow_dispatch` run with `native` builds, packages, and runs the native
-smoke matrix. It signs only on `main`, where the reviewer approval applies. On
-another branch it packages unsigned darwin bytes and does not compare them with
-the published hashes, so branch validation stays available. A dispatch never
-publishes.
+smoke matrix on every branch. It signs only on `main`, where the reviewer
+approval applies. On another branch it packages unsigned darwin bytes and does
+not compare them with the published hashes, so branch validation stays
+available. The smoke job keeps an explicit `needs.release-candidates.result`
+check, so a skipped signing job does not skip it. A dispatch never publishes.
 
 If the Registry workflow fails after the release exists, keep the tag and
 release. Fix the failed condition and rerun the workflow for that tag. Do not

@@ -56,7 +56,8 @@ check-release-candidates: ## Self-test exact release candidate digest verificati
 	python3 -m unittest scripts/test_verify_release_candidates.py
 
 check-registry: ## Verify the published registry against server.json and the published checksums.
-	python3 scripts/check_release.py registry --signed-platform darwin/arm64
+	python3 scripts/check_release.py registry --signed-platform darwin/arm64 \
+		$(if $(REQUIRE_COSIGN),--require-cosign,)
 
 check-docs: ## Check public documentation against source and itself. No network.
 	python3 scripts/check_docs.py
@@ -66,9 +67,10 @@ check-platforms: ## Check platform claims against Makefile TARGETS and the CI ma
 	python3 scripts/check_platforms.py
 	python3 -m unittest scripts/test_check_platforms.py
 
-check-workflows: ## Guard the release workflows: secret handling, signing isolation, and gates.
+check-workflows: ## Guard the release workflows and the release checks: secrets, isolation, gates.
 	python3 scripts/check_release_workflow.py .
 	python3 -m unittest scripts/test_check_release_workflow.py
+	python3 -m unittest scripts/test_check_release.py
 
 release: check-release-version check-release-clean ## Static linux/arm64 archive with a fixed Go 1.26.11 container.
 	@set -eu; \
