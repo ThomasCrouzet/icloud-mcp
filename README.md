@@ -196,9 +196,8 @@ recorded for Claude Desktop on macOS arm64 only.
    [tested steps](docs/distribution/mcpb.md#claude-desktop-on-macos).
 4. Set the email (Claude Desktop: "Apple Account email") and the
    app-specific password ("Calendar and Contacts app-specific password"), and
-   set your IANA timezone ("Default timezone"). Keep read-only on ("Global
-   read-only") and leave Contacts and Mail off ("Enable Contacts", "Enable
-   Mail reads"). Leave "Capability list" and "Resource scopes" blank: that
+   set your IANA timezone ("Default timezone"). Keep "Global read-only" at
+   `true`, and "Enable Contacts" and "Enable Mail reads" at `false`. Leave "Capability list" and "Resource scopes" blank: that
    gives the Calendar read-only profile. In Claude Desktop the server stops with
    `invalid ICLOUD_EMAIL` until you save these settings; this is expected. The
    host then asks you to confirm the save.
