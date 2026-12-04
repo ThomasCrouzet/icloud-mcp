@@ -21,7 +21,8 @@ import (
 // that carries X-LIC-LOCATION and RDATE lines. The VTIMEZONE below is a
 // shortened form of the stored definition. It keeps the stored lines that this
 // research depends on: TZID, X-LIC-LOCATION, and one RDATE in each
-// sub-component.
+// sub-component. It uses 1970 sub-components instead of the stored ones from
+// 1891, and it precedes the VEVENT, while the stored object places it after.
 const liveProbeCalendarHead = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" +
 	"PRODID:-//icloud-mcp research//134//EN\r\nCALSCALE:GREGORIAN\r\n"
 

@@ -8,7 +8,9 @@ decisions it supports are in
 - Probe date: 2026-12-04.
 - Target: the real iCloud CalDAV service, one disposable calendar per case
   (`icloud-mcp-test-134-*`), no attendees, no alarms.
-- Cleanup: every calendar was deleted and a PROPFIND confirmed 404.
+- Cleanup: every calendar was deleted and a PROPFIND confirmed 404. The
+  post-delete PROPFIND checks were run by the cleanup helper and are not in the
+  captured run log.
 - Sanitization: no account identifier, no DSID, no host shard name, no
   cal-address. The record keeps every line that supports a claim.
 - Method per case: MKCALENDAR, PUT with `If-None-Match: *`, GET, calendar-query
@@ -19,7 +21,8 @@ decisions it supports are in
 ## R1 weekday series with a TZID RDATE after the RRULE span
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204 after one 503
-  retry; PROPFIND 404.
+  retry; PROPFIND 404. The captured run log ends at the 503; the retry and the
+  404 check come from the cleanup helper output, not from the run log.
 - VEVENT components stored byte-identical to the request after unfolding: True.
 - Narrow time-range `['20270330T120000Z', '20270330T160000Z']` returned the
   object: True (status 207).
@@ -51,7 +54,7 @@ END:VEVENT
 ## R2 all-day series with a DATE RDATE
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204.
-- VEVENT components stored byte-identical to the request: True.
+- VEVENT components stored byte-identical to the request after unfolding: True.
 - Narrow time-range `['20270318T000000Z', '20270319T000000Z']` returned the
   object: True (status 207).
 - Server expand status 207, five instances:
@@ -80,7 +83,7 @@ END:VEVENT
 ## R3 PERIOD RDATE
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204.
-- VEVENT components stored byte-identical to the request: True.
+- VEVENT components stored byte-identical to the request after unfolding: True. The provider folded the PERIOD line.
 - Narrow time-range `['20270314T000000Z', '20270315T000000Z']` returned the
   object: False (status 207).
 - Server expand status 500, zero instances.
@@ -100,7 +103,7 @@ END:VEVENT
 ## R4 duplicate RDATE with an EXDATE
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204.
-- VEVENT components stored byte-identical to the request: True.
+- VEVENT components stored byte-identical to the request after unfolding: True.
 - Narrow time-range `['20270321T000000Z', '20270322T000000Z']` returned the
   object: False (status 207).
 - Server expand status 207, six instances:
@@ -131,7 +134,7 @@ END:VEVENT
 ## R5 RDATE-only object
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204.
-- VEVENT components stored byte-identical to the request: True.
+- VEVENT components stored byte-identical to the request after unfolding: True.
 - Narrow time-range `['20270314T000000Z', '20270316T000000Z']` returned the
   object: True (status 207).
 - Server expand status 500, zero instances.
@@ -152,7 +155,7 @@ END:VEVENT
 ## R6 RDATE instance moved by an override
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204.
-- VEVENT components stored byte-identical to the request: True.
+- VEVENT components stored byte-identical to the request after unfolding: True.
 - Narrow time-range `['20270312T130000Z', '20270312T160000Z']` returned the
   object: False (status 207).
 - Server expand status 500, zero instances.
@@ -179,7 +182,7 @@ END:VEVENT
 ## T1 ranged override that moves the instance four hours later
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204.
-- VEVENT components stored byte-identical to the request: True.
+- VEVENT components stored byte-identical to the request after unfolding: True.
 - Narrow time-range `['20270326T120000Z', '20270326T140000Z']` returned the
   object: False (status 207).
 - Server expand status 207, twelve instances:
@@ -222,7 +225,7 @@ END:VEVENT
 ## T2 all-day ranged override
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204.
-- VEVENT components stored byte-identical to the request: True.
+- VEVENT components stored byte-identical to the request after unfolding: True.
 - Narrow time-range `['20270324T000000Z', '20270325T000000Z']` returned the
   object: True (status 207).
 - Server expand status 207, six instances:
@@ -258,7 +261,7 @@ END:VEVENT
 ## T3 ranged override with a later single override
 
 - PUT 201, GET 200, ETag stable across reports: True. DELETE 204.
-- VEVENT components stored byte-identical to the request: True.
+- VEVENT components stored byte-identical to the request after unfolding: True.
 - Narrow time-range `['20270327T100000Z', '20270327T120000Z']` returned the
   object: True (status 207).
 - Server expand status 207, ten instances:
@@ -313,7 +316,8 @@ unchanged.
 ## Whole-calendar expand
 
 With all nine objects in one calendar, `calendar-query` with `<C:expand>`
-returned HTTP 500 after it emitted R2. One failing object breaks the whole
+returned HTTP 500 after it emitted R2, the last complete object, and the start
+of the R3 response. One failing object breaks the whole
 REPORT.
 
 ## What the record does not cover

@@ -45,9 +45,9 @@ stability, and a DELETE. Every calendar was deleted and a PROPFIND confirmed
 | Row | Stored shape | Provider response | Label |
 |-----|--------------|-------------------|-------|
 | R1 | RRULE `FREQ=WEEKLY;COUNT=4` with `RDATE;TZID=Europe/Paris` outside the RRULE span, across the spring DST change | PUT 201, stored verbatim, one REPORT hit, expand 207 with six instances at the correct wall clock | Apple-verified (live, 2026-12-04) |
-| R2 | All-day RRULE with `RDATE;VALUE=DATE` | PUT 201, stored verbatim, one REPORT hit, expand 207 with five instances and duplicate suppression | Apple-verified (live, 2026-12-04) |
-| R3 | `RDATE;VALUE=PERIOD` with an explicit end and a duration | PUT 201, stored verbatim, REPORT hit false, expand HTTP 500 | Apple-verified (live, 2026-12-04) |
-| R4 | Duplicate RDATE, one RDATE after the RRULE span, and an EXDATE on the same value | PUT 201, stored verbatim, REPORT hit false, expand 207 with six instances: the EXDATE wins and the late RDATE is absent | Apple-verified (live, 2026-12-04) |
+| R2 | All-day RRULE with `RDATE;VALUE=DATE` | PUT 201, stored verbatim, one REPORT hit, expand 207 with five distinct instances | Apple-verified (live, 2026-12-04) |
+| R3 | `RDATE;VALUE=PERIOD` with an explicit end and a duration | PUT 201, stored verbatim after unfolding (the provider folded the line), REPORT hit false, expand HTTP 500 | Apple-verified (live, 2026-12-04) |
+| R4 | RDATE `20270311T090000Z` that duplicates an RRULE instance, RDATEs `20270320T090000Z` and `20270321T090000Z` after the RRULE span, and an EXDATE on `20270320T090000Z` | PUT 201, stored verbatim, REPORT hit false for the `20270321` window, expand 207 with six instances: the duplicate is emitted once, the EXDATE removes `20270320`, and `20270321` is expanded although the filter misses it | Apple-verified (live, 2026-12-04) |
 | R5 | Two `RDATE` properties and no RRULE | PUT 201, stored verbatim, REPORT hit true for an RDATE-only window, expand HTTP 500 | Apple-verified (live, 2026-12-04) |
 | R6 | RDATE instance moved later by a `RECURRENCE-ID` override | PUT 201, stored verbatim, REPORT hit false for the moved instance, expand HTTP 500 | Apple-verified (live, 2026-12-04) |
 | T1 | `RECURRENCE-ID;TZID;RANGE=THISANDFUTURE` that moves the instance four hours later, series spanning DST | PUT 201, stored verbatim, REPORT hit false for the shifted instance, expand 207: later instances keep 10:00 local, not 14:00 | Apple-verified (live, 2026-12-04) |
@@ -77,7 +77,7 @@ Three measured facts decide this.
    for PERIOD, RDATE-only, and RDATE-with-override objects (R3, R5, R6), and
    one such object fails the whole REPORT.
 3. Storage is not the obstacle. The provider stored every RDATE form verbatim
-   (R1 to R6). The blocker is the filter and the expansion, not the values.
+   (R1 to R6; R3 only after unfolding). The blocker is the filter and the expansion, not the values.
 
 Row R5 is the one result that points the other way: the provider does index an
 RDATE-only instance. It does not extend to a series with an RRULE (R4), so it is
@@ -140,10 +140,12 @@ Reopen only with evidence of all of these:
 - An update or delete of an existing object is a full-object re-PUT with
   `If-Match` (`internal/icloud/client.go:340-482`). On these objects the client
   would rewrite and return a resource whose own expansion it does not model.
-  The removal proof of the two guards shows this directly: without the guards,
-  every write path in
-  `TestLiveProbe20261204WritePathsFailClosed` reaches the PUT and re-sends the
-  object.
+  The removal proof of the two guards shows this directly. Without the guards,
+  the series-scoped update and delete in
+  `TestLiveProbe20261204WritePathsFailClosed` complete the mutation (a PUT or a
+  DELETE) on every stored shape, so the guards are the only barrier on those
+  paths. The occurrence-scoped paths fail later, at occurrence resolution or
+  at VEVENT identity validation (R6), which is not a designed protection.
 - The provider's expansion of a stored range contradicts the RFC (T1, T2, T3),
   so a writer cannot predict what a reader will later show.
 - Scheduled-event approval stays a separate gate (decision 0001, candidate C).
