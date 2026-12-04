@@ -16,6 +16,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   starts no attempt for a cancelled request.
 - `search_messages` returns a `timeout` error result when the request context
   is done. Before, the call could return a page.
+- The MCPB bundle starts in Claude Desktop when optional settings are blank.
+  Claude Desktop passes an optional setting that has no value and no default as
+  the literal `${user_config.<key>}` text. The server rejected that text in
+  `ICLOUD_MCP_PERMISSIONS` and `ICLOUD_MCP_RESOURCE_SCOPES`, so bundles up to
+  1.3.2 failed at startup unless both settings had valid values. Every optional
+  setting now has a blank default, and `scripts/mcpb.py verify` rejects an
+  optional setting without a default.
 
 ## [1.3.2] - 2026-11-30
 
