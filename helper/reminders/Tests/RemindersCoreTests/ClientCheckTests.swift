@@ -137,6 +137,70 @@ final class LateWorkerTests: XCTestCase {
         XCTAssertEqual(store.writes, 2)
     }
 
+    /// Two writes at the same time: while write A runs (within its budget),
+    /// write B gets unavailable/busy at once and never reaches the store.
+    func testConcurrentWriteGetsBusyAndNeverWrites() throws {
+        let store = FakeStore()
+        store.seed(reminder("R9", title: "seed", lastModified: seededDate))
+        store.createDelay = 0.8
+        let running = try RunningServer(directory: directory, store: store) { config in
+            config.workTimeout = 5
+        }
+        defer { running.shutdown() }
+        let firstDone = DispatchSemaphore(value: 0)
+        let firstReply = ResultBox()
+        let path = running.path
+        let line = createLine
+        DispatchQueue.global().async {
+            if let data = try? exchange(path, line), let value = parseResponse(data) {
+                firstReply.set(value)
+            }
+            firstDone.signal()
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        let started = Date()
+        for line in [
+            createLine,
+            requestLine(op: "update", args: "{\"id\":\"R9\",\"if_last_modified\":\"\(seededToken)\",\"title\":\"y\"}"),
+            requestLine(op: "delete", args: "{\"id\":\"R9\",\"if_last_modified\":\"\(seededToken)\"}"),
+        ] {
+            let refused = parseResponse(try exchange(running.path, line)) ?? .null
+            XCTAssertEqual(field(refused, "error", "code"), .string("unavailable"))
+            XCTAssertEqual(field(refused, "error", "reason"), .string(ErrorReason.busy))
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.4)
+        XCTAssertEqual(firstDone.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(field(firstReply.get() ?? .null, "ok"), .bool(true))
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(store.writes, 1)
+        XCTAssertEqual(store.item("R9")?.title, "seed")
+
+        store.createDelay = 0
+        let later = parseResponse(try exchange(running.path, createLine)) ?? .null
+        XCTAssertEqual(field(later, "ok"), .bool(true))
+        XCTAssertEqual(store.writes, 2)
+    }
+
+    /// A write that times out before it reaches the write queue does no
+    /// work when the queue reaches it: its client already got a timeout.
+    func testAbandonedWriteDoesNoWorkAtTheQueue() throws {
+        let store = FakeStore()
+        store.accessDelay = 0.6
+        let running = try RunningServer(directory: directory, store: store) { config in
+            config.workTimeout = 0.2
+        }
+        defer { running.shutdown() }
+        let first = parseResponse(try exchange(running.path, createLine)) ?? .null
+        XCTAssertEqual(field(first, "error", "reason"), .string(ErrorReason.workTimeout))
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertEqual(store.writes, 0)
+
+        store.accessDelay = 0
+        let later = parseResponse(try exchange(running.path, createLine)) ?? .null
+        XCTAssertEqual(field(later, "ok"), .bool(true))
+        XCTAssertEqual(store.writes, 1)
+    }
+
     /// A late worker holds a connection slot until it returns.
     func testLateWorkerCountsTowardMaxConnections() throws {
         let store = FakeStore()

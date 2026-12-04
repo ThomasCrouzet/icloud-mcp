@@ -53,6 +53,9 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
     private var nextID = 1
     var clock = Date(timeIntervalSince1970: 1_796_000_000.123)
     var workDelay: TimeInterval = 0
+    /// Wait before the authorization status returns, so a request can time
+    /// out before it reaches the write queue.
+    var accessDelay: TimeInterval = 0
     /// Wait before a create starts.
     var createDelay: TimeInterval = 0
     /// Wait between the precondition check and the save of an update.
@@ -95,6 +98,7 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
     }
 
     func authorizationStatus() -> AuthorizationStatus {
+        if accessDelay > 0 { Thread.sleep(forTimeInterval: accessDelay) }
         lock.lock()
         defer { lock.unlock() }
         return status

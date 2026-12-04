@@ -24,6 +24,16 @@ public struct RouterContext: Sendable, Equatable {
 /// only.
 public protocol RequestHandling: Sendable {
     func handle(_ request: Request) throws -> JSONValue
+    /// `abandoned` returns true after the server stopped waiting for this
+    /// request. A create, update, or delete that reaches the write queue in
+    /// that state does no work.
+    func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue
+}
+
+extension RequestHandling {
+    public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
+        try handle(request)
+    }
 }
 
 /// Request router. Pure logic over the store protocol, so the tests drive it
@@ -39,6 +49,10 @@ public struct RequestRouter: RequestHandling {
     }
 
     public func handle(_ request: Request) throws -> JSONValue {
+        try handle(request, abandoned: { false })
+    }
+
+    public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         switch request.op {
         case .status:
             try request.args.rejectUnknown(allowed: [])
@@ -70,11 +84,11 @@ public struct RequestRouter: RequestHandling {
             try request.args.rejectUnknown(allowed: ["id"])
             return try get(id: Self.requiredID(request.args, "id"))
         case .create:
-            return try create(request.args)
+            return try create(request.args, abandoned: abandoned)
         case .update:
-            return try update(request.args)
+            return try update(request.args, abandoned: abandoned)
         case .delete:
-            return try delete(request.args)
+            return try delete(request.args, abandoned: abandoned)
         case .status, .requestAccess:
             throw HelperError.internalFailure("unreachable operation")
         }
@@ -140,7 +154,7 @@ public struct RequestRouter: RequestHandling {
         return Self.reminderResult(record)
     }
 
-    private func create(_ args: JSONObject) throws -> JSONValue {
+    private func create(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
         try args.rejectUnknown(allowed: [
             "list_id", "title", "notes", "url", "priority",
             "due", "due_time_zone", "start", "completed",
@@ -167,7 +181,7 @@ public struct RequestRouter: RequestHandling {
         )
         let record: ReminderRecord
         do {
-            record = try mutations.run {
+            record = try mutations.run(abandoned: abandoned) {
                 let saved = try store.create(draft)
                 return try keepStart(saved, wanted: draft.start)
             }
@@ -177,7 +191,7 @@ public struct RequestRouter: RequestHandling {
         return Self.reminderResult(record)
     }
 
-    private func update(_ args: JSONObject) throws -> JSONValue {
+    private func update(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
         try args.rejectUnknown(allowed: [
             "id", "if_last_modified", "title", "notes", "url", "priority",
             "due", "due_time_zone", "start", "completed",
@@ -217,7 +231,7 @@ public struct RequestRouter: RequestHandling {
 
         let record: ReminderRecord
         do {
-            record = try mutations.run {
+            record = try mutations.run(abandoned: abandoned) {
                 var wantedStart: ReminderDate?
                 let saved = try store.update(id: id) { current in
                     try Self.checkPrecondition(expected: expected, current: current)
@@ -286,12 +300,12 @@ public struct RequestRouter: RequestHandling {
         }
     }
 
-    private func delete(_ args: JSONObject) throws -> JSONValue {
+    private func delete(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
         try args.rejectUnknown(allowed: ["id", "if_last_modified"])
         let id = try Self.requiredID(args, "id")
         let expected = try Self.requiredID(args, "if_last_modified")
         do {
-            try mutations.run {
+            try mutations.run(abandoned: abandoned) {
                 try store.delete(id: id) { current in
                     try Self.checkPrecondition(expected: expected, current: current)
                 }
@@ -453,7 +467,18 @@ extension Update {
 final class MutationQueue: Sendable {
     private let queue = DispatchQueue(label: "io.github.thomascrouzet.icloud-mcp.reminders.mutations")
 
-    func run<Result>(_ work: () throws -> Result) rethrows -> Result {
-        try queue.sync(execute: work)
+    /// Runs `work` on the queue. When `abandoned` returns true at the
+    /// moment the queue reaches the request, the work does not run: the
+    /// client already got a timeout reply.
+    func run<Result>(abandoned: () -> Bool, _ work: () throws -> Result) throws -> Result {
+        try queue.sync {
+            guard !abandoned() else {
+                throw HelperError.timeout(
+                    ErrorReason.workTimeout,
+                    "the change was not made because the request timed out before it started"
+                )
+            }
+            return try work()
+        }
     }
 }

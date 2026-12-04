@@ -64,8 +64,9 @@ public final class SocketServer: @unchecked Sendable {
     /// They count toward maxConnections and keep the helper from its idle
     /// exit.
     private var lateWorkers = 0
-    /// Late workers that run a create, update, or delete.
-    private var lateMutations = 0
+    /// Create, update, and delete requests that run now, late ones
+    /// included. At most one runs at a time.
+    private var mutationsInFlight = 0
     private var lastActivity = Date()
     private var stopRequested = false
 
@@ -330,10 +331,13 @@ public final class SocketServer: @unchecked Sendable {
             return Envelope.failure(.validation(ErrorReason.badRequest, "request is not valid"))
         }
         if request.op.isMutation {
-            // A timed-out write can still run in EventKit. A new write would
-            // wait behind it on the serial queue; refuse it instead.
+            // One write at a time. A second write would wait behind the first
+            // on the serial queue and could run after its client gave up;
+            // refuse it instead. A timed-out write still counts until its
+            // worker returns.
             lock.lock()
-            let blocked = lateMutations > 0
+            let blocked = mutationsInFlight > 0
+            if !blocked { mutationsInFlight += 1 }
             lock.unlock()
             if blocked {
                 return Envelope.failure(.unavailable(
@@ -360,7 +364,11 @@ public final class SocketServer: @unchecked Sendable {
         let worker = Thread { [self] in
             let result: JSONValue
             do {
-                result = Envelope.success(try handler.handle(request))
+                result = Envelope.success(try handler.handle(request, abandoned: {
+                    self.lock.lock()
+                    defer { self.lock.unlock() }
+                    return state.abandoned
+                }))
             } catch let error as HelperError {
                 result = Envelope.failure(error)
             } catch {
@@ -369,9 +377,9 @@ public final class SocketServer: @unchecked Sendable {
             box.set(result)
             self.lock.lock()
             state.finished = true
+            if mutation { self.mutationsInFlight -= 1 }
             if state.abandoned {
                 self.lateWorkers -= 1
-                if mutation { self.lateMutations -= 1 }
                 self.lastActivity = Date()
             }
             self.lock.unlock()
@@ -384,7 +392,6 @@ public final class SocketServer: @unchecked Sendable {
             if late {
                 state.abandoned = true
                 lateWorkers += 1
-                if mutation { lateMutations += 1 }
             }
             lock.unlock()
             if late {

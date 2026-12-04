@@ -23,6 +23,33 @@ final class MutationTests: XCTestCase {
         }
     }
 
+    /// The write queue skips a request that the server abandoned.
+    func testAbandonedWriteIsSkippedAtTheQueue() {
+        let store = FakeStore()
+        store.seed(reminder("R1", title: "old", lastModified: seededDate))
+        let router = makeRouter(store)
+        let requests: [(RequestOp, JSONObject)] = [
+            (.create, object([("list_id", .string("L1")), ("title", .string("x"))])),
+            (.update, object([("id", .string("R1")), ("if_last_modified", .string(seededToken)), ("title", .string("y"))])),
+            (.delete, object([("id", .string("R1")), ("if_last_modified", .string(seededToken))])),
+        ]
+        for (op, args) in requests {
+            do {
+                _ = try router.handle(Request(token: testToken, op: op, args: args), abandoned: { true })
+                XCTFail("\(op) ran after the server abandoned it")
+            } catch let error as HelperError {
+                XCTAssertEqual(error.code, .timeout, "\(op)")
+                XCTAssertEqual(error.reason, ErrorReason.workTimeout, "\(op)")
+            } catch {
+                XCTFail("unexpected error \(error)")
+            }
+        }
+        XCTAssertEqual(store.writes, 0)
+        XCTAssertEqual(store.item("R1")?.title, "old")
+        XCTAssertNotNil(try? router.handle(Request(token: testToken, op: .create, args: requests[0].1), abandoned: { false }))
+        XCTAssertEqual(store.writes, 1)
+    }
+
     func testSameHelperUpdatesAreSerialized() {
         let store = FakeStore()
         store.seed(reminder("R1", title: "old"))
