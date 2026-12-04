@@ -28,6 +28,8 @@ const (
 	openTimeout      = 10 * time.Second
 	getconfTimeout   = 5 * time.Second
 	maxGetconfBytes  = 1024
+	// getconfPathEnv is the only variable that /usr/bin/getconf gets.
+	getconfPathEnv = "PATH=/usr/bin:/bin"
 	// socketDirPrefix starts the name of the per-user socket directory.
 	socketDirPrefix = "icloud-mcp-reminders-"
 )
@@ -150,12 +152,34 @@ func darwinUserTempDir() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), getconfTimeout)
 	defer cancel()
 	var output boundedBuffer
-	command := exec.CommandContext(ctx, getconfPath, "DARWIN_USER_TEMP_DIR") // #nosec G204 -- fixed binary and argument
+	command := getconfCommand(ctx)
 	command.Stdout = &output
 	if err := command.Run(); err != nil || output.overflow {
 		return "", errors.New("getconf DARWIN_USER_TEMP_DIR failed")
 	}
 	return output.String(), nil
+}
+
+// getconfCommand runs getconf with a fixed minimal environment. It never
+// inherits the environment of the server, so no variable of the MCP host
+// reaches it.
+func getconfCommand(ctx context.Context) *exec.Cmd {
+	command := exec.CommandContext(ctx, getconfPath, "DARWIN_USER_TEMP_DIR") // #nosec G204 -- fixed binary and argument
+	command.Env = []string{getconfPathEnv}
+	return command
+}
+
+// lstatBase reports whether path is a real directory and its owner.
+func lstatBase(path string) (baseInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return baseInfo{}, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return baseInfo{}, errors.New("no owner information")
+	}
+	return baseInfo{dir: info.Mode().IsDir(), owner: int(stat.Uid)}, nil
 }
 
 // boundedBuffer keeps at most maxGetconfBytes.
@@ -176,11 +200,11 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 // On reuse it must be a real directory, owned by the current user, with mode
 // 0700.
 func (l *darwinLauncher) socketDir() (string, error) {
-	base, err := socketBase(l.base)
+	uid := os.Getuid()
+	base, err := socketBase(l.base, lstatBase, uid)
 	if err != nil {
 		return "", err
 	}
-	uid := os.Getuid()
 	dir := filepath.Join(base, fmt.Sprintf("%s%d", socketDirPrefix, uid))
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", unavailable(ReasonInsecureSocketDir, "Reminders socket directory could not be created")

@@ -22,7 +22,7 @@ func TestSocketBaseNeverFallsBackToTmp(t *testing.T) {
 		"relative":   func() (string, error) { return "var/folders/x/T/", nil },
 		"nul":        func() (string, error) { return "/var/folders/x\x00/T/", nil },
 	} {
-		base, err := socketBase(lookup)
+		base, err := socketBase(lookup, ownedBy(1000), 1000)
 		typed := AsError(err)
 		if typed == nil || typed.Code != CodeUnavailable || typed.Reason != ReasonInsecureSocketDir || base != "" {
 			t.Fatalf("%s: base=%q err=%v, want unavailable/%s", name, base, err, ReasonInsecureSocketDir)
@@ -30,9 +30,43 @@ func TestSocketBaseNeverFallsBackToTmp(t *testing.T) {
 	}
 	base, err := socketBase(func() (string, error) {
 		return "/var/folders/yv/m1s96k4j271gp10f_4xp5pdh0000gn/T/\n", nil
-	})
+	}, ownedBy(1000), 1000)
 	if err != nil || base != "/var/folders/yv/m1s96k4j271gp10f_4xp5pdh0000gn/T" {
 		t.Fatalf("base=%q err=%v", base, err)
+	}
+}
+
+func ownedBy(owner int) func(string) (baseInfo, error) {
+	return func(string) (baseInfo, error) { return baseInfo{dir: true, owner: owner}, nil }
+}
+
+// TestSocketBaseMustBeADirectoryOfTheUserOrRoot checks the base itself: a
+// real directory that the current uid or root owns. A symlink, a file, a
+// directory of another user, or a failed lstat fails the launch.
+func TestSocketBaseMustBeADirectoryOfTheUserOrRoot(t *testing.T) {
+	lookup := func() (string, error) { return "/var/folders/yv/x/T/", nil }
+	for name, inspect := range map[string]func(string) (baseInfo, error){
+		"nil inspect":  nil,
+		"lstat error":  func(string) (baseInfo, error) { return baseInfo{}, errors.New("no such file") },
+		"symlink":      func(string) (baseInfo, error) { return baseInfo{dir: false, owner: 501}, nil },
+		"other user":   ownedBy(502),
+		"daemon owner": ownedBy(1),
+	} {
+		base, err := socketBase(lookup, inspect, 501)
+		typed := AsError(err)
+		if typed == nil || typed.Reason != ReasonInsecureSocketDir || base != "" {
+			t.Fatalf("%s: base=%q err=%v, want unavailable/%s", name, base, err, ReasonInsecureSocketDir)
+		}
+	}
+	var inspected string
+	for _, owner := range []int{501, 0} {
+		base, err := socketBase(lookup, func(path string) (baseInfo, error) {
+			inspected = path
+			return baseInfo{dir: true, owner: owner}, nil
+		}, 501)
+		if err != nil || base != "/var/folders/yv/x/T" || inspected != base {
+			t.Fatalf("owner %d: base=%q inspected=%q err=%v", owner, base, inspected, err)
+		}
 	}
 }
 
