@@ -8,8 +8,6 @@ import (
 )
 
 const (
-	// socketDirPrefix starts the name of the per-user socket directory.
-	socketDirPrefix = "icloud-mcp-reminders-"
 	// endpointSuffixBytes is the random part of the socket and token names.
 	// 6 bytes keep the socket path below the sun_path limit under the long
 	// macOS per-user temporary directory.

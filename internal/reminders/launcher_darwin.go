@@ -28,6 +28,8 @@ const (
 	openTimeout      = 10 * time.Second
 	getconfTimeout   = 5 * time.Second
 	maxGetconfBytes  = 1024
+	// socketDirPrefix starts the name of the per-user socket directory.
+	socketDirPrefix = "icloud-mcp-reminders-"
 )
 
 // darwinLauncher starts the helper through LaunchServices, so TCC charges
