@@ -31,8 +31,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   serializes its writes and reports a merged concurrent save as `conflict`;
   the reminder then keeps the value that EventKit stored. A write that loses
   its reply, or gets a helper `timeout` reply, returns `outcome_unknown` and is
-  never repeated. While such a write still runs, the helper refuses new writes
-  with `unavailable` and reason `busy`. See
+  never repeated. The helper runs one write at a time: while a write still
+  runs, also after a timeout, it refuses new writes with `unavailable` and
+  reason `busy`. See
   [Reminders](docs/reminders.md) and the
   [Reminders errors](docs/error-codes.md#reminders).
 - CI runs the helper Swift tests and builds an ad hoc signed bundle on

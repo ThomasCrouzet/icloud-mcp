@@ -125,14 +125,17 @@ exceptions apply, in `internal/reminders` only:
   signature against the designated requirement: the bundle identifier and a
   Developer ID certificate of team `7LJSG2GM3X`. `/usr/bin/getconf
   DARWIN_USER_TEMP_DIR` returns `confstr(_CS_DARWIN_USER_TEMP_DIR)`, the private
-  per-user temporary directory.
+  per-user temporary directory. It runs with a fixed environment that holds
+  only `PATH=/usr/bin:/bin`. The base must be a real directory that the user or
+  root owns.
 - The socket directory is `<user temp dir>/icloud-mcp-reminders-<uid>/`, mode
   0700, owned by the user, not a symlink. The base never comes from `TMPDIR` or
   `/tmp`: a failed lookup returns `insecure_socket_dir`. Each launch uses new
   random names, `helper-<random>.sock` and `token-<random>`, so each server
   process has its own helper. The client writes a new 32-byte token file with
   mode 0600 and `O_EXCL|O_NOFOLLOW`. The helper reads it once and deletes it.
-  Neither side removes a socket or token file that it did not create. The
+  Apart from the token file, which the helper deletes after it reads it,
+  neither side removes a socket or token file that it did not create. The
   server removes its own files when it replaces a helper and on shutdown.
 - Before it sends the token, the client checks the socket type, owner, and
   mode, the peer uid, and the peer signature. A failed check returns

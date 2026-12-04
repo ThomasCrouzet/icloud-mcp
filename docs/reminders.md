@@ -122,18 +122,20 @@ A create, update, or delete that loses its reply after dispatch returns
 `outcome_unknown`. A helper `timeout` reply to a write also returns
 `outcome_unknown`: the helper stops waiting after 10 seconds, but EventKit can
 still save the change. The client never repeats it. Read the reminder, or search
-for a created one, before a retry. While such a late write still runs, the
-helper refuses a new create, update, or delete with `unavailable` and reason
-`busy`; that write did not run, so retry it later.
+for a created one, before a retry. The helper runs one write at a time. While a
+write still runs, also after it timed out, the helper refuses a new create,
+update, or delete with `unavailable` and reason `busy`; that write did not run,
+so retry it later. A write that timed out before it started does not run.
 
 ## Boundaries
 
 The helper accepts only the signed `icloud-mcp` binary as its client:
 identifier `io.github.thomascrouzet.icloud-mcp` and a Developer ID certificate
-of team `7LJSG2GM3X`. Any other client gets no reply. The macOS grant belongs to
-the helper, not to one MCP host. After the grant, any process of the same user
-that can run the signed `icloud-mcp` gets Reminders access through its own
-helper. `ICLOUD_MCP_PERMISSIONS`, `ICLOUD_MCP_RESOURCE_SCOPES`, and
+of team `7LJSG2GM3X`. Any other client gets no reply: the helper closes the
+connection, so that client sees `unavailable` with reason `helper_closed` on a
+read and `outcome_unknown` on a write. The macOS grant belongs to the helper,
+not to one MCP host. After the grant, any process of the same user that can run
+the signed `icloud-mcp` gets Reminders access through its own helper. `ICLOUD_MCP_PERMISSIONS`, `ICLOUD_MCP_RESOURCE_SCOPES`, and
 `ICLOUD_MCP_READ_ONLY` bind only the MCP caller of one server process. To
 remove that access, remove the grant in System Settings.
 
