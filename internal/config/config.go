@@ -41,6 +41,7 @@ const (
 	readOnlyEnvVar              = "ICLOUD_MCP_READ_ONLY"
 	permissionsEnvVar           = "ICLOUD_MCP_PERMISSIONS"
 	enableContactsEnvVar        = "ICLOUD_MCP_ENABLE_CONTACTS"
+	enableRemindersEnvVar       = "ICLOUD_MCP_ENABLE_REMINDERS"
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
 	enableMailWriteEnvVar       = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
 	enableMailSendEnvVar        = "ICLOUD_MCP_ENABLE_MAIL_SEND"
@@ -74,6 +75,10 @@ type Permissions struct {
 	mailAttachmentsRead bool
 	mailAttachmentsSend bool
 	mailDrafts          bool
+
+	remindersRead   bool
+	remindersWrite  bool
+	remindersDelete bool
 }
 
 // ParsePermissions parses ICLOUD_MCP_PERMISSIONS. The value is a comma
@@ -126,6 +131,12 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.mailAttachmentsSend = true
 		case "mail.drafts":
 			permissions.mailDrafts = true
+		case "reminders.read":
+			permissions.remindersRead = true
+		case "reminders.write":
+			permissions.remindersWrite = true
+		case "reminders.delete":
+			permissions.remindersDelete = true
 		default:
 			return Permissions{}, fmt.Errorf("invalid %s: unknown capability", permissionsEnvVar)
 		}
@@ -164,6 +175,8 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 		p.mailArchive = false
 		p.mailAttachmentsSend = false
 		p.mailDrafts = false
+		p.remindersWrite = false
+		p.remindersDelete = false
 	}
 	return p
 }
@@ -203,6 +216,13 @@ type CapabilitySet struct {
 	MailAttachmentsRead bool
 	MailAttachmentsSend bool
 	MailDrafts          bool
+
+	// Reminders capabilities need ICLOUD_MCP_ENABLE_REMINDERS=true. Reads
+	// follow the switch when no explicit permission list is set. Write and
+	// delete are explicit tokens only.
+	RemindersRead   bool
+	RemindersWrite  bool
+	RemindersDelete bool
 }
 
 // Capabilities resolves the effective permissions.
@@ -215,12 +235,15 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		MailAttachmentsRead: effective.mailAttachmentsRead && effective.mailRead,
 		MailAttachmentsSend: effective.mailAttachmentsSend && effective.mailSend && effective.mailRead,
 		MailDrafts:          effective.mailDrafts && effective.mailRead,
+
+		RemindersRead: effective.remindersRead, RemindersWrite: effective.remindersWrite, RemindersDelete: effective.remindersDelete,
 	}
 	if readOnly {
 		set.CalendarWrite, set.CalendarDelete = false, false
 		set.ContactsWrite, set.ContactsDelete = false, false
 		set.MailMutate, set.MailTrash, set.MailSend, set.MailArchive = false, false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
+		set.RemindersWrite, set.RemindersDelete = false, false
 	}
 	return set
 }
@@ -238,6 +261,11 @@ func (p Permissions) RequestsContacts() bool {
 // RequestsMail reports whether any Mail capability is requested.
 func (p Permissions) RequestsMail() bool {
 	return p.mailRead || p.mailMutate || p.mailTrash || p.mailSend || p.mailArchive
+}
+
+// RequestsReminders reports whether any Reminders capability is requested.
+func (p Permissions) RequestsReminders() bool {
+	return p.remindersRead || p.remindersWrite || p.remindersDelete
 }
 
 // RequestsMailArchive reports whether the explicit Sent-copy capability is requested.
@@ -414,6 +442,10 @@ type Config struct {
 	// instead of converting it. The error shifted events by the local UTC
 	// offset, which is two hours during CEST.
 	DefaultLocation *time.Location
+
+	// EnableReminders is ICLOUD_MCP_ENABLE_REMINDERS. Reminders use the local
+	// macOS session through a signed helper, never the Apple ID credentials.
+	EnableReminders bool
 }
 
 // Load reads the configuration from the environment, resolves any file://
@@ -436,6 +468,10 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	enableMailSend, err := parseBool(enableMailSendEnvVar, os.Getenv(enableMailSendEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	enableReminders, err := parseBool(enableRemindersEnvVar, os.Getenv(enableRemindersEnvVar))
 	if err != nil {
 		return nil, err
 	}
@@ -522,6 +558,7 @@ func Load() (*Config, error) {
 		Timeout:               icloudTimeout,
 		LogLevel:              parseLogLevel(os.Getenv("ICLOUD_MCP_LOG_LEVEL")),
 		DefaultLocation:       loc,
+		EnableReminders:       enableReminders,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -585,6 +622,9 @@ func (c *Config) Validate() error {
 			if !c.EnableMail {
 				return fmt.Errorf("%s requires %s=true for Mail capabilities", permissionsEnvVar, enableMailEnvVar)
 			}
+		}
+		if c.Permissions.RequestsReminders() && !c.EnableReminders {
+			return fmt.Errorf("%s requires %s=true for Reminders capabilities", permissionsEnvVar, enableRemindersEnvVar)
 		}
 		if c.Permissions.RequestsMailArchive() && !c.Permissions.RequestedMailSend() {
 			return fmt.Errorf("%s requires mail.send for mail.archive", permissionsEnvVar)
@@ -659,7 +699,15 @@ func (c *Config) EffectivePermissions() Permissions {
 	if c.Permissions.Configured() {
 		return c.Permissions.Effective(c.ReadOnly)
 	}
-	return DefaultPermissions(c.EnableContacts, c.EnableMail)
+	permissions := DefaultPermissions(c.EnableContacts, c.EnableMail)
+	permissions.remindersRead = c.EnableReminders
+	return permissions
+}
+
+// RemindersEnabled reports whether any Reminders capability is effective.
+func (c *Config) RemindersEnabled() bool {
+	set := c.Capabilities()
+	return set.RemindersRead || set.RemindersWrite || set.RemindersDelete
 }
 
 // Capabilities returns the effective capability set.

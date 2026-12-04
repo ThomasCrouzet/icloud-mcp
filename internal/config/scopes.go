@@ -17,12 +17,17 @@ const (
 	ResourceMailRead       = "mail.read"
 	ResourceMailMutate     = "mail.mutate"
 	ResourceMailArchive    = "mail.archive"
+
+	ResourceRemindersRead   = "reminders.read"
+	ResourceRemindersWrite  = "reminders.write"
+	ResourceRemindersDelete = "reminders.delete"
 )
 
 var resourceScopeKeys = map[string]bool{
 	ResourceCalendarRead: true, ResourceCalendarWrite: true, ResourceCalendarDelete: true,
 	ResourceContactsRead: true, ResourceContactsWrite: true, ResourceContactsDelete: true,
 	ResourceMailRead: true, ResourceMailMutate: true, ResourceMailArchive: true,
+	ResourceRemindersRead: true, ResourceRemindersWrite: true, ResourceRemindersDelete: true,
 }
 
 // ResourceScopes is an immutable boot-time resource allowlist. Its zero value
@@ -72,7 +77,7 @@ func ParseResourceScopes(value string) (ResourceScopes, error) {
 			return ResourceScopes{}, fmt.Errorf("invalid %s: wildcard is valid only as the complete value", resourceScopesEnvVar)
 		}
 		parts := strings.Split(raw, ",")
-		if len(parts) > 64 {
+		if len(parts) > 64 || strings.HasPrefix(key, "reminders.") && len(parts) > MaxReminderScopeLists {
 			return ResourceScopes{}, fmt.Errorf("invalid %s: too many resources", resourceScopesEnvVar)
 		}
 		seen := make(map[string]bool, len(parts))
@@ -84,6 +89,9 @@ func ParseResourceScopes(value string) (ResourceScopes, error) {
 			}
 			if strings.HasPrefix(key, "calendar.") && !validScopeCalendarPath(part) {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid calendar path", resourceScopesEnvVar)
+			}
+			if strings.HasPrefix(key, "reminders.") && !ValidReminderIdentifier(part) {
+				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid reminder list identifier", resourceScopesEnvVar)
 			}
 			if seen[part] {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: duplicate resource", resourceScopesEnvVar)
@@ -151,6 +159,44 @@ func (s ResourceScopes) Contacts(action string) ([]string, bool) {
 		return s.forAction(action, ResourceContactsWrite, ResourceContactsRead)
 	}
 	return s.forAction(action)
+}
+
+// Reminders returns the configured list identifiers for one Reminders action.
+// Delete falls back to write, and write falls back to read.
+func (s ResourceScopes) Reminders(action string) ([]string, bool) {
+	switch action {
+	case ResourceRemindersWrite:
+		return s.forAction(action, ResourceRemindersRead)
+	case ResourceRemindersDelete:
+		return s.forAction(action, ResourceRemindersWrite, ResourceRemindersRead)
+	default:
+		return s.forAction(action)
+	}
+}
+
+// MaxReminderScopeLists is the protocol maximum of list_ids in one search.
+const MaxReminderScopeLists = 50
+
+// MaxReminderIdentifierBytes bounds a Reminders list or item identifier.
+const MaxReminderIdentifierBytes = 256
+
+// ValidReminderIdentifier accepts an EventKit list or item identifier: 1 to
+// 256 bytes of ASCII letters, digits, and the characters . _ : @ + = / and -.
+// The set excludes the scope separators, spaces, and controls.
+func ValidReminderIdentifier(value string) bool {
+	if value == "" || len(value) > MaxReminderIdentifierBytes {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case strings.IndexByte("._:@+=/-", c) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // Mail returns the configured resources for one Mail action.
