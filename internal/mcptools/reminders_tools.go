@@ -91,7 +91,7 @@ func remindersEditableProperties(nullable bool) map[string]any {
 		"priority":      priority,
 		"due":           remindersStringProperty("Due date: YYYY-MM-DD for all-day, or an RFC 3339 date-time with offset", 40, nullable),
 		"due_time_zone": remindersStringProperty("IANA time zone of a timed due date; empty means floating", reminders.MaxTimeZoneBytes, nullable),
-		"start":         remindersStringProperty("Start date: YYYY-MM-DD or an RFC 3339 date-time with offset", 40, nullable),
+		"start":         remindersStringProperty("Start date: YYYY-MM-DD or an RFC 3339 date-time with offset. The caller owns it: a write that omits start keeps the current value", 40, nullable),
 		"completed":     map[string]any{"type": "boolean", "description": "Completion state"},
 	}
 }
@@ -147,7 +147,7 @@ func newUpdateReminderTool() mcp.Tool {
 	properties["id"] = remindersIDProperty("Reminder identifier from search_reminders or get_reminder")
 	properties["if_last_modified"] = map[string]any{"type": "string", "pattern": remindersTimestampPattern, "maxLength": 24, "description": "last_modified value from the latest read; a changed reminder returns conflict"}
 	return remindersTool("update_reminder",
-		"Changes fields of one reminder only when its last_modified still equals if_last_modified. JSON null clears notes, url, due, due_time_zone, or start. The check runs right before the save, so a small race window remains."+remindersUntrusted,
+		"Changes fields of one reminder only when its last_modified still equals if_last_modified. JSON null clears notes, url, due, due_time_zone, or start. An omitted start keeps its value. An all-day due returns due and start as YYYY-MM-DD. The check runs right before the save. When another write took part in the save, the result is conflict and the reminder stays as EventKit stored it: re-read it before a retry."+remindersUntrusted,
 		false, false, false, remindersSchema([]string{"id", "if_last_modified"}, properties))
 }
 
@@ -211,8 +211,11 @@ func remindersErrorResult(red *security.Redactor, context string, err error) *mc
 		if typed.Code == reminders.CodeConflict && typed.CurrentLastModified != "" {
 			details["current_last_modified"] = typed.CurrentLastModified
 		}
-		if typed.Code == reminders.CodeOutcomeUnknown {
+		switch typed.Code {
+		case reminders.CodeOutcomeUnknown:
 			payload.Reconciliation = "Re-read the reminder with get_reminder or search_reminders before a retry."
+		case reminders.CodeConflict:
+			payload.Reconciliation = "Re-read the reminder with get_reminder; it keeps the values EventKit stored. Retry only with its new last_modified."
 		}
 		for key, value := range details {
 			if payload.Details == nil {

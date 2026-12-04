@@ -47,16 +47,18 @@ type ListsResult struct {
 	Truncated bool   `json:"truncated"`
 }
 
-// Reminder is one reminder. Pointer fields are JSON null when absent.
+// Reminder is one reminder. Pointer fields are JSON null when absent. The
+// helper reports absent or empty notes and url as null; Notes and URL are
+// never a pointer to an empty string after a decode.
 type Reminder struct {
 	ID             string  `json:"id"`
 	ExternalID     string  `json:"external_id"`
 	ListID         string  `json:"list_id"`
 	ListTitle      string  `json:"list_title"`
 	Title          string  `json:"title"`
-	Notes          string  `json:"notes"`
+	Notes          *string `json:"notes"`
 	NotesTruncated bool    `json:"notes_truncated,omitempty"`
-	URL            string  `json:"url"`
+	URL            *string `json:"url"`
 	Priority       int     `json:"priority"`
 	Completed      bool    `json:"completed"`
 	CompletionDate *string `json:"completion_date"`
@@ -67,6 +69,45 @@ type Reminder struct {
 	HasAlarms      bool    `json:"has_alarms"`
 	Created        *string `json:"created"`
 	LastModified   *string `json:"last_modified"`
+}
+
+// normalize sets an empty notes or url value to null, as the helper
+// protocol defines.
+func (r *Reminder) normalize() {
+	if r.Notes != nil && *r.Notes == "" {
+		r.Notes = nil
+	}
+	if r.URL != nil && *r.URL == "" {
+		r.URL = nil
+	}
+}
+
+// checkDates verifies the date shapes of a decoded reminder. due and start
+// are null, YYYY-MM-DD, or an RFC 3339 date-time. An all-day due comes with
+// an all-day start or no start. A start without a due, or with a timed due,
+// can be either form: EventKit can store an all-day start as a timed value.
+func (r *Reminder) checkDates() error {
+	dueAllDay := false
+	if r.Due != nil {
+		allDay, err := ParseDateValue(*r.Due)
+		if err != nil {
+			return fmt.Errorf("invalid due")
+		}
+		dueAllDay = allDay
+	}
+	if r.Start != nil {
+		allDay, err := ParseDateValue(*r.Start)
+		if err != nil {
+			return fmt.Errorf("invalid start")
+		}
+		if dueAllDay && !allDay {
+			return fmt.Errorf("timed start with an all-day due")
+		}
+	}
+	if dueAllDay && r.DueTimeZone != "" {
+		return fmt.Errorf("time zone on an all-day due")
+	}
+	return nil
 }
 
 // SearchArgs are the search arguments. Zero values are omitted.

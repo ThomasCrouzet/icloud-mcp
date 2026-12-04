@@ -175,6 +175,26 @@ func (c *Client) Delete(ctx context.Context, args DeleteArgs) (DeleteResult, err
 	return result, err
 }
 
+// resultChecker is a decoded result that checks and normalizes its values.
+type resultChecker interface {
+	check() error
+}
+
+func (r *reminderResult) check() error {
+	r.Reminder.normalize()
+	return r.Reminder.checkDates()
+}
+
+func (r *SearchResult) check() error {
+	for index := range r.Reminders {
+		r.Reminders[index].normalize()
+		if err := r.Reminders[index].checkDates(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func contextError(ctx context.Context) error {
 	if ctx.Err() == nil {
 		return nil
@@ -200,7 +220,11 @@ func (c *Client) call(ctx context.Context, op string, args any, mutation bool, o
 	for attempt := 0; ; attempt++ {
 		result, retry, err := c.exchange(ctx, endpoint, op, args, mutation)
 		if err == nil {
-			if decodeErr := decodeStrict(result, out); decodeErr != nil {
+			decodeErr := decodeStrict(result, out)
+			if checked, ok := out.(resultChecker); ok && decodeErr == nil {
+				decodeErr = checked.check()
+			}
+			if decodeErr != nil {
 				if mutation {
 					return outcomeUnknown("Reminders helper result is not valid; re-read the reminder before a retry")
 				}
