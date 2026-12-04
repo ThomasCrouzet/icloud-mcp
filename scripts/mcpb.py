@@ -110,6 +110,7 @@ def manifest_for(target, version, allow_untested_windows=False):
                 "profiles use the Mail address instead. A file:// value is allowed."
             ),
             "required": False,
+            "default": "",
             "sensitive": False,
         },
         "icloud_password": {
@@ -120,6 +121,7 @@ def manifest_for(target, version, allow_untested_windows=False):
                 "main Apple Account password. A file:// value is allowed."
             ),
             "required": False,
+            "default": "",
             "sensitive": True,
         },
         "read_only": {
@@ -142,6 +144,7 @@ def manifest_for(target, version, allow_untested_windows=False):
                 "every effect explicitly."
             ),
             "required": False,
+            "default": "",
             "sensitive": False,
         },
         "resource_scopes": {
@@ -152,6 +155,7 @@ def manifest_for(target, version, allow_untested_windows=False):
                 "calendar.read=/cal/allowed/."
             ),
             "required": False,
+            "default": "",
             "sensitive": False,
         },
         "default_timezone": {
@@ -186,6 +190,7 @@ def manifest_for(target, version, allow_untested_windows=False):
             "title": "iCloud Mail address",
             "description": "Full iCloud Mail address. Used when Mail is enabled.",
             "required": False,
+            "default": "",
             "sensitive": False,
         },
         "mail_from": {
@@ -198,6 +203,7 @@ def manifest_for(target, version, allow_untested_windows=False):
                 "file fails startup."
             ),
             "required": False,
+            "default": "",
             "sensitive": False,
         },
         "mail_password": {
@@ -208,6 +214,7 @@ def manifest_for(target, version, allow_untested_windows=False):
                 "Calendar and Contacts password. A file:// value is allowed."
             ),
             "required": False,
+            "default": "",
             "sensitive": True,
         },
         "enable_mail_write": {
@@ -240,6 +247,7 @@ def manifest_for(target, version, allow_untested_windows=False):
                 "is unsafe and is not recommended."
             ),
             "required": False,
+            "default": "",
             "sensitive": False,
         },
     }
@@ -610,6 +618,10 @@ def validate_manifest(manifest, expected_version):
             "description"
         ].strip():
             raise BundleError(f"user_config.{key} must have a description")
+        # Claude Desktop passes an unset optional setting without a default as
+        # the literal "${user_config.<key>}" text, and the server rejects it.
+        if option.get("required") is not True and "default" not in option:
+            raise BundleError(f"user_config.{key} must have a default")
 
     for value in walk_json(manifest):
         if isinstance(value, str):

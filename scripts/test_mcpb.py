@@ -156,7 +156,22 @@ class BundleTests(unittest.TestCase):
             env["ICLOUD_MAIL_FROM"], "${user_config.mail_from}"
         )
         self.assertFalse(manifest["user_config"]["mail_from"]["sensitive"])
-        self.assertNotIn("default", manifest["user_config"]["mail_from"])
+        # Claude Desktop passes an unset setting without a default as the
+        # literal "${user_config.<key>}" text, which the server rejects. Every
+        # optional setting therefore needs a default; blank means unset.
+        for key, option in manifest["user_config"].items():
+            self.assertIn("default", option, key)
+        for key in (
+            "icloud_email",
+            "icloud_password",
+            "permissions",
+            "resource_scopes",
+            "mail_address",
+            "mail_from",
+            "mail_password",
+            "smtp_allowed_recipients",
+        ):
+            self.assertEqual(manifest["user_config"][key]["default"], "", key)
 
     def test_build_from_release_archive(self):
         archive = self.root / "release.tar.gz"
@@ -265,6 +280,21 @@ class BundleTests(unittest.TestCase):
         write_zip(self.root / "absolute-manifest.mcpb", entries)
         with self.assertRaises(mcpb.BundleError):
             mcpb.verify_bundle(self.root / "absolute-manifest.mcpb", self.server)
+
+    def test_optional_setting_without_default_is_rejected(self):
+        source = self.build(output=self.root / "good.mcpb")
+        entries = []
+        for name, data, mode in read_entries(source["bundle"]):
+            if name == "manifest.json":
+                manifest = json.loads(data)
+                manifest["user_config"]["resource_scopes"].pop("default", None)
+                data = json.dumps(manifest).encode("utf-8")
+            entries.append((name, data, mode))
+        write_zip(self.root / "no-default.mcpb", entries)
+        with self.assertRaisesRegex(
+            mcpb.BundleError, "resource_scopes must have a default"
+        ):
+            mcpb.verify_bundle(self.root / "no-default.mcpb", self.server)
 
     def test_credential_like_value_is_rejected(self):
         source = self.build(output=self.root / "good.mcpb")

@@ -159,15 +159,14 @@ omission grants an effect.
 
 | Path | Use when | Installation evidence |
 |---|---|---|
-| **MCPB bundle** (recommended) | Your host installs MCPB files and you do not want Go | Bundle build, manifest validation, native startup, and signatures are verified. **Real host installation is UNVERIFIED** ([#126](https://github.com/ThomasCrouzet/icloud-mcp/issues/126)). |
+| **MCPB bundle** (recommended) | Your host installs MCPB files and you do not want Go | Bundle build, manifest validation, native startup, and signatures are verified. Installation is verified in Claude Desktop on macOS arm64 with synthetic credentials ([host verification](docs/distribution/mcpb.md#host-verification)). Bundles up to 1.3.2 need a later release to start with blank optional settings. Other hosts are unverified. |
 | **Release archive** | Linux amd64/arm64 or macOS arm64, with a manual host command | Native archive smoke is verified on the matching platform. Host configuration is manual. |
 | **`go install`** | You develop with Go 1.26.0 or newer | Build, tests, and protocol checks are verified locally and in CI. |
 
-The MCPB path is first because it needs no compiler. The missing evidence is a
-recorded install in a named host version, not a bundle defect. Until that record
-exists, this page does not claim that an MCPB host install was performed.
+The MCPB path is first because it needs no compiler. The host install is
+recorded for Claude Desktop on macOS arm64 only.
 
-### Path A: MCPB bundle (host installation unverified)
+### Path A: MCPB bundle
 
 1. Download the bundle for your platform from the
    [`v1.3.2` release](https://github.com/ThomasCrouzet/icloud-mcp/releases/tag/v1.3.2):
@@ -191,7 +190,8 @@ exists, this page does not claim that an MCPB host install was performed.
 
 3. Open the `.mcpb` file in your MCPB-capable host, or use that host's install
    command. The host reads `manifest.json`, asks for the declared user settings,
-   and starts `${__dirname}/server/icloud-mcp`.
+   and starts `${__dirname}/server/icloud-mcp`. For Claude Desktop, follow the
+   [tested steps](docs/distribution/mcpb.md#claude-desktop-on-macos).
 4. Set `email` and the app-specific password. Keep `read_only=true`,
    `permissions=calendar.read`, `enable_contacts=false`, and `enable_mail=false`.
    Set your IANA `default_timezone`.
@@ -200,12 +200,15 @@ exists, this page does not claim that an MCPB host install was performed.
 6. Restart the host and confirm the settings survive. Uninstall by removing the
    bundle from the host, then revoke the app-specific password at Apple.
 
-**Unverified host part.** The host name, host version, OS/arch, settings
-persistence, secret storage, upgrade behavior, and disable/uninstall behavior
-are not recorded yet. If the host rejects manifest version `0.4`, the command,
-or the bundle platform, use Path B and report the exact host name and version in
-[#126](https://github.com/ThomasCrouzet/icloud-mcp/issues/126). Do not send
-credentials or account data in that report.
+**Verified host.** Claude Desktop on macOS arm64 installs, restarts, upgrades,
+disables, and uninstalls the bundle, and stores the passwords encrypted. The
+[host verification](docs/distribution/mcpb.md#host-verification) records the
+exact versions and the step-by-step procedure. Bundles 1.3.2 and earlier stop at
+startup in that host when `permissions` or `resource_scopes` is blank; use a
+later release. Other hosts are unverified. If a host rejects manifest version
+`0.4`, the command, or the bundle platform, use Path B and open an issue with the
+exact host name and version. Do not send credentials or account data in that
+report.
 
 The [MCPB guide](docs/distribution/mcpb.md) lists the manifest settings, entry
 set, and trust chain. The [release verification procedure](docs/testing.md#release-metadata-and-registry)
@@ -361,7 +364,8 @@ environment; its configuration format can differ. See
 
 | Symptom | Check |
 |---|---|
-| The host rejects the bundle | Host name and version are not yet verified. Use Path B. Report the host version in #126. |
+| The host rejects the bundle | Only Claude Desktop on macOS arm64 is verified. Use Path B. Open an issue with the host name and version. |
+| `invalid ICLOUD_MCP_PERMISSIONS` or `invalid ICLOUD_MCP_RESOURCE_SCOPES` in the host log | The bundle is 1.3.2 or earlier and a setting is blank. Install a later bundle. |
 | `configuration error` | The identity, password, gate, or timezone value is invalid. Fix it before retrying. |
 | `authentication` | Use a new app-specific password. Never use the main password. |
 | Calendar tools are absent | The host did not start the process or the tool list is stale. Restart the host. |

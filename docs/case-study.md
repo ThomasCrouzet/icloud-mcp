@@ -1,7 +1,8 @@
 # Case study: one stdio boundary for iCloud Calendar, Contacts, and Mail
 
 **Status:** technical case study. Synthetic and CI evidence only. No live
-iCloud compatibility claim. No MCPB host installation claim.
+iCloud compatibility claim. The MCPB host installation is recorded for Claude
+Desktop on macOS arm64 only, with synthetic credentials.
 
 ## Problem
 
@@ -98,9 +99,10 @@ make check-release-metadata
 
 - No live iCloud run is recorded for the current revision. Every live matrix
   row stays `UNVERIFIED`.
-- No real MCPB desktop host install is recorded. The bundle is built, hashed,
-  signed, and natively started, but host settings, secret storage, upgrade, and
-  uninstall behavior are unverified.
+- One MCPB desktop host install is recorded: Claude Desktop on macOS arm64,
+  with synthetic credentials. Other hosts and a live account read through a
+  host are unverified. See the
+  [host verification](distribution/mcpb.md#host-verification).
 - Windows is compile-only. The Unix mode-bit secret policy has no validated
   Windows ACL equivalent.
 - RDATE and `RECURRENCE-ID;RANGE=THISANDFUTURE` are rejected until live Apple
