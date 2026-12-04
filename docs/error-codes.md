@@ -27,7 +27,7 @@ Contacts, Mail, and Reminders use the same public codes.
 | `conflict` | no | The create UID exists or the resource state conflicts. Key conflicts and a full cache also use this code. See the recovery rules below. |
 | `concurrent_modification` | no | Re-read with `get_*`, then patch with fresh `etag`. |
 | `rate_limited` | yes | For reads, wait `retry_after_seconds` (default 5) before retry. For keyed updates, use the recovery rules below. |
-| `timeout` | no (tool deadline) | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts` and `search_messages` also return this code when the client cancels the request; they return no page and keep no cursor. |
+| `timeout` | no (tool deadline) | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts`, `search_messages`, `search_events`, `find_free_slots`, `list_mailboxes`, and `get_message` also return this code when the client cancels the request; they return no data and keep no cursor. If the request context is already done when the tool starts, they make no request to iCloud. Argument, scope, and cursor errors keep priority over it. |
 | `unavailable` | yes | For reads, wait `retry_after_seconds` (default 2) before retry. For keyed updates, use the recovery rules below. |
 | `partial_failure` | no | Inspect warnings; do not assume full success. |
 | `protocol_error` | no | The library or server has a protocol gap. CONDSTORE flags are one example. Stored Calendar event data that iCalendar cannot encode for a write is another. |

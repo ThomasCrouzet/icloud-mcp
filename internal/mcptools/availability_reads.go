@@ -42,7 +42,7 @@ func collectAvailabilityIntervals(ctx context.Context, paths []string, read func
 	intervals := make([]icloud.Interval, 0, min(len(paths), 16))
 	count := 0
 	for offset := 0; offset < len(paths); offset += calendarReadConcurrency {
-		if err := ctx.Err(); err != nil {
+		if err := calendarContextError(ctx); err != nil {
 			return nil, err
 		}
 		end := min(offset+calendarReadConcurrency, len(paths))
@@ -52,7 +52,7 @@ func collectAvailabilityIntervals(ctx context.Context, paths []string, read func
 			}
 			return read(ctx, path)
 		})
-		if err := ctx.Err(); err != nil {
+		if err := calendarContextError(ctx); err != nil {
 			return nil, err
 		}
 		for _, result := range results {
@@ -89,7 +89,7 @@ func collectAvailabilityIntervals(ctx context.Context, paths []string, read func
 	if len(intervals) == 0 {
 		return nil, nil
 	}
-	if err := ctx.Err(); err != nil {
+	if err := calendarContextError(ctx); err != nil {
 		return nil, err
 	}
 	return mergeAvailabilityIntervals(intervals), nil
