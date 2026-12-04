@@ -181,7 +181,7 @@ recorded for Claude Desktop on macOS arm64 only.
    and the matching `.sig` and `.pem` files. Verify the bytes:
 
    ```sh
-   shasum -a 256 -c icloud-mcp-v1.3.3-checksums.txt
+   shasum -a 256 -c --ignore-missing icloud-mcp-v1.3.3-checksums.txt
    cosign verify-blob \
      --certificate icloud-mcp-v1.3.3-linux-amd64.mcpb.pem \
      --signature icloud-mcp-v1.3.3-linux-amd64.mcpb.sig \
@@ -194,9 +194,11 @@ recorded for Claude Desktop on macOS arm64 only.
    command. The host reads `manifest.json`, asks for the declared user settings,
    and starts `${__dirname}/server/icloud-mcp`. For Claude Desktop, follow the
    [tested steps](docs/distribution/mcpb.md#claude-desktop-on-macos).
-4. Set `email` and the app-specific password, and set your IANA
-   `default_timezone`. Keep `read_only=true`, `enable_contacts=false`, and
-   `enable_mail=false`. Leave `permissions` and `resource_scopes` blank: that
+4. Set the email (Claude Desktop: "Apple Account email") and the
+   app-specific password ("Calendar and Contacts app-specific password"), and
+   set your IANA timezone ("Default timezone"). Keep read-only on ("Global
+   read-only") and leave Contacts and Mail off ("Enable Contacts", "Enable
+   Mail reads"). Leave "Capability list" and "Resource scopes" blank: that
    gives the Calendar read-only profile. In Claude Desktop the server stops with
    `invalid ICLOUD_EMAIL` until you save these settings; this is expected. The
    host then asks you to confirm the save.

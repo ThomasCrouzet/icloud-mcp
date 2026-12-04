@@ -165,10 +165,10 @@ host is not verified: the host test used synthetic credentials only.
 The current release is `v1.3.3`. Its `icloud-mcp-v1.3.3-darwin-arm64.mcpb` has
 SHA-256 `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`. In Claude
 Desktop it installs, starts with `permissions` and `resource_scopes` blank,
-lists its tools, and disables and uninstalls. Restart and upgrade were verified
-on 1.3.1 and 1.3.2. Bundles 1.3.2 and
-earlier do not: the host passes a blank optional setting without a default as
-the literal `${user_config.<key>}` text, and those servers reject that text.
+lists its tools, and disables and uninstalls. Bundles 1.3.2 and earlier do not
+start with those settings blank: the host passes a blank optional setting
+without a default as the literal `${user_config.<key>}` text, and those servers
+reject that text. Restart and upgrade were verified on 1.3.1 and 1.3.2.
 
 ### Claude Desktop on macOS
 
