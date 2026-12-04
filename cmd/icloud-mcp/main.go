@@ -28,6 +28,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/mcptools"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
 
@@ -75,6 +76,9 @@ func main() {
 	if *showVersion {
 		fmt.Println(version)
 		return
+	}
+	if flag.NArg() > 0 && flag.Arg(0) == "reminders" {
+		os.Exit(runRemindersCommand(flag.Args()[1:], os.Stdout, os.Stderr))
 	}
 
 	auditFormat, err := security.ParseAuditFormat(*auditFormatFlag)
@@ -152,19 +156,27 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		calendarService = guardedCalendar
 	}
 
+	// The Reminders client starts no helper here. The first Reminders tool
+	// call or icloud_capabilities starts it on demand.
+	var remindersService mcptools.RemindersService
+	if plan.RemindersEnabled() {
+		remindersService = newRemindersService()
+	}
+
 	// 5. MCP server.
 	s := newMCPServer(red, plan)
 	healthEnabled := healthAddr != ""
 	mcptools.RegisterUnified(s, mcptools.Deps{
-		Service:         calendarService,
-		ContactsService: contactsService,
-		MailService:     mailService,
-		Audit:           audit,
-		Redactor:        red,
-		DefaultLocation: cfg.DefaultLocation,
-		Version:         version,
-		HealthEnabled:   healthEnabled,
-		ResourceScopes:  cfg.ResourceScopes,
+		Service:          calendarService,
+		ContactsService:  contactsService,
+		MailService:      mailService,
+		RemindersService: remindersService,
+		Audit:            audit,
+		Redactor:         red,
+		DefaultLocation:  cfg.DefaultLocation,
+		Version:          version,
+		HealthEnabled:    healthEnabled,
+		ResourceScopes:   cfg.ResourceScopes,
 
 		CalendarWriteExplicit:    cfg.Permissions.ExplicitCalendarWrite(),
 		CalendarDeleteExplicit:   cfg.Permissions.ExplicitCalendarDelete(),
@@ -177,6 +189,9 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 			"calendar": {Status: startupDomainStatus(plan.CalendarReadEnabled() || plan.CalendarWritesEnabled())},
 			"contacts": {Status: startupDomainStatus(plan.ContactsEnabled())},
 			"mail":     {Status: startupDomainStatus(plan.MailEnabled())},
+		}
+		if plan.RemindersEnabled() {
+			domains["reminders"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
 		h, err := health.Start(healthAddr, version, domains, func() any {
 			return collectRateLimits(guardedCalendar, contactsService, mailService)
@@ -302,8 +317,17 @@ func toolTimeoutResult(toolName string) *mcp.CallToolResult {
 var mutationToolNames = func() []string {
 	all := mcptools.NewCapabilityPlan(false, true, true, true, true).RegisteredTools()
 	reads := mcptools.NewCapabilityPlan(true, true, true, true, true).RegisteredTools()
-	return slices.DeleteFunc(all, func(name string) bool { return slices.Contains(reads, name) })
+	remindersAll := config.CapabilitySet{RemindersRead: true, RemindersWrite: true, RemindersDelete: true}
+	all = append(all, mcptools.NewCapabilityPlanFromConfig(false, remindersAll).RegisteredTools()...)
+	reads = append(reads, mcptools.NewCapabilityPlanFromConfig(true, remindersAll).RegisteredTools()...)
+	all = slices.DeleteFunc(all, func(name string) bool { return slices.Contains(reads, name) })
+	slices.Sort(all)
+	return slices.Compact(all)
 }()
+
+// newRemindersService builds the production Reminders client. Tests replace
+// it with a client wired to a fake helper.
+var newRemindersService = func() mcptools.RemindersService { return reminders.NewDefaultClient() }
 
 func isMutationToolName(name string) bool {
 	return slices.Contains(mutationToolNames, name)
