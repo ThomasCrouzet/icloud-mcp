@@ -156,63 +156,69 @@ linux/arm64 and darwin/arm64 bundles.
 
 ## Install from a downloaded bundle
 
-**Host installation status: UNVERIFIED.** The bundle is built, hashed, signed,
-validated, and started natively. A real desktop host install, settings
-persistence, secret storage, upgrade, and uninstall have not been recorded. The
-exact open work is [#126](https://github.com/ThomasCrouzet/icloud-mcp/issues/126).
+**Host installation status: verified for one host.** Claude Desktop on macOS
+arm64 installs, starts, restarts, upgrades, disables, and uninstalls the
+darwin-arm64 bundle. The record is in [Host verification](#host-verification).
+Other hosts and platforms are not verified. A live Apple Account read through a
+host is not verified: the host test used synthetic credentials only.
 
-### Pinned inputs required from the user
+**Bundles 1.3.2 and earlier do not start in Claude Desktop with a blank
+`permissions` or `resource_scopes` setting.** The host passes a blank optional
+setting without a default as the literal `${user_config.<key>}` text, and the
+server rejects that text. Use a bundle from a later release.
 
-A verifiable install needs these values supplied by the maintainer or user.
-Without them, the steps below are a procedure, not a test result.
+### Claude Desktop on macOS
 
-| Input | Current value |
+1. Download `icloud-mcp-<tag>-darwin-arm64.mcpb` and its `.sig` and `.pem`
+   files from the GitHub release. Verify the SHA-256 against the release
+   checksum file and the Cosign signature as shown in
+   [Trust chain](#trust-chain).
+2. Open the file with Claude Desktop, or choose Settings, Extensions, Advanced
+   settings, Install Extension. The install page shows the name `icloud-mcp`,
+   the version, the author, and the MIT license. Choose **Install**, then
+   **Install** again in the confirmation dialog.
+3. The extension starts at once with blank credentials. It stops with
+   `invalid ICLOUD_EMAIL`, and the page shows "icloud-mcp couldn't start."
+   This is expected before configuration.
+4. Choose **Configure**. Enter `Apple Account email` and the Calendar and
+   Contacts app-specific password. Set `Default timezone`, for example
+   `Europe/Paris`. Keep `Global read-only` at `true` and leave
+   `Capability list` and `Resource scopes` blank for the Calendar read-only
+   profile. Choose **Save**. Claude Desktop then asks "Save these settings for
+   the extension?"; choose **Save** only when you pressed Save yourself.
+5. The host restarts the server. In a new chat, ask Claude to call
+   `icloud_capabilities`. The result shows `readOnly: true` and seven tools.
+   Calls to account tools ask for host approval the first time.
+
+To remove it, open Settings, Extensions, choose the extension, then
+**Uninstall**. Revoke the app-specific password at Apple.
+
+### Host verification
+
+Checked on 2026-12-04 with synthetic credentials
+(`icloud-mcp-host-test@example.invalid`), no Apple Account data, and an
+incognito chat for the tool calls.
+
+| Item | Observed |
 |---|---|
-| MCPB-capable host name | Not recorded |
-| Host version and build | Not recorded |
-| OS and architecture | Candidate platforms are Linux amd64/arm64 and macOS arm64 |
-| Install mechanism | Host UI, host CLI, or file association; not recorded |
-| User profile state | Must be clean; not recorded |
+| Host | Claude Desktop 18.19841.1, then 18.35363.0 after the host auto-update at the first restart. Both versions show the startup failure below. |
+| OS and architecture | macOS 27.2.1 (26B131), arm64 |
+| Install mechanism | `open -a Claude <bundle>.mcpb`, then the host install page and confirmation dialog |
+| Bundles | `v1.3.1` SHA-256 `5a589339ed17aed19de87848b0c2f2e3a98b582ffeb35b972825627621622db3`; `v1.3.2` SHA-256 `1e4b3dfc78ff511d1c9f61457d7fd731752f1defaf05f09abf70b449883c1184`. Both pass the checksum file and Cosign verification for their tag. |
+| Manifest | Accepted. No warning for manifest version `0.4`. The host shows "Any developer information shown has not been verified by Anthropic." |
+| First start, 1.3.1 and 1.3.2 | Fails. `invalid ICLOUD_MCP_PERMISSIONS: unknown capability` with a blank Capability list, then `invalid ICLOUD_MCP_RESOURCE_SCOPES: expected action=value` with a blank Resource scopes value. |
+| First start with blank defaults | Starts. The same installed bundles start when the manifest gives each optional setting a blank default. A candidate bundle built by this revision of `scripts/mcpb.py` from the signed `v1.3.2` archive starts from a clean install with only email, password, and timezone set. |
+| Processes | Two `icloud-mcp` processes, one for chat and one for the Cowork and Code pool, each under the host `disclaimer` helper. The binary runs from `~/Library/Application Support/Claude/Claude Extensions/local.mcpb.thomas-crouzet.icloud-mcp/server/`. |
+| Tools | Server log reports `readOnly: true` and `toolCount: 7`. In chat, `icloud_capabilities` returns `version: v1.3.1`, `readOnly: true`. |
+| Account error | `list_calendars` asks for host approval, then returns `{"code":"authentication","message":"listing calendars: authentication_refused: ..."}` with no secret. |
+| Secret storage | `sensitive: true` values are stored as `__encrypted__...` strings in `Claude Extensions Settings/<id>.json` (mode `0600`), not as plain text. The key is in the "Claude Safe Storage" keychain item. Other settings are plain text in the same file. |
+| Restart | Quit and relaunch keeps the extension enabled and all settings. |
+| Upgrade 1.3.1 to 1.3.2 | The install page shows **Update**. Settings and the enabled state survive. The new binary is `io.github.thomascrouzet.icloud-mcp`, Developer ID Application, team `7LJSG2GM3X`, hardened runtime. The 1.3.1 binary is ad hoc signed. |
+| Disable | Both processes stop. `isEnabled` becomes `false`. |
+| Uninstall | The confirmation says the extension "and its configuration will be removed". The extension directory and settings file are removed. No file under `~/Library/Application Support/Claude` keeps the synthetic email. |
 
-Do not report a host as supported until the issue records these values and the
-observed results for install, first start, restart, upgrade, disable, and
-uninstall.
-
-### Procedure
-
-1. Download the `.mcpb` file for the host platform from the GitHub release.
-   Verify its SHA-256 and Cosign signature with the matching checksum, `.sig`,
-   and `.pem` files.
-2. Open the file in an MCPB-capable host, or use that host's install command.
-   The host reads the manifest, asks for the listed settings, and starts:
-
-   ```text
-   ${__dirname}/server/icloud-mcp
-   ```
-
-3. Enter `icloud_email` and `icloud_password`. Keep `read_only=true`,
-   `permissions=calendar.read`, `enable_contacts=false`, and
-   `enable_mail=false`. Set `default_timezone`.
-4. Confirm the host starts one process, lists exactly seven read-only tools,
-   and reports `readOnly=true` from `icloud_capabilities`.
-5. Fully quit and restart the host. Confirm the settings survive.
-6. Disable and uninstall the connector. Confirm the process stops and the
-   settings are removed, or record which settings survive. Revoke the
-   app-specific password at Apple.
-7. Record host name, version, OS/arch, bundle SHA-256, observed results, and
-   cleanup in the privacy-safe evidence template. Never include credentials,
-   account identifiers, or transcript payloads.
-
-If the host cannot store secrets, use a documented `file://` value. If the host
-rejects manifest version `0.4` or the bundle platform, use the release archive
-and report the rejection, with no credential, in #126.
-
-The server needs `ICLOUD_EMAIL` and `ICLOUD_PASSWORD` for Calendar or Contacts,
-or the Mail address and password for a Mail profile. Keep read-only enabled for
-the first run. Check `icloud_capabilities` to see the effective tools.
-
-See the [synthetic first-run transcript](../demo/read-only-transcript.md) for
-the expected read-only shape without a host or account.
+Not verified: a live Calendar read through the host, Linux hosts, other MCPB
+hosts, and `file://` secret values in the host.
 
 ## Trust chain
 
@@ -247,7 +253,7 @@ cosign verify-blob \
 
 ## Status
 
-Checked on 2026-11-09.
+Checked on 2026-11-09. The client installation row was checked on 2026-12-04.
 
 | Item | Status |
 |------|--------|
@@ -258,4 +264,4 @@ Checked on 2026-11-09.
 | Windows bundle | Not produced. Compile only. |
 | Release asset build, smoke, and signing of MCPB files | Verified for `v1.1.0`: three signed bundles with hashes in the checksums file. |
 | Official Registry publication with packages | Published `1.1.0` with three packages on 2026-11-09 at `09:55:36Z`; `make check-registry` passes. |
-| MCPB client installation | Not performed and not claimed. Host name, version, OS/arch, install mechanism, settings persistence, secret storage, upgrade, and uninstall are unverified (#126). |
+| MCPB client installation | Verified on 2026-12-04 for Claude Desktop 18.35363.0 on macOS 27.2.1 arm64 with synthetic credentials. Bundles up to 1.3.2 fail at startup with blank optional settings; see [Host verification](#host-verification). Other hosts and a live account read are unverified. |
