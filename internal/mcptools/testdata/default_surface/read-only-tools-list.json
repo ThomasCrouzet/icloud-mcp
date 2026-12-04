@@ -1,0 +1,916 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "tools": [
+      {
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Returns local calendar capabilities and limits without network access or private data.",
+        "inputSchema": {
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "name": "calendar_capabilities",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "defaultTimezone": {
+              "type": "string"
+            },
+            "features": {
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "type": "object"
+            },
+            "healthcheckActive": {
+              "type": "boolean"
+            },
+            "limits": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "outputFormat": {
+              "type": "string"
+            },
+            "readOnly": {
+              "type": "boolean"
+            },
+            "tools": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "version",
+            "readOnly",
+            "healthcheckActive",
+            "defaultTimezone",
+            "outputFormat",
+            "features",
+            "limits",
+            "tools"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Finds free slots locally across calendars, with recurrence, working hours, buffers, and DST. Busy event details are never returned.",
+        "inputSchema": {
+          "properties": {
+            "buffer_after_minutes": {
+              "description": "Busy padding after events",
+              "maximum": 1440,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "buffer_before_minutes": {
+              "description": "Busy padding before events",
+              "maximum": 1440,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "calendar": {
+              "description": "One calendar path",
+              "type": "string"
+            },
+            "calendars": {
+              "description": "Up to 10 comma-separated paths; all calendars when omitted",
+              "type": "string"
+            },
+            "days_of_week": {
+              "description": "Comma-separated 0=Sun..6=Sat or mon,tue,...; empty means all",
+              "type": "string"
+            },
+            "duration_minutes": {
+              "description": "Required free slot length in minutes",
+              "maximum": 1440,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "end": {
+              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. At most 366 days after start.",
+              "type": "string"
+            },
+            "include_all_day_busy": {
+              "description": "Count all-day events as busy; default true",
+              "type": "boolean"
+            },
+            "limit": {
+              "default": 50,
+              "description": "Maximum returned slots",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "start": {
+              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "type": "string"
+            },
+            "timezone": {
+              "description": "IANA timezone; defaults to ICLOUD_MCP_DEFAULT_TZ",
+              "type": "string"
+            },
+            "working_hours_end": {
+              "description": "Local workday end, HH:MM; may cross midnight",
+              "type": "string"
+            },
+            "working_hours_start": {
+              "description": "Local workday start, HH:MM",
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end",
+            "duration_minutes"
+          ],
+          "type": "object"
+        },
+        "name": "find_free_slots",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "slots": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "end": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "count",
+            "slots"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Gets one event by calendar path and exact UID, including recurrence overrides and etag. Results are bounded to 256 KiB; timed values use RFC3339 with an explicit offset.",
+        "inputSchema": {
+          "properties": {
+            "calendar": {
+              "description": "Calendar path from list_calendars; max 1024 UTF-8 bytes",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "uid": {
+              "description": "Exact event UID; max 255 UTF-8 bytes",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          "required": [
+            "calendar",
+            "uid"
+          ],
+          "type": "object"
+        },
+        "name": "get_event",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "alarms": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "absoluteAt": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string"
+                  },
+                  "minutesBefore": {
+                    "type": "integer"
+                  },
+                  "relatedTo": {
+                    "type": "string"
+                  },
+                  "trigger": {
+                    "type": "string"
+                  },
+                  "triggerType": {
+                    "type": "string"
+                  },
+                  "warning": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "allDay": {
+              "type": "boolean"
+            },
+            "dstAdjusted": {
+              "type": "boolean"
+            },
+            "end": {
+              "type": "string"
+            },
+            "etag": {
+              "type": "string"
+            },
+            "isFloating": {
+              "type": "boolean"
+            },
+            "isGroupScheduled": {
+              "type": "boolean"
+            },
+            "isOverride": {
+              "type": "boolean"
+            },
+            "isRecurring": {
+              "type": "boolean"
+            },
+            "location": {
+              "type": "string"
+            },
+            "notes": {
+              "type": "string"
+            },
+            "overrideCount": {
+              "type": "integer"
+            },
+            "overrides": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "end": {
+                    "type": "string"
+                  },
+                  "isOverride": {
+                    "type": "boolean"
+                  },
+                  "recurrenceId": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "recurrenceId",
+                  "start",
+                  "end",
+                  "isOverride"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "overridesTruncated": {
+              "type": "boolean"
+            },
+            "recurrence": {
+              "type": "string"
+            },
+            "recurrenceId": {
+              "type": "string"
+            },
+            "start": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "transparency": {
+              "type": "string"
+            },
+            "uid": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "uid",
+            "title",
+            "start",
+            "end"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Returns enabled local iCloud domains and tools without network access or account data.",
+        "inputSchema": {
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "name": "icloud_capabilities",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "capabilityGroups": {
+              "additionalProperties": false,
+              "properties": {
+                "calendarDelete": {
+                  "type": "boolean"
+                },
+                "calendarRead": {
+                  "type": "boolean"
+                },
+                "calendarWrite": {
+                  "type": "boolean"
+                },
+                "contactsDelete": {
+                  "type": "boolean"
+                },
+                "contactsRead": {
+                  "type": "boolean"
+                },
+                "contactsWrite": {
+                  "type": "boolean"
+                },
+                "mailAttachmentsRead": {
+                  "type": "boolean"
+                },
+                "mailAttachmentsSend": {
+                  "type": "boolean"
+                },
+                "mailDrafts": {
+                  "type": "boolean"
+                },
+                "mailMutation": {
+                  "type": "boolean"
+                },
+                "mailRead": {
+                  "type": "boolean"
+                },
+                "mailReply": {
+                  "type": "boolean"
+                },
+                "mailSend": {
+                  "type": "boolean"
+                },
+                "mailTrash": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "calendarRead",
+                "calendarWrite",
+                "calendarDelete",
+                "contactsRead",
+                "contactsWrite",
+                "contactsDelete",
+                "mailRead",
+                "mailMutation",
+                "mailTrash",
+                "mailSend",
+                "mailReply"
+              ],
+              "type": "object"
+            },
+            "domains": {
+              "additionalProperties": false,
+              "properties": {
+                "calendar": {
+                  "type": "boolean"
+                },
+                "contacts": {
+                  "type": "boolean"
+                },
+                "mail": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "calendar",
+                "contacts",
+                "mail"
+              ],
+              "type": "object"
+            },
+            "healthcheckActive": {
+              "type": "boolean"
+            },
+            "readOnly": {
+              "type": "boolean"
+            },
+            "toolCount": {
+              "type": "integer"
+            },
+            "tools": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "version",
+            "readOnly",
+            "healthcheckActive",
+            "domains",
+            "capabilityGroups",
+            "tools",
+            "toolCount"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Lists iCloud calendars and the paths required by other calendar tools.",
+        "inputSchema": {
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "name": "list_calendars",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "calendars": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "color": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "name"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "count": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "count",
+            "calendars"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Searches events over a range. Recurrence expands by default; occurrences include recurrenceId and calendar for follow-up calls. Results are sorted, capped at 400 and 256 KiB, and may report truncation or partial calendar failures.",
+        "inputSchema": {
+          "properties": {
+            "all_day": {
+              "description": "Keep all-day (true) or timed (false) events",
+              "type": "boolean"
+            },
+            "busy_only": {
+              "default": false,
+              "description": "Exclude TRANSPARENT events",
+              "type": "boolean"
+            },
+            "calendar": {
+              "description": "One calendar path; all calendars when omitted",
+              "type": "string"
+            },
+            "calendars": {
+              "description": "Up to 10 comma-separated paths; merged with calendar",
+              "type": "string"
+            },
+            "compact": {
+              "default": false,
+              "description": "Omit notes; recommended for wide ranges",
+              "type": "boolean"
+            },
+            "cursor": {
+              "description": "Opaque continuation from a previous search_events result. Use start for the first cursor page. Requires calendar or calendars, offset 0, and the same filters. Expires after 5 minutes.",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "end": {
+              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. At most 366 days after start.",
+              "type": "string"
+            },
+            "expand_recurrence": {
+              "default": true,
+              "description": "Expand recurring occurrences",
+              "type": "boolean"
+            },
+            "include_cancelled": {
+              "default": true,
+              "description": "Include CANCELLED events",
+              "type": "boolean"
+            },
+            "limit": {
+              "default": 100,
+              "description": "Page size; max 400",
+              "maximum": 400,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "offset": {
+              "default": 0,
+              "description": "Pagination offset",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "query": {
+              "description": "Case-insensitive title/location/notes filter; max 200 UTF-8 bytes",
+              "maxLength": 200,
+              "type": "string"
+            },
+            "start": {
+              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "type": "string"
+            },
+            "status": {
+              "description": "Status filter",
+              "enum": [
+                "TENTATIVE",
+                "CONFIRMED",
+                "CANCELLED"
+              ],
+              "type": "string"
+            },
+            "uid": {
+              "description": "Exact UID filter; max 255 UTF-8 bytes",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "type": "object"
+        },
+        "name": "search_events",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "events": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "allDay": {
+                    "type": "boolean"
+                  },
+                  "calendar": {
+                    "type": "string"
+                  },
+                  "dstAdjusted": {
+                    "type": "boolean"
+                  },
+                  "end": {
+                    "type": "string"
+                  },
+                  "etag": {
+                    "type": "string"
+                  },
+                  "isFloating": {
+                    "type": "boolean"
+                  },
+                  "isOverride": {
+                    "type": "boolean"
+                  },
+                  "location": {
+                    "type": "string"
+                  },
+                  "notes": {
+                    "type": "string"
+                  },
+                  "recurrence": {
+                    "type": "string"
+                  },
+                  "recurrenceId": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "transparency": {
+                    "type": "string"
+                  },
+                  "uid": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "calendar",
+                  "uid",
+                  "title",
+                  "start",
+                  "end"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "limit": {
+              "type": "integer"
+            },
+            "multiCalendarCapped": {
+              "type": "boolean"
+            },
+            "nextCursor": {
+              "type": "string"
+            },
+            "offset": {
+              "type": "integer"
+            },
+            "partialFailure": {
+              "type": "boolean"
+            },
+            "total": {
+              "type": "integer"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "truncatedByExpansion": {
+              "type": "boolean"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "count",
+            "total",
+            "offset",
+            "limit",
+            "truncated",
+            "events"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "description": "Validates event fields locally without network access. Returns normalized data, structured errors, and warnings.",
+        "inputSchema": {
+          "properties": {
+            "alarm_minutes_before": {
+              "description": "Legacy single alarm minutes before start",
+              "maximum": 40320,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "alarms_minutes": {
+              "description": "Comma-separated alarm offsets in minutes (max 5 total)",
+              "type": "string"
+            },
+            "all_day": {
+              "default": false,
+              "description": "All-day event (VALUE=DATE)",
+              "type": "boolean"
+            },
+            "client_uid": {
+              "description": "Optional client-supplied UID for idempotent create validation",
+              "maxLength": 255,
+              "type": "string"
+            },
+            "end": {
+              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "type": "string"
+            },
+            "idempotency_key": {
+              "description": "Alias of client_uid (same as create_event)",
+              "maxLength": 255,
+              "type": "string"
+            },
+            "location": {
+              "description": "Location; max 1000 UTF-8 bytes",
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "notes": {
+              "description": "Notes; max 4000 UTF-8 bytes",
+              "maxLength": 4000,
+              "type": "string"
+            },
+            "recurrence_by_day": {
+              "description": "Structured BYDAY comma list",
+              "type": "string"
+            },
+            "recurrence_count": {
+              "description": "Structured recurrence COUNT",
+              "maximum": 2000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "recurrence_exceptions": {
+              "description": "Comma-separated EXDATE datetimes",
+              "type": "string"
+            },
+            "recurrence_frequency": {
+              "description": "Structured recurrence frequency",
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly",
+                "yearly"
+              ],
+              "type": "string"
+            },
+            "recurrence_interval": {
+              "default": 1,
+              "description": "Structured recurrence interval",
+              "maximum": 366,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "recurrence_until": {
+              "description": "Structured recurrence UNTIL",
+              "type": "string"
+            },
+            "rrule": {
+              "description": "Raw RRULE without prefix; max 1024 UTF-8 bytes",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "start": {
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "type": "string"
+            },
+            "status": {
+              "description": "Optional event status",
+              "enum": [
+                "TENTATIVE",
+                "CONFIRMED",
+                "CANCELLED"
+              ],
+              "type": "string"
+            },
+            "timezone": {
+              "description": "IANA timezone name (optional)",
+              "maxLength": 255,
+              "type": "string"
+            },
+            "title": {
+              "description": "Event title; max 500 UTF-8 bytes",
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            "transparency": {
+              "description": "Optional time transparency",
+              "enum": [
+                "OPAQUE",
+                "TRANSPARENT"
+              ],
+              "type": "string"
+            },
+            "url": {
+              "description": "http(s) URL; max 2000 UTF-8 bytes",
+              "maxLength": 2000,
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "start",
+            "end"
+          ],
+          "type": "object"
+        },
+        "name": "validate_event"
+      }
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\n  \"version\": \"golden\",\n  \"readOnly\": false,\n  \"healthcheckActive\": false,\n  \"domains\": {\n    \"calendar\": true,\n    \"contacts\": false,\n    \"mail\": false\n  },\n  \"capabilityGroups\": {\n    \"calendarRead\": true,\n    \"calendarWrite\": false,\n    \"calendarDelete\": false,\n    \"contactsRead\": false,\n    \"contactsWrite\": false,\n    \"contactsDelete\": false,\n    \"mailRead\": false,\n    \"mailMutation\": false,\n    \"mailTrash\": false,\n    \"mailSend\": false,\n    \"mailReply\": false\n  },\n  \"tools\": [\n    \"calendar_capabilities\",\n    \"find_free_slots\",\n    \"get_event\",\n    \"icloud_capabilities\",\n    \"list_calendars\",\n    \"search_events\",\n    \"validate_event\"\n  ],\n  \"toolCount\": 7\n}"
+      }
+    ],
+    "structuredContent": {
+      "capabilityGroups": {
+        "calendarDelete": false,
+        "calendarRead": true,
+        "calendarWrite": false,
+        "contactsDelete": false,
+        "contactsRead": false,
+        "contactsWrite": false,
+        "mailMutation": false,
+        "mailRead": false,
+        "mailReply": false,
+        "mailSend": false,
+        "mailTrash": false
+      },
+      "domains": {
+        "calendar": true,
+        "contacts": false,
+        "mail": false
+      },
+      "healthcheckActive": false,
+      "readOnly": false,
+      "toolCount": 7,
+      "tools": [
+        "calendar_capabilities",
+        "find_free_slots",
+        "get_event",
+        "icloud_capabilities",
+        "list_calendars",
+        "search_events",
+        "validate_event"
+      ],
+      "version": "golden"
+    }
+  }
+}
