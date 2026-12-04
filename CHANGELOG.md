@@ -22,6 +22,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fail.
   Argument and scope errors keep priority. ([#256](https://github.com/ThomasCrouzet/icloud-mcp/issues/256))
 
+### Documentation
+
+- The MCPB walkthrough pins the verified `v1.3.3` darwin-arm64 bundle and its
+  SHA-256. The host record adds the published `v1.3.3` check in Claude
+  Desktop 18.35363.0 with blank optional settings
+  ([#132](https://github.com/ThomasCrouzet/icloud-mcp/issues/132)).
+
 ## [1.3.3] - 2026-12-04
 
 This patch release makes the MCPB bundle start in Claude Desktop with the
