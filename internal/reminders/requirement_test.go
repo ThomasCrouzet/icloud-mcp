@@ -15,14 +15,13 @@ func TestDefaultBuildRequiresTheTeamCertificate(t *testing.T) {
 	if DevAdhocHelper {
 		t.Fatal("the default build accepts an ad hoc helper")
 	}
-	for _, part := range []string{
-		`identifier "io.github.thomascrouzet.icloud-mcp.reminders"`,
-		"anchor apple generic",
-		`certificate leaf[subject.OU] = "7LJSG2GM3X"`,
-	} {
-		if !strings.Contains(HelperRequirement, part) {
-			t.Fatalf("HelperRequirement lacks %q: %s", part, HelperRequirement)
-		}
+	const want = `identifier "io.github.thomascrouzet.icloud-mcp.reminders"` +
+		` and anchor apple generic` +
+		` and certificate leaf[subject.OU] = "7LJSG2GM3X"` +
+		` and certificate 1[field.1.2.840.113635.100.6.2.6] exists` +
+		` and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`
+	if HelperRequirement != want {
+		t.Fatalf("HelperRequirement = %s\nwant %s", HelperRequirement, want)
 	}
 }
 

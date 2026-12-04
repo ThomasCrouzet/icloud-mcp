@@ -78,7 +78,7 @@ final class ClientCheckTests: XCTestCase {
     func testRequirements() {
         XCTAssertEqual(
             ClientRequirement.release,
-            "identifier \"io.github.thomascrouzet.icloud-mcp\" and anchor apple generic and certificate leaf[subject.OU] = \"7LJSG2GM3X\""
+            "identifier \"io.github.thomascrouzet.icloud-mcp\" and anchor apple generic and certificate leaf[subject.OU] = \"7LJSG2GM3X\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
         )
         let hash = "0123456789abcdef0123456789abcdef01234567"
         XCTAssertEqual(ClientRequirement.development(cdhash: hash), "cdhash H\"\(hash)\"")

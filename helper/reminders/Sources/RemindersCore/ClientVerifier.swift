@@ -13,9 +13,11 @@ public protocol ClientVerifying: Sendable {
 /// Code requirements for the icloud-mcp client process.
 public enum ClientRequirement {
     /// The release requirement: the signed icloud-mcp binary of the project
-    /// team. The identifier is the one that the release job signs with.
+    /// team. The identifier is the one that the release job signs with. The
+    /// two field checks require the Developer ID intermediate CA and the
+    /// Developer ID Application leaf certificate.
     public static let release =
-        "identifier \"io.github.thomascrouzet.icloud-mcp\" and anchor apple generic and certificate leaf[subject.OU] = \"7LJSG2GM3X\""
+        "identifier \"io.github.thomascrouzet.icloud-mcp\" and anchor apple generic and certificate leaf[subject.OU] = \"7LJSG2GM3X\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
 
     /// Info.plist key that holds the client cdhash of a development build.
     public static let developmentPinKey = "IcloudMcpDevClientCDHash"
