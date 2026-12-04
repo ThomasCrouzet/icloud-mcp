@@ -110,7 +110,36 @@ rejects an empty path and a path component equal to `..`.
 
 Read errors report only `not_found`, `permission_denied`, `not_regular`,
 `too_large`, `insecure_permissions`, or `unreadable`. They never report the
-path. The server does not access the disk after boot.
+path. Outside the optional macOS Reminders domain, the server does not access
+the disk after boot.
+
+## macOS Reminders helper boundary
+
+Reminders are off by default and work only in a darwin build. The Go process
+never links EventKit. A separate signed helper app holds the macOS privacy
+grant and talks to the server over one Unix socket. These darwin-only
+exceptions apply, in `internal/reminders` only:
+
+- `/usr/bin/open` starts the helper through LaunchServices, so macOS charges
+  the grant to the helper bundle. `/usr/bin/codesign` checks the peer process
+  signature against the designated requirement: the bundle identifier and a
+  Developer ID certificate of team `7LJSG2GM3X`.
+- The socket directory is `<TMPDIR>/icloud-mcp-reminders-<uid>/`, mode 0700,
+  owned by the user, not a symlink. The client writes a new 32-byte token file
+  with mode 0600 and `O_EXCL|O_NOFOLLOW`. The helper reads it once and deletes
+  it.
+- Before it sends the token, the client checks the socket type, owner, and
+  mode, the peer uid, and the peer signature. A failed check returns
+  `helper_identity_mismatch` and sends nothing.
+- The helper accepts only peers of its own uid and refuses a wrong token. One
+  request per connection, at most 64 KiB in and 1 MiB out. No network request
+  leaves the Mac.
+- A Reminders tokens-only permission list needs no Apple ID credential, so no
+  iCloud secret is in that process.
+
+The release pipeline does not ship or sign the helper yet. A development build
+with the `icloudmcp_dev_adhoc_helper` tag checks the bundle identifier only;
+never ship it. See [Reminders](reminders.md#development-builds).
 
 ## Read-only and capability gates
 

@@ -73,9 +73,13 @@ stronger isolation.
   recipients, Calendar titles, locations, and notes. They exclude contact
   fields, message subjects, addresses, bodies, Message-IDs, and attachment
   names.
-- **Minimal local surface:** there is no `os/exec`, telemetry, plugin loading,
-  runtime code download, or disk write. Optional boot-time `file://` secret
-  loading is the only disk access. It accepts regular files of at most 4 KiB
+- **Minimal local surface:** there is no telemetry, plugin loading, or
+  runtime code download. Outside the optional macOS Reminders domain there is
+  no `os/exec` and no disk write, and optional boot-time `file://` secret
+  loading is the only disk access. On macOS, Reminders run `/usr/bin/open` to
+  start the signed helper and `/usr/bin/codesign` to check its signature, and
+  write a 0600 session token in a 0700 directory of the user; see
+  [Reminders](docs/reminders.md). It accepts regular files of at most 4 KiB
   with mode 0600 or stricter. The files must not permit group or world access. The
   optional health listener uses loopback only and does not accept arbitrary
   hostnames.

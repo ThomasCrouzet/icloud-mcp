@@ -489,12 +489,19 @@ fixture: unresolved direct dial and HTTP destinations must fail with both
 diagnostics. CI-only checks remain golangci-lint, govulncheck, multi-architecture
 builds, fuzz smoke, gitleaks, and release publication.
 
+The `reminders-helper` job runs `swift test` for `helper/reminders` and builds
+an ad hoc signed helper bundle with `scripts/build-reminders-helper.sh` on
+`macos-15`. Go tests of `internal/reminders` use a fake helper on a real Unix
+socket (`internal/reminders/reminderstest`). A live Reminders test needs a
+person at the Mac to grant access and is never run in CI.
+
 Package coverage floors are:
 
 | Package | Floor |
 |---------|-------|
 | `internal/config` | 85% |
 | `internal/health` | 90% |
+| `internal/reminders` | 85% |
 | `internal/security` | 80% |
 | `internal/icloud` | 78% |
 | `internal/mcptools` | 75% |
