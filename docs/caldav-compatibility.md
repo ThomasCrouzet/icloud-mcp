@@ -269,7 +269,10 @@ the complete object. Identical UIDs in different calendars stay isolated.
 - The client rejects RDATE and ranged `RECURRENCE-ID` (`THISANDFUTURE`) with
   `protocol_error`. Availability results never omit them silently.
   See [decision 0001](decisions/0001-recurrence-and-invitations.md) for the
-  RFC-grounded assessment, safety gaps, and fixture matrix.
+  RFC-grounded assessment, safety gaps, and fixture matrix. A live iCloud
+  probe of 2026-12-04 keeps this rejection:
+  [decision 0004](decisions/0004-rdate-thisandfuture-live-evidence.md) records
+  the stored shapes, the provider filter gaps, and the three no-go decisions.
 - A preflight check tests date-selector reachability over a bounded Gregorian
   cycle. The check runs before the recurrence iterator.
 - The client rejects the non-RFC `BYEASTER` extension.

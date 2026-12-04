@@ -24,6 +24,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   setting now has a blank default, and `scripts/mcpb.py verify` rejects an
   optional setting without a default.
 
+### Documentation
+- Record the live iCloud evidence for `RDATE` and
+  `RECURRENCE-ID;RANGE=THISANDFUTURE` and keep three separate no-go decisions:
+  no RDATE read expansion, no ranged read interpretation, and no new write
+  operation. The record lists the stored shapes, the provider filter gaps, and
+  the evidence that would reopen each decision.
+- Keep the sanitized probe record of 2026-12-04 in `docs/research/`, with no
+  account identifier, DSID, or host name.
+- Prove with tests that each stored shape of the probe fails closed with
+  `protocol_error` on search, get, update, and delete, with no partial
+  occurrence list and no PUT or DELETE. Prove that an RDATE inside a VTIMEZONE
+  sub-component is accepted, because iCloud writes one in every stored
+  timezone.
+
 ## [1.3.2] - 2026-11-30
 
 This patch release is the first release with a signed macOS binary. The tag
