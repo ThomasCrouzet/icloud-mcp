@@ -359,8 +359,9 @@ MCP annotations are untrusted hints, not an authorization boundary. The server
 still enforces permissions, ETag preconditions, and allowlists on every call.
 
 - Treat `destructiveHint=true` as a request for explicit confirmation. This
-  includes `update_event`, `update_contact`, every delete, move, trash, and send
-  tool, because a call can clear, replace, remove, or permanently deliver data.
+  includes `update_event`, `update_contact`, `update_reminder`, every delete,
+  move, trash, and send tool, because a call can clear, replace, remove, or
+  permanently deliver data.
 - `destructiveHint=false` marks additive creates and the reversible flag delta.
 - `idempotentHint=false` means a repeated call can have an additional effect.
   Calendar and Contact updates change `SEQUENCE`, `DTSTAMP`, ETag, or

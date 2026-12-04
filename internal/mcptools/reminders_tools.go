@@ -148,7 +148,7 @@ func newUpdateReminderTool() mcp.Tool {
 	properties["if_last_modified"] = map[string]any{"type": "string", "pattern": remindersTimestampPattern, "maxLength": 24, "description": "last_modified value from the latest read; a changed reminder returns conflict"}
 	return remindersTool("update_reminder",
 		"Changes fields of one reminder only when its last_modified still equals if_last_modified. JSON null clears notes, url, due, due_time_zone, or start. An omitted start keeps its value. An all-day due returns due and start as YYYY-MM-DD. The check runs right before the save. When another write took part in the save, the result is conflict and the reminder stays as EventKit stored it: re-read it before a retry."+remindersUntrusted,
-		false, false, false, remindersSchema([]string{"id", "if_last_modified"}, properties))
+		false, true, false, remindersSchema([]string{"id", "if_last_modified"}, properties))
 }
 
 func newDeleteReminderTool() mcp.Tool {

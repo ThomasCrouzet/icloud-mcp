@@ -1,9 +1,11 @@
 package mcptools
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -30,6 +32,9 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		newReplyMessageTool(true),
 		newStageAttachmentTool(),
 		newCreateDraftTool(),
+		newCreateReminderTool(),
+		newUpdateReminderTool(),
+		newDeleteReminderTool(),
 	}
 	want := map[string]struct {
 		destructive bool
@@ -48,6 +53,9 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		"reply_message":     {true, false},
 		"stage_attachment":  {false, false},
 		"create_draft":      {false, false},
+		"create_reminder":   {false, false},
+		"update_reminder":   {true, false},
+		"delete_reminder":   {true, false},
 	}
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {
@@ -85,5 +93,32 @@ func TestAttachmentReadAnnotations(t *testing.T) {
 	}
 	if tool.Annotations.IdempotentHint == nil || !*tool.Annotations.IdempotentHint {
 		t.Errorf("%s must declare idempotentHint=true", tool.Name)
+	}
+}
+
+// TestEveryUpdateToolIsDestructive lists the complete surface, every domain
+// and permission on, and requires destructiveHint=true on each update_*
+// tool. An update can clear or replace fields, so a host must ask first.
+func TestEveryUpdateToolIsDestructive(t *testing.T) {
+	plan := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
+		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
+		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
+		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+	})
+	runtime := newContractRuntime(t, contractProfile{name: "every-capability", plan: plan})
+	updates := 0
+	for name, tool := range runtime.tools {
+		if !strings.HasPrefix(name, "update_") {
+			continue
+		}
+		updates++
+		if tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
+			t.Errorf("%s must declare destructiveHint=true", name)
+		}
+	}
+	if updates < 3 {
+		t.Fatalf("found %d update tools, want update_event, update_contact, and update_reminder", updates)
 	}
 }
