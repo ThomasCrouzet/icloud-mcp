@@ -345,3 +345,19 @@ func TestClientHelperTimeoutOnWriteIsOutcomeUnknown(t *testing.T) {
 		t.Fatalf("requests = %d, want 4 (no write replay)", got)
 	}
 }
+
+// TestClientHelperBusyOnWriteIsRetryable checks that unavailable/busy, the
+// reply while a timed-out write still runs, reaches the caller unchanged:
+// the helper did not run the request, so a later retry is safe. The client
+// itself never resends it.
+func TestClientHelperBusyOnWriteIsRetryable(t *testing.T) {
+	helper := reminderstest.NewHelper(t, func(reminderstest.Request) reminderstest.Reply {
+		return reminderstest.Reply{Error: map[string]any{"code": "unavailable", "reason": "busy", "message": "an earlier change still runs"}}
+	})
+	client, launcher, _ := reminderstest.NewClient(helper, 0)
+	_, err := client.Create(context.Background(), reminders.CreateArgs{ListID: "L1", Title: "x"})
+	typed := requireCode(t, err, reminders.CodeUnavailable, "busy")
+	if !typed.Retryable || helper.Requests() != 1 || launcher.Launches() != 1 {
+		t.Fatalf("retryable=%v requests=%d launches=%d", typed.Retryable, helper.Requests(), launcher.Launches())
+	}
+}
