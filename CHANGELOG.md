@@ -6,6 +6,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- `search_contacts` returns a `timeout` error result when the request context
+  is done. Before, the call could return a page. The handler now checks the
+  context before the walk and again before it stores a cursor snapshot or
+  returns a page, because a transport can answer before it reads the
+  cancellation. A cancelled call keeps no cursor snapshot.
+- The Contacts client checks the request context before each attempt, so it
+  starts no attempt for a cancelled request.
+- `search_messages` returns a `timeout` error result when the request context
+  is done. Before, the call could return a page.
+
 ## [1.3.2] - 2026-11-30
 
 This patch release is the first release with a signed macOS binary. The tag

@@ -67,6 +67,11 @@ func searchMessagesHandler(deps MailDeps) server.ToolHandlerFunc {
 		if err := authorizeMailbox(deps.ResourceScopes, "mail.read", input.Mailbox); err != nil {
 			return mailValidationResult(deps, err), nil
 		}
+		// A service can answer without reading the context, so check it here as
+		// well. A caller that has gone away gets no page.
+		if err := mailContextError(ctx); err != nil {
+			return mailServiceErrorResult(deps, "searching messages", err), nil
+		}
 		result, err := deps.Service.SearchMessages(ctx, input)
 		if err != nil {
 			return mailServiceErrorResult(deps, "searching messages", err), nil
@@ -307,6 +312,18 @@ func sendMessageHandler(deps MailDeps, withAttachments bool) server.ToolHandlerF
 		}
 		mailAudit(deps, tool, "submission", resource, status)
 		return writeJSON(mailRedactor(deps), result), nil
+	}
+}
+
+// mailContextError reports a done request context as the public timeout code,
+// which is the code a tool deadline uses.
+func mailContextError(ctx context.Context) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	return &maildomain.Error{
+		Code:    maildomain.CodeTimeout,
+		Message: "tool deadline reached before the mail search completed",
 	}
 }
 

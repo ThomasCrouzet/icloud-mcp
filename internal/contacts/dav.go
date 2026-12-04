@@ -59,6 +59,11 @@ func (c *Client) doDAV(ctx context.Context, method string, target *url.URL, head
 	retries := 0
 
 	for {
+		// A doer can answer without reading the request context, so check the
+		// context here as well. No attempt starts for a caller that is gone.
+		if err := ctx.Err(); err != nil {
+			return nil, newError(CodeTimeout, 0, "the Contacts request timed out")
+		}
 		if err := c.validateURL(current); err != nil {
 			return nil, err
 		}

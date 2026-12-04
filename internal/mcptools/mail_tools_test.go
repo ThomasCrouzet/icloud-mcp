@@ -352,6 +352,33 @@ func TestMailReadHandlersAndUIDIdentity(t *testing.T) {
 	}
 }
 
+// TestSearchMessagesCancelledContextReturnsTimeoutResult covers the issue #253
+// gap in Mail: the service ignores the context, so only a handler check stops a
+// page from reaching a caller that has gone away.
+func TestSearchMessagesCancelledContextReturnsTimeoutResult(t *testing.T) {
+	service := &mailToolsFakeService{searchResult: maildomain.SearchResult{
+		Messages: []maildomain.MessageSummary{{Mailbox: "INBOX", UIDValidity: 44, UID: 9}},
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result, err := searchMessagesHandler(mailToolsDeps(service))(ctx, mailToolsRequest(map[string]any{
+		"mailbox": "INBOX", "limit": float64(10),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError {
+		t.Fatalf("cancelled search returned a page: %s", mailToolsText(t, result))
+	}
+	payload := mailToolsJSON(t, result)
+	if payload["code"] != string(maildomain.CodeTimeout) {
+		t.Fatalf("code = %v, want %q (%v)", payload["code"], maildomain.CodeTimeout, payload["message"])
+	}
+	if service.searchCalls != 0 {
+		t.Fatalf("cancelled search reached the service %d times, want 0", service.searchCalls)
+	}
+}
+
 func TestMailMutationIdentityAndSendArrays(t *testing.T) {
 	service := &mailToolsFakeService{
 		flagsResult: maildomain.SetFlagsResult{Mailbox: "Archive", UIDValidity: 88, UID: 99},
