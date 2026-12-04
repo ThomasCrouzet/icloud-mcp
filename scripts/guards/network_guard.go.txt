@@ -141,12 +141,32 @@ func importedPackages(source *ast.File) map[string]string {
   return packages
 }
 
-func directNetworkCall(call *ast.CallExpr, constants, packages map[string]string) (string, bool) {
+// remindersExecFiles may start the fixed macOS tools /usr/bin/open and
+// /usr/bin/codesign for the Reminders helper. No other file may import os/exec.
+var remindersExecFiles = map[string]bool{
+  "internal/reminders/launcher_darwin.go": true,
+  "internal/reminders/peer_darwin.go":     true,
+}
+
+// remindersUnixDial reports a Reminders helper dial on a local Unix socket.
+// It has no network egress, so its dynamic socket path is allowed.
+func remindersUnixDial(path string, call *ast.CallExpr, constants map[string]string) bool {
+  if filepath.ToSlash(path) != "internal/reminders/client.go" || len(call.Args) < 2 {
+    return false
+  }
+  network, ok := staticString(call.Args[len(call.Args)-2], constants)
+  return ok && network == "unix"
+}
+
+func directNetworkCall(path string, call *ast.CallExpr, constants, packages map[string]string) (string, bool) {
   selector, ok := call.Fun.(*ast.SelectorExpr)
   if !ok || len(call.Args) == 0 {
     return "", false
   }
   if selector.Sel.Name == "Dial" || selector.Sel.Name == "DialContext" {
+    if remindersUnixDial(path, call, constants) {
+      return "", false
+    }
     address, literal := staticString(call.Args[len(call.Args)-1], constants)
     if !literal {
       return "unresolved dynamic direct dial target", true
@@ -199,7 +219,7 @@ func main() {
     }
     for _, spec := range source.Imports {
       imported, unquoteErr := strconv.Unquote(spec.Path.Value)
-      if unquoteErr == nil && imported == "os/exec" {
+      if unquoteErr == nil && imported == "os/exec" && !remindersExecFiles[filepath.ToSlash(path)] {
         fmt.Printf("%s: os/exec is forbidden\n", files.Position(spec.Pos()))
         violations++
       }
@@ -234,7 +254,7 @@ func main() {
     })
     ast.Inspect(source, func(node ast.Node) bool {
       if call, ok := node.(*ast.CallExpr); ok {
-        if message, violation := directNetworkCall(call, constants, packages); violation {
+        if message, violation := directNetworkCall(path, call, constants, packages); violation {
           fmt.Printf("%s: %s\n", files.Position(call.Pos()), message)
           violations++
         }
