@@ -181,12 +181,14 @@ recorded for Claude Desktop on macOS arm64 only.
    [`linux-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-linux-arm64.mcpb),
    or
    [`darwin-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-darwin-arm64.mcpb).
+   The `darwin-arm64` bundle checked in Claude Desktop has SHA-256
+   `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`.
 2. Download
    [`icloud-mcp-v1.3.3-checksums.txt`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-checksums.txt)
    and the matching `.sig` and `.pem` files. Verify the bytes:
 
    ```sh
-   shasum -a 256 -c icloud-mcp-v1.3.3-checksums.txt
+   shasum -a 256 -c --ignore-missing icloud-mcp-v1.3.3-checksums.txt
    cosign verify-blob \
      --certificate icloud-mcp-v1.3.3-linux-amd64.mcpb.pem \
      --signature icloud-mcp-v1.3.3-linux-amd64.mcpb.sig \
@@ -199,9 +201,13 @@ recorded for Claude Desktop on macOS arm64 only.
    command. The host reads `manifest.json`, asks for the declared user settings,
    and starts `${__dirname}/server/icloud-mcp`. For Claude Desktop, follow the
    [tested steps](docs/distribution/mcpb.md#claude-desktop-on-macos).
-4. Set `email` and the app-specific password. Keep `read_only=true`,
-   `permissions=calendar.read`, `enable_contacts=false`, and `enable_mail=false`.
-   Set your IANA `default_timezone`.
+4. Set the email (Claude Desktop: "Apple Account email") and the
+   app-specific password ("Calendar and Contacts app-specific password"), and
+   set your IANA timezone ("Default timezone"). Keep "Global read-only" at
+   `true`, and "Enable Contacts" and "Enable Mail reads" at `false`. Leave "Capability list" and "Resource scopes" blank: that
+   gives the Calendar read-only profile. In Claude Desktop the server stops with
+   `invalid ICLOUD_EMAIL` until you save these settings; this is expected. The
+   host then asks you to confirm the save.
 5. Start the connector and confirm exactly seven tools. Call
    `icloud_capabilities` and confirm `readOnly` is true.
 6. Restart the host and confirm the settings survive. Uninstall by removing the
@@ -210,9 +216,10 @@ recorded for Claude Desktop on macOS arm64 only.
 **Verified host.** Claude Desktop on macOS arm64 installs, restarts, upgrades,
 disables, and uninstalls the bundle, and stores the passwords encrypted. The
 [host verification](docs/distribution/mcpb.md#host-verification) records the
-exact versions and the step-by-step procedure. Bundles 1.3.2 and earlier stop at
-startup in that host when `permissions` or `resource_scopes` is blank; use
-1.3.3 or later. Other hosts are unverified. If a host rejects manifest version
+exact versions and the step-by-step procedure. The published `v1.3.3` bundle
+installs, starts with `permissions` and `resource_scopes` blank, lists its
+tools, and disables and uninstalls there. Restart and upgrade were verified on
+1.3.1 and 1.3.2. Other hosts are unverified. If a host rejects manifest version
 `0.4`, the command, or the bundle platform, use Path B and open an issue with the
 exact host name and version. Do not send credentials or account data in that
 report.
@@ -240,9 +247,9 @@ installer.
 
 From `v1.3.2`, the `darwin-arm64` executable inside the
 archive and the bundle is signed with a Developer ID Application certificate for
-Team `7LJSG2GM3X` and notarized by Apple before it is packaged. This paragraph
-describes the intended behavior; verify it on the release you download until a
-signed release has been checked on a Mac. The executable is a bare Mach-O file,
+Team `7LJSG2GM3X` and notarized by Apple before it is packaged. This behavior
+was checked on a Mac for `v1.3.3`: `spctl -a -vv -t install` on the binary
+inside the bundle reports `Notarized Developer ID`. The executable is a bare Mach-O file,
 so it carries no stapled ticket. Gatekeeper fetches the notarization ticket from
 Apple at the first launch, which needs a network connection and applies to a
 quarantined download. Every release through `v1.3.1` is unsigned.
@@ -372,7 +379,7 @@ environment; its configuration format can differ. See
 | Symptom | Check |
 |---|---|
 | The host rejects the bundle | Only Claude Desktop on macOS arm64 is verified. Use Path B. Open an issue with the host name and version. |
-| `invalid ICLOUD_MCP_PERMISSIONS` or `invalid ICLOUD_MCP_RESOURCE_SCOPES` in the host log | The bundle is 1.3.2 or earlier and a setting is blank. Install 1.3.3 or later. |
+| `invalid ICLOUD_MCP_PERMISSIONS` or `invalid ICLOUD_MCP_RESOURCE_SCOPES` in the host log | An older bundle (1.3.2 or earlier) is installed and a setting is blank. Install the `v1.3.3` bundle from Path A. |
 | `configuration error` | The identity, password, gate, or timezone value is invalid. Fix it before retrying. |
 | `authentication` | Use a new app-specific password. Never use the main password. |
 | Calendar tools are absent | The host did not start the process or the tool list is stale. Restart the host. |
