@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -135,5 +136,66 @@ func TestRunServerRemindersOnlyStartsNoHelper(t *testing.T) {
 	}
 	if launcher.Launches() != 0 || helper.Connections() != 0 {
 		t.Fatalf("startup contacted the helper: launches=%d connections=%d", launcher.Launches(), helper.Connections())
+	}
+}
+
+// closingService counts Close calls. The embedded service stays nil: the
+// tests that use it never call a Reminders tool.
+type closingService struct {
+	mcptools.RemindersService
+	closes atomic.Int32
+}
+
+func (s *closingService) Close() { s.closes.Add(1) }
+
+// TestRunServerClosesTheRemindersServiceOnce proves that the server closes
+// the Reminders client exactly once when stdin ends, so the client removes
+// its own helper files.
+func TestRunServerClosesTheRemindersServiceOnce(t *testing.T) {
+	service := &closingService{}
+	previous := newRemindersService
+	newRemindersService = func() mcptools.RemindersService { return service }
+	t.Cleanup(func() { newRemindersService = previous })
+
+	permissions, err := config.ParsePermissions("reminders.read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{EnableReminders: true, Permissions: permissions, Timeout: time.Second}
+	input := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}` + "\n"
+	var output bytes.Buffer
+	if err := runServer(cfg, security.AuditFormatJSON, "", nil, nil, nil, strings.NewReader(input), &output); err != nil {
+		t.Fatalf("runServer: %v", err)
+	}
+	if got := service.closes.Load(); got != 1 {
+		t.Fatalf("Close calls after stdin EOF = %d, want 1", got)
+	}
+}
+
+type closingAuthorizer struct {
+	fakeAuthorizer
+	closes atomic.Int32
+}
+
+func (a *closingAuthorizer) Close() { a.closes.Add(1) }
+
+// TestRemindersAuthorizeClosesTheClientOnce proves that the authorize
+// command closes its client exactly once, after success and after failure.
+func TestRemindersAuthorizeClosesTheClientOnce(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		fake *closingAuthorizer
+	}{
+		{"granted", &closingAuthorizer{fakeAuthorizer: fakeAuthorizer{status: reminders.Status{Authorization: "full_access"}}}},
+		{"denied", &closingAuthorizer{fakeAuthorizer: fakeAuthorizer{status: reminders.Status{Authorization: "denied"}}}},
+		{"error", &closingAuthorizer{fakeAuthorizer: fakeAuthorizer{err: &reminders.Error{Code: reminders.CodeUnavailable, Reason: reminders.ReasonHelperNotFound, Message: "missing"}}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			_ = runRemindersAuthorize(context.Background(), true, func() remindersAuthorizer { return c.fake }, &stdout, &stderr)
+			if got := c.fake.closes.Load(); got != 1 {
+				t.Fatalf("Close calls = %d, want 1", got)
+			}
+		})
 	}
 }
