@@ -40,13 +40,11 @@ func TestDevBuildWithoutPinStartsNoHelper(t *testing.T) {
 			t.Fatalf("devRequirement(%q) = %v, want unavailable/%s", bad, err, ReasonDevHelperNotPinned)
 		}
 	}
-	saved := devHelperCDHash
-	t.Cleanup(func() { devHelperCDHash = saved })
-	devHelperCDHash = ""
+	t.Setenv(DevHelperCDHashEnv, "")
 	if _, err := helperRequirement(); AsError(err) == nil || AsError(err).Reason != ReasonDevHelperNotPinned {
 		t.Fatalf("helperRequirement without pin = %v", err)
 	}
-	devHelperCDHash = testCDHash
+	t.Setenv(DevHelperCDHashEnv, testCDHash)
 	if requirement, err := helperRequirement(); err != nil || !strings.Contains(requirement, testCDHash) {
 		t.Fatalf("helperRequirement with pin = %q, %v", requirement, err)
 	}

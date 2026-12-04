@@ -2,15 +2,16 @@
 
 package reminders
 
-// devHelperCDHash pins the ad hoc signed helper of a development build. Set
-// it at link time only:
-//
-//	-ldflags "-X github.com/ThomasCrouzet/icloud-mcp/internal/reminders.devHelperCDHash=<cdhash>"
-//
+import "os"
+
+// DevHelperCDHashEnv pins the ad hoc signed helper of a development build.
 // The value is the 40 lower-case hex characters of the CDHash line of
-// `codesign -dvvv IcloudMcpReminders.app`. A build without the tag has no
-// such variable, so the linker flag has no effect there.
-var devHelperCDHash string
+// `codesign -dvvv IcloudMcpReminders.app`. Only a build with the development
+// tag reads it; a release build has no code for it. It is an environment
+// variable and not a link flag: the development helper pins the client
+// cdhash in its signed Info.plist, so a helper pin inside the client binary
+// would make the two hashes depend on each other.
+const DevHelperCDHashEnv = "ICLOUD_MCP_DEV_HELPER_CDHASH"
 
 // HelperIdentifier is the bundle identifier part of the requirement.
 const HelperIdentifier = `identifier "io.github.thomascrouzet.icloud-mcp.reminders"`
@@ -28,14 +29,14 @@ const ReasonDevHelperNotPinned = "dev_helper_not_pinned"
 // helperRequirement returns the bundle identifier and the pinned cdhash.
 // Without a valid pin, the development build starts no helper.
 func helperRequirement() (string, error) {
-	return devRequirement(devHelperCDHash)
+	return devRequirement(os.Getenv(DevHelperCDHashEnv))
 }
 
 func devRequirement(cdhash string) (string, error) {
 	if !validCDHash(cdhash) {
 		return "", &Error{
 			Code: CodeUnavailable, Reason: ReasonDevHelperNotPinned,
-			Message: "development build has no helper cdhash; link it with -X ...internal/reminders.devHelperCDHash=<40 hex>",
+			Message: "development build has no valid helper cdhash; set " + DevHelperCDHashEnv + " to 40 lower-case hex characters",
 		}
 	}
 	return HelperIdentifier + ` and cdhash H"` + cdhash + `"`, nil

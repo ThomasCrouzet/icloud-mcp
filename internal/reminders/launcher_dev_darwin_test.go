@@ -10,9 +10,7 @@ import (
 // TestDevLauncherWithoutPinStartsNoHelper checks that a development build
 // without a helper cdhash refuses to start the helper.
 func TestDevLauncherWithoutPinStartsNoHelper(t *testing.T) {
-	saved := devHelperCDHash
-	t.Cleanup(func() { devHelperCDHash = saved })
-	devHelperCDHash = ""
+	t.Setenv(DevHelperCDHashEnv, "")
 	called := false
 	launcher := &darwinLauncher{created: map[string]bool{}, base: func() (string, error) {
 		called = true

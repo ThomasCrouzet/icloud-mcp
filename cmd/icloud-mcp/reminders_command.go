@@ -16,7 +16,7 @@ const remindersAuthorizeTimeout = 30 * time.Second
 
 // remindersDevBuildWarning names a development build that accepts an ad hoc
 // signed helper. Such a build must never ship.
-const remindersDevBuildWarning = "development build: the Reminders helper check accepts an ad hoc helper with the cdhash pinned at link time, not the team certificate; do not use this binary outside development"
+const remindersDevBuildWarning = "development build: the Reminders helper check accepts only the ad hoc helper with the cdhash in ICLOUD_MCP_DEV_HELPER_CDHASH, not the team certificate; do not use this binary outside development"
 
 type remindersAuthorizer interface {
 	RequestAccess(ctx context.Context) (reminders.Status, error)
