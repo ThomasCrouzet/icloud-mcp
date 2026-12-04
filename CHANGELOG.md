@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-04
+
+This patch release makes the MCPB bundle start in Claude Desktop with the
+default Calendar read-only settings, returns a `timeout` error for a cancelled
+Contacts or Mail search, and records the Claude Desktop host verification and
+the live iCloud RDATE evidence. No tool, argument, default, or profile changes.
+
 ### Fixed
 - `search_contacts` returns a `timeout` error result when the request context
   is done. Before, the call could return a page. The handler now checks the

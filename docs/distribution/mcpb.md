@@ -103,26 +103,26 @@ outside the repository for the source files.
 
 ```bash
 stage="$(mktemp -d)"
-go build -trimpath -ldflags='-s -w -X main.version=v1.3.2' \
+go build -trimpath -ldflags='-s -w -X main.version=v1.3.3' \
   -o "$stage/icloud-mcp" ./cmd/icloud-mcp
 cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
 python3 scripts/mcpb.py build \
-  --source "$stage" --target linux/amd64 --version v1.3.2
+  --source "$stage" --target linux/amd64 --version v1.3.3
 python3 scripts/mcpb.py verify \
-  dist/icloud-mcp-v1.3.2-linux-amd64.mcpb
+  dist/icloud-mcp-v1.3.3-linux-amd64.mcpb
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.3.2-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.3.3-linux-amd64.mcpb "$smoke"
 npx -y @anthropic-ai/mcpb@2.1.2 validate "$smoke/manifest.json"
 npx -y @anthropic-ai/mcpb@2.1.2 info \
-  dist/icloud-mcp-v1.3.2-linux-amd64.mcpb
+  dist/icloud-mcp-v1.3.3-linux-amd64.mcpb
 ```
 
 The build accepts a release archive instead of a directory:
 
 ```bash
 python3 scripts/mcpb.py build \
-  --source dist/icloud-mcp-v1.3.2-linux-amd64.tar.gz \
-  --target linux/amd64 --version v1.3.2
+  --source dist/icloud-mcp-v1.3.3-linux-amd64.tar.gz \
+  --target linux/amd64 --version v1.3.3
 ```
 
 `verify` prints one JSON object. It checks the entry set, manifest fields,
@@ -135,19 +135,19 @@ architecture; that mode still checks every structural and hash rule.
 Inspect the manifest without building:
 
 ```bash
-python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.3.2
+python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.3.3
 ```
 
 Smoke test an extracted bundle:
 
 ```bash
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.3.2-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.3.3-linux-amd64.mcpb "$smoke"
 chmod 755 "$smoke/server/icloud-mcp"
 "$smoke/server/icloud-mcp" -version
 ```
 
-The expected output is `v1.3.2`.
+The expected output is `v1.3.3`.
 
 `python3 scripts/check_release.py packages --dir dist` verifies every bundle
 claimed by `server.json`. It recomputes each SHA-256 and reads each manifest. It
@@ -165,7 +165,7 @@ host is not verified: the host test used synthetic credentials only.
 **Bundles 1.3.2 and earlier do not start in Claude Desktop with a blank
 `permissions` or `resource_scopes` setting.** The host passes a blank optional
 setting without a default as the literal `${user_config.<key>}` text, and the
-server rejects that text. Use a bundle from a later release.
+server rejects that text. Use 1.3.3 or later.
 
 ### Claude Desktop on macOS
 
