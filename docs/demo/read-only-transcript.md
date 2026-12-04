@@ -3,7 +3,8 @@
 **Label: SYNTHETIC.** This transcript comes from the repository protocol
 fixture. It is not a live iCloud account, not a desktop host install, and not
 proof of Apple compatibility. Credentials, calendar names, and paths are
-fabricated.
+fabricated. The server reports version `dev` because the fixture runs a test
+build, not a release binary.
 
 ## Reproduce
 

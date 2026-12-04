@@ -174,7 +174,7 @@ recorded for Claude Desktop on macOS arm64 only.
    [`linux-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-linux-arm64.mcpb),
    or
    [`darwin-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-darwin-arm64.mcpb).
-   The verified `darwin-arm64` bundle has SHA-256
+   The `darwin-arm64` bundle checked in Claude Desktop has SHA-256
    `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`.
 2. Download
    [`icloud-mcp-v1.3.3-checksums.txt`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-checksums.txt)
@@ -194,9 +194,12 @@ recorded for Claude Desktop on macOS arm64 only.
    command. The host reads `manifest.json`, asks for the declared user settings,
    and starts `${__dirname}/server/icloud-mcp`. For Claude Desktop, follow the
    [tested steps](docs/distribution/mcpb.md#claude-desktop-on-macos).
-4. Set `email` and the app-specific password. Keep `read_only=true`,
-   `permissions=calendar.read`, `enable_contacts=false`, and `enable_mail=false`.
-   Set your IANA `default_timezone`.
+4. Set `email` and the app-specific password, and set your IANA
+   `default_timezone`. Keep `read_only=true`, `enable_contacts=false`, and
+   `enable_mail=false`. Leave `permissions` and `resource_scopes` blank: that
+   gives the Calendar read-only profile. In Claude Desktop the server stops with
+   `invalid ICLOUD_EMAIL` until you save these settings; this is expected. The
+   host then asks you to confirm the save.
 5. Start the connector and confirm exactly seven tools. Call
    `icloud_capabilities` and confirm `readOnly` is true.
 6. Restart the host and confirm the settings survive. Uninstall by removing the
@@ -206,8 +209,9 @@ recorded for Claude Desktop on macOS arm64 only.
 disables, and uninstalls the bundle, and stores the passwords encrypted. The
 [host verification](docs/distribution/mcpb.md#host-verification) records the
 exact versions and the step-by-step procedure. The published `v1.3.3` bundle
-starts there with the default first-run profile, where `permissions` and
-`resource_scopes` stay blank. Other hosts are unverified. If a host rejects manifest version
+installs, starts with `permissions` and `resource_scopes` blank, lists its
+tools, and disables and uninstalls there. Restart and upgrade were verified on
+1.3.1 and 1.3.2. Other hosts are unverified. If a host rejects manifest version
 `0.4`, the command, or the bundle platform, use Path B and open an issue with the
 exact host name and version. Do not send credentials or account data in that
 report.
@@ -235,9 +239,9 @@ installer.
 
 From `v1.3.2`, the `darwin-arm64` executable inside the
 archive and the bundle is signed with a Developer ID Application certificate for
-Team `7LJSG2GM3X` and notarized by Apple before it is packaged. This paragraph
-describes the intended behavior; verify it on the release you download until a
-signed release has been checked on a Mac. The executable is a bare Mach-O file,
+Team `7LJSG2GM3X` and notarized by Apple before it is packaged. This behavior
+was checked on a Mac for `v1.3.3`: `spctl -a -vv -t install` on the binary
+inside the bundle reports `Notarized Developer ID`. The executable is a bare Mach-O file,
 so it carries no stapled ticket. Gatekeeper fetches the notarization ticket from
 Apple at the first launch, which needs a network connection and applies to a
 quarantined download. Every release through `v1.3.1` is unsigned.

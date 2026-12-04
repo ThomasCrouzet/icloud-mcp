@@ -162,9 +162,11 @@ darwin-arm64 bundle. The record is in [Host verification](#host-verification).
 Other hosts and platforms are not verified. A live Apple Account read through a
 host is not verified: the host test used synthetic credentials only.
 
-The verified release is `v1.3.3`. Its `icloud-mcp-v1.3.3-darwin-arm64.mcpb` has
-SHA-256 `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`. It
-starts with `permissions` and `resource_scopes` blank. Bundles 1.3.2 and
+The current release is `v1.3.3`. Its `icloud-mcp-v1.3.3-darwin-arm64.mcpb` has
+SHA-256 `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`. In Claude
+Desktop it installs, starts with `permissions` and `resource_scopes` blank,
+lists its tools, and disables and uninstalls. Restart and upgrade were verified
+on 1.3.1 and 1.3.2. Bundles 1.3.2 and
 earlier do not: the host passes a blank optional setting without a default as
 the literal `${user_config.<key>}` text, and those servers reject that text.
 
@@ -197,7 +199,8 @@ To remove it, open Settings, Extensions, choose the extension, then
 ### Host verification
 
 Checked on 2026-12-04 with synthetic credentials
-(`icloud-mcp-host-test@example.invalid`), no Apple Account data, and an
+(`icloud-mcp-host-test@example.invalid`, and `test-132@example.invalid` for the
+`v1.3.3` row), no Apple Account data, and an
 incognito chat for the tool calls.
 
 | Item | Observed |
