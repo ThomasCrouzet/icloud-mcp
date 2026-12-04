@@ -442,6 +442,25 @@ func TestGetMessageValidationKeepsPriorityOverCancelledContext(t *testing.T) {
 	if service.getCalls != 0 {
 		t.Fatalf("invalid request reached the service %d times", service.getCalls)
 	}
+
+	scoped := mailToolsDeps(service)
+	scopes, err := config.ParseResourceScopes("mail.read=Archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scoped.ResourceScopes = scopes
+	result, err = getMessageHandler(scoped)(ctx, mailToolsRequest(map[string]any{
+		"mailbox": "INBOX", "uid_validity": float64(44), "uid": float64(9),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := mailToolsJSON(t, result)["code"]; code == string(maildomain.CodeTimeout) || code == nil {
+		t.Fatalf("out-of-scope mailbox code = %v, want a scope error before the timeout", code)
+	}
+	if service.getCalls != 0 {
+		t.Fatalf("out-of-scope request reached the service %d times", service.getCalls)
+	}
 }
 
 func TestMailMutationIdentityAndSendArrays(t *testing.T) {

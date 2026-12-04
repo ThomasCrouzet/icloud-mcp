@@ -7,11 +7,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
-- `search_events` returns a `timeout` error result when the request context
-  is done. Before, the result had no `code` field (`calendars: context
-  canceled`). The handler checks the context after argument, scope, and cursor
-  validation, and before it lists calendars or searches events. Calendar
-  discovery in `find_free_slots` uses the same check.
+- `search_events` and `find_free_slots` return a `timeout` error result when
+  the request context is done, also when the client cancels during the
+  search. Before, the result had no `code` field. The handlers check the
+  context after argument, scope, and cursor validation, and before they list
+  calendars or search events. An invalid calendar path now gives a validation
+  error instead of a cancellation.
 - `list_mailboxes` and `get_message` return a `timeout` error result and make
   no mail request when the request context is done. Argument and scope errors
   keep priority. ([#256](https://github.com/ThomasCrouzet/icloud-mcp/issues/256))

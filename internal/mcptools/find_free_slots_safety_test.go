@@ -271,13 +271,24 @@ func TestResolveFreeSlotCalendarPathsRejectsEmptySelection(t *testing.T) {
 
 func TestFindFreeSlotsCalendarSelectionHonorsCancellation(t *testing.T) {
 	t.Run("during explicit selection", func(t *testing.T) {
+		// Path validation makes no request, so the handler checks the
+		// context after it and before the first search.
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, err := resolveCalendarPaths(ctx, freeSlotsTestDeps(&freeSlotsTestService{}), mcp.CallToolRequest{
-			Params: mcp.CallToolParams{Arguments: map[string]any{"calendar": "/cal/home/"}},
-		})
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("error = %v, want context.Canceled", err)
+		service := &freeSlotsTestService{}
+		start := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+		result, err := findFreeSlotsHandler(freeSlotsTestDeps(service))(
+			ctx,
+			freeSlotsTestRequest(start, start.Add(time.Hour), map[string]any{"calendar": "/cal/home/"}),
+		)
+		if err != nil {
+			t.Fatalf("protocol error: %v", err)
+		}
+		if code := searchEventsErrorCode(t, result); code != string(icloud.CodeTimeout) {
+			t.Fatalf("code = %q, want %q: %s", code, icloud.CodeTimeout, resultText(t, result))
+		}
+		if service.listCalls != 0 || len(service.searchSnapshot()) != 0 {
+			t.Fatalf("cancelled selection reached the service: list=%d search=%d", service.listCalls, len(service.searchSnapshot()))
 		}
 	})
 

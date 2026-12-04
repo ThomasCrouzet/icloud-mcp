@@ -169,6 +169,9 @@ func findFreeSlotsHandler(deps Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return errResult(deps.Redactor, "calendars", err), nil
 		}
+		if err := calendarContextError(ctx); err != nil {
+			return errResult(deps.Redactor, "searching events", err), nil
+		}
 
 		busy, err := collectAvailabilityIntervals(ctx, paths, func(ctx context.Context, path string) (icloud.SearchResult, error) {
 			return deps.Service.SearchEvents(ctx, path, queryStart, queryEnd, nil)
@@ -181,7 +184,7 @@ func findFreeSlotsHandler(deps Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return errResult(deps.Redactor, "searching events", err), nil
 		}
-		if err := ctx.Err(); err != nil {
+		if err := calendarContextError(ctx); err != nil {
 			return errResult(deps.Redactor, "searching events", err), nil
 		}
 		slots, err := icloud.FindFreeSlots(busy, opts)
@@ -206,10 +209,9 @@ func findFreeSlotsHandler(deps Deps) server.ToolHandlerFunc {
 func resolveCalendarPaths(ctx context.Context, deps Deps, req mcp.CallToolRequest) ([]string, error) {
 	var paths []string
 	seen := make(map[string]struct{})
+	// Path validation makes no request, so it keeps priority over the context
+	// check in selectCalendarReadPaths and in the handler.
 	add := func(path string) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		path = strings.TrimSpace(path)
 		if path == "" {
 			return nil

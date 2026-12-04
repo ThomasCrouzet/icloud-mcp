@@ -91,3 +91,97 @@ func TestSearchEventsValidationKeepsPriorityOverCancelledContext(t *testing.T) {
 		t.Fatalf("invalid requests reached the service: list=%d search=%d", svc.ListCallCount, svc.SearchCallCount)
 	}
 }
+
+// cancellingSearchService cancels the request context inside the first
+// SearchEvents call, so the cancellation happens during the search.
+type cancellingSearchService struct {
+	*icloud.MockService
+	cancel context.CancelFunc
+}
+
+func (s *cancellingSearchService) SearchEvents(ctx context.Context, path string, start, end time.Time, opts *icloud.SearchOptions) (icloud.SearchResult, error) {
+	s.cancel()
+	return s.MockService.SearchEvents(ctx, path, start, end, opts)
+}
+
+// TestSearchEventsCancelledDuringSearchReturnsTimeout covers the check after
+// the search: a context cancelled during the search still gives timeout.
+func TestSearchEventsCancelledDuringSearchReturnsTimeout(t *testing.T) {
+	for _, args := range []map[string]any{
+		{"start": "2026-07-01T00:00:00Z", "end": "2026-07-08T00:00:00Z", "calendar": "/cal/home/"},
+		{"start": "2026-07-01T00:00:00Z", "end": "2026-07-08T00:00:00Z"},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		svc := &cancellingSearchService{MockService: &icloud.MockService{
+			Calendars: []icloud.Calendar{{Path: "/cal/home/", Name: "Home"}},
+		}, cancel: cancel}
+		deps := testDeps(svc.MockService)
+		deps.Service = svc
+		res, err := searchEventsHandler(deps)(ctx, newReq(args))
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := searchEventsErrorCode(t, res); code != string(icloud.CodeTimeout) {
+			t.Fatalf("args %v: code = %q, want %q: %s", args, code, icloud.CodeTimeout, resultText(t, res))
+		}
+	}
+}
+
+// TestSearchEventsMalformedCursorKeepsPriorityOverCancelledContext checks that
+// cursor validation runs before the context check.
+func TestSearchEventsMalformedCursorKeepsPriorityOverCancelledContext(t *testing.T) {
+	svc := &icloud.MockService{Calendars: []icloud.Calendar{{Path: "/cal/a/"}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := searchEventsHandler(testDeps(svc))(ctx, newReq(cursorBaseArgs("/cal/a/", 2, 0, "not-a-cursor")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := searchEventsErrorCode(t, res); code != string(icloud.CodeValidation) {
+		t.Fatalf("code = %q, want %q: %s", code, icloud.CodeValidation, resultText(t, res))
+	}
+	if svc.ListCallCount != 0 || svc.SearchCallCount != 0 {
+		t.Fatalf("malformed cursor reached the service: list=%d search=%d", svc.ListCallCount, svc.SearchCallCount)
+	}
+}
+
+// TestFindFreeSlotsCancelledContextReturnsTimeout checks the same contract for
+// find_free_slots, which shares the calendar selection code.
+func TestFindFreeSlotsCancelledContextReturnsTimeout(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	base := map[string]any{"start": "2026-07-01T09:00:00Z", "end": "2026-07-03T00:00:00Z", "duration_minutes": float64(60)}
+	for _, selection := range []map[string]any{{}, {"calendar": "/cal/home/"}, {"calendars": "/cal/home/,/cal/work/"}} {
+		args := map[string]any{}
+		for k, v := range base {
+			args[k] = v
+		}
+		for k, v := range selection {
+			args[k] = v
+		}
+		svc := &icloud.MockService{Calendars: []icloud.Calendar{{Path: "/cal/home/", Name: "Home"}}}
+		res, err := findFreeSlotsHandler(testDeps(svc))(ctx, newReq(args))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := searchEventsErrorCode(t, res); code != string(icloud.CodeTimeout) {
+			t.Fatalf("selection %v: code = %q, want %q: %s", selection, code, icloud.CodeTimeout, resultText(t, res))
+		}
+		if svc.ListCallCount != 0 || svc.SearchCallCount != 0 {
+			t.Fatalf("selection %v reached the service: list=%d search=%d", selection, svc.ListCallCount, svc.SearchCallCount)
+		}
+	}
+	svc := &icloud.MockService{}
+	bad := map[string]any{"calendar": "../bad"}
+	for k, v := range base {
+		bad[k] = v
+	}
+	res, err := findFreeSlotsHandler(testDeps(svc))(ctx, newReq(bad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := searchEventsErrorCode(t, res); code != string(icloud.CodeValidation) {
+		t.Fatalf("invalid path code = %q, want %q", code, icloud.CodeValidation)
+	}
+}
