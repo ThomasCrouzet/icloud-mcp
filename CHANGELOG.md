@@ -21,6 +21,21 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the mail server answers, also when the closed connection makes the read
   fail.
   Argument and scope errors keep priority. ([#256](https://github.com/ThomasCrouzet/icloud-mcp/issues/256))
+- A Mail tool returns the error code of an IMAP greeting with BYE, NO, or BAD,
+  for example `authentication` for `AUTHENTICATIONFAILED`, also when the server
+  closes the connection directly after the greeting. Before, the go-imap
+  client could lose the greeting status in that case, and the tool returned
+  `protocol_error` at random.
+  ([#262](https://github.com/ThomasCrouzet/icloud-mcp/issues/262))
+
+### Changed
+- CI downloads the Go modules, and the module graphs of golangci-lint and
+  govulncheck, in a separate step with at most three attempts. A Go module
+  proxy stream error no longer fails the lint or test step. The download keeps
+  go.sum and checksum database verification.
+- The Dependabot auto-merge workflow uses `pull_request`. GitHub blocks
+  `pull_request_target` on public repositories by default, and each run ended
+  in `startup_failure`. Pull requests from other authors now skip the job.
 
 ### Documentation
 
