@@ -21,6 +21,7 @@ import (
 type mailToolsFakeService struct {
 	listResult   maildomain.ListMailboxesResult
 	listErr      error
+	listCalls    int
 	searchResult maildomain.SearchResult
 	searchErr    error
 	searchInput  maildomain.SearchInput
@@ -52,6 +53,7 @@ type mailToolsFakeService struct {
 }
 
 func (f *mailToolsFakeService) ListMailboxes(context.Context) (maildomain.ListMailboxesResult, error) {
+	f.listCalls++
 	return f.listResult, f.listErr
 }
 
@@ -376,6 +378,69 @@ func TestSearchMessagesCancelledContextReturnsTimeoutResult(t *testing.T) {
 	}
 	if service.searchCalls != 0 {
 		t.Fatalf("cancelled search reached the service %d times, want 0", service.searchCalls)
+	}
+}
+
+// TestMailReadsCancelledContextReturnTimeoutResult covers issue #256: the fake
+// service ignores the context, so only the handler check keeps a cancelled
+// list_mailboxes or get_message call away from the service.
+func TestMailReadsCancelledContextReturnTimeoutResult(t *testing.T) {
+	for _, deadline := range []bool{false, true} {
+		service := &mailToolsFakeService{
+			listResult: maildomain.ListMailboxesResult{Mailboxes: []maildomain.Mailbox{{Name: "INBOX"}}},
+			getResult:  maildomain.Message{MessageSummary: maildomain.MessageSummary{Mailbox: "INBOX", UIDValidity: 44, UID: 9}},
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		if deadline {
+			ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		}
+		cancel()
+		deps := mailToolsDeps(service)
+		calls := map[string]func() (*mcp.CallToolResult, error){
+			"list_mailboxes": func() (*mcp.CallToolResult, error) {
+				return listMailboxesHandler(deps)(ctx, mailToolsRequest(map[string]any{}))
+			},
+			"get_message": func() (*mcp.CallToolResult, error) {
+				return getMessageHandler(deps)(ctx, mailToolsRequest(map[string]any{
+					"mailbox": "INBOX", "uid_validity": float64(44), "uid": float64(9),
+				}))
+			},
+		}
+		for name, call := range calls {
+			result, err := call()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !result.IsError {
+				t.Fatalf("%s (deadline=%v) returned data: %s", name, deadline, mailToolsText(t, result))
+			}
+			if code := mailToolsJSON(t, result)["code"]; code != string(maildomain.CodeTimeout) {
+				t.Fatalf("%s (deadline=%v) code = %v, want %q", name, deadline, code, maildomain.CodeTimeout)
+			}
+		}
+		if service.listCalls != 0 || service.getCalls != 0 {
+			t.Fatalf("cancelled reads reached the service: list=%d get=%d", service.listCalls, service.getCalls)
+		}
+	}
+}
+
+// TestGetMessageValidationKeepsPriorityOverCancelledContext checks that a bad
+// argument or a mailbox outside the scope is reported before the timeout.
+func TestGetMessageValidationKeepsPriorityOverCancelledContext(t *testing.T) {
+	service := &mailToolsFakeService{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result, err := getMessageHandler(mailToolsDeps(service))(ctx, mailToolsRequest(map[string]any{
+		"mailbox": "INBOX", "uid_validity": float64(44),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := mailToolsJSON(t, result)["code"]; code != string(maildomain.CodeValidation) {
+		t.Fatalf("code = %v, want %q", code, maildomain.CodeValidation)
+	}
+	if service.getCalls != 0 {
+		t.Fatalf("invalid request reached the service %d times", service.getCalls)
 	}
 }
 

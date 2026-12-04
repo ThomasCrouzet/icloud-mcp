@@ -35,6 +35,9 @@ func listMailboxesHandler(deps MailDeps) server.ToolHandlerFunc {
 		if _, err := mailArguments(req, nil); err != nil {
 			return mailValidationResult(deps, err), nil
 		}
+		if err := mailContextError(ctx, "listing mailboxes"); err != nil {
+			return mailServiceErrorResult(deps, "listing mailboxes", err), nil
+		}
 		result, err := deps.Service.ListMailboxes(ctx)
 		if err != nil {
 			return mailServiceErrorResult(deps, "listing mailboxes", err), nil
@@ -69,7 +72,7 @@ func searchMessagesHandler(deps MailDeps) server.ToolHandlerFunc {
 		}
 		// A service can answer without reading the context, so check it here as
 		// well. A caller that has gone away gets no page.
-		if err := mailContextError(ctx); err != nil {
+		if err := mailContextError(ctx, "the mail search"); err != nil {
 			return mailServiceErrorResult(deps, "searching messages", err), nil
 		}
 		result, err := deps.Service.SearchMessages(ctx, input)
@@ -108,6 +111,9 @@ func getMessageHandler(deps MailDeps) server.ToolHandlerFunc {
 		}
 		if err := authorizeMailbox(deps.ResourceScopes, "mail.read", identity.Mailbox); err != nil {
 			return mailValidationResult(deps, err), nil
+		}
+		if err := mailContextError(ctx, "reading the message"); err != nil {
+			return mailServiceErrorResult(deps, "getting message", err), nil
 		}
 		result, err := deps.Service.GetMessage(ctx, maildomain.GetMessageInput{
 			Mailbox: identity.Mailbox, UIDValidity: identity.UIDValidity, UID: identity.UID,
@@ -317,13 +323,13 @@ func sendMessageHandler(deps MailDeps, withAttachments bool) server.ToolHandlerF
 
 // mailContextError reports a done request context as the public timeout code,
 // which is the code a tool deadline uses.
-func mailContextError(ctx context.Context) error {
+func mailContextError(ctx context.Context, operation string) error {
 	if ctx.Err() == nil {
 		return nil
 	}
 	return &maildomain.Error{
 		Code:    maildomain.CodeTimeout,
-		Message: "tool deadline reached before the mail search completed",
+		Message: "tool deadline reached before " + operation + " completed",
 	}
 }
 

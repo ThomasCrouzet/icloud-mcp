@@ -236,6 +236,11 @@ func searchEventsHandlerWithCodec(deps Deps, cursorCodec *searchCursorCodec) ser
 			}
 			snapshot, useSnapshot = cached, true
 		}
+		// Validation runs first. A caller that has gone away gets a timeout
+		// result and no Calendar request.
+		if err := calendarContextError(ctx); err != nil {
+			return errResult(deps.Redactor, "searching events", err), nil
+		}
 		var fatal *mcp.CallToolResult
 		if !useSnapshot {
 			parallelCalendarReadsWaves(ctx, calendarPaths, func(ctx context.Context, path string) (icloud.SearchResult, error) {
@@ -295,7 +300,7 @@ func searchEventsHandlerWithCodec(deps Deps, cursorCodec *searchCursorCodec) ser
 		if fatal != nil {
 			return fatal, nil
 		}
-		if err := ctx.Err(); err != nil {
+		if err := calendarContextError(ctx); err != nil {
 			return errResult(deps.Redactor, "searching events", err), nil
 		}
 		if materializationOverflow {
@@ -582,10 +587,9 @@ func fitSearchEventsJSON(red *security.Redactor, resp *searchEventsResponse, res
 func resolveSearchCalendars(ctx context.Context, deps Deps, req mcp.CallToolRequest) ([]string, error) {
 	var paths []string
 	seen := map[string]bool{}
+	// Path validation makes no request, so it keeps priority over the context
+	// check in selectCalendarReadPaths and in the handler.
 	add := func(p string) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		p = strings.TrimSpace(p)
 		if p == "" {
 			return nil
