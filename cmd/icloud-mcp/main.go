@@ -161,6 +161,9 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 	var remindersService mcptools.RemindersService
 	if plan.RemindersEnabled() {
 		remindersService = newRemindersService()
+		if reminders.DevAdhocHelper {
+			slog.Warn(remindersDevBuildWarning)
+		}
 	}
 
 	// 5. MCP server.

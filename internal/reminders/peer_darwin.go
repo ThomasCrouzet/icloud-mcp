@@ -17,9 +17,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// HelperRequirement is the designated requirement of the signed helper.
-const HelperRequirement = `identifier "io.github.thomascrouzet.icloud-mcp.reminders" and anchor apple generic and certificate leaf[subject.OU] = "7LJSG2GM3X"`
-
 const (
 	codesignPath    = "/usr/bin/codesign"
 	codesignTimeout = 5 * time.Second

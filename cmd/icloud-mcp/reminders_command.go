@@ -14,6 +14,10 @@ import (
 // at most 20 s for the person at the Mac.
 const remindersAuthorizeTimeout = 30 * time.Second
 
+// remindersDevBuildWarning names a development build that accepts an ad hoc
+// signed helper. Such a build must never ship.
+const remindersDevBuildWarning = "development build: the Reminders helper check accepts any signer of the helper bundle identifier; do not use this binary outside development"
+
 type remindersAuthorizer interface {
 	RequestAccess(ctx context.Context) (reminders.Status, error)
 }
@@ -24,6 +28,9 @@ func runRemindersCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || args[0] != "authorize" {
 		_, _ = fmt.Fprintln(stderr, "usage: icloud-mcp reminders authorize")
 		return 2
+	}
+	if reminders.DevAdhocHelper {
+		_, _ = fmt.Fprintln(stderr, remindersDevBuildWarning)
 	}
 	return runRemindersAuthorize(context.Background(), reminders.Supported(), func() remindersAuthorizer {
 		return reminders.NewAuthorizeClient()
