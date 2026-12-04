@@ -24,7 +24,8 @@ The protocol boundary is narrow:
 The server does not use a private Apple API or browser automation. The Go
 process does not link a local Apple framework or read a synced database. Its
 only external executables are darwin-only: `/usr/bin/open` starts the
-Reminders helper, and `/usr/bin/codesign` checks the helper signature. It
+Reminders helper, `/usr/bin/codesign` checks the helper signature, and
+`/usr/bin/getconf` returns the private per-user temporary directory. It
 does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
@@ -273,10 +274,12 @@ tool -> 25s context -> resource scope -> Reminders client
 The helper app `IcloudMcpReminders.app` holds the macOS Reminders grant. The Go
 process never links EventKit. It starts the helper with `/usr/bin/open`, so
 macOS charges the privacy grant to the helper bundle. The socket and token live
-in `<TMPDIR>/icloud-mcp-reminders-<uid>/`, mode 0700. Before it sends the token,
-the client checks the socket owner and mode, the peer uid, and the peer code
-signature against the designated requirement. The helper checks the peer uid
-and the token. Requests are at most 64 KiB, replies at most 1 MiB. A refused
+in `<user temp dir>/icloud-mcp-reminders-<uid>/`, mode 0700, with new random
+names for each launch, so each server process has its own helper. Before it
+sends the token, the client checks the socket owner and mode, the peer uid, and
+the peer code signature against the designated requirement. The helper checks
+the peer uid, the client code signature from the peer audit token, and then the
+token. Requests are at most 64 KiB, replies at most 1 MiB. A refused
 connection or a `bad_token` reply means that the helper did not run the
 request, so the client starts a new helper and sends the request once more. A
 create, update, or delete

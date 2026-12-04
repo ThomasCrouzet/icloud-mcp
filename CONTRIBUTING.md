@@ -128,8 +128,9 @@ current. Add a new checked date and keep the old record.
   disk. Read files only for boot-time `file://` secrets. These reads accept only
   regular files with mode 0600 or stricter. The one exception is the
   darwin-only Reminders launcher and peer check in `internal/reminders`
-  (`launcher_darwin.go`, `peer_darwin.go`): they run `/usr/bin/open` and
-  `/usr/bin/codesign` and manage the helper socket directory and token file.
+  (`launcher_darwin.go`, `peer_darwin.go`): they run `/usr/bin/open`,
+  `/usr/bin/codesign`, and `/usr/bin/getconf` and manage the helper socket
+  directory and token file.
   The AST guards allow these calls in those files only.
 - Keep separate credentials, transports, dialers, rate limits, semaphores, and
   destination policies for Calendar, Contacts, IMAP, and SMTP. Do not create

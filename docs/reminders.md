@@ -105,11 +105,11 @@ One helper runs every create, update, and delete on one serial queue. Two
 updates through the same helper never interleave: one succeeds, the other gets
 `conflict`.
 
-Two `icloud-mcp` processes of the same user use one socket path, but each
-process has its own session token. When the second process starts its helper,
-the first process starts a new one on its next call. For a short time two
-helpers can run, and they can write to the same reminder at the same time.
-Another app, such as Reminders, can also write at the same time. EventKit
+Each `icloud-mcp` process starts its own helper, with a new random socket name
+and its own session token. Two server processes of the same user run two
+helpers. Each helper serializes only its own writes, so the two helpers can
+write to the same reminder at the same time. Another app, such as Reminders,
+can also write at the same time. EventKit
 accepts such a stale save without an error and can merge the text of both
 writes, for example two titles into one string. After each update the helper
 compares the saved title, notes, and url with the request. When they differ,
@@ -122,7 +122,20 @@ A create, update, or delete that loses its reply after dispatch returns
 `outcome_unknown`. A helper `timeout` reply to a write also returns
 `outcome_unknown`: the helper stops waiting after 10 seconds, but EventKit can
 still save the change. The client never repeats it. Read the reminder, or search
-for a created one, before a retry.
+for a created one, before a retry. While such a late write still runs, the
+helper refuses a new create, update, or delete with `unavailable` and reason
+`busy`; that write did not run, so retry it later.
+
+## Boundaries
+
+The helper accepts only the signed `icloud-mcp` binary as its client:
+identifier `io.github.thomascrouzet.icloud-mcp` and a Developer ID certificate
+of team `7LJSG2GM3X`. Any other client gets no reply. The macOS grant belongs to
+the helper, not to one MCP host. After the grant, any process of the same user
+that can run the signed `icloud-mcp` gets Reminders access through its own
+helper. `ICLOUD_MCP_PERMISSIONS`, `ICLOUD_MCP_RESOURCE_SCOPES`, and
+`ICLOUD_MCP_READ_ONLY` bind only the MCP caller of one server process. To
+remove that access, remove the grant in System Settings.
 
 ## Development builds
 
@@ -130,18 +143,35 @@ The client checks the helper code signature before it sends the session token.
 The default requirement is the bundle identifier
 `io.github.thomascrouzet.icloud-mcp.reminders` and a Developer ID certificate
 of team `7LJSG2GM3X`. An ad hoc signed helper does not meet it, and the tools
-return `unavailable` with reason `helper_identity_mismatch`.
+return `unavailable` with reason `helper_identity_mismatch`. The release
+helper also refuses an ad hoc signed client.
 
-To test an ad hoc helper, build `icloud-mcp` with the development tag:
+A development pair pins each side to one local binary by its cdhash:
 
 ```bash
-GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags icloudmcp_dev_adhoc_helper ./cmd/icloud-mcp
+# 1. The client, with the development tag.
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags icloudmcp_dev_adhoc_helper -o bin/icloud-mcp-dev ./cmd/icloud-mcp
+client=$(codesign -dvvv bin/icloud-mcp-dev 2>&1 | sed -n 's/^CDHash=//p')
+# 2. The helper, pinned to that client.
+app=$(scripts/build-reminders-helper.sh --dev-client-cdhash "$client" | tail -n 1)
+# 3. Run the client with the helper pin.
+export ICLOUD_MCP_DEV_HELPER_CDHASH=$(codesign -dvvv "$app" 2>&1 | sed -n 's/^CDHash=//p')
+export ICLOUD_MCP_REMINDERS_HELPER="$app"
 ```
 
-That build checks the bundle identifier only and prints a warning at start.
-Any local signer can meet that check. Never ship or install a binary built
-with this tag. The Makefile, scripts, and workflows never use it, and a test
-keeps it that way.
+The helper flag sets the Swift condition `ICLOUDMCP_DEV_CLIENT_PIN` and writes
+the client cdhash to the helper `Info.plist`. That helper accepts only this
+client and prints a warning at start. The client reads the helper cdhash from
+`ICLOUD_MCP_DEV_HELPER_CDHASH`. Only a build with the development tag reads
+that variable; it is not a product variable. The client pin is part of the
+signed helper, so the helper pin cannot be part of the client binary. A
+rebuilt client needs a rebuilt helper and a new macOS grant.
+
+A development client without a valid `ICLOUD_MCP_DEV_HELPER_CDHASH` starts no
+helper and returns `unavailable` with reason `dev_helper_not_pinned`. It prints
+a warning at start. Never ship or install either development binary. The
+Makefile, the Swift manifests, and the workflows never set the tag, the Swift
+condition, or the flag, and tests keep it that way.
 
 ## Errors
 
