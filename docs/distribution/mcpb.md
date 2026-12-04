@@ -162,10 +162,11 @@ darwin-arm64 bundle. The record is in [Host verification](#host-verification).
 Other hosts and platforms are not verified. A live Apple Account read through a
 host is not verified: the host test used synthetic credentials only.
 
-**Bundles 1.3.2 and earlier do not start in Claude Desktop with a blank
-`permissions` or `resource_scopes` setting.** The host passes a blank optional
-setting without a default as the literal `${user_config.<key>}` text, and the
-server rejects that text. Use 1.3.3 or later.
+The verified release is `v1.3.3`. Its `icloud-mcp-v1.3.3-darwin-arm64.mcpb` has
+SHA-256 `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`. It
+starts with `permissions` and `resource_scopes` blank. Bundles 1.3.2 and
+earlier do not: the host passes a blank optional setting without a default as
+the literal `${user_config.<key>}` text, and those servers reject that text.
 
 ### Claude Desktop on macOS
 
@@ -210,6 +211,7 @@ incognito chat for the tool calls.
 | First start with blank defaults | Starts. The same installed bundles start when the manifest gives each optional setting a blank default. A candidate bundle built by this revision of `scripts/mcpb.py` from the signed `v1.3.2` archive starts from a clean install with only email, password, and timezone set. |
 | Processes | Two `icloud-mcp` processes, one for chat and one for the Cowork and Code pool, each under the host `disclaimer` helper. The binary runs from `~/Library/Application Support/Claude/Claude Extensions/local.mcpb.thomas-crouzet.icloud-mcp/server/`. |
 | Tools | Server log reports `readOnly: true` and `toolCount: 7`. In chat, `icloud_capabilities` returns `version: v1.3.1`, `readOnly: true`. |
+| Published `v1.3.3` | Checked again on 2026-12-04 on Claude Desktop 18.35363.0. SHA-256 `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`, checksum file and Cosign verified. The bundle starts with only email, password, and timezone set, and `Capability list` and `Resource scopes` blank. The binary is Developer ID signed (team `7LJSG2GM3X`, hardened runtime), and `spctl -a -vv -t install` reports `Notarized Developer ID`. Seven tools; `icloud_capabilities` returns `version: v1.3.3`, `readOnly: true`. Disable and uninstall remove the process, the extension directory, and the settings file. |
 | Account error | `list_calendars` asks for host approval, then returns `{"code":"authentication","message":"listing calendars: authentication_refused: ..."}` with no secret. |
 | Secret storage | `sensitive: true` values are stored as `__encrypted__...` strings in `Claude Extensions Settings/<id>.json` (mode `0600`), not as plain text. The key is in the "Claude Safe Storage" keychain item. Other settings are plain text in the same file. |
 | Restart | Quit and relaunch keeps the extension enabled and all settings. |
@@ -264,4 +266,4 @@ Checked on 2026-11-09. The client installation row was checked on 2026-12-04.
 | Windows bundle | Not produced. Compile only. |
 | Release asset build, smoke, and signing of MCPB files | Verified for `v1.1.0`: three signed bundles with hashes in the checksums file. |
 | Official Registry publication with packages | Published `1.1.0` with three packages on 2026-11-09 at `09:55:36Z`; `make check-registry` passes. |
-| MCPB client installation | Verified on 2026-12-04 for Claude Desktop 18.35363.0 on macOS 27.2.1 arm64 with synthetic credentials. Bundles up to 1.3.2 fail at startup with blank optional settings; see [Host verification](#host-verification). Other hosts and a live account read are unverified. |
+| MCPB client installation | Verified on 2026-12-04 for Claude Desktop 18.35363.0 on macOS 27.2.1 arm64 with synthetic credentials. The published `v1.3.3` bundle starts with blank optional settings; bundles up to 1.3.2 fail there; see [Host verification](#host-verification). Other hosts and a live account read are unverified. |
