@@ -1,7 +1,10 @@
 name: Dependabot auto-merge
 
+# GitHub blocks pull_request_target on public repositories by default, and
+# each blocked run ends in startup_failure. A Dependabot pull_request run gets
+# the job permissions below. Other pull requests skip the job.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions: {}
