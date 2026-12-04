@@ -23,8 +23,9 @@ const (
 )
 
 // darwinVerifier checks the socket file, the peer uid, and the code
-// signature of the peer process. It caches one verified process, keyed by
-// pid and start time, so a reused pid does not inherit the result.
+// signature of the peer process. It caches one verified process. The cache
+// key is the pid and the process start time (kern.proc.pid p_starttime), so
+// a reused pid does not inherit the result.
 type darwinVerifier struct {
 	mu       sync.Mutex
 	verified processKey
@@ -99,9 +100,13 @@ func processIdentity(pid int) (processKey, error) {
 }
 
 func verifySignature(ctx context.Context, pid int) error {
+	requirement, err := helperRequirement()
+	if err != nil {
+		return err
+	}
 	checkCtx, cancel := context.WithTimeout(ctx, codesignTimeout)
 	defer cancel()
-	command := exec.CommandContext(checkCtx, codesignPath, "--verify", "--strict", "-R="+HelperRequirement, strconv.Itoa(pid)) // #nosec G204 -- fixed binary and requirement
+	command := exec.CommandContext(checkCtx, codesignPath, "--verify", "--strict", "-R="+requirement, strconv.Itoa(pid)) // #nosec G204 -- fixed binary and requirement
 	if err := command.Run(); err != nil {
 		return errors.New("peer code signature check failed")
 	}

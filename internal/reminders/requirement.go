@@ -10,3 +10,6 @@ const HelperRequirement = `identifier "io.github.thomascrouzet.icloud-mcp.remind
 // helper. It is false in every build without the icloudmcp_dev_adhoc_helper
 // tag, release builds included.
 const DevAdhocHelper = false
+
+// helperRequirement returns the requirement that the peer check applies.
+func helperRequirement() (string, error) { return HelperRequirement, nil }
