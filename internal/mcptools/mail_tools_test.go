@@ -19,9 +19,12 @@ import (
 )
 
 type mailToolsFakeService struct {
-	listResult   maildomain.ListMailboxesResult
-	listErr      error
-	listCalls    int
+	listResult maildomain.ListMailboxesResult
+	listErr    error
+	listCalls  int
+	// cancel, when set, runs inside each read call to model a client that
+	// goes away while the service answers.
+	cancel       context.CancelFunc
 	searchResult maildomain.SearchResult
 	searchErr    error
 	searchInput  maildomain.SearchInput
@@ -54,18 +57,27 @@ type mailToolsFakeService struct {
 
 func (f *mailToolsFakeService) ListMailboxes(context.Context) (maildomain.ListMailboxesResult, error) {
 	f.listCalls++
+	if f.cancel != nil {
+		f.cancel()
+	}
 	return f.listResult, f.listErr
 }
 
 func (f *mailToolsFakeService) SearchMessages(_ context.Context, input maildomain.SearchInput) (maildomain.SearchResult, error) {
 	f.searchCalls++
 	f.searchInput = input
+	if f.cancel != nil {
+		f.cancel()
+	}
 	return f.searchResult, f.searchErr
 }
 
 func (f *mailToolsFakeService) GetMessage(_ context.Context, input maildomain.GetMessageInput) (maildomain.Message, error) {
 	f.getCalls++
 	f.getInput = input
+	if f.cancel != nil {
+		f.cancel()
+	}
 	return f.getResult, f.getErr
 }
 
@@ -690,4 +702,41 @@ func mailToolsContains(values []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+// TestMailReadsCancelledDuringCallReturnTimeoutResult checks that a read whose
+// client goes away while the service answers returns no data.
+func TestMailReadsCancelledDuringCallReturnTimeoutResult(t *testing.T) {
+	calls := map[string]func(MailDeps, context.Context) (*mcp.CallToolResult, error){
+		"list_mailboxes": func(deps MailDeps, ctx context.Context) (*mcp.CallToolResult, error) {
+			return listMailboxesHandler(deps)(ctx, mailToolsRequest(map[string]any{}))
+		},
+		"search_messages": func(deps MailDeps, ctx context.Context) (*mcp.CallToolResult, error) {
+			return searchMessagesHandler(deps)(ctx, mailToolsRequest(map[string]any{"mailbox": "INBOX"}))
+		},
+		"get_message": func(deps MailDeps, ctx context.Context) (*mcp.CallToolResult, error) {
+			return getMessageHandler(deps)(ctx, mailToolsRequest(map[string]any{
+				"mailbox": "INBOX", "uid_validity": float64(44), "uid": float64(9),
+			}))
+		},
+	}
+	for name, call := range calls {
+		ctx, cancel := context.WithCancel(context.Background())
+		service := &mailToolsFakeService{
+			listResult: maildomain.ListMailboxesResult{Mailboxes: []maildomain.Mailbox{{Name: "INBOX"}}},
+			getResult:  maildomain.Message{MessageSummary: maildomain.MessageSummary{Mailbox: "INBOX", UIDValidity: 44, UID: 9}},
+			cancel:     cancel,
+		}
+		result, err := call(mailToolsDeps(service), ctx)
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := mailToolsJSON(t, result)["code"]; !result.IsError || code != string(maildomain.CodeTimeout) {
+			t.Fatalf("%s returned %s, want a timeout result", name, mailToolsText(t, result))
+		}
+		if service.listCalls+service.searchCalls+service.getCalls != 1 {
+			t.Fatalf("%s made %d service calls, want 1", name, service.listCalls+service.searchCalls+service.getCalls)
+		}
+	}
 }

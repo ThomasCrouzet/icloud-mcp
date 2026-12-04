@@ -184,6 +184,8 @@ func findFreeSlotsHandler(deps Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return errResult(deps.Redactor, "searching events", err), nil
 		}
+		// collectAvailabilityIntervals checks the context too. This check
+		// covers a cancellation after its last check.
 		if err := calendarContextError(ctx); err != nil {
 			return errResult(deps.Redactor, "searching events", err), nil
 		}

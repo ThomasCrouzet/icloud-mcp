@@ -42,6 +42,11 @@ func listMailboxesHandler(deps MailDeps) server.ToolHandlerFunc {
 		if err != nil {
 			return mailServiceErrorResult(deps, "listing mailboxes", err), nil
 		}
+		// A service can answer without reading the context. A caller that has
+		// gone away gets the timeout result and no data.
+		if err := mailContextError(ctx, "listing mailboxes"); err != nil {
+			return mailServiceErrorResult(deps, "listing mailboxes", err), nil
+		}
 		before := len(result.Mailboxes)
 		result.Mailboxes = filterMailboxes(result.Mailboxes, deps.ResourceScopes, deps.Plan)
 		if len(result.Mailboxes) < before {
@@ -77,6 +82,9 @@ func searchMessagesHandler(deps MailDeps) server.ToolHandlerFunc {
 		}
 		result, err := deps.Service.SearchMessages(ctx, input)
 		if err != nil {
+			return mailServiceErrorResult(deps, "searching messages", err), nil
+		}
+		if err := mailContextError(ctx, "the mail search"); err != nil {
 			return mailServiceErrorResult(deps, "searching messages", err), nil
 		}
 		if result.Messages == nil {
@@ -120,6 +128,9 @@ func getMessageHandler(deps MailDeps) server.ToolHandlerFunc {
 			MaxBodyBytes: int(maxBody), AllowHTMLFallback: allowHTMLFallback,
 		})
 		if err != nil {
+			return mailServiceErrorResult(deps, "getting message", err), nil
+		}
+		if err := mailContextError(ctx, "reading the message"); err != nil {
 			return mailServiceErrorResult(deps, "getting message", err), nil
 		}
 		return writeJSON(mailRedactor(deps), result), nil
