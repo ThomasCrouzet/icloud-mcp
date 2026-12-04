@@ -203,7 +203,8 @@ final class EventKitStore: ReminderStore, @unchecked Sendable {
     }
 
     static func record(_ item: EKReminder) -> ReminderRecord {
-        ReminderRecord(
+        let dates = DateComponentsCodec.decode(due: item.dueDateComponents, start: item.startDateComponents)
+        return ReminderRecord(
             id: item.calendarItemIdentifier,
             externalID: item.calendarItemExternalIdentifier ?? "",
             listID: item.calendar?.calendarIdentifier ?? "",
@@ -214,8 +215,8 @@ final class EventKitStore: ReminderStore, @unchecked Sendable {
             priority: item.priority,
             completed: item.isCompleted,
             completionDate: item.completionDate,
-            due: item.dueDateComponents.flatMap(value),
-            start: item.startDateComponents.flatMap(value),
+            due: dates.due,
+            start: dates.start,
             hasRecurrence: item.hasRecurrenceRules,
             hasAlarms: item.hasAlarms,
             created: item.creationDate,
@@ -223,40 +224,8 @@ final class EventKitStore: ReminderStore, @unchecked Sendable {
         )
     }
 
-    /// Components without an hour are an all-day value. Timed components
-    /// without a zone are floating and resolve in the current zone.
-    static func value(_ components: DateComponents) -> ReminderDate? {
-        guard let year = components.year, let month = components.month, let day = components.day else {
-            return nil
-        }
-        guard let hour = components.hour else {
-            return .allDay(year: year, month: month, day: day)
-        }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = components.timeZone ?? TimeZone.current
-        let wall = DateComponents(
-            year: year, month: month, day: day,
-            hour: hour, minute: components.minute ?? 0, second: components.second ?? 0
-        )
-        guard let date = calendar.date(from: wall) else { return nil }
-        return .timed(date, timeZoneName: components.timeZone?.identifier ?? "")
-    }
-
     static func components(_ value: ReminderDate) -> DateComponents {
-        var calendar = Calendar(identifier: .gregorian)
-        switch value {
-        case .allDay(let year, let month, let day):
-            var components = DateComponents(year: year, month: month, day: day)
-            components.calendar = calendar
-            return components
-        case .timed(let date, let name):
-            let zone = TimeZone(identifier: name)
-            calendar.timeZone = zone ?? TimeZone.current
-            var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-            components.calendar = calendar
-            components.timeZone = zone
-            return components
-        }
+        DateComponentsCodec.components(value)
     }
 }
 

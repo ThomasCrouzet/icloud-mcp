@@ -31,6 +31,7 @@ public protocol RequestHandling: Sendable {
 public struct RequestRouter: RequestHandling {
     private let store: any ReminderStore
     private let context: RouterContext
+    private let mutations = MutationQueue()
 
     public init(store: any ReminderStore, context: RouterContext) {
         self.store = store
@@ -166,7 +167,10 @@ public struct RequestRouter: RequestHandling {
         )
         let record: ReminderRecord
         do {
-            record = try store.create(draft)
+            record = try mutations.run {
+                let saved = try store.create(draft)
+                return try keepStart(saved, wanted: draft.start)
+            }
         } catch {
             throw Self.mapStoreError(error)
         }
@@ -213,11 +217,18 @@ public struct RequestRouter: RequestHandling {
 
         let record: ReminderRecord
         do {
-            record = try store.update(id: id) { current in
-                try Self.checkPrecondition(expected: expected, current: current)
-                var changes = base
-                changes.due = try resolveDue(dueInput, zone: zone, current: current)
-                return changes
+            record = try mutations.run {
+                var wantedStart: ReminderDate?
+                let saved = try store.update(id: id) { current in
+                    try Self.checkPrecondition(expected: expected, current: current)
+                    var changes = base
+                    changes.due = try resolveDue(dueInput, zone: zone, current: current)
+                    changes.start = Self.ownedStart(changes, current: current)
+                    wantedStart = changes.start.value ?? (changes.start.isClear ? nil : current.start)
+                    return changes
+                }
+                try Self.checkSaved(saved, requested: base)
+                return try keepStart(saved, wanted: wantedStart)
             }
         } catch {
             throw Self.mapStoreError(error)
@@ -225,13 +236,65 @@ public struct RequestRouter: RequestHandling {
         return Self.reminderResult(record)
     }
 
+    /// `start` belongs to the caller. When an update changes `due` and does
+    /// not set `start`, send the current start value again, so EventKit
+    /// does not copy the new due value into an empty start.
+    static func ownedStart(_ changes: ReminderChanges, current: ReminderRecord) -> Update<ReminderDate> {
+        guard changes.start.isAbsent, !changes.due.isAbsent else { return changes.start }
+        return current.start.map { .set($0) } ?? .clear
+    }
+
+    /// EventKit can fill an empty start from due on save. When the caller
+    /// wants no start and the saved item has one, clear it with a second
+    /// save in the same serialized step.
+    private func keepStart(_ saved: ReminderRecord, wanted: ReminderDate?) throws -> ReminderRecord {
+        guard wanted == nil, saved.start != nil else { return saved }
+        return try store.update(id: saved.id) { _ in
+            var changes = ReminderChanges()
+            changes.start = .clear
+            return changes
+        }
+    }
+
+    /// Compares the saved text fields with the requested values. EventKit
+    /// merges a concurrent write from another process into the text, so a
+    /// difference means that another write took part in this save.
+    static func checkSaved(_ saved: ReminderRecord, requested: ReminderChanges) throws {
+        var matches = true
+        if let title = requested.title, saved.title != title { matches = false }
+        if !textMatches(saved.notes, requested.notes, url: false) { matches = false }
+        if !textMatches(saved.url, requested.url, url: true) { matches = false }
+        guard matches else {
+            throw HelperError.conflict(
+                ErrorReason.stale,
+                "another write changed the reminder during this update; the reminder stays as EventKit stored it",
+                current: saved.lastModifiedToken
+            )
+        }
+    }
+
+    private static func textMatches(_ saved: String, _ requested: Update<String>, url: Bool) -> Bool {
+        switch requested {
+        case .absent:
+            return true
+        case .clear:
+            return saved.isEmpty
+        case .set(let value):
+            if saved == value { return true }
+            if url, let parsed = URL(string: value), saved == parsed.absoluteString { return true }
+            return false
+        }
+    }
+
     private func delete(_ args: JSONObject) throws -> JSONValue {
         try args.rejectUnknown(allowed: ["id", "if_last_modified"])
         let id = try Self.requiredID(args, "id")
         let expected = try Self.requiredID(args, "if_last_modified")
         do {
-            try store.delete(id: id) { current in
-                try Self.checkPrecondition(expected: expected, current: current)
+            try mutations.run {
+                try store.delete(id: id) { current in
+                    try Self.checkPrecondition(expected: expected, current: current)
+                }
             }
         } catch {
             throw Self.mapStoreError(error)
@@ -381,5 +444,16 @@ extension Update {
     var value: Value? {
         if case .set(let value) = self { return value }
         return nil
+    }
+}
+
+/// One serial queue for every write of one helper. A fetch, the
+/// precondition check and the save of one request never interleave with
+/// another write of the same helper.
+final class MutationQueue: Sendable {
+    private let queue = DispatchQueue(label: "io.github.thomascrouzet.icloud-mcp.reminders.mutations")
+
+    func run<Result>(_ work: () throws -> Result) rethrows -> Result {
+        try queue.sync(execute: work)
     }
 }

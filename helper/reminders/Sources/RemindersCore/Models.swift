@@ -136,12 +136,18 @@ public struct ReminderRecord: Sendable, Equatable {
         object["list_id"] = .string(listID)
         object["list_title"] = .string(listTitle)
         object["title"] = .string(title)
-        let notesValue = Truncation.notes(notes)
-        object["notes"] = .string(notesValue.text)
-        if notesValue.truncated {
-            object["notes_truncated"] = .bool(true)
+        // Absent or empty notes and url are JSON null. EventKit does not
+        // tell an empty value from a missing one.
+        if notes.isEmpty {
+            object["notes"] = .null
+        } else {
+            let notesValue = Truncation.notes(notes)
+            object["notes"] = .string(notesValue.text)
+            if notesValue.truncated {
+                object["notes_truncated"] = .bool(true)
+            }
         }
-        object["url"] = .string(url)
+        object["url"] = url.isEmpty ? .null : .string(url)
         object["priority"] = .number(Double(priority))
         object["completed"] = .bool(completed)
         object["completion_date"] = completionDate.map { .string(DateText.formatTimestamp($0)) } ?? .null

@@ -17,7 +17,22 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
     private var nextID = 1
     var clock = Date(timeIntervalSince1970: 1_796_000_000.123)
     var workDelay: TimeInterval = 0
+    /// Wait between the precondition check and the save of an update.
+    var saveDelay: TimeInterval = 0
+    /// A write by another process, applied once between the check and the
+    /// save of the next update.
+    var externalWrite: ((inout ReminderRecord) -> Void)?
+    /// How the store fills an empty start from due, as EventKit does.
+    var derivation: StartDerivation = .none
     private(set) var writes = 0
+
+    enum StartDerivation {
+        case none
+        /// Setting due fills an empty start.
+        case dueSetter
+        /// A save that changed due fills an empty start.
+        case save
+    }
 
     init(status: AuthorizationStatus = .fullAccess, lists: [ListRecord] = FakeStore.defaultLists) {
         self.status = status
@@ -88,13 +103,17 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
         let id = "R\(nextID)"
         nextID += 1
         let now = tick()
-        let record = ReminderRecord(
+        var record = ReminderRecord(
             id: id, externalID: "X\(id)", listID: list.id, listTitle: list.title,
             title: draft.title, notes: draft.notes ?? "", url: draft.url ?? "",
             priority: draft.priority, completed: draft.completed,
             completionDate: draft.completed ? now : nil,
-            due: draft.due, start: draft.start, created: now, lastModified: now
+            created: now, lastModified: now
         )
+        // Same order as the EventKit store: due, then start.
+        setDue(&record, draft.due)
+        record.start = draft.start
+        deriveOnSave(&record, dueChanged: draft.due != nil)
         items[id] = record
         writes += 1
         return record
@@ -108,16 +127,52 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
         return current
     }
 
+    private func setDue(_ record: inout ReminderRecord, _ due: ReminderDate?) {
+        record.due = due
+        if derivation == .dueSetter, record.start == nil, let due { record.start = due }
+    }
+
+    private func deriveOnSave(_ record: inout ReminderRecord, dueChanged: Bool) {
+        if derivation == .save, dueChanged, record.start == nil { record.start = record.due }
+    }
+
+    /// Models EventKit: read a snapshot, run the closure without a lock,
+    /// then save. A text field that changed since the snapshot is merged
+    /// with the new value, as remindd does for concurrent saves.
     func update(id: String, prepare: (ReminderRecord) throws -> ReminderChanges) throws -> ReminderRecord {
         lock.lock()
+        let snapshot: ReminderRecord
+        do {
+            snapshot = try writable(id)
+        } catch {
+            lock.unlock()
+            throw error
+        }
+        lock.unlock()
+
+        let changes = try prepare(snapshot)
+        if let external = externalWrite {
+            externalWrite = nil
+            lock.lock()
+            if var other = items[id] {
+                external(&other)
+                other.lastModified = tick()
+                items[id] = other
+            }
+            lock.unlock()
+        }
+        if saveDelay > 0 { Thread.sleep(forTimeInterval: saveDelay) }
+
+        lock.lock()
         defer { lock.unlock() }
-        var record = try writable(id)
-        let changes = try prepare(record)
-        if let title = changes.title { record.title = title }
+        guard var record = items[id] else { throw StoreError.notFound }
+        if let title = changes.title {
+            record.title = record.title == snapshot.title ? title : title + record.title
+        }
         switch changes.notes {
         case .absent: break
         case .clear: record.notes = ""
-        case .set(let value): record.notes = value
+        case .set(let value): record.notes = record.notes == snapshot.notes ? value : value + record.notes
         }
         switch changes.url {
         case .absent: break
@@ -131,8 +186,8 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
         }
         switch changes.due {
         case .absent: break
-        case .clear: record.due = nil
-        case .set(let value): record.due = value
+        case .clear: setDue(&record, nil)
+        case .set(let value): setDue(&record, value)
         }
         switch changes.start {
         case .absent: break
@@ -140,6 +195,7 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
         case .set(let value): record.start = value
         }
         if case .set(let value) = changes.completed { record.completed = value }
+        deriveOnSave(&record, dueChanged: !changes.due.isAbsent)
         record.lastModified = tick()
         items[id] = record
         writes += 1

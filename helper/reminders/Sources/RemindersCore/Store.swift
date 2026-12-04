@@ -69,7 +69,16 @@ public struct ReminderChanges: Sendable, Equatable {
 ///   closure with the fresh record, then write on that same store. The
 ///   closure holds the precondition check, so the race window stays as
 ///   small as EventKit allows.
+/// - `update` applies `due` before `start`. EventKit can copy the due value
+///   into an empty start when due changes, and the router sends the start
+///   value it wants after due.
+/// - `update` and `create` return the record as stored after the save, so
+///   the router can see a value that EventKit merged with another write.
 /// - `create` reports an unknown list as `StoreError.listNotFound`.
+///
+/// The router runs every write of one helper on one serial queue. Two
+/// helper processes can still write the same item at the same time; the
+/// router then reports the merged result as a conflict.
 public protocol ReminderStore: Sendable {
     func authorizationStatus() -> AuthorizationStatus
     func requestAccess(timeout: TimeInterval) -> AuthorizationStatus
