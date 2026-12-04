@@ -1,7 +1,43 @@
 import Darwin
 import Foundation
+import Security
 import XCTest
 @testable import RemindersCore
+
+/// The designated requirement of the test process. The tests connect from
+/// the same process, so the real audit token check accepts them with it.
+let selfRequirement: String = {
+    var code: SecCode?
+    var staticCode: SecStaticCode?
+    var requirement: SecRequirement?
+    var text: CFString?
+    guard SecCodeCopySelf(SecCSFlags(), &code) == errSecSuccess, let code,
+          SecCodeCopyStaticCode(code, SecCSFlags(), &staticCode) == errSecSuccess, let staticCode,
+          SecCodeCopyDesignatedRequirement(staticCode, SecCSFlags(), &requirement) == errSecSuccess, let requirement,
+          SecRequirementCopyString(requirement, SecCSFlags(), &text) == errSecSuccess, let text else {
+        fatalError("cannot read the designated requirement of the test process")
+    }
+    return text as String
+}()
+
+/// A verifier that refuses every client and counts the checks.
+final class RejectingVerifier: ClientVerifying, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var checks: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    func verify(_ fd: Int32) -> Bool {
+        lock.lock()
+        count += 1
+        lock.unlock()
+        return false
+    }
+}
 
 let testToken = String(repeating: "ab", count: 32)
 let otherToken = String(repeating: "cd", count: 32)
@@ -17,6 +53,8 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
     private var nextID = 1
     var clock = Date(timeIntervalSince1970: 1_796_000_000.123)
     var workDelay: TimeInterval = 0
+    /// Wait before a create starts.
+    var createDelay: TimeInterval = 0
     /// Wait between the precondition check and the save of an update.
     var saveDelay: TimeInterval = 0
     /// A write by another process, applied once between the check and the
@@ -96,6 +134,7 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
     }
 
     func create(_ draft: ReminderDraft) throws -> ReminderRecord {
+        if createDelay > 0 { Thread.sleep(forTimeInterval: createDelay) }
         lock.lock()
         defer { lock.unlock() }
         guard let list = list(draft.listID) else { throw StoreError.listNotFound }

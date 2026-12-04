@@ -55,16 +55,26 @@ public enum ServerStop: Sendable, Equatable {
 public final class SocketServer: @unchecked Sendable {
     private let config: ServerConfig
     private let handler: any RequestHandling
+    private let verifier: any ClientVerifying
     private let lock = NSLock()
     private var listenFD: Int32 = -1
     private var socketIdentity: (dev: dev_t, ino: ino_t)?
     private var active = 0
+    /// Workers that still run after their connection got a timeout reply.
+    /// They count toward maxConnections and keep the helper from its idle
+    /// exit.
+    private var lateWorkers = 0
+    /// Late workers that run a create, update, or delete.
+    private var lateMutations = 0
     private var lastActivity = Date()
     private var stopRequested = false
 
-    public init(config: ServerConfig, handler: any RequestHandling) {
+    /// `verifier` checks the code signature of each client before the
+    /// server reads its request.
+    public init(config: ServerConfig, handler: any RequestHandling, verifier: any ClientVerifying) {
         self.config = config
         self.handler = handler
+        self.verifier = verifier
     }
 
     // MARK: - Start
@@ -78,6 +88,8 @@ public final class SocketServer: @unchecked Sendable {
         }
         try Self.checkDirectory((path as NSString).deletingLastPathComponent, uid: getuid())
 
+        // The client names a new socket path for each helper. An existing
+        // file belongs to another process: never remove it.
         var existing = stat()
         if lstat(path, &existing) == 0 {
             guard (existing.st_mode & S_IFMT) == S_IFSOCK else {
@@ -86,9 +98,7 @@ public final class SocketServer: @unchecked Sendable {
             if Self.isLive(path) {
                 throw StartupError.socketLive
             }
-            guard unlink(path) == 0 else {
-                throw StartupError.socketPath("cannot remove the stale socket")
-            }
+            throw StartupError.socketPath("a socket file that this helper did not create exists at the path")
         }
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -178,7 +188,7 @@ public final class SocketServer: @unchecked Sendable {
             lock.lock()
             let stop = stopRequested
             let idleFor = Date().timeIntervalSince(lastActivity)
-            let busy = active > 0
+            let busy = active > 0 || lateWorkers > 0
             lock.unlock()
             if stop { return .stopped }
             if !busy, idleFor >= config.idleInterval { return .idle }
@@ -203,7 +213,7 @@ public final class SocketServer: @unchecked Sendable {
 
             lock.lock()
             lastActivity = Date()
-            let accepted = active < config.maxConnections
+            let accepted = active + lateWorkers < config.maxConnections
             if accepted { active += 1 }
             lock.unlock()
             guard accepted else {
@@ -269,6 +279,12 @@ public final class SocketServer: @unchecked Sendable {
             close(fd)
             return
         }
+        guard verifier.verify(fd) else {
+            // Not the signed client: close without a reply, before the
+            // token check, for every operation.
+            close(fd)
+            return
+        }
         let response: JSONValue
         switch readRequest(fd) {
         case .closed:
@@ -313,6 +329,19 @@ public final class SocketServer: @unchecked Sendable {
         } catch {
             return Envelope.failure(.validation(ErrorReason.badRequest, "request is not valid"))
         }
+        if request.op.isMutation {
+            // A timed-out write can still run in EventKit. A new write would
+            // wait behind it on the serial queue; refuse it instead.
+            lock.lock()
+            let blocked = lateMutations > 0
+            lock.unlock()
+            if blocked {
+                return Envelope.failure(.unavailable(
+                    ErrorReason.busy,
+                    "an earlier change still runs; try again later"
+                ))
+            }
+        }
         let budget = request.op == .requestAccess ? config.requestAccessTimeout : config.workTimeout
         return runBounded(request, budget: budget)
     }
@@ -320,11 +349,15 @@ public final class SocketServer: @unchecked Sendable {
     /// Runs the handler on a worker and stops waiting after `budget`.
     /// EventKit calls cannot be cancelled, so a late worker finishes in the
     /// background and its result is dropped.
+    /// A worker that outlives its budget counts as a late worker until it
+    /// returns.
     private func runBounded(_ request: Request, budget: TimeInterval) -> JSONValue {
         let box = ResultBox()
+        let state = WorkerState()
         let done = DispatchSemaphore(value: 0)
         let handler = self.handler
-        let worker = Thread {
+        let mutation = request.op.isMutation
+        let worker = Thread { [self] in
             let result: JSONValue
             do {
                 result = Envelope.success(try handler.handle(request))
@@ -334,11 +367,29 @@ public final class SocketServer: @unchecked Sendable {
                 result = Envelope.failure(.internalFailure("the request failed"))
             }
             box.set(result)
+            self.lock.lock()
+            state.finished = true
+            if state.abandoned {
+                self.lateWorkers -= 1
+                if mutation { self.lateMutations -= 1 }
+                self.lastActivity = Date()
+            }
+            self.lock.unlock()
             done.signal()
         }
         worker.start()
         if done.wait(timeout: .now() + budget) == .timedOut {
-            return Envelope.failure(.timeout(ErrorReason.workTimeout, "the reminders work did not finish in time"))
+            lock.lock()
+            let late = !state.finished
+            if late {
+                state.abandoned = true
+                lateWorkers += 1
+                if mutation { lateMutations += 1 }
+            }
+            lock.unlock()
+            if late {
+                return Envelope.failure(.timeout(ErrorReason.workTimeout, "the reminders work did not finish in time"))
+            }
         }
         return box.get() ?? Envelope.failure(.internalFailure("the request gave no result"))
     }
@@ -440,6 +491,12 @@ public final class SocketServer: @unchecked Sendable {
         }
         close(fd)
     }
+}
+
+/// Completion flags of one worker. The server lock guards both fields.
+final class WorkerState: @unchecked Sendable {
+    var finished = false
+    var abandoned = false
 }
 
 /// Thread-safe slot for a worker result.

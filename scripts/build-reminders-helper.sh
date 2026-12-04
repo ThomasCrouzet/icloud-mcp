@@ -1,10 +1,22 @@
 #!/bin/sh
 # Builds the Reminders helper as IcloudMcpReminders.app for macOS arm64.
 #
+# Usage: build-reminders-helper.sh [--dev-client-cdhash <cdhash>]
+#
+# Without an option the helper accepts only the signed release client:
+# identifier io.github.thomascrouzet.icloud-mcp, team 7LJSG2GM3X.
+#
+# --dev-client-cdhash <cdhash> makes a development helper. It sets the Swift
+# condition ICLOUDMCP_DEV_CLIENT_PIN and writes the 40 hex character cdhash
+# of one local icloud-mcp binary (the CDHash line of `codesign -dvvv`) to
+# Info.plist. That helper accepts only this binary and prints a warning at
+# start. Never ship it. It builds in .build-dev, apart from release builds.
+#
 # Environment:
 #   CODESIGN_IDENTITY  signing identity; default "-" (ad hoc).
 #   HELPER_VERSION     CFBundleShortVersionString; default from Info.plist.
-#   OUT_DIR            output directory; default helper/reminders/.build/bundle.
+#   OUT_DIR            output directory; default helper/reminders/.build/bundle
+#                      (.build-dev/bundle for a development helper).
 #
 # The script prints the bundle path on the last line of standard output.
 # It is safe to run again: it replaces the bundle each time.
@@ -15,15 +27,50 @@ if [ "$(uname -s)" != "Darwin" ]; then
     exit 1
 fi
 
+usage() {
+    echo "usage: build-reminders-helper.sh [--dev-client-cdhash <40 hex>]" >&2
+    exit 2
+}
+
+DEV_CLIENT_CDHASH=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --dev-client-cdhash)
+            [ "$#" -ge 2 ] || usage
+            DEV_CLIENT_CDHASH=$2
+            shift 2
+            ;;
+        *)
+            usage
+            ;;
+    esac
+done
+if [ -n "$DEV_CLIENT_CDHASH" ]; then
+    if ! printf '%s\n' "$DEV_CLIENT_CDHASH" | grep -Eqx '[0-9a-f]{40}'; then
+        echo "build-reminders-helper: --dev-client-cdhash needs 40 lower-case hex characters" >&2
+        exit 2
+    fi
+    echo "build-reminders-helper: WARNING: development helper pinned to client cdhash $DEV_CLIENT_CDHASH; do not ship it" >&2
+fi
+
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PACKAGE="$ROOT/helper/reminders"
-OUT_DIR=${OUT_DIR:-"$PACKAGE/.build/bundle"}
+if [ -n "$DEV_CLIENT_CDHASH" ]; then
+    OUT_DIR=${OUT_DIR:-"$PACKAGE/.build-dev/bundle"}
+else
+    OUT_DIR=${OUT_DIR:-"$PACKAGE/.build/bundle"}
+fi
 IDENTITY=${CODESIGN_IDENTITY:--}
 APP="$OUT_DIR/IcloudMcpReminders.app"
 
-swift build --package-path "$PACKAGE" -c release --arch arm64 \
+if [ -n "$DEV_CLIENT_CDHASH" ]; then
+    set -- --scratch-path "$PACKAGE/.build-dev" -Xswiftc -DICLOUDMCP_DEV_CLIENT_PIN
+else
+    set -- --scratch-path "$PACKAGE/.build"
+fi
+swift build --package-path "$PACKAGE" -c release --arch arm64 "$@" \
     --product icloud-mcp-reminders >&2
-BIN_DIR=$(swift build --package-path "$PACKAGE" -c release --arch arm64 --show-bin-path)
+BIN_DIR=$(swift build --package-path "$PACKAGE" -c release --arch arm64 "$@" --show-bin-path)
 BINARY="$BIN_DIR/icloud-mcp-reminders"
 if [ ! -x "$BINARY" ]; then
     echo "build-reminders-helper: missing binary $BINARY" >&2
@@ -38,6 +85,10 @@ cp "$PACKAGE/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 if [ -n "${HELPER_VERSION:-}" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $HELPER_VERSION" \
+        "$APP/Contents/Info.plist"
+fi
+if [ -n "$DEV_CLIENT_CDHASH" ]; then
+    /usr/libexec/PlistBuddy -c "Add :IcloudMcpDevClientCDHash string $DEV_CLIENT_CDHASH" \
         "$APP/Contents/Info.plist"
 fi
 plutil -lint "$APP/Contents/Info.plist" >&2

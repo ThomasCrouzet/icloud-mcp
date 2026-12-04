@@ -33,6 +33,22 @@ do {
     fail(.tokenFile("cannot read the token"))
 }
 
+// The client requirement. A release build accepts only the signed
+// icloud-mcp binary of the project team. The ICLOUDMCP_DEV_CLIENT_PIN
+// condition, set only by `build-reminders-helper.sh --dev-client-cdhash`,
+// accepts one local binary named by its cdhash in Info.plist instead.
+#if ICLOUDMCP_DEV_CLIENT_PIN
+let pinned = Bundle.main.object(forInfoDictionaryKey: ClientRequirement.developmentPinKey) as? String ?? ""
+guard let clientRequirement = ClientRequirement.development(cdhash: pinned) else {
+    fail(.usage("development build without a valid \(ClientRequirement.developmentPinKey) in Info.plist"))
+}
+FileHandle.standardError.write(Data(
+    "icloud-mcp-reminders: WARNING: development build; the client check accepts only the local binary with cdhash \(pinned), not the signed release client\n".utf8
+))
+#else
+let clientRequirement = ClientRequirement.release
+#endif
+
 let version = ProcessInfo.processInfo.operatingSystemVersion
 let context = RouterContext(
     helperVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev",
@@ -43,7 +59,8 @@ let context = RouterContext(
 let router = RequestRouter(store: EventKitStore(), context: context)
 let server = SocketServer(
     config: ServerConfig(socketPath: options.socketPath, token: token),
-    handler: router
+    handler: router,
+    verifier: CodeRequirementVerifier(requirement: clientRequirement)
 )
 
 do {
@@ -52,6 +69,16 @@ do {
     fail(error)
 } catch {
     fail(.system("cannot bind the socket"))
+}
+
+// SIGTERM and SIGINT stop the server, so it removes its own socket.
+var signalSources: [DispatchSourceSignal] = []
+for number in [SIGTERM, SIGINT] {
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { server.stop() }
+    source.resume()
+    signalSources.append(source)
 }
 
 Thread.detachNewThread {

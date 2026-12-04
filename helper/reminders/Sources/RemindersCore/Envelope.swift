@@ -9,6 +9,14 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case create
     case update
     case delete
+
+    /// True for the operations that change reminders.
+    public var isMutation: Bool {
+        switch self {
+        case .create, .update, .delete: return true
+        case .status, .requestAccess, .listLists, .search, .get: return false
+        }
+    }
 }
 
 public struct Request: Sendable, Equatable {

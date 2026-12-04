@@ -11,11 +11,16 @@ final class RunningServer: @unchecked Sendable {
     private var stop: ServerStop?
     private let finished = DispatchSemaphore(value: 0)
 
-    init(directory: String, store: FakeStore = FakeStore(), configure: (inout ServerConfig) -> Void = { _ in }) throws {
+    init(
+        directory: String,
+        store: FakeStore = FakeStore(),
+        verifier: any ClientVerifying = CodeRequirementVerifier(requirement: selfRequirement),
+        configure: (inout ServerConfig) -> Void = { _ in }
+    ) throws {
         path = directory + "/helper.sock"
         var config = ServerConfig(socketPath: path, token: testToken, idleInterval: 30)
         configure(&config)
-        server = SocketServer(config: config, handler: makeRouter(store))
+        server = SocketServer(config: config, handler: makeRouter(store), verifier: verifier)
         try server.bind()
         Thread.detachNewThread { [self] in
             let result = self.server.run()
@@ -180,7 +185,7 @@ final class ServerTests: XCTestCase {
     func testLiveSocketRefusesSecondHelper() throws {
         let running = try RunningServer(directory: directory)
         defer { running.shutdown() }
-        let second = SocketServer(config: ServerConfig(socketPath: running.path, token: testToken), handler: makeRouter(FakeStore()))
+        let second = SocketServer(config: ServerConfig(socketPath: running.path, token: testToken), handler: makeRouter(FakeStore()), verifier: RejectingVerifier())
         XCTAssertThrowsError(try second.bind()) { error in
             XCTAssertEqual(error as? StartupError, .socketLive)
             XCTAssertEqual((error as? StartupError)?.exitStatus, 3)
@@ -189,7 +194,9 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(field(parseResponse(try exchange(running.path, requestLine(op: "status"))) ?? .null, "ok"), .bool(true))
     }
 
-    func testStaleSocketIsReplaced() throws {
+    /// A stale socket file at the path belongs to another process: the
+    /// helper refuses to start and leaves the file in place.
+    func testExistingSocketFileIsNeverRemoved() throws {
         let path = directory + "/helper.sock"
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         var address = try SocketAddress.make(path)
@@ -198,15 +205,19 @@ final class ServerTests: XCTestCase {
         }
         XCTAssertEqual(bound, 0)
         close(fd)
-        let running = try RunningServer(directory: directory)
-        defer { running.shutdown() }
-        XCTAssertEqual(field(parseResponse(try exchange(running.path, requestLine(op: "status"))) ?? .null, "ok"), .bool(true))
+        let server = SocketServer(config: ServerConfig(socketPath: path, token: testToken), handler: makeRouter(FakeStore()), verifier: RejectingVerifier())
+        XCTAssertThrowsError(try server.bind()) { error in
+            XCTAssertEqual((error as? StartupError)?.exitStatus, 2)
+        }
+        var info = stat()
+        XCTAssertEqual(lstat(path, &info), 0)
+        XCTAssertEqual(info.st_mode & S_IFMT, S_IFSOCK)
     }
 
     func testRefusesUnsafePaths() throws {
         let file = directory + "/plain"
         FileManager.default.createFile(atPath: file, contents: Data())
-        let onFile = SocketServer(config: ServerConfig(socketPath: file, token: testToken), handler: makeRouter(FakeStore()))
+        let onFile = SocketServer(config: ServerConfig(socketPath: file, token: testToken), handler: makeRouter(FakeStore()), verifier: RejectingVerifier())
         XCTAssertThrowsError(try onFile.bind()) { error in
             XCTAssertEqual((error as? StartupError)?.exitStatus, 2)
         }
@@ -214,7 +225,7 @@ final class ServerTests: XCTestCase {
 
         chmod(directory, 0o755)
         defer { chmod(directory, 0o700) }
-        let open = SocketServer(config: ServerConfig(socketPath: directory + "/helper.sock", token: testToken), handler: makeRouter(FakeStore()))
+        let open = SocketServer(config: ServerConfig(socketPath: directory + "/helper.sock", token: testToken), handler: makeRouter(FakeStore()), verifier: RejectingVerifier())
         XCTAssertThrowsError(try open.bind()) { error in
             guard case .insecureDirectory = error as? StartupError else {
                 return XCTFail("unexpected error \(error)")

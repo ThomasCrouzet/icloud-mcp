@@ -59,3 +59,40 @@ func TestBuildFilesNeverUseTheDevTag(t *testing.T) {
 		t.Fatalf("checked %d build files, want the Makefile, scripts, and workflows", checked)
 	}
 }
+
+// TestReleaseFilesNeverPinADevClient keeps the development client pin of
+// the helper out of the Swift manifests, the Makefile, and the workflows.
+// Only scripts/build-reminders-helper.sh sets it, behind its documented
+// --dev-client-cdhash flag.
+func TestReleaseFilesNeverPinADevClient(t *testing.T) {
+	root := filepath.Join("..", "..")
+	files := []string{
+		filepath.Join(root, "Makefile"),
+		filepath.Join(root, "helper", "reminders", "Package.swift"),
+		filepath.Join(root, "helper", "reminders", "Package@swift-6.0.swift"),
+		filepath.Join(root, "helper", "reminders", "Info.plist"),
+	}
+	workflows, err := filepath.Glob(filepath.Join(root, ".github", "workflows", "*"))
+	if err != nil || len(workflows) == 0 {
+		t.Fatalf("workflows: %v %v", workflows, err)
+	}
+	files = append(files, workflows...)
+	for _, file := range files {
+		data, err := os.ReadFile(file) // #nosec G304 -- repository files
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, marker := range []string{"ICLOUDMCP_DEV_CLIENT_PIN", "--dev-client-cdhash", "IcloudMcpDevClientCDHash"} {
+			if strings.Contains(string(data), marker) {
+				t.Fatalf("%s contains the development client pin %s", file, marker)
+			}
+		}
+	}
+	script, err := os.ReadFile(filepath.Join(root, "scripts", "build-reminders-helper.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(script), `DEV_CLIENT_CDHASH=""`) {
+		t.Fatal("build-reminders-helper.sh must leave the development pin off by default")
+	}
+}
