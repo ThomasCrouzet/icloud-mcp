@@ -23,7 +23,7 @@ func TestSchemaContract_BoundsMatchRuntimeConstants(t *testing.T) {
 
 func TestCalendarToolSchemasStayWithinPromptBudget(t *testing.T) {
 	tools := []mcp.Tool{
-		newICloudCapabilitiesTool(),
+		newICloudCapabilitiesTool(CapabilityPlan{}),
 		newListCalendarsTool(),
 		newSearchEventsTool(time.UTC),
 		newGetEventTool(),
