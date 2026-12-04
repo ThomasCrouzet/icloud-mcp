@@ -595,3 +595,36 @@ func TestRegisterUnifiedRequiresRemindersService(t *testing.T) {
 	s := server.NewMCPServer("t", "t")
 	RegisterUnified(s, Deps{Redactor: security.NewRedactor("x")}, CapabilityPlan{remindersRead: true})
 }
+
+// TestRemindersHelperTimeoutOnWriteIsOutcomeUnknown pins that a helper
+// timeout reply to a create, update, or delete reaches the tool as
+// outcome_unknown and not retryable: the helper cannot cancel EventKit, so
+// the write can still complete. Reads keep a retryable timeout.
+func TestRemindersHelperTimeoutOnWriteIsOutcomeUnknown(t *testing.T) {
+	for _, reason := range []string{"work_timeout", "read_timeout"} {
+		fixture := newRemindersFixture(t, remindersEnv(allReminderPermissions, ""))
+		fixture.helper.SetHandler(func(reminderstest.Request) reminderstest.Reply {
+			return reminderstest.Reply{Error: map[string]any{"code": "timeout", "reason": reason, "message": "late"}}
+		})
+		for _, c := range []struct {
+			tool string
+			args map[string]any
+		}{
+			{"create_reminder", map[string]any{"list_id": "L1", "title": "x"}},
+			{"update_reminder", map[string]any{"id": "R1", "if_last_modified": reminderStamp, "completed": true}},
+			{"delete_reminder", map[string]any{"id": "R1", "if_last_modified": reminderStamp}},
+		} {
+			result := fixture.call(t, c.tool, c.args)
+			if result.payload.Code != "outcome_unknown" || result.payload.Retryable || result.payload.Reconciliation == "" {
+				t.Fatalf("%s after helper %s: payload = %+v", c.tool, reason, result.payload)
+			}
+		}
+		read := fixture.call(t, "get_reminder", map[string]any{"id": "R1"})
+		if read.payload.Code != "timeout" || !read.payload.Retryable || read.payload.Details["reason"] != reason {
+			t.Fatalf("get_reminder after helper %s: payload = %+v", reason, read.payload)
+		}
+		if got := len(fixture.helper.Received()); got != 4 {
+			t.Fatalf("helper %s: requests = %d, want 4 (no replay)", reason, got)
+		}
+	}
+}

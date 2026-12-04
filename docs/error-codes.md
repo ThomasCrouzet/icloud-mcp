@@ -74,9 +74,9 @@ Reminders errors use the public codes above and add `details.reason`. A
 | `not_found` | `missing`, `list_missing` | The reminder or list does not exist, for example after a full sync. |
 | `validation` | `unknown_field`, `missing_field`, `invalid_field`, `field_too_large` | The helper refused an argument. The server checks the same rules first, so this is rare. |
 | `payload_too_large` | `request_too_large`, `response_too_large`, `too_many_results` | Narrow the search or shorten the text. |
-| `timeout` | `deadline`, `read_timeout`, `work_timeout` | The tool deadline or a helper bound ran out. After a write, read the reminder first. |
+| `timeout` | `deadline`, `read_timeout`, `work_timeout` | A read ran out of the tool deadline or a helper bound. Retry later. A write never gets this code after dispatch: it gets `outcome_unknown`. |
 | `protocol_error` | `bad_response` | The helper reply does not match protocol version 1. Install the helper version that matches the server. |
-| `outcome_unknown` | none | A create, update, or delete lost its reply after dispatch: a timeout, a closed connection, or a reply that is too large or not valid. The write can have happened. The client never repeats it. Read the reminder, or search for a created one, before a retry. |
+| `outcome_unknown` | `unconfirmed` | A create, update, or delete lost its reply after dispatch: a client timeout, a helper `timeout` reply (the helper cannot stop EventKit work that ran out of time), a closed connection, or a reply that is too large or not valid. The write can have happened. Not retryable. The client never repeats it. Read the reminder, or search for a created one, before a retry. |
 
 ## Mail doctor diagnostics (unreleased)
 

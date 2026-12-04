@@ -344,6 +344,11 @@ func (c *Client) exchange(ctx context.Context, endpoint Endpoint, op string, arg
 		if typed != nil && !typed.fromHelper && mutation {
 			return nil, false, outcomeUnknown("Reminders helper response is not valid; re-read the reminder before a retry")
 		}
+		if typed != nil && typed.fromHelper && typed.Code == CodeTimeout && mutation {
+			// The helper stops waiting for EventKit but cannot cancel it, so
+			// the write can still complete after this reply.
+			return nil, false, outcomeUnknown("Reminders helper did not finish the change in time; re-read the reminder before a retry")
+		}
 		return nil, false, err
 	}
 	return result, false, nil

@@ -119,7 +119,9 @@ reminder with `get_reminder` and decide on a new update with its
 `last_modified`. The helper does not undo the merge.
 
 A create, update, or delete that loses its reply after dispatch returns
-`outcome_unknown`. The client never repeats it. Read the reminder, or search
+`outcome_unknown`. A helper `timeout` reply to a write also returns
+`outcome_unknown`: the helper stops waiting after 10 seconds, but EventKit can
+still save the change. The client never repeats it. Read the reminder, or search
 for a created one, before a retry.
 
 ## Development builds

@@ -309,3 +309,39 @@ func TestClientWithoutPlatformIsUnavailable(t *testing.T) {
 	_, err := client.Status(context.Background())
 	requireCode(t, err, reminders.CodeUnavailable, reminders.ReasonNotDarwin)
 }
+
+func TestClientHelperTimeoutOnWriteIsOutcomeUnknown(t *testing.T) {
+	helper := reminderstest.NewHelper(t, func(reminderstest.Request) reminderstest.Reply {
+		return reminderstest.Reply{Error: map[string]any{"code": "timeout", "reason": "work_timeout", "message": "late"}}
+	})
+	client, _, _ := reminderstest.NewClient(helper, 0)
+	stamp := "2026-12-04T20:54:06.389Z"
+	writes := map[string]func() error{
+		"create": func() error {
+			_, err := client.Create(context.Background(), reminders.CreateArgs{ListID: "L1", Title: "x"})
+			return err
+		},
+		"update": func() error {
+			_, err := client.Update(context.Background(), reminders.UpdateArgs{ID: "R1", IfLastModified: stamp, Title: reminders.Value("y")})
+			return err
+		},
+		"delete": func() error {
+			_, err := client.Delete(context.Background(), reminders.DeleteArgs{ID: "R1", IfLastModified: stamp})
+			return err
+		},
+	}
+	for op, write := range writes {
+		typed := requireCode(t, write(), reminders.CodeOutcomeUnknown, "")
+		if typed.Retryable {
+			t.Fatalf("%s: outcome_unknown is retryable", op)
+		}
+	}
+	_, err := client.Get(context.Background(), "R1")
+	typed := requireCode(t, err, reminders.CodeTimeout, "work_timeout")
+	if !typed.Retryable {
+		t.Fatal("read timeout is not retryable")
+	}
+	if got := helper.Requests(); got != 4 {
+		t.Fatalf("requests = %d, want 4 (no write replay)", got)
+	}
+}
