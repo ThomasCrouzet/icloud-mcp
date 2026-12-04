@@ -455,8 +455,8 @@ func TestGetMessageValidationKeepsPriorityOverCancelledContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code := mailToolsJSON(t, result)["code"]; code == string(maildomain.CodeTimeout) || code == nil {
-		t.Fatalf("out-of-scope mailbox code = %v, want a scope error before the timeout", code)
+	if code := mailToolsJSON(t, result)["code"]; code != string(maildomain.CodeValidation) {
+		t.Fatalf("out-of-scope mailbox code = %v, want %q before the timeout", code, maildomain.CodeValidation)
 	}
 	if service.getCalls != 0 {
 		t.Fatalf("out-of-scope request reached the service %d times", service.getCalls)

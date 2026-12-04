@@ -314,5 +314,8 @@ func TestFindFreeSlotsCalendarSelectionHonorsCancellation(t *testing.T) {
 		if !result.IsError || len(service.searchSnapshot()) == 0 || len(service.searchSnapshot()) > 2 {
 			t.Fatalf("result=%s searches=%d, want cancellation with bounded started reads", resultText(t, result), len(service.searchSnapshot()))
 		}
+		if code := searchEventsErrorCode(t, result); code != string(icloud.CodeTimeout) {
+			t.Fatalf("code = %q, want %q: %s", code, icloud.CodeTimeout, resultText(t, result))
+		}
 	})
 }

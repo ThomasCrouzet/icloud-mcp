@@ -9,7 +9,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - `search_events` and `find_free_slots` return a `timeout` error result when
   the request context is done, also when the client cancels during the
-  search. Before, the result had no `code` field. The handlers check the
+  search. Before, a context that was already done when the tool started gave
+  a result with no `code` field. The handlers check the
   context after argument, scope, and cursor validation, and before they list
   calendars or search events. An invalid calendar path now gives a validation
   error instead of a cancellation.
