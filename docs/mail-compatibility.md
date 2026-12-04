@@ -39,6 +39,11 @@ tries the full address once after an explicit authentication rejection. It does
 not use this fallback after a network, timeout, or generic protocol error.
 Errors do not identify the attempted identity.
 
+A greeting with BYE, NO, or BAD stops the attempt before LOGIN. The response
+code of that greeting sets the error code: for example, `AUTHENTICATIONFAILED`
+gives `authentication`. The result is the same when the server closes the
+connection directly after the greeting.
+
 A transient Mail read can open one replacement session if the first session
 returned no result. Mutation and SMTP paths never retry. Cancellation closes
 the active connection.

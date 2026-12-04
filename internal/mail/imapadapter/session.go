@@ -73,6 +73,16 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 	}()
 	if err := client.WaitGreeting(); err != nil {
 		_ = s.Close()
+		var imapErr *imap.Error
+		if !errors.As(err, &imapErr) {
+			// After a BYE, NO, or BAD greeting, go-imap closes its greeting and
+			// reader channels, and WaitGreeting selects between them at random.
+			// The reader branch drops the greeting status. The reader stopped
+			// before that branch returns, so the recorded line is complete.
+			if refusal := greetingRefusal(guarded.firstLine()); refusal != nil {
+				err = refusal
+			}
+		}
 		return nil, classify(err, false)
 	}
 	local := address
@@ -104,6 +114,30 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 		SpecialUse: caps.Has(imap.CapSpecialUse),
 	}
 	return s, nil
+}
+
+// greetingRefusal parses an untagged BYE, NO, or BAD greeting into the same
+// status that go-imap reports. It matches the uppercase status words that the
+// go-imap decoder accepts, and returns nil for any other line.
+func greetingRefusal(line []byte) *imap.Error {
+	rest, ok := strings.CutPrefix(string(line), "* ")
+	if !ok {
+		return nil
+	}
+	status, text, _ := strings.Cut(rest, " ")
+	switch imap.StatusResponseType(status) {
+	case imap.StatusResponseTypeBye, imap.StatusResponseTypeNo, imap.StatusResponseTypeBad:
+	default:
+		return nil
+	}
+	refusal := &imap.Error{Type: imap.StatusResponseType(status)}
+	if code, ok := strings.CutPrefix(text, "["); ok {
+		if !strings.Contains(code, "]") {
+			return nil
+		}
+		refusal.Code = imap.ResponseCode(strings.ToUpper(code[:strings.IndexAny(code, " ]")]))
+	}
+	return refusal
 }
 
 type loginRejectedError struct{ cause error }
