@@ -47,4 +47,5 @@ check_package_coverage ./internal/security 80
 check_package_coverage ./internal/icloud 78
 check_package_coverage ./internal/config 85
 check_package_coverage ./internal/health 90
+check_package_coverage ./internal/reminders 85
 check_package_coverage ./cmd/icloud-mcp 55
