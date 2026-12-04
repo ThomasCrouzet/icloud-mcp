@@ -26,6 +26,7 @@ func contractAllOnPlan() CapabilityPlan {
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
 	})
 }
 
@@ -49,7 +50,7 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 	badRef := []any{contractMerge(part, map[string]any{"mailbox": "IN\x01BOX"})}
 	stage := map[string]any{"filename": "notes.txt", "content_type": "text/plain", "data": "aGVsbG8="}
 	draft := map[string]any{"to": []any{"recipient@example.invalid"}, "body": "Synthetic draft body"}
-	return map[string][]argumentErrorCase{
+	cases := map[string][]argumentErrorCase{
 		"icloud_capabilities":   nil,
 		"calendar_capabilities": nil,
 		"list_calendars":        nil,
@@ -168,6 +169,10 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"attachment mailbox control", "mailbox", contractMerge(draft, map[string]any{"attachments": badRef})},
 		},
 	}
+	for name, toolCases := range contractReminderArgumentCases() {
+		cases[name] = toolCases
+	}
+	return cases
 }
 
 // TestArgumentErrorsUseValidationCode proves the public contract for every

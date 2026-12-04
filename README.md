@@ -2,7 +2,7 @@
 
 <h1 align="center">icloud-mcp</h1>
 
-<p align="center"><b>iCloud Calendar, Contacts, and Mail through one stdio MCP server.</b></p>
+<p align="center"><b>iCloud Calendar, Contacts, and Mail, plus optional macOS Reminders, through one stdio MCP server.</b></p>
 
 <p align="center">
   <a href="#get-started">Get started</a> |
@@ -12,8 +12,9 @@
 </p>
 
 Connect an MCP host to iCloud with one Go binary. Calendar uses CalDAV; optional
-Contacts and Mail use CardDAV, IMAP, and SMTP. The host starts the process and
-exchanges JSON-RPC through stdin and stdout.
+Contacts and Mail use CardDAV, IMAP, and SMTP. Optional Reminders use a local
+signed helper on macOS. The host starts the process and exchanges JSON-RPC
+through stdin and stdout.
 
 <a id="how-this-differs"></a>
 <!-- readme:section positioning -->
@@ -21,8 +22,9 @@ exchanges JSON-RPC through stdin and stdout.
 
 Use this server when an MCP host needs to search calendars, find free time, or
 work with iCloud contacts and messages on a headless machine. It uses
-app-specific passwords and remote protocols, without macOS frameworks, browser
-automation, or private Apple APIs.
+app-specific passwords and remote protocols, without browser automation or
+private Apple APIs. Only the optional Reminders domain uses a macOS framework:
+EventKit, in a separate signed helper app on the same Mac.
 
 Capability gates let you start with Calendar reads and enable other operations
 as needed. Each domain has its own protocol clients and network policy. All
@@ -38,7 +40,9 @@ isolation.
 
 **Telemetry:** The server has no telemetry or crash-reporting service. It writes operational logs and mutation audit records to stderr. The host controls log retention and has its own telemetry policy.
 
-**Data:** Credentials are loaded at startup. Discovery state and keyed update results stay in process memory; the server writes no local data files. It sends authenticated requests to iCloud and returns account content to the MCP host. That host controls any further storage or transmission to a model provider.
+**Data:** Credentials are loaded at startup. Discovery state and keyed update results stay in process memory; the server writes no local data files. The one
+exception is the optional macOS Reminders domain: it writes a 0600 session
+token file for the local helper, and the helper deletes it at start. It sends authenticated requests to iCloud and returns account content to the MCP host. That host controls any further storage or transmission to a model provider.
 
 - **Fixed destinations.** Calendar and Contacts use their iCloud hosts and
   validated shards on port 443. Mail uses `imap.mail.me.com:993` and
@@ -65,6 +69,7 @@ See the [threat model and reporting policy](SECURITY.md) and
 | Mail read | List mailboxes; search messages; get plain text and attachment metadata | `ICLOUD_MCP_ENABLE_MAIL=true` |
 | Mail mutation | Change flags; move or trash a message | Mail plus `mail.mutate` or `mail.trash` |
 | Mail send | Submit a plain-text message, or reply to one with preserved conversation headers, through SMTP | Mail plus `mail.send` and a recipient policy |
+| Reminders (macOS only) | List lists; search and get reminders; create, update, and delete reminders through the local EventKit helper | `ICLOUD_MCP_ENABLE_REMINDERS=true` and `reminders.read`; writes require `reminders.write` or `reminders.delete`. See [Reminders](docs/reminders.md) |
 
 `ICLOUD_MCP_READ_ONLY=true` removes every mutation and send tool from
 `tools/list`. It does not enable a disabled read domain. Contacts has no separate
@@ -75,11 +80,12 @@ required whenever the send flag is set, including under global read-only.
 and mailboxes an agent may use. It is a semicolon-separated list of
 `action=value[,value]` entries. Actions are `calendar.read`, `calendar.write`,
 `calendar.delete`, `contacts.read`, `contacts.write`, `contacts.delete`,
-`mail.read`, `mail.mutate`, and `mail.archive`. A literal `*` keeps an action
-unrestricted.
+`mail.read`, `mail.mutate`, `mail.archive`, `reminders.read`, `reminders.write`,
+and `reminders.delete`. A literal `*` keeps an action unrestricted.
 
 Calendar values are paths. Contacts values are opaque identifiers or exact
-display names. Mail values are exact mailbox names. Omitted action scopes fall
+display names. Mail values are exact mailbox names. Reminders values are list
+identifiers from `list_reminder_lists`, at most 50 for each action. Omitted action scopes fall
 back to the read or write scope for that domain. Direct identifier injection is
 checked before the domain operation. Ambiguous or stale Contacts names fail
 closed. The variable is invalid if an action is unknown, duplicated, empty, or a
@@ -89,7 +95,8 @@ Calendar path is malformed.
 list: `calendar.read`, `calendar.write`, `calendar.delete`, `calendar.schedule`,
 `contacts.read`, `contacts.write`, `contacts.delete`, `mail.read`, `mail.mutate`,
 `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`,
-`mail.attachments.send`, and `mail.drafts`. `calendar.schedule` is a separate
+`mail.attachments.send`, `mail.drafts`, `reminders.read`, `reminders.write`, and
+`reminders.delete`. `calendar.schedule` is a separate
 operator grant for group-scheduled Calendar mutations and requires
 `calendar.write` or `calendar.delete`. Domain switches still enable a domain. Global
 read-only still removes every mutation and send. With no value, enabled
@@ -103,7 +110,7 @@ draft tokens need `mail.read`, and `mail.attachments.send` also needs
 ## MCP tools
 
 The server registers **7 tools with the default read-only profile**, including
-the global capability tool, and **27 when explicit permissions and domain gates enable every capability**.
+the global capability tool, and **33 when explicit permissions and domain gates enable every capability**.
 Disabled tools are absent from discovery. The MCP interface provides tools over
 **stdio**.
 
@@ -374,7 +381,7 @@ environment; its configuration format can differ. See
 <!-- readme:section configuration -->
 ## Configuration
 
-The binary reads exactly **16 product environment variables** from its process
+The binary reads exactly **17 product environment variables** from its process
 environment. It does not load `.env` files or host configuration files.
 [`.env.example`](.env.example) lists the supported keys. The host or launching
 shell must supply them; restart the process after a change.
@@ -396,6 +403,7 @@ shell must supply them; restart the process after a change.
 | `ICLOUD_MCP_ENABLE_MAIL_WRITE` | No | `false` | Compatibility gate only; Mail mutation requires `mail.mutate` or `mail.trash` |
 | `ICLOUD_MCP_ENABLE_MAIL_SEND` | No | `false` | Compatibility gate only; send requires `mail.send` and a recipient policy |
 | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | When send is requested | None | Comma-separated exact addresses, or literal `*`; when set, also limits `create_draft` recipients |
+| `ICLOUD_MCP_ENABLE_REMINDERS` | No | `false` | Enable Reminders reads on macOS 14 or later through the local helper; writes require `reminders.write` or `reminders.delete`; needs no Apple ID variable |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | No | None | Drafts mailbox name for `create_draft` when no mailbox has SPECIAL-USE `\Drafts`; set `Drafts` for iCloud; requires `mail.drafts` |
 
 Boolean values accept unset, `0`, `false`, `1`, and `true`; the parser trims
@@ -529,9 +537,13 @@ Current limits to account for:
   FETCH. It reports `concurrent_modification` for a stale MODSEQ and
   `outcome_unknown` when the result cannot be proved, and never retries the
   write.
-- **Scope.** Reminders, Notes, Photos, Drive, Find My, Keychain, Messages, and
-  Home are outside the supported scope. Modern Reminders are not exposed by
-  this CalDAV connector.
+- **Reminders.** Only on macOS 14 or later, through the local EventKit helper.
+  Subtasks, tags, sections, smart lists, flags, images, and location alarms are
+  not exposed; recurrence and alarms are read-only presence flags. See
+  [Reminders](docs/reminders.md).
+- **Scope.** Notes, Photos, Drive, Find My, Keychain, Messages, and Home are
+  outside the supported scope. The CalDAV connector does not expose modern
+  Reminders.
 
 <!-- readme:section architecture -->
 ## Architecture
@@ -544,7 +556,7 @@ process lifecycle. See the [package map](docs/architecture.md#packages).
 
 ### Direct dependencies
 
-The single Go module has **12 direct requirements**, and all are runtime
+The single Go module has **13 direct requirements**, and all are runtime
 dependencies. Exact versions
 are in [go.mod](go.mod); required notices are in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
@@ -557,6 +569,7 @@ are in [go.mod](go.mod); required notices are in
 | `github.com/teambition/rrule-go` | Bounded recurrence expansion with timezone preservation |
 | `golang.org/x/time` | Independent domain rate limiters |
 | `golang.org/x/text` | RFC 5051-compatible Unicode collation for local Contacts matching; already present transitively |
+| `golang.org/x/sys` | macOS socket peer credentials and process lookup for the Reminders helper check; already present transitively |
 | `github.com/emersion/go-vcard` | vCard 3.0/4.0 reads and 3.0 writes |
 | `github.com/emersion/go-imap/v2` | IMAP through the narrow `internal/mail/imapadapter` boundary |
 | `github.com/emersion/go-message` | MIME parsing and bounded plain-text handling |

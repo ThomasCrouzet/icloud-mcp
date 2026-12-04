@@ -20,6 +20,7 @@ type contractRuntime struct {
 	client             *client.Client
 	calendar, contacts *contractDAVBackend
 	mail               *contractMailBackend
+	reminders          *contractRemindersBackend
 	book               string
 	tools              map[string]mcp.Tool
 	freshContacts      bool
@@ -28,7 +29,7 @@ type contractRuntime struct {
 
 func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*contractRuntime)) *contractRuntime {
 	t.Helper()
-	f := &contractRuntime{calendar: newContractDAV(false), contacts: newContractDAV(true), mail: &contractMailBackend{}, tools: map[string]mcp.Tool{}}
+	f := &contractRuntime{calendar: newContractDAV(false), contacts: newContractDAV(true), mail: &contractMailBackend{}, reminders: &contractRemindersBackend{}, tools: map[string]mcp.Tool{}}
 	calendar := icloud.NewClient(f.calendar, "https://caldav.icloud.com", func(h string) bool { return h == "caldav.icloud.com" })
 	people := contacts.NewClient(f.contacts, "https://contacts.icloud.com", func(h string) bool { return h == "contacts.icloud.com" })
 	// Discover the opaque identifier through the real service. Setup traffic is
@@ -50,7 +51,7 @@ func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*cont
 	s := server.NewMCPServer("contract-dispatch", "test", server.WithToolCapabilities(false), server.WithInputSchemaValidation(), server.WithStrictInputSchemaDefault(), server.WithRecovery(), server.WithToolHandlerMiddleware(RecoverRedactMiddleware(red)))
 	ConfigureMailNumberValidation(s)
 	ConfigureSchemaRefusals(s, red)
-	RegisterUnified(s, Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}, p.plan)
+	RegisterUnified(s, Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}, p.plan)
 	f.client, err = client.NewInProcessClient(s)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*cont
 }
 
 func (f *contractRuntime) counts() map[string]any {
-	return map[string]any{"calendar": f.calendar.snapshot(), "contacts": f.contacts.snapshot(), "mail": f.mail.snapshot()}
+	return map[string]any{"calendar": f.calendar.snapshot(), "contacts": f.contacts.snapshot(), "mail": f.mail.snapshot(), "reminders": f.reminders.snapshot()}
 }
 
 func (f *contractRuntime) call(t *testing.T, name string, args map[string]any) *mcp.CallToolResult {

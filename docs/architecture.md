@@ -2,14 +2,14 @@
 
 ## Overview
 
-`icloud-mcp` is one stdio MCP server for Apple/iCloud Calendar, Contacts, and
-Mail. Any MCP-compatible host can run it as a child process. It uses JSON-RPC on
+`icloud-mcp` is one stdio MCP server for Apple/iCloud Calendar, Contacts,
+Mail, and, on macOS only, Reminders. Any MCP-compatible host can run it as a child process. It uses JSON-RPC on
 stdin and stdout. It reads configuration only from the process environment. The
 build produces one release artifact.
 
 The server does not embed or prefer a model vendor or agent product. Every
 domain capability is composable: Calendar, Contacts, Mail read, Mail mutation,
-and Mail send. A domain is registered only when the effective configuration
+Mail send, and Reminders. A domain is registered only when the effective configuration
 grants at least one of its capabilities.
 
 The protocol boundary is narrow:
@@ -18,14 +18,18 @@ The protocol boundary is narrow:
 - Contacts uses CardDAV over HTTPS.
 - Mail reads and mutations use IMAP over implicit TLS.
 - Mail send uses authenticated SMTP submission with mandatory STARTTLS.
+- Reminders, on macOS only, use one local Unix socket to a separate signed
+  helper app. The helper owns EventKit and the macOS privacy grant.
 
-The server does not use a private Apple API or browser automation. It does not
-use a local Apple framework or synced database. It also does not use an external
-protocol executable, plugin, or runtime-downloaded code.
+The server does not use a private Apple API or browser automation. The Go
+process does not link a local Apple framework or read a synced database. Its
+only external executables are darwin-only: `/usr/bin/open` starts the
+Reminders helper, and `/usr/bin/codesign` checks the helper signature. It
+does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
-1. `config.Load` reads and validates the 16 environment variables. It resolves
+1. `config.Load` reads and validates the 17 environment variables. It resolves
    boot-only `file://` identity and password values.
 2. Each secret file must be a regular file of 4 KiB or less. Its mode must be
    0600 or stricter.
@@ -65,9 +69,12 @@ protocol executable, plugin, or runtime-downloaded code.
     authenticated protocol session.
 13. A transient Mail read can use one replacement session. Mutations and SMTP
     never retry.
-14. The finalized plan registers the MCP handlers. The optional loopback-only
+14. Reminders make no boot helper start. The first Reminders tool call or
+    `icloud_capabilities` starts the helper. A non-darwin build reports the
+    domain unavailable with reason `not_darwin`.
+15. The finalized plan registers the MCP handlers. The optional loopback-only
     `-health` endpoint starts next.
-15. Then, `ServeStdio` controls stdin and stdout.
+16. Then, `ServeStdio` controls stdin and stdout.
 
 EOF cancels active handlers before the server waits for its workers. EOF and
 SIGTERM are normal shutdown conditions. Terminal input failures, including an
@@ -89,6 +96,8 @@ not change a successful discovery cache.
 | `internal/mail` | Mail service, MIME handling, IMAP mutation policy, SMTP submission |
 | `internal/mail/imapadapter` | Narrow beta go-imap boundary and decode-time protocol guard |
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
+| `internal/reminders` | Helper protocol v1 client, strict response decoder, darwin launcher and peer checks (`launcher_darwin.go`, `peer_darwin.go`), and a non-darwin stub |
+| `helper/reminders` | Swift package of the `IcloudMcpReminders.app` helper: socket server, EventKit store, serialized writes; built by `scripts/build-reminders-helper.sh` |
 | `internal/health` | Optional loopback-only `/healthz` and `/status` with version, domain enablement, and multi-domain rate limits |
 
 `internal/icloud` keeps its historical name but contains only Calendar code.
@@ -109,9 +118,10 @@ The following table groups the complete surface:
 | Mail send | none | `send_message`, `reply_message` |
 | Mail attachments | `get_attachment` | attachment references on `send_message` and `reply_message` |
 | Mail drafts | none | `stage_attachment`, `create_draft` |
+| Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder` |
 
 Default registration has seven tools: six Calendar read tools and the global
-capability tool. An explicit operator profile enables all 27 tools. The legacy
+capability tool. An explicit operator profile enables all 33 tools. The legacy
 switches reach at most 24 tools, because no switch grants the attachment and
 draft tokens. Disabled
 tools have no handler. Disabled optional domains have no client.
@@ -126,7 +136,7 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **27** tools. Disabled tools are absent from
+The server exposes at most **33** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
@@ -141,9 +151,12 @@ The server exposes at most **27** tools. Disabled tools are absent from
 | Mail send | `send_message`, `reply_message` |
 | Mail attachments | `get_attachment` |
 | Mail drafts | `stage_attachment`, `create_draft` |
+| Reminders read | `list_reminder_lists`, `search_reminders`, `get_reminder` |
+| Reminders write | `create_reminder`, `update_reminder` |
+| Reminders delete | `delete_reminder` |
 
 The default surface has seven read-only tools. The complete surface has exactly
-27 tools with explicit permissions and domain gates.
+33 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 
@@ -249,6 +262,38 @@ phone, and group condition locally.
 Phone matching normalizes digits. Thus, a phone-only search uses a bounded
 all-card VERSION-presence query instead of a server TEL predicate.
 
+### Reminders
+
+```text
+tool -> 25s context -> resource scope -> Reminders client
+     -> launcher (once per helper) -> socket file, peer uid, and signature checks
+     -> one request per connection over a Unix socket -> helper -> EventKit
+```
+
+The helper app `IcloudMcpReminders.app` holds the macOS Reminders grant. The Go
+process never links EventKit. It starts the helper with `/usr/bin/open`, so
+macOS charges the privacy grant to the helper bundle. The socket and token live
+in `<TMPDIR>/icloud-mcp-reminders-<uid>/`, mode 0700. Before it sends the token,
+the client checks the socket owner and mode, the peer uid, and the peer code
+signature against the designated requirement. The helper checks the peer uid
+and the token. Requests are at most 64 KiB, replies at most 1 MiB. A refused
+connection or a `bad_token` reply means that the helper did not run the
+request, so the client starts a new helper and sends the request once more. A
+create, update, or delete
+that loses its reply after dispatch returns `outcome_unknown` and is never
+repeated.
+
+Update and delete need `if_last_modified`. The helper runs every create,
+update, and delete on one serial queue. It reads the item from a new EventKit
+store, compares `last_modified`, and saves. After an update it compares the
+saved title, notes, and url with the request. A difference means that EventKit
+merged another write into the save: the result is `conflict` and the item stays
+as EventKit stored it. Two helper processes or another app can still race. See
+[Reminders](reminders.md#concurrent-writes).
+
+With a restricted write or delete scope, update and delete read the reminder
+first. A reminder in a list outside the scope never reaches the mutation.
+
 ### Mail read and mutation
 
 ```text
@@ -300,6 +345,9 @@ mutable state:
 - Mail independent read/mutation/send buckets and 2/1/1 semaphores.
 - Process-local keyed audit token material.
 - Tool-namespaced idempotency entries shared by Calendar and Contacts updates.
+- The Reminders client endpoint and token, and one verified helper process.
+  The helper serializes its writes and serves at most 16 connections at the
+  same time.
 
 The server has no selected-mailbox state, Mail connection pool, or SMTP session.
 Read operations have no result cache across calls. Keyed updates keep bounded
@@ -321,6 +369,9 @@ result text in memory under the contract below.
   unverifiable STORE returns `outcome_unknown`, never a success.
 - The capability flag reports true only for a guarded session on a CONDSTORE
   server. No path falls back to an unconditional STORE.
+- Reminders expose `last_modified`, an RFC 3339 UTC timestamp with exactly
+  millisecond precision. Update and delete send it as `if_last_modified`, and
+  the helper compares the exact string.
 
 ## Update idempotency
 
@@ -410,14 +461,15 @@ responses in each session.
 | Calendar | Search range: 366 days. Results: 400 total, 2,500 per calendar, and 10,000 materialized across calendars. Recurrence: 2,000 expansions, 100k steps per series, and 250k steps per search. Rate: 60 reads and 20 writes per minute. Concurrency: 4 reads and 2 writes. |
 | Contacts | 100 books. 100 summaries. 2000 cards scanned. Rate: 60 reads and 20 writes per minute. Concurrency: 4. |
 | Mail | Rate: 60 reads, 20 mutations, and 20 sends per minute. Semaphores: 2 reads, 1 mutation, and 1 send. No mutation or send retry. |
-| Writes | No automatic replay of Calendar PUT/DELETE, Contacts writes, IMAP mutations, or SMTP. Ambiguous outcomes use `outcome_unknown`. |
+| Reminders | 500 lists. Search: 200 results (default 50), 50 list ids, 256-byte text, 366-day due range. Title 1,024 bytes, notes 32 KiB, url 2,048 bytes. Helper request 64 KiB, reply 1 MiB, exchange 15 s, EventKit work 10 s, idle exit 60 s. No rate limiter: no network request leaves the Mac. |
+| Writes | No automatic replay of Calendar PUT/DELETE, Contacts writes, IMAP mutations, SMTP, or Reminders writes after dispatch. Ambiguous outcomes use `outcome_unknown`. |
 
 The server discovers Calendar and Contacts when first used in each domain.
 Each Mail call uses a fresh IMAP or SMTP session.
 
 ## Direct dependencies
 
-Use Go 1.26.0 or newer. The project has one module and exactly **12** direct
+Use Go 1.26.0 or newer. The project has one module and exactly **13** direct
 requirements, and all are runtime dependencies. If you add a direct
 dependency, add its justification here.
 
@@ -434,6 +486,7 @@ dependency, add its justification here.
 | `github.com/emersion/go-smtp` | `v0.26.0` | SMTP + STARTTLS |
 | `github.com/emersion/go-sasl` | `v0.0.0-20241020182733-b788ff22d5a6` | SASL PLAIN after STARTTLS |
 | `golang.org/x/text` | `v0.44.0` | RFC 5051-compatible Unicode collation for local Contacts matching |
+| `golang.org/x/sys` | `v0.50.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the Reminders helper check. Already present transitively. |
 | `github.com/santhosh-tekuri/jsonschema/v6` | `v6.0.3` | Names the failed arguments of an input schema refusal. Tests check published schemas and actual outputs. The MCP SDK already links it. |
 
 ## Hand-rolled DAV boundaries
@@ -451,8 +504,8 @@ arbitrary. The client never derives them from a contact UID.
 
 ## Mutation audit model
 
-Each production Calendar, Contacts, IMAP, and SMTP mutation writes the same safe
-fields. They are tool, `domain`, `resourceType`, process-local opaque HMAC
+Each production Calendar, Contacts, IMAP, SMTP, and Reminders mutation writes
+the same safe fields. They are tool, `domain`, `resourceType`, process-local opaque HMAC
 `resourceToken`, and status.
 
 Calendar hashes its `path/UID` tuple before logging. Production audit records
