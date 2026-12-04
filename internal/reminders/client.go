@@ -37,6 +37,12 @@ type Launcher interface {
 	Launch(ctx context.Context, options LaunchOptions) (Endpoint, error)
 }
 
+// endpointReleaser is a launcher that can remove the files of an endpoint
+// that it created. The client calls it for a replaced endpoint and on Close.
+type endpointReleaser interface {
+	Release(endpoint Endpoint)
+}
+
 // PeerVerifier checks the process on the other end of a connected socket
 // before the client writes any byte. An error means the peer is not the
 // signed helper of the current user.
@@ -265,7 +271,24 @@ func (c *Client) relaunch(ctx context.Context, failed uint64) (Endpoint, uint64,
 	return c.launchLocked(ctx)
 }
 
+// Close removes the socket and token files that this client's launcher
+// created. A running helper keeps serving its open listener until its idle
+// exit. Close does not stop later calls: they start a new helper.
+func (c *Client) Close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.releaseLocked()
+	c.endpoint = Endpoint{}
+}
+
+func (c *Client) releaseLocked() {
+	if releaser, ok := c.launcher.(endpointReleaser); ok && c.endpoint.Socket != "" {
+		releaser.Release(c.endpoint)
+	}
+}
+
 func (c *Client) launchLocked(ctx context.Context) (Endpoint, uint64, error) {
+	c.releaseLocked()
 	c.endpoint = Endpoint{}
 	c.generation++
 	endpoint, err := c.launcher.Launch(ctx, c.launch)

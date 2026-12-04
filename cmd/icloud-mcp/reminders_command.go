@@ -16,7 +16,7 @@ const remindersAuthorizeTimeout = 30 * time.Second
 
 // remindersDevBuildWarning names a development build that accepts an ad hoc
 // signed helper. Such a build must never ship.
-const remindersDevBuildWarning = "development build: the Reminders helper check accepts any signer of the helper bundle identifier; do not use this binary outside development"
+const remindersDevBuildWarning = "development build: the Reminders helper check accepts an ad hoc helper with the cdhash pinned at link time, not the team certificate; do not use this binary outside development"
 
 type remindersAuthorizer interface {
 	RequestAccess(ctx context.Context) (reminders.Status, error)
@@ -53,7 +53,11 @@ func runRemindersAuthorize(ctx context.Context, supported bool, newClient func()
 	}
 	ctx, cancel := context.WithTimeout(ctx, remindersAuthorizeTimeout)
 	defer cancel()
-	status, err := newClient().RequestAccess(ctx)
+	client := newClient()
+	if closer, ok := client.(interface{ Close() }); ok {
+		defer closer.Close()
+	}
+	status, err := client.RequestAccess(ctx)
 	encoder := json.NewEncoder(stdout)
 	encoder.SetIndent("", "  ")
 	if err != nil {

@@ -164,6 +164,10 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if reminders.DevAdhocHelper {
 			slog.Warn(remindersDevBuildWarning)
 		}
+		// On shutdown, remove the socket and token files of this process.
+		if closer, ok := remindersService.(interface{ Close() }); ok {
+			defer closer.Close()
+		}
 	}
 
 	// 5. MCP server.
