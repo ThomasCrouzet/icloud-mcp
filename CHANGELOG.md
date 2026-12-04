@@ -17,7 +17,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `list_mailboxes` and `get_message` return a `timeout` error result when the
   request context is done, and make no mail request when it is already done
   at the start. `list_mailboxes`, `get_message`, and `search_messages` also
-  return no data when the client cancels while the mail server answers.
+  return a `timeout` error result and no data when the client cancels while
+  the mail server answers, also when the closed connection makes the read
+  fail.
   Argument and scope errors keep priority. ([#256](https://github.com/ThomasCrouzet/icloud-mcp/issues/256))
 
 ## [1.3.3] - 2026-12-04

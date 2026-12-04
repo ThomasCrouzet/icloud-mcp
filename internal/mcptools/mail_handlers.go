@@ -39,12 +39,12 @@ func listMailboxesHandler(deps MailDeps) server.ToolHandlerFunc {
 			return mailServiceErrorResult(deps, "listing mailboxes", err), nil
 		}
 		result, err := deps.Service.ListMailboxes(ctx)
-		if err != nil {
-			return mailServiceErrorResult(deps, "listing mailboxes", err), nil
+		// A caller that has gone away gets the timeout result and no data,
+		// whether the service answered or failed when its connection closed.
+		if cerr := mailContextError(ctx, "listing mailboxes"); cerr != nil {
+			return mailServiceErrorResult(deps, "listing mailboxes", cerr), nil
 		}
-		// A service can answer without reading the context. A caller that has
-		// gone away gets the timeout result and no data.
-		if err := mailContextError(ctx, "listing mailboxes"); err != nil {
+		if err != nil {
 			return mailServiceErrorResult(deps, "listing mailboxes", err), nil
 		}
 		before := len(result.Mailboxes)
@@ -81,10 +81,10 @@ func searchMessagesHandler(deps MailDeps) server.ToolHandlerFunc {
 			return mailServiceErrorResult(deps, "searching messages", err), nil
 		}
 		result, err := deps.Service.SearchMessages(ctx, input)
-		if err != nil {
-			return mailServiceErrorResult(deps, "searching messages", err), nil
+		if cerr := mailContextError(ctx, "the mail search"); cerr != nil {
+			return mailServiceErrorResult(deps, "searching messages", cerr), nil
 		}
-		if err := mailContextError(ctx, "the mail search"); err != nil {
+		if err != nil {
 			return mailServiceErrorResult(deps, "searching messages", err), nil
 		}
 		if result.Messages == nil {
@@ -127,10 +127,10 @@ func getMessageHandler(deps MailDeps) server.ToolHandlerFunc {
 			Mailbox: identity.Mailbox, UIDValidity: identity.UIDValidity, UID: identity.UID,
 			MaxBodyBytes: int(maxBody), AllowHTMLFallback: allowHTMLFallback,
 		})
-		if err != nil {
-			return mailServiceErrorResult(deps, "getting message", err), nil
+		if cerr := mailContextError(ctx, "reading the message"); cerr != nil {
+			return mailServiceErrorResult(deps, "getting message", cerr), nil
 		}
-		if err := mailContextError(ctx, "reading the message"); err != nil {
+		if err != nil {
 			return mailServiceErrorResult(deps, "getting message", err), nil
 		}
 		return writeJSON(mailRedactor(deps), result), nil

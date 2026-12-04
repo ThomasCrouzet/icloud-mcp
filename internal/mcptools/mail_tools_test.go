@@ -720,23 +720,31 @@ func TestMailReadsCancelledDuringCallReturnTimeoutResult(t *testing.T) {
 			}))
 		},
 	}
+	// A real IMAP read that the client cancels closes its connection, so the
+	// service can also fail with an unavailable error after the cancel.
+	closed := &maildomain.Error{Code: maildomain.CodeUnavailable, Message: "connection closed"}
 	for name, call := range calls {
-		ctx, cancel := context.WithCancel(context.Background())
-		service := &mailToolsFakeService{
-			listResult: maildomain.ListMailboxesResult{Mailboxes: []maildomain.Mailbox{{Name: "INBOX"}}},
-			getResult:  maildomain.Message{MessageSummary: maildomain.MessageSummary{Mailbox: "INBOX", UIDValidity: 44, UID: 9}},
-			cancel:     cancel,
-		}
-		result, err := call(mailToolsDeps(service), ctx)
-		cancel()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if code := mailToolsJSON(t, result)["code"]; !result.IsError || code != string(maildomain.CodeTimeout) {
-			t.Fatalf("%s returned %s, want a timeout result", name, mailToolsText(t, result))
-		}
-		if service.listCalls+service.searchCalls+service.getCalls != 1 {
-			t.Fatalf("%s made %d service calls, want 1", name, service.listCalls+service.searchCalls+service.getCalls)
+		for _, failing := range []bool{false, true} {
+			ctx, cancel := context.WithCancel(context.Background())
+			service := &mailToolsFakeService{
+				listResult: maildomain.ListMailboxesResult{Mailboxes: []maildomain.Mailbox{{Name: "INBOX"}}},
+				getResult:  maildomain.Message{MessageSummary: maildomain.MessageSummary{Mailbox: "INBOX", UIDValidity: 44, UID: 9}},
+				cancel:     cancel,
+			}
+			if failing {
+				service.listErr, service.searchErr, service.getErr = closed, closed, closed
+			}
+			result, err := call(mailToolsDeps(service), ctx)
+			cancel()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code := mailToolsJSON(t, result)["code"]; !result.IsError || code != string(maildomain.CodeTimeout) {
+				t.Fatalf("%s (service error %v) returned %s, want a timeout result", name, failing, mailToolsText(t, result))
+			}
+			if service.listCalls+service.searchCalls+service.getCalls != 1 {
+				t.Fatalf("%s made %d service calls, want 1", name, service.listCalls+service.searchCalls+service.getCalls)
+			}
 		}
 	}
 }
