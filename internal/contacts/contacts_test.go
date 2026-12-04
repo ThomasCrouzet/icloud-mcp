@@ -461,6 +461,34 @@ func TestCanceledDiscoveryAttemptIsNotCached(t *testing.T) {
 	}
 }
 
+// TestSearchContactsCanceledContextSendsNoRequest is the issue #253 regression
+// test at the client boundary. The doer answers without reading the request
+// context, so only a check inside doDAV can stop the walk from completing and
+// returning matches for a caller that has gone away.
+func TestSearchContactsCanceledContextSendsNoRequest(t *testing.T) {
+	inner := discoveryDoer(cardResponseXML("/home/book/u-1.vcf", `"e"`, v3Card("u-1", "Person One")))
+	var calls atomic.Int32
+	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return inner(req)
+	})
+	client := NewClient(doer, "https://contacts.icloud.com/", allowContactsHost)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Repeat the canceled walk. Without the check inside doDAV, one attempt can
+	// win the capacity select and reach the doer, so a single walk is not
+	// enough to fail the request assertion.
+	for range 20 {
+		calls.Store(0)
+		_, err := client.SearchContacts(ctx, SearchOptions{})
+		requireCode(t, err, CodeTimeout)
+		if got := calls.Load(); got != 0 {
+			t.Fatalf("canceled search issued %d requests, want 0", got)
+		}
+	}
+}
+
 func TestManualRedirectPreservesPROPFIND(t *testing.T) {
 	var redirectedMethod string
 	doer := doerFunc(func(req *http.Request) (*http.Response, error) {

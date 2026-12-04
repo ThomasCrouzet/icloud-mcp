@@ -125,6 +125,9 @@ func searchContactsHandler(deps ContactsDeps) server.ToolHandlerFunc {
 			}
 			cursorPage, haveCursor = verified, true
 		}
+		if err := contactsContextError(ctx); err != nil {
+			return contactsErrorResult(deps.Redactor, "searching contacts", err), nil
+		}
 
 		var scanLimited bool
 		var result contacts.SearchResult
@@ -161,6 +164,11 @@ func searchContactsHandler(deps ContactsDeps) server.ToolHandlerFunc {
 		if pageErr != nil {
 			return contactsErrorResult(deps.Redactor, "searching contacts", pageErr), nil
 		}
+		// Check the context again after the walk. A caller that has gone away
+		// gets no cursor snapshot and no page.
+		if err := contactsContextError(ctx); err != nil {
+			return contactsErrorResult(deps.Redactor, "searching contacts", err), nil
+		}
 		page.ScanLimitReached = scanLimited
 		page.NextCursor = ""
 		page.Truncated = page.Truncated || result.Truncated || next < len(allRows)
@@ -188,6 +196,19 @@ func searchContactsHandler(deps ContactsDeps) server.ToolHandlerFunc {
 
 func errContactsStaleCursor() error {
 	return fmt.Errorf("cursor is invalid, expired, or bound to different filters or read scope; use start or the exact nextCursor value")
+}
+
+// contactsContextError reports a done request context as the public timeout
+// code, which is the code a tool deadline uses. A caller that has gone away
+// must not receive a page or keep a cursor snapshot for it.
+func contactsContextError(ctx context.Context) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	return &contacts.Error{
+		Code:    contacts.CodeTimeout,
+		Message: "tool deadline reached before the Contacts search completed",
+	}
 }
 
 // assembleContactsPage takes one page of at most limit rows from rows starting
