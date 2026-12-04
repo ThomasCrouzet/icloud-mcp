@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- `search_events` and `find_free_slots` return a `timeout` error result when
+  the request context is done, also when the client cancels during the
+  search. Before, a cancelled call could return a result with no `code`
+  field. The handlers check the
+  context after argument, scope, and cursor validation, and before they list
+  calendars or search events. An invalid calendar path now gives a validation
+  error instead of a cancellation.
+- `list_mailboxes` and `get_message` return a `timeout` error result when the
+  request context is done, and make no mail request when it is already done
+  at the start. `list_mailboxes`, `get_message`, and `search_messages` also
+  return a `timeout` error result and no data when the client cancels while
+  the mail server answers, also when the closed connection makes the read
+  fail.
+  Argument and scope errors keep priority. ([#256](https://github.com/ThomasCrouzet/icloud-mcp/issues/256))
+
 ### Documentation
 
 - The MCPB walkthrough pins the verified `v1.3.3` darwin-arm64 bundle and its
