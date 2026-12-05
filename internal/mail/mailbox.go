@@ -76,6 +76,38 @@ func isProtectedMailbox(name string) bool {
 	return false
 }
 
+// mailboxDelimiters returns the distinct non-zero hierarchy delimiters of a
+// bounded LIST response. iCloud returns one delimiter, `/`. A server without a
+// hierarchy returns none, and a mailbox name then needs no path check.
+func mailboxDelimiters(mailboxes []imapadapter.Mailbox) []rune {
+	var delimiters []rune
+	for _, mailbox := range mailboxes {
+		if mailbox.Delimiter == 0 {
+			continue
+		}
+		known := false
+		for _, seen := range delimiters {
+			if seen == mailbox.Delimiter {
+				known = true
+				break
+			}
+		}
+		if !known {
+			delimiters = append(delimiters, mailbox.Delimiter)
+		}
+	}
+	return delimiters
+}
+
+// delimiterText returns the reported hierarchy delimiter, or an empty string
+// when the server has no hierarchy.
+func delimiterText(delimiters []rune) string {
+	if len(delimiters) == 0 {
+		return ""
+	}
+	return string(delimiters[0])
+}
+
 // CreateMailbox creates one mailbox. It never creates a system mailbox name,
 // because such a name would collide with a real one.
 func (s *Client) CreateMailbox(ctx context.Context, input CreateMailboxInput) (CreateMailboxResult, error) {
@@ -89,20 +121,19 @@ func (s *Client) CreateMailbox(ctx context.Context, input CreateMailboxInput) (C
 		return CreateMailboxResult{}, newError(CodeAuthorization, "mailbox creation is disabled")
 	}
 	value, err := s.runMutation(ctx, "Creating the mailbox may have succeeded. List mailboxes before another create.", func(session imapSession, phase *imapMutationPhase) (any, error) {
+		mailboxes, err := boundedMailboxList(session)
+		if err != nil {
+			return nil, err
+		}
+		delimiters := mailboxDelimiters(mailboxes)
+		if err := validateMailboxPath(input.Name, delimiters); err != nil {
+			return nil, err
+		}
 		phase.dispatched = true
 		if err := session.CreateMailbox(input.Name); err != nil {
 			return nil, err
 		}
-		delimiter := ""
-		if items, listErr := session.List(); listErr == nil {
-			for _, item := range items {
-				if item.Name == input.Name && item.Delimiter != 0 {
-					delimiter = string(item.Delimiter)
-					break
-				}
-			}
-		}
-		return CreateMailboxResult{Name: input.Name, Delimiter: delimiter}, nil
+		return CreateMailboxResult{Name: input.Name, Delimiter: delimiterText(delimiters)}, nil
 	})
 	if err != nil {
 		return CreateMailboxResult{}, err
@@ -136,6 +167,13 @@ func (s *Client) RenameMailbox(ctx context.Context, input RenameMailboxInput) (R
 		}
 		if !selectableMailbox(mailboxes, input.Name) {
 			return nil, newError(CodeNotFound, "source mailbox was not returned as selectable by LIST")
+		}
+		delimiters := mailboxDelimiters(mailboxes)
+		if err := validateMailboxPath(input.NewName, delimiters); err != nil {
+			return nil, err
+		}
+		if err := validateRenameTarget(input.Name, input.NewName, delimiters); err != nil {
+			return nil, err
 		}
 		for _, mailbox := range mailboxes {
 			if mailbox.Name == input.NewName {

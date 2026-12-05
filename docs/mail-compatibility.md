@@ -114,14 +114,21 @@ its scope, and a delete still needs an empty mailbox. This name list is a safety
 net, not a role. It never makes a mailbox a Sent or Trash target, because the
 client still requires the SPECIAL-USE attribute for those tools.
 
-`create_mailbox` sends one CREATE. It refuses a protected name, because that name
-already belongs to a real mailbox, and a present name returns `conflict`. The
-result reports the hierarchy delimiter that LIST returned, when LIST shows the
-new mailbox.
+`create_mailbox` sends LIST, then one CREATE. It refuses a protected name,
+because that name already belongs to a real mailbox, and a present name returns
+`conflict`. The result reports the hierarchy delimiter that LIST returned.
 
 `rename_mailbox` sends LIST, then one RENAME. It refuses a protected name on
 either side, requires the source to be selectable, and requires the destination
 to be absent. The messages move with the mailbox.
+
+Both tools validate a new name against the hierarchy delimiter that LIST
+returned. A leading, a trailing, or a doubled delimiter leaves an empty path
+segment, so the tool returns `validation_error` and sends no command. A
+`rename_mailbox` call also refuses a `new_name` that starts with `name` plus the
+delimiter, because that move would place a mailbox below itself. A server that
+reports no delimiter has no hierarchy, and a name that carries the delimiter
+character stays legal.
 
 `delete_mailbox` sends LIST, then `STATUS MESSAGES`, then one DELETE. It requires
 `confirm_name` equal to the exact `name`, and a message count of zero. A mailbox

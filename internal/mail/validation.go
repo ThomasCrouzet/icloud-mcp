@@ -127,6 +127,30 @@ func validateMailbox(value string) error {
 	return nil
 }
 
+// validateMailboxPath refuses a mailbox name that a hierarchy delimiter cannot
+// split. A leading, trailing, or doubled delimiter leaves an empty segment, and
+// the server answers such a name with an error or with an unintended mailbox.
+func validateMailboxPath(name string, delimiters []rune) error {
+	for _, delimiter := range delimiters {
+		text := string(delimiter)
+		if strings.HasPrefix(name, text) || strings.HasSuffix(name, text) || strings.Contains(name, text+text) {
+			return validationError("mailbox name cannot contain an empty path segment")
+		}
+	}
+	return nil
+}
+
+// validateRenameTarget refuses a rename that would move a mailbox below itself.
+// Such a rename would make the mailbox a child of its own former self.
+func validateRenameTarget(name, newName string, delimiters []rune) error {
+	for _, delimiter := range delimiters {
+		if strings.HasPrefix(newName, name+string(delimiter)) {
+			return validationError("new_name cannot be a mailbox below name")
+		}
+	}
+	return nil
+}
+
 func validateSearchValue(name, value string) error {
 	if len(value) > MaxSearchValue || !utf8.ValidString(value) || hasDisallowedControl(value, false) {
 		return validationError(fmt.Sprintf("%s must be valid UTF-8 of at most %d bytes without control characters", name, MaxSearchValue))

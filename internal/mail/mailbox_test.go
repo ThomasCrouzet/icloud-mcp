@@ -120,6 +120,92 @@ func TestRenameMailboxChecksBothNames(t *testing.T) {
 	}
 }
 
+func TestCreateMailboxRefusesAnEmptyPathSegment(t *testing.T) {
+	for _, name := range []string{"/Projects", "Projects/", "Work//2026"} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeIMAP{mailboxes: listedMailboxes("INBOX", "Projects")}
+			service := mailboxService(t, fake)
+			if _, err := service.CreateMailbox(context.Background(), CreateMailboxInput{Name: name}); errorCode(t, err) != CodeValidation {
+				t.Fatalf("path %q accepted: %v", name, err)
+			}
+			if len(fake.createdMailboxes) != 0 {
+				t.Fatalf("path %q reached the server", name)
+			}
+		})
+	}
+}
+
+func TestCreateMailboxAcceptsANestedName(t *testing.T) {
+	fake := &fakeIMAP{mailboxes: listedMailboxes("INBOX", "Projects")}
+	service := mailboxService(t, fake)
+	result, err := service.CreateMailbox(context.Background(), CreateMailboxInput{Name: "Projects/2026"})
+	if err != nil {
+		t.Fatalf("create nested mailbox: %v", err)
+	}
+	if result.Delimiter != "/" {
+		t.Fatalf("delimiter = %q, want the delimiter that LIST returned", result.Delimiter)
+	}
+	if len(fake.createdMailboxes) != 1 || fake.createdMailboxes[0] != "Projects/2026" {
+		t.Fatalf("created mailboxes = %v", fake.createdMailboxes)
+	}
+}
+
+func TestCreateMailboxWithoutAHierarchyKeepsTheName(t *testing.T) {
+	fake := &fakeIMAP{mailboxes: []imapadapter.Mailbox{{Name: "INBOX"}, {Name: "Projects"}}}
+	service := mailboxService(t, fake)
+	result, err := service.CreateMailbox(context.Background(), CreateMailboxInput{Name: "Work/2026"})
+	if err != nil {
+		t.Fatalf("create without a hierarchy delimiter: %v", err)
+	}
+	if result.Delimiter != "" {
+		t.Fatalf("delimiter = %q, want none", result.Delimiter)
+	}
+	if len(fake.createdMailboxes) != 1 || fake.createdMailboxes[0] != "Work/2026" {
+		t.Fatalf("created mailboxes = %v", fake.createdMailboxes)
+	}
+}
+
+func TestRenameMailboxRefusesAnEmptyPathSegment(t *testing.T) {
+	for _, target := range []string{"/Work", "Work/", "a//b"} {
+		t.Run(target, func(t *testing.T) {
+			fake := &fakeIMAP{mailboxes: listedMailboxes("INBOX", "Projects", "Work")}
+			service := mailboxService(t, fake)
+			if _, err := service.RenameMailbox(context.Background(), RenameMailboxInput{Name: "Projects", NewName: target}); errorCode(t, err) != CodeValidation {
+				t.Fatalf("rename target %q accepted: %v", target, err)
+			}
+			if len(fake.renamedMailboxes) != 0 {
+				t.Fatalf("rename target %q reached the server", target)
+			}
+		})
+	}
+}
+
+func TestRenameMailboxRefusesADescendantOfItself(t *testing.T) {
+	for _, target := range []string{"Projects/2026", "Projects/2026/Archive"} {
+		t.Run(target, func(t *testing.T) {
+			fake := &fakeIMAP{mailboxes: listedMailboxes("INBOX", "Projects")}
+			service := mailboxService(t, fake)
+			if _, err := service.RenameMailbox(context.Background(), RenameMailboxInput{Name: "Projects", NewName: target}); errorCode(t, err) != CodeValidation {
+				t.Fatalf("descendant target %q accepted: %v", target, err)
+			}
+			if len(fake.renamedMailboxes) != 0 {
+				t.Fatalf("descendant target %q reached the server", target)
+			}
+		})
+	}
+}
+
+func TestRenameMailboxAcceptsANameBelowAnotherMailbox(t *testing.T) {
+	fake := &fakeIMAP{mailboxes: listedMailboxes("INBOX", "Projects", "Work")}
+	service := mailboxService(t, fake)
+	if _, err := service.RenameMailbox(context.Background(), RenameMailboxInput{Name: "Projects", NewName: "Work/2026"}); err != nil {
+		t.Fatalf("rename below another mailbox: %v", err)
+	}
+	if len(fake.renamedMailboxes) != 1 || fake.renamedMailboxes[0] != [2]string{"Projects", "Work/2026"} {
+		t.Fatalf("renamed mailboxes = %v", fake.renamedMailboxes)
+	}
+}
+
 func TestDeleteMailboxRequiresAnEmptyConfirmedMailbox(t *testing.T) {
 	fake := &fakeIMAP{
 		mailboxes:       listedMailboxes("INBOX", "Projects", "Full"),
