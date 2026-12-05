@@ -40,6 +40,7 @@ const defaultTZEnvVar = "ICLOUD_MCP_DEFAULT_TZ"
 const (
 	readOnlyEnvVar              = "ICLOUD_MCP_READ_ONLY"
 	permissionsEnvVar           = "ICLOUD_MCP_PERMISSIONS"
+	confirmEffectsEnvVar        = "ICLOUD_MCP_CONFIRM_EFFECTS"
 	enableContactsEnvVar        = "ICLOUD_MCP_ENABLE_CONTACTS"
 	enableRemindersEnvVar       = "ICLOUD_MCP_ENABLE_REMINDERS"
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
@@ -436,11 +437,46 @@ func (p RecipientPolicy) Recipients() []string {
 	return recipients
 }
 
+// ConfirmPolicy selects which effects need a user decision through MCP
+// elicitation before the server runs them. It adds no capability: a covered
+// tool stays granted, and the confirmation only gates its effect.
+type ConfirmPolicy string
+
+const (
+	// ConfirmOff asks no confirmation. It is the default, so an existing
+	// deployment keeps its current behaviour.
+	ConfirmOff ConfirmPolicy = "off"
+	// ConfirmDestructive asks before a tool that declares destructiveHint, and
+	// before send_message and reply_message.
+	ConfirmDestructive ConfirmPolicy = "destructive"
+	// ConfirmAll asks before every registered mutation and send.
+	ConfirmAll ConfirmPolicy = "all"
+)
+
+// ParseConfirmEffects parses ICLOUD_MCP_CONFIRM_EFFECTS. The accepted values
+// are off, destructive, and all. The parser removes surrounding whitespace and
+// ignores letter case. An empty value is off. Any other value fails at boot, so
+// a typo cannot silently disable a confirmation the operator expects. The
+// error omits the rejected value: boot logging runs before the Redactor.
+func ParseConfirmEffects(value string) (ConfirmPolicy, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", string(ConfirmOff):
+		return ConfirmOff, nil
+	case string(ConfirmDestructive):
+		return ConfirmDestructive, nil
+	case string(ConfirmAll):
+		return ConfirmAll, nil
+	default:
+		return "", fmt.Errorf("invalid %s: expected off, destructive, or all", confirmEffectsEnvVar)
+	}
+}
+
 // Config holds the configuration validated at startup.
 type Config struct {
 	Email                 string          // ICLOUD_EMAIL (file:// supported)
 	Password              string          // ICLOUD_PASSWORD (file:// supported), NEVER log it
 	ReadOnly              bool            // ICLOUD_MCP_READ_ONLY
+	ConfirmEffects        ConfirmPolicy   // ICLOUD_MCP_CONFIRM_EFFECTS opt-in user confirmation, default off
 	Permissions           Permissions     // ICLOUD_MCP_PERMISSIONS explicit capability policy
 	ResourceScopes        ResourceScopes  // ICLOUD_MCP_RESOURCE_SCOPES resource allowlists
 	EnableContacts        bool            // ICLOUD_MCP_ENABLE_CONTACTS
@@ -508,6 +544,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	confirmEffects, err := ParseConfirmEffects(os.Getenv(confirmEffectsEnvVar))
+	if err != nil {
+		return nil, err
+	}
 	resourceScopes, err := ParseResourceScopes(os.Getenv(resourceScopesEnvVar))
 	if err != nil {
 		return nil, err
@@ -572,6 +612,7 @@ func Load() (*Config, error) {
 		Email:                 email,
 		Password:              password,
 		ReadOnly:              readOnly,
+		ConfirmEffects:        confirmEffects,
 		Permissions:           permissions,
 		ResourceScopes:        resourceScopes,
 		EnableContacts:        enableContacts,

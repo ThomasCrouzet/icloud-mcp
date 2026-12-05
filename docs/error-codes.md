@@ -35,6 +35,12 @@ Contacts, Mail, and Reminders use the same public codes.
 | `sync_token_invalid` | no | The sync token is malformed, was not issued by this process, belongs to another collection, or iCloud no longer accepts it. Follow `details.recovery`: call the same change tool without a token to take a new baseline, then do one full read. |
 | `outcome_unknown` | no | The mutation might already have succeeded. Follow `reconciliation`. Read the resource before choosing a new update key. |
 | `internal_error` | no | Report the failure with redacted logs. If a mutation was possible, read the resource before another update. |
+| `declined_by_user` | no | The user declined the confirmation prompt. No effect ran. Do not retry the same call; ask the user what to change. |
+| `canceled_by_user` | no | The user cancelled the confirmation prompt, so the decision is unknown. No effect ran. Do not retry automatically; ask the user first. |
+| `confirmation_unsupported` | no | `ICLOUD_MCP_CONFIRM_EFFECTS` is enabled but the host declared no MCP elicitation capability. No effect ran. Disable the setting, or use a host with elicitation. |
+| `confirmation_timeout` | no | The host did not answer the confirmation request in time. No effect ran. The server waits at most 20 seconds, below the tool deadline. |
+| `confirmation_invalid` | no | The confirmation answer was missing, carried an unknown, an expired, or an already used `requestState`, or did not match these arguments. No effect ran. Retry the call and answer the new prompt. |
+| `confirmation_failed` | no | The confirmation request failed before a user decision, or the server could not issue a confirmation state. No effect ran. Check the host transport, then retry. |
 
 Each argument check that a tool makes before a request returns `validation`
 with `retryable: false`. The message names the field or argument group and
@@ -62,6 +68,23 @@ Malformed, forged, expired, cross-query, cross-calendar, and cross-scope tokens
 fail before Calendar access. A stale anchor needs one normal bounded fetch. No
 cursor error echoes the token or a raw query, path, UID, or title. These are not
 new public error codes.
+
+## Effect confirmation
+
+`ICLOUD_MCP_CONFIRM_EFFECTS` asks the user before a covered effect runs. It is
+off by default. See [the configuration
+reference](agent-hosts.md#effect-confirmation) for which tools each value
+covers.
+
+The confirmation codes above are separate from domain errors. They never carry
+`retryable: true`, because a refused decision ran no effect. A confirmation that
+the user accepts returns the normal tool result or its normal domain error.
+
+A retry with the same `idempotency_key` and unchanged arguments is not asked a
+second time for 15 minutes after an accept. It re-enters the tool, which answers
+from its replay cache. A changed argument, a different key, an expired decision,
+a replayed multi round-trip answer, and a call without `idempotency_key` ask
+again or return `confirmation_invalid`.
 
 ## Reminders
 
