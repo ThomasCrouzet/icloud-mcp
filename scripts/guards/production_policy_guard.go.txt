@@ -100,12 +100,24 @@ var remindersFilesystemCalls = map[string]map[string]bool{
   "internal/reminders/peer_darwin.go":     {"Lstat": true},
 }
 
+// onboardFilesystemCalls lists the only filesystem calls of the setup and host
+// configuration commands. They run outside the server process: one writes the
+// mode 0600 fallback secret, the other merges a host configuration file and
+// keeps a timestamped backup. The server itself still writes nothing.
+var onboardFilesystemCalls = map[string]map[string]bool{
+  "internal/onboard/store_file.go": {"MkdirAll": true, "OpenFile": true, "Rename": true, "Remove": true, "Stat": true},
+  "internal/onboard/hostfile.go":   {"MkdirAll": true, "ReadFile": true, "OpenFile": true, "Rename": true, "Remove": true, "Stat": true},
+}
+
 func filesystemViolation(path, function string, call *ast.CallExpr, packages map[string]string) string {
   imported, name, ok := selectedPackage(call.Fun, packages)
   if !ok || !filesystemCalls[imported][name] {
     return ""
   }
   if imported == "os" && remindersFilesystemCalls[filepath.ToSlash(path)][name] {
+    return ""
+  }
+  if imported == "os" && onboardFilesystemCalls[filepath.ToSlash(path)][name] {
     return ""
   }
   if filepath.ToSlash(path) == "internal/config/config.go" && function == "readCredentialFile" && imported == "os" {

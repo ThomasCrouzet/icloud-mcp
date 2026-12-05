@@ -298,7 +298,7 @@ func TestLoad_FileCredentialRejectsFIFOWithoutBlockingOrPathLeak(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := loadCredential("ICLOUD_PASSWORD")
+		_, err := loadCredential(os.Getenv, "ICLOUD_PASSWORD")
 		done <- err
 	}()
 	select {
@@ -317,7 +317,7 @@ func TestLoad_FileCredentialRejectsFIFOWithoutBlockingOrPathLeak(t *testing.T) {
 func TestLoad_FileCredentialRejectsDevice(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("ICLOUD_PASSWORD", "file:///dev/null")
-	_, err := loadCredential("ICLOUD_PASSWORD")
+	_, err := loadCredential(os.Getenv, "ICLOUD_PASSWORD")
 	if err == nil || !strings.Contains(err.Error(), "not_regular") {
 		t.Fatalf("error = %v, want not_regular reason", err)
 	}

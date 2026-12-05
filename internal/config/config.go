@@ -37,6 +37,13 @@ var (
 // DefaultLocation. See Config.DefaultLocation for why it exists.
 const defaultTZEnvVar = "ICLOUD_MCP_DEFAULT_TZ"
 
+// EnvVar names the two Calendar and Contacts credential variables. The
+// credential source applies to the password, and its account is the email.
+const (
+	emailEnvVar    = "ICLOUD_EMAIL"
+	passwordEnvVar = "ICLOUD_PASSWORD"
+)
+
 const (
 	readOnlyEnvVar              = "ICLOUD_MCP_READ_ONLY"
 	permissionsEnvVar           = "ICLOUD_MCP_PERMISSIONS"
@@ -451,67 +458,92 @@ type Config struct {
 // Load reads the configuration from the environment, resolves any file://
 // prefixes and validates the result.
 func Load() (*Config, error) {
-	readOnly, err := parseBool(readOnlyEnvVar, os.Getenv(readOnlyEnvVar))
+	return LoadFrom(os.Getenv)
+}
+
+// LoadFrom is Load with an explicit environment lookup. The setup and host
+// configuration commands use it to validate a generated configuration before
+// they print or write it, without changing the process environment.
+func LoadFrom(lookup func(string) string) (*Config, error) {
+	readOnly, err := parseBool(readOnlyEnvVar, lookup(readOnlyEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableContacts, err := parseBool(enableContactsEnvVar, os.Getenv(enableContactsEnvVar))
+	enableContacts, err := parseBool(enableContactsEnvVar, lookup(enableContactsEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableMail, err := parseBool(enableMailEnvVar, os.Getenv(enableMailEnvVar))
+	enableMail, err := parseBool(enableMailEnvVar, lookup(enableMailEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableMailWrite, err := parseBool(enableMailWriteEnvVar, os.Getenv(enableMailWriteEnvVar))
+	enableMailWrite, err := parseBool(enableMailWriteEnvVar, lookup(enableMailWriteEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableMailSend, err := parseBool(enableMailSendEnvVar, os.Getenv(enableMailSendEnvVar))
+	enableMailSend, err := parseBool(enableMailSendEnvVar, lookup(enableMailSendEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableReminders, err := parseBool(enableRemindersEnvVar, os.Getenv(enableRemindersEnvVar))
+	enableReminders, err := parseBool(enableRemindersEnvVar, lookup(enableRemindersEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	permissions, err := ParsePermissions(os.Getenv(permissionsEnvVar))
+	permissions, err := ParsePermissions(lookup(permissionsEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	resourceScopes, err := ParseResourceScopes(os.Getenv(resourceScopesEnvVar))
+	resourceScopes, err := ParseResourceScopes(lookup(resourceScopesEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	credentialSource, err := ParseCredentialSource(lookup(credentialSourceEnvVar))
 	if err != nil {
 		return nil, err
 	}
 
 	calendarRequested, contactsRequested, mailRequested := requestedDomains(enableContacts, enableMail, permissions)
 	var email, password string
-	if calendarRequested || contactsRequested || mailRequested && strings.TrimSpace(os.Getenv(mailPasswordEnvVar)) == "" {
-		password, err = loadCredential("ICLOUD_PASSWORD")
+	if calendarRequested || contactsRequested {
+		email, err = loadCredential(lookup, emailEnvVar)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if calendarRequested || contactsRequested {
-		email, err = loadCredential("ICLOUD_EMAIL")
+	if calendarRequested || contactsRequested || mailRequested && strings.TrimSpace(lookup(mailPasswordEnvVar)) == "" {
+		password, err = loadCredential(lookup, passwordEnvVar)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if credentialSource.Configured() {
+		// One secret, one origin: an explicit password and a credential source
+		// must never compete.
+		if strings.TrimSpace(lookup(passwordEnvVar)) != "" {
+			return nil, fmt.Errorf("%s cannot be combined with %s", credentialSourceEnvVar, passwordEnvVar)
+		}
+		if !calendarRequested && !contactsRequested {
+			return nil, fmt.Errorf("%s needs Calendar or Contacts, so that the Apple ID is the store account", credentialSourceEnvVar)
+		}
+		password, err = credentialSource.Resolve(email)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	loc, err := loadDefaultLocation(os.Getenv(defaultTZEnvVar))
+	loc, err := loadDefaultLocation(lookup(defaultTZEnvVar))
 	if err != nil {
 		return nil, err
 	}
 
 	var mailAddress, mailPassword, mailFrom string
 	if mailRequested {
-		mailAddress, err = loadCredential(mailAddressEnvVar)
+		mailAddress, err = loadCredential(lookup, mailAddressEnvVar)
 		if err != nil {
 			return nil, err
 		}
-		if os.Getenv(mailFromEnvVar) != "" {
-			mailFrom, err = loadCredential(mailFromEnvVar)
+		if lookup(mailFromEnvVar) != "" {
+			mailFrom, err = loadCredential(lookup, mailFromEnvVar)
 			if err != nil {
 				return nil, err
 			}
@@ -521,10 +553,10 @@ func Load() (*Config, error) {
 				return nil, fmt.Errorf("invalid %s: configured sender is empty", mailFromEnvVar)
 			}
 		}
-		if os.Getenv(mailPasswordEnvVar) == "" {
+		if lookup(mailPasswordEnvVar) == "" {
 			mailPassword = password
 		} else {
-			mailPassword, err = loadCredential(mailPasswordEnvVar)
+			mailPassword, err = loadCredential(lookup, mailPasswordEnvVar)
 			if err != nil {
 				return nil, err
 			}
@@ -532,8 +564,8 @@ func Load() (*Config, error) {
 	}
 
 	var recipientPolicy RecipientPolicy
-	if strings.TrimSpace(os.Getenv(smtpAllowedRecipientsEnvVar)) != "" {
-		recipientPolicy, err = ParseRecipientPolicy(os.Getenv(smtpAllowedRecipientsEnvVar))
+	if strings.TrimSpace(lookup(smtpAllowedRecipientsEnvVar)) != "" {
+		recipientPolicy, err = ParseRecipientPolicy(lookup(smtpAllowedRecipientsEnvVar))
 		if err != nil {
 			return nil, err
 		}
@@ -552,11 +584,11 @@ func Load() (*Config, error) {
 		MailAddress:           mailAddress,
 		MailFrom:              mailFrom,
 		MailPassword:          mailPassword,
-		DraftsMailbox:         os.Getenv(draftsMailboxEnvVar),
+		DraftsMailbox:         lookup(draftsMailboxEnvVar),
 		SMTPAllowedRecipients: recipientPolicy.Recipients(),
 		SMTPRecipientPolicy:   recipientPolicy,
 		Timeout:               icloudTimeout,
-		LogLevel:              parseLogLevel(os.Getenv("ICLOUD_MCP_LOG_LEVEL")),
+		LogLevel:              parseLogLevel(lookup("ICLOUD_MCP_LOG_LEVEL")),
 		DefaultLocation:       loc,
 		EnableReminders:       enableReminders,
 	}
@@ -790,8 +822,8 @@ func hasCredentialControl(value string) bool {
 // The function rejects a ".." path segment as a configuration safeguard. This
 // check is not a security boundary because there is no chroot or symlink
 // resolution.
-func loadCredential(envVar string) (string, error) {
-	val := os.Getenv(envVar)
+func loadCredential(lookup func(string) string, envVar string) (string, error) {
+	val := lookup(envVar)
 	if strings.HasPrefix(val, "file://") {
 		path := strings.TrimPrefix(val, "file://")
 		if path == "" {
