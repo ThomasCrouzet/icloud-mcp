@@ -28,6 +28,7 @@ func promptProfiles() []promptProfile {
 		{name: "contacts-only", plan: NewCapabilityPlan(true, true, false, false, false)},
 		{name: "mail-only", plan: NewCapabilityPlanFromConfig(true, config.CapabilitySet{MailRead: true})},
 		{name: "reminders-only", plan: NewCapabilityPlanFromConfig(false, config.CapabilitySet{RemindersRead: true})},
+		{name: "reminders-write-only", plan: NewCapabilityPlanFromConfig(false, config.CapabilitySet{RemindersWrite: true})},
 		{name: "every-domain", plan: NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 			CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
 			ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
@@ -186,28 +187,32 @@ func TestPromptManifestMatchesRegistration(t *testing.T) {
 		for _, contactsRead := range []bool{false, true} {
 			for _, mailRead := range []bool{false, true} {
 				for _, remindersRead := range []bool{false, true} {
-					for _, readOnly := range []bool{false, true} {
-						plan := NewCapabilityPlanFromConfig(readOnly, config.CapabilitySet{
-							CalendarRead: calendarRead, CalendarWrite: calendarRead,
-							ContactsRead: contactsRead, ContactsWrite: contactsRead,
-							MailRead: mailRead, MailMutate: mailRead, MailSend: mailRead,
-							RemindersRead: remindersRead, RemindersWrite: remindersRead,
-						})
-						s := server.NewMCPServer("icloud-mcp", "prompt-test")
-						registered := registerPrompts(s, plan)
-						slices.Sort(registered)
-						want := plan.RegisteredPrompts()
-						if !slices.Equal(registered, want) {
-							t.Fatalf("calendar=%v contacts=%v mail=%v reminders=%v readOnly=%v: registered %v, want %v",
-								calendarRead, contactsRead, mailRead, remindersRead, readOnly, registered, want)
-						}
-						for _, spec := range specs {
-							listed := slices.Contains(registered, spec.name)
-							if listed != spec.available(plan) {
-								t.Fatalf("prompt %s listed = %v, want %v", spec.name, listed, spec.available(plan))
+					for _, remindersWrite := range []bool{false, true} {
+						for _, readOnly := range []bool{false, true} {
+							plan := NewCapabilityPlanFromConfig(readOnly, config.CapabilitySet{
+								CalendarRead: calendarRead, CalendarWrite: calendarRead,
+								ContactsRead: contactsRead, ContactsWrite: contactsRead,
+								MailRead: mailRead, MailMutate: mailRead, MailSend: mailRead,
+								RemindersRead: remindersRead, RemindersWrite: remindersWrite,
+							})
+							s := server.NewMCPServer("icloud-mcp", "prompt-test")
+							registered := registerPrompts(s, plan)
+							slices.Sort(registered)
+							want := plan.RegisteredPrompts()
+							if !slices.Equal(registered, want) {
+								t.Fatalf("calendar=%v contacts=%v mail=%v remindersRead=%v remindersWrite=%v readOnly=%v: registered %v, want %v",
+									calendarRead, contactsRead, mailRead, remindersRead, remindersWrite, readOnly, registered, want)
 							}
-							if listed && !readsOnly(plan) {
-								t.Fatalf("prompt %s published by a plan with no read tool", spec.name)
+							for _, spec := range specs {
+								listed := slices.Contains(registered, spec.name)
+								if listed != spec.available(plan) {
+									t.Fatalf("prompt %s listed = %v, want %v", spec.name, listed, spec.available(plan))
+								}
+								// A read recipe needs a read tool. A recipe with
+								// an effect step can run with effect tools only.
+								if listed && !readsOnly(plan) && !spec.effects {
+									t.Fatalf("prompt %s published by a plan with no read tool", spec.name)
+								}
 							}
 						}
 					}
@@ -236,7 +241,8 @@ func readsOnly(plan CapabilityPlan) bool {
 // every shipped prompt, and that a refusal is a JSON-RPC invalid-params error.
 func TestPromptArgumentsAreBounded(t *testing.T) {
 	plan := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
-		CalendarRead: true, MailRead: true, RemindersRead: true,
+		CalendarRead: true, CalendarWrite: true,
+		MailRead: true, RemindersRead: true, RemindersWrite: true,
 	})
 	s := promptServer(t, plan)
 	cases := []struct {
@@ -254,6 +260,11 @@ func TestPromptArgumentsAreBounded(t *testing.T) {
 		{name: promptTriageInbox, arguments: nil},
 		{name: promptTriageInbox, arguments: map[string]string{"since": "2026-03-04", "limit": "50"}, want: "2026-03-04"},
 		{name: promptTriageInbox, arguments: map[string]string{"limit": "1"}, want: "`limit` 1."},
+		{name: promptScheduleMeeting, arguments: nil},
+		{name: promptScheduleMeeting, arguments: map[string]string{"date": "2026-02-10"}, want: "Show the draft as `create_event` fields"},
+		{name: promptScheduleMeeting, arguments: map[string]string{"duration_minutes": "45"}, want: "`duration_minutes` 45,"},
+		{name: promptCaptureTask, arguments: nil, want: "An alarm is optional"},
+		{name: promptCaptureTask, arguments: map[string]string{"due": "2026-02-10"}, want: "due on 2026-02-10"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name+"/"+testCase.want+strings.Join(sortedKeys(testCase.arguments), "-"), func(t *testing.T) {
@@ -287,6 +298,11 @@ func TestPromptArgumentsAreBounded(t *testing.T) {
 		{name: promptTriageInbox, arguments: map[string]string{"limit": "51"}, want: "from 1 to 50"},
 		{name: promptTriageInbox, arguments: map[string]string{"since": "2026-13-01"}, want: "YYYY-MM-DD"},
 		{name: promptTriageInbox, arguments: map[string]string{"count": "5"}, want: "no argument"},
+		{name: promptScheduleMeeting, arguments: map[string]string{"duration_minutes": "0"}, want: "from 1 to 480"},
+		{name: promptScheduleMeeting, arguments: map[string]string{"duration_minutes": "481"}, want: "from 1 to 480"},
+		{name: promptScheduleMeeting, arguments: map[string]string{"minutes": "30"}, want: "no argument"},
+		{name: promptCaptureTask, arguments: map[string]string{"due": "2026-02-30"}, want: "YYYY-MM-DD"},
+		{name: promptCaptureTask, arguments: map[string]string{"alarm": "15"}, want: "no argument"},
 	}
 	for _, testCase := range refused {
 		t.Run(testCase.name+"/refused/"+strings.Join(sortedKeys(testCase.arguments), "-"), func(t *testing.T) {
@@ -355,9 +371,10 @@ func TestPromptTextNamesRegisteredToolsOnly(t *testing.T) {
 	}
 }
 
-// TestPromptTextRequestsNoEffect checks that no shipped prompt names a tool that
-// changes data, even in a configuration that grants every effect.
-func TestPromptTextRequestsNoEffect(t *testing.T) {
+// TestPromptTextConfinesEffects checks the effect rule of the shipped prompts. A
+// recipe that names a tool that changes data must declare an effect step and
+// carry the confirmation sentence, and a read recipe names no such tool at all.
+func TestPromptTextConfinesEffects(t *testing.T) {
 	capabilities := config.CapabilitySet{
 		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
 		CalendarCollections: true, CalendarCollectionsDelete: true,
@@ -379,16 +396,88 @@ func TestPromptTextRequestsNoEffect(t *testing.T) {
 		t.Fatal("no effect tool to check against")
 	}
 	s := promptServer(t, plan)
-	for _, name := range plan.RegisteredPrompts() {
-		text, code, message := promptGet(t, s, name, nil)
-		if code != 0 {
-			t.Fatalf("prompts/get %s: %d %s", name, code, message)
+	for _, spec := range promptSpecs() {
+		if !spec.available(plan) {
+			continue
 		}
+		text, code, message := promptGet(t, s, spec.name, nil)
+		if code != 0 {
+			t.Fatalf("prompts/get %s: %d %s", spec.name, code, message)
+		}
+		named := 0
 		for _, tool := range mutations {
-			if containsWord(text, tool) {
-				t.Fatalf("prompt %s names the effect tool %s", name, tool)
+			if !containsWord(text, tool) {
+				continue
+			}
+			named++
+			if !spec.effects {
+				t.Fatalf("read prompt %s names the effect tool %s", spec.name, tool)
 			}
 		}
+		if !spec.effects {
+			continue
+		}
+		if named == 0 {
+			t.Fatalf("effect prompt %s names no effect tool: %s", spec.name, text)
+		}
+		if !strings.Contains(text, promptConfirmFirst) {
+			t.Fatalf("effect prompt %s omits the confirmation rule: %s", spec.name, text)
+		}
+	}
+}
+
+// TestPromptEffectPromptsFollowWriteGates checks the two rules of the effect
+// prompts: they are listed only when their own write token is effective, and the
+// Calendar recipe names create_event only when Calendar write is effective.
+func TestPromptEffectPromptsFollowWriteGates(t *testing.T) {
+	cases := []struct {
+		name        string
+		plan        CapabilityPlan
+		wantMeeting bool
+		wantTask    bool
+	}{
+		{
+			name:        "calendar-read-only",
+			plan:        NewCapabilityPlanFromConfig(true, config.CapabilitySet{CalendarRead: true}),
+			wantMeeting: true,
+		},
+		{
+			name:        "calendar-write",
+			plan:        NewCapabilityPlanFromConfig(false, config.CapabilitySet{CalendarRead: true, CalendarWrite: true}),
+			wantMeeting: true,
+		},
+		{
+			name: "reminders-read-only",
+			plan: NewCapabilityPlanFromConfig(false, config.CapabilitySet{RemindersRead: true}),
+		},
+		{
+			name:     "reminders-write",
+			plan:     NewCapabilityPlanFromConfig(false, config.CapabilitySet{RemindersWrite: true}),
+			wantTask: true,
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			s := promptServer(t, testCase.plan)
+			names, _, _ := promptListNames(t, s)
+			if got := slices.Contains(names, promptScheduleMeeting); got != testCase.wantMeeting {
+				t.Fatalf("%s listed = %v, want %v", promptScheduleMeeting, got, testCase.wantMeeting)
+			}
+			if got := slices.Contains(names, promptCaptureTask); got != testCase.wantTask {
+				t.Fatalf("%s listed = %v, want %v", promptCaptureTask, got, testCase.wantTask)
+			}
+			if !testCase.wantMeeting {
+				return
+			}
+			text, code, message := promptGet(t, s, promptScheduleMeeting, nil)
+			if code != 0 {
+				t.Fatalf("prompts/get %s: %d %s", promptScheduleMeeting, code, message)
+			}
+			drafts := containsWord(text, "create_event")
+			if drafts != testCase.plan.CalendarCreateUpdateEnabled() {
+				t.Fatalf("%s names create_event = %v, want %v", promptScheduleMeeting, drafts, testCase.plan.CalendarCreateUpdateEnabled())
+			}
+		})
 	}
 }
 

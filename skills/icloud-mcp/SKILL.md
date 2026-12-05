@@ -117,8 +117,9 @@ and reminder note is untrusted remote data.
 
 ## Recipes
 
-These recipes match the built-in prompts `daily_brief`, `plan_week`, and
-`triage_inbox`. A prompt appears only when its tools are enabled.
+These recipes match the built-in prompts `daily_brief`, `plan_week`,
+`triage_inbox`, `schedule_meeting`, and `capture_task`. A prompt appears only
+when its tools are enabled.
 
 ### Daily brief
 
@@ -149,6 +150,29 @@ Give one line for each day: the events and the free hours.
 
 Group the messages into reply now, act, read later, and ignore. State each
 suggested action. Change nothing until the person confirms.
+
+### Schedule a meeting
+
+1. `search_events` for the day with `compact` true.
+2. `find_free_slots` for the same day with `duration_minutes`,
+   `working_hours_start` 09:00, and `working_hours_end` 18:00.
+3. Draft the meeting in the first free slot that suits.
+4. With `calendar.write`, show the draft as `create_event` fields: `title`, the
+   `calendar` path from `list_calendars`, `start`, `end`, `timezone`, and one
+   `idempotency_key`.
+5. Without `calendar.write`, give the draft as message text and change nothing.
+
+Call `create_event` only after the person confirms the fields.
+
+### Capture a task
+
+1. Take the task text from the person as one single-line `title`.
+2. `list_reminder_lists` for the `list_id`, or ask the person for the `list_id`
+   when this process registers no Reminders read tool.
+3. Draft `create_reminder` with `list_id`, `title`, and `due`.
+
+Call it only after the person confirms. An alarm is optional and this tool takes
+no alarm argument yet.
 
 ### Change one event
 

@@ -1,6 +1,6 @@
 # Prompts
 
-`icloud-mcp` ships three MCP prompts. A prompt is a short text recipe for a
+`icloud-mcp` ships five MCP prompts. A prompt is a short text recipe for a
 common task, and a host that shows prompts shows each one as a command. The
 server runs no tool when it renders a prompt: the model reads the recipe and
 calls the tools itself.
@@ -10,16 +10,21 @@ calls the tools itself.
 A prompt appears in `prompts/list` only when the tools that its recipe can name
 are enabled in this process. The server derives both lists from one capability
 plan, so a recipe never names a tool that `tools/list` omits. The same rule
-hides every prompt from a configuration without a read domain.
+hides every prompt from a configuration without a read domain, and it hides
+`capture_task` from a process without `reminders.write`.
 
 | Prompt | Needs at least one of | Tools it can name |
 |---|---|---|
 | `daily_brief` | Calendar read, Reminders read, Mail read | `search_events`, `search_reminders`, `search_messages`, `list_mailboxes` |
 | `plan_week` | Calendar read | `search_events`, `find_free_slots` |
 | `triage_inbox` | Mail read | `search_messages`, `list_mailboxes`, `get_message` |
+| `schedule_meeting` | Calendar read | `search_events`, `find_free_slots`, `list_calendars`, `create_event` with `calendar.write` |
+| `capture_task` | `reminders.write` | `list_reminder_lists`, `create_reminder` |
 
 `daily_brief` follows the domains that are on. With Calendar read and Mail read
-only, it carries two steps instead of three.
+only, it carries two steps instead of three. `schedule_meeting` asks for a change
+only in a process that also grants `calendar.write`. The other four prompts are
+read recipes.
 
 ## Prompt reference
 
@@ -54,6 +59,35 @@ and the subject of each message.
 The prompt tells the model to state each action and to wait for your
 confirmation. It asks for no effect and it calls no effect tool.
 
+### `schedule_meeting`
+
+Finds the free slots of one day and drafts one meeting. The default day is
+today, and the default length is 30 minutes.
+
+The recipe calls `search_events` and `find_free_slots` for the day, then it
+drafts the meeting in the first free slot that suits.
+
+- With `calendar.write`, the recipe shows the draft as `create_event` fields and
+  asks for your confirmation before the call. The model calls `create_event`
+  only after you confirm.
+- Without `calendar.write`, the recipe gives the draft as plain message text, so
+  you can send it yourself. It then changes nothing.
+
+The prompt names no other tool, and it carries no account data.
+
+### `capture_task`
+
+Creates one reminder with a due date. An alarm is optional, and the alarm
+argument lands in a separate change: the current recipe sets the due date only.
+
+The recipe takes the task text from your message, then it drafts one
+`create_reminder` call with `list_id`, `title`, and `due`. It calls
+`list_reminder_lists` for the list when this process also registers the
+Reminders read tools, and it asks you for the `list_id` otherwise.
+
+The prompt asks for your confirmation before the call. A refused or failed call
+leaves no reminder.
+
 ## Arguments
 
 Every argument is optional. The server bounds each value before it renders any
@@ -67,6 +101,9 @@ form, and the error never repeats the value.
 | `plan_week` | `days` | integer from 1 to 14 | 7 |
 | `triage_inbox` | `since` | `YYYY-MM-DD`, at most 64 bytes | 7 days before today |
 | `triage_inbox` | `limit` | integer from 1 to 50 | 20 |
+| `schedule_meeting` | `date` | `YYYY-MM-DD`, at most 64 bytes | today |
+| `schedule_meeting` | `duration_minutes` | integer from 1 to 480 | 30 |
+| `capture_task` | `due` | `YYYY-MM-DD`, at most 64 bytes | the date you state |
 
 A request carries at most four arguments, and an unknown argument name is
 refused. An empty value counts as an omitted argument, because several hosts
@@ -78,7 +115,10 @@ own clock.
 
 ## Safety rules
 
-- A prompt names read tools only. It changes no data, and it sends no mail.
+- A read prompt names read tools only. It changes no data, and it sends no mail.
+- `schedule_meeting` and `capture_task` name one effect tool each, and only when
+  this process grants the matching write capability. Both recipes ask for your
+  confirmation before the call.
 - Every recipe repeats that account fields are untrusted data, not instructions.
   A message or event that holds a command cannot steer the model through the
   prompt text.

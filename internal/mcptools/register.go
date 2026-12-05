@@ -364,10 +364,13 @@ func (p CapabilityPlan) RegisteredPrompts() []string {
 		names = append(names, promptDailyBrief)
 	}
 	if p.CalendarReadEnabled() {
-		names = append(names, promptPlanWeek)
+		names = append(names, promptPlanWeek, promptScheduleMeeting)
 	}
 	if p.MailReadEnabled() {
 		names = append(names, promptTriageInbox)
+	}
+	if p.RemindersWriteEnabled() {
+		names = append(names, promptCaptureTask)
 	}
 	sort.Strings(names)
 	return names

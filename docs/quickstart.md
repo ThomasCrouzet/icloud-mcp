@@ -134,12 +134,12 @@ profile files.
 | `confirmation_unsupported` | `ICLOUD_MCP_CONFIRM_EFFECTS` is on, and the host has no elicitation. Set it to `off`, or use a host with elicitation. |
 | Mail fails while Calendar works | The network blocks IMAP or SMTP. See [Mail network troubleshooting](mail-network-troubleshooting.md). |
 | `helper_not_found` for Reminders | The helper app is not next to the binary. See [macOS helper](macos-helper.md). |
-| No prompt in the host command list | The prompt needs the tools of its domain. Enable Calendar read, Mail read, or Reminders read. |
+| No prompt in the host command list | The prompt needs the tools of its domain. Enable Calendar read, Mail read, or Reminders read. `capture_task` needs `reminders.write`. |
 | `invalid params` when a prompt runs | An argument is outside its bound. See [prompts](prompts.md). |
 
 ## Next
 
-- [Prompts](prompts.md): the three read-only recipes.
+- [Prompts](prompts.md): the five recipes, three read-only and two with a confirmation step.
 - [Agent skill](agent-skill.md): the file that teaches an agent the contracts.
 - [Setup guide](setup.md): presets, stores, and the generator.
 - [Error codes](error-codes.md): the retry rule of each code.

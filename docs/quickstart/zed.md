@@ -89,7 +89,7 @@ calendar tomorrow?", or run the `daily_brief` prompt.
 | `authentication` | The app-specific password is wrong or revoked. Create a new one and store it again with `icloud-mcp setup`. |
 | `authorization` | A permission token or a domain gate is missing. Add the token to `ICLOUD_MCP_PERMISSIONS` and restart. |
 | Mail fails while Calendar works | Your network can block IMAP or SMTP. See [Mail network troubleshooting](../mail-network-troubleshooting.md). |
-| No prompt in the command list | A prompt needs the tools of its domain. Enable Calendar read, Mail read, or Reminders read, then restart. |
+| No prompt in the command list | A prompt needs the tools of its domain. Enable Calendar read, Mail read, or Reminders read, then restart. `capture_task` needs `reminders.write`. |
 | `confirmation_unsupported` | The host declares no MCP elicitation. Set `ICLOUD_MCP_CONFIRM_EFFECTS` to `off`, or use a host with elicitation. |
 
 Every tool error carries a structured `code`. See the
@@ -97,7 +97,8 @@ Every tool error carries a structured `code`. See the
 
 ## 6. Next
 
-- [Prompts](../prompts.md): `daily_brief`, `plan_week`, and `triage_inbox`.
+- [Prompts](../prompts.md): `daily_brief`, `plan_week`, `triage_inbox`,
+  `schedule_meeting`, and `capture_task`.
 - [Agent skill](../agent-skill.md): the file that teaches an agent the contracts.
 - [MCP host integration](../agent-hosts.md): profiles, scopes, confirmation.
 - [Setup guide](../setup.md): stores, presets, and non-interactive use.
