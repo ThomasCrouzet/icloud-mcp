@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 )
 
 // Protocol limits shared with the helper.
@@ -25,11 +27,7 @@ const (
 )
 
 // Status is the helper status result.
-type Status struct {
-	HelperVersion string `json:"helper_version"`
-	MacOSVersion  string `json:"macos_version"`
-	Authorization string `json:"authorization"`
-}
+type Status = helperclient.Status
 
 // List is one Reminders list.
 type List struct {
