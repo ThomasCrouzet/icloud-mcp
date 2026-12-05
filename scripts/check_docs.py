@@ -136,7 +136,10 @@ def check_relative_links(root):
     checked = 0
     for path in sorted(root.rglob("*.md")):
         relative = path.relative_to(root)
-        if any(part in {".git", "bin", "dist"} for part in relative.parts):
+        if any(part in {".git", "bin", "dist", "node_modules", ".astro"} for part in relative.parts):
+            continue
+        # The site build copies docs/ here. Its links point to site routes.
+        if relative.parts[:4] == ("site", "src", "content", "docs"):
             continue
         text = path.read_text(encoding="utf-8")
         in_fence = False
