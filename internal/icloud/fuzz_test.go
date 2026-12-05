@@ -80,7 +80,10 @@ func FuzzRedactLikeEventRoundTrip(f *testing.F) {
 		if title == "" {
 			return
 		}
-		cal := buildEventCalendar("fuzz-uid@icloud-mcp", ne)
+		cal, buildErr := buildEventCalendar("fuzz-uid@icloud-mcp", ne)
+		if buildErr != nil {
+			return
+		}
 		if cal == nil {
 			t.Fatal("nil calendar")
 		}

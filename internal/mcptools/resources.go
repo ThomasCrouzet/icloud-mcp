@@ -333,3 +333,15 @@ func uniqueTrashMailbox(mailboxes []maildomain.Mailbox) (string, error) {
 	}
 	return trash[0], nil
 }
+
+// calendarScopeRestricted reports whether a resource scope for one Calendar
+// action is configured. create_calendar uses it: a scope lists existing
+// calendars, so it cannot authorize a new one.
+func calendarScopeRestricted(scopes config.ResourceScopes, write bool) bool {
+	action := config.ResourceCalendarWrite
+	if !write {
+		action = config.ResourceCalendarDelete
+	}
+	_, restricted := scopes.Calendar(action)
+	return restricted
+}

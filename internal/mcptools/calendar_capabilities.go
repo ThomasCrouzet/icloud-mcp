@@ -37,6 +37,8 @@ func calendarCapabilitiesHandler(deps Deps) server.ToolHandlerFunc {
 		tools := calendarReadToolNames()
 		if !deps.ReadOnly {
 			tools = append(tools, calendarWriteToolNames()...)
+			tools = append(tools, calendarCollectionToolNames()...)
+			tools = append(tools, calendarCollectionDeleteToolNames()...)
 		}
 		ver := deps.Version
 		if ver == "" {

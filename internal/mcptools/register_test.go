@@ -71,7 +71,8 @@ func TestRegister_ReadOnlyExposesOnlyReadTools(t *testing.T) {
 
 	want := map[string]bool{
 		"list_calendars": true, "search_events": true, "get_event": true,
-		"find_free_slots": true, "validate_event": true, "calendar_capabilities": true,
+		"get_calendar_changes": true,
+		"find_free_slots":      true, "validate_event": true, "calendar_capabilities": true,
 		"icloud_capabilities": true,
 	}
 	if len(names) != len(want) {
@@ -94,7 +95,8 @@ func TestRegister_FullModeExposesAllTools(t *testing.T) {
 
 	want := map[string]bool{
 		"list_calendars": true, "search_events": true, "get_event": true,
-		"find_free_slots": true, "validate_event": true, "calendar_capabilities": true,
+		"get_calendar_changes": true,
+		"find_free_slots":      true, "validate_event": true, "calendar_capabilities": true,
 		"create_event": true, "update_event": true, "delete_event": true,
 		"icloud_capabilities": true,
 	}
@@ -126,7 +128,7 @@ func TestCapabilityPlanAllCombinationsAndRegistrationFormula(t *testing.T) {
 			globalWrites := !readOnly
 			effectiveMutation := globalWrites && mailEnabled && mailMutations
 			effectiveSend := globalWrites && mailEnabled && mailSend
-			wantCount := 7
+			wantCount := 8
 			if globalWrites {
 				wantCount += 3
 			}

@@ -112,7 +112,7 @@ The following table groups the complete surface:
 | Capability group | Read/local tools | Mutation tools |
 |------------------|------------------|----------------|
 | Global | `icloud_capabilities` | none |
-| Calendar | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event` |
+| Calendar | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event`, `create_calendar`, `update_calendar`, `delete_calendar` |
 | Contacts | `list_address_books`, `search_contacts`, `get_contact` | `create_contact`, `update_contact`, `delete_contact` |
 | Mail read | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota` | none |
 | Mail mutation | none | `set_message_flags`, `move_message`, `trash_message` |
@@ -122,9 +122,9 @@ The following table groups the complete surface:
 | Mail mailboxes | none | `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder` |
 
-Default registration has seven tools: six Calendar read tools and the global
-capability tool. An explicit operator profile enables all 38 tools. The legacy
-switches reach at most 26 tools, because no switch grants the attachment and
+Default registration has eight tools: seven Calendar read tools and the global
+capability tool. An explicit operator profile enables all 42 tools. The legacy
+switches reach at most 27 tools, because no switch grants the attachment and
 draft tokens. Disabled
 tools have no handler. Disabled optional domains have no client.
 
@@ -138,13 +138,13 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **38** tools. Disabled tools are absent from
+The server exposes at most **42** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
 |-------|--------|
 | Global | `icloud_capabilities` |
-| Calendar read | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
+| Calendar read | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
 | Calendar write | `create_event`, `update_event`, `delete_event` |
 | Contacts read | `list_address_books`, `search_contacts`, `get_contact` |
 | Contacts write | `create_contact`, `update_contact`, `delete_contact` |
@@ -158,8 +158,8 @@ The server exposes at most **38** tools. Disabled tools are absent from
 | Reminders write | `create_reminder`, `update_reminder` |
 | Reminders delete | `delete_reminder` |
 
-The default surface has seven read-only tools. The complete surface has exactly
-38 tools with explicit permissions and domain gates.
+The default surface has eight read-only tools. The complete surface has exactly
+42 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 

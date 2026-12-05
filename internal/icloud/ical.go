@@ -49,7 +49,11 @@ func newUID() (string, error) {
 // UTC (Z). Timed recurring events (or any timed event with an explicit
 // Timezone) use TZID + a generated VTIMEZONE so wall-clock RRULEs stay
 // correct across DST transitions.
-func buildEventCalendar(uid string, ne *NewEvent) *ical.Calendar {
+//
+// A builder error is returned, never dropped: a caller that asks for a field
+// either gets it or gets a refusal, so a request never becomes a silently
+// smaller object.
+func buildEventCalendar(uid string, ne *NewEvent) (*ical.Calendar, error) {
 	cal := ical.NewCalendar()
 	cal.Props.SetText(ical.PropVersion, "2.0")
 	cal.Props.SetText(ical.PropProductID, "-//icloud-mcp//EN")
@@ -121,19 +125,24 @@ func buildEventCalendar(uid string, ne *NewEvent) *ical.Calendar {
 		ev.Props.SetText(ical.PropURL, ne.URL)
 	}
 
-	alarmMinutes := collectCreateAlarms(ne)
-	for _, mins := range alarmMinutes {
-		alarm := ical.NewComponent(ical.CompAlarm)
-		alarm.Props.SetText(ical.PropAction, "DISPLAY")
-		alarm.Props.SetText(ical.PropDescription, "Reminder")
-		trigger := ical.NewProp(ical.PropTrigger)
-		trigger.Value = fmt.Sprintf("-PT%dM", mins) // raw DURATION value, not SetText
-		alarm.Props.Set(trigger)
-		ev.Children = append(ev.Children, alarm)
+	alarms, err := buildAlarmComponents(collectAlarmSpecs(ne))
+	if err != nil {
+		return nil, err
+	}
+	ev.Children = append(ev.Children, alarms...)
+	if ne.StructuredLocation != nil {
+		if err := applyStructuredLocation(ev, ne.StructuredLocation, ne.Location != ""); err != nil {
+			return nil, err
+		}
+	}
+	if ne.TravelDuration != "" {
+		if err := applyTravelDuration(ev, ne.TravelDuration); err != nil {
+			return nil, err
+		}
 	}
 
 	cal.Children = append(cal.Children, ev.Component)
-	return cal
+	return cal, nil
 }
 
 // resolveWriteLocation picks the IANA location used for timed create writes.
@@ -372,16 +381,18 @@ func byDayToken(t time.Time) string {
 	return fmt.Sprintf("%d%s", nth, wd)
 }
 
-func collectCreateAlarms(ne *NewEvent) []int {
-	var out []int
+// collectAlarmSpecs merges the legacy single-value alarm fields with the
+// structured list, in one bounded result.
+func collectAlarmSpecs(ne *NewEvent) []AlarmSpec {
+	var out []AlarmSpec
 	if ne.AlarmMinutesBefore > 0 && ne.AlarmMinutesBefore <= maxAlarmMinutes {
-		out = append(out, ne.AlarmMinutesBefore)
+		out = append(out, AlarmSpec{Trigger: fmt.Sprintf("-PT%dM", ne.AlarmMinutesBefore)})
 	}
-	for _, a := range ne.Alarms {
-		if a.Disable || a.MinutesBefore <= 0 || a.MinutesBefore > maxAlarmMinutes {
+	for _, spec := range ne.Alarms {
+		if spec.Disable {
 			continue
 		}
-		out = append(out, a.MinutesBefore)
+		out = append(out, spec)
 		if len(out) >= MaxAlarms {
 			break
 		}
@@ -894,6 +905,7 @@ func objectContentFingerprint(cal *ical.Calendar) (string, bool) {
 		ical.PropDuration: true, ical.PropRecurrenceRule: true, ical.PropExceptionDates: true,
 		ical.PropStatus: true, ical.PropTransparency: true, ical.PropURL: true,
 		ical.PropOrganizer: true, ical.PropAttendee: true, ical.PropRecurrenceID: true,
+		propStructuredLocation: true, propTravelDuration: true, propTravelAdvisory: true,
 	}
 	var lines []string
 	for _, child := range cal.Children {
@@ -960,8 +972,10 @@ func remoteEventFieldLimit(name string) int {
 		return 1024
 	case ical.PropStatus, ical.PropTransparency:
 		return 64
-	case ical.PropAction, ical.PropTrigger:
+	case ical.PropAction, ical.PropTrigger, propTravelDuration, propTravelAdvisory:
 		return maxRemoteAlarmFieldBytes
+	case propStructuredLocation:
+		return MaxLocationLen * 2
 	default:
 		return 0
 	}
@@ -971,7 +985,7 @@ func validateReadEventFields(event Event) error {
 	if len(event.UID) > MaxUIDLen || len(event.Title) > MaxTitleLen || len(event.Location) > MaxLocationLen ||
 		len(event.Notes) > MaxNotesLen || len(event.URL) > MaxURLLen || len(event.Recurrence) > 1024 ||
 		len(event.Timezone) > MaxUIDLen || len(event.Status) > 64 || len(event.Transp) > 64 ||
-		len(event.ETag) > maxETagBytes || len(event.Path) > 1024 {
+		len(event.ETag) > maxETagBytes || len(event.Path) > 1024 || len(event.TravelDuration) > 64 {
 		return NewError(CodePayloadTooLarge, 0, "Calendar event field exceeded its byte limit", nil)
 	}
 	return nil
@@ -1186,6 +1200,19 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 	}
 	if p := vevent.Props.Get(ical.PropURL); p != nil {
 		e.URL = p.Value
+	}
+	// The map pin and the travel duration are optional Apple metadata. A value
+	// this server cannot read stays untouched on write and is reported as
+	// absent instead of failing the whole event.
+	if p := vevent.Props.Get(propStructuredLocation); p != nil {
+		if spec, serr := parseStructuredLocationProp(p); serr == nil {
+			e.StructuredLocation = spec
+		}
+	}
+	if p := vevent.Props.Get(propTravelDuration); p != nil {
+		if value := strings.TrimSpace(p.Value); value != "" && len(value) <= 64 {
+			e.TravelDuration = value
+		}
 	}
 
 	if p := vevent.Props.Get(ical.PropRecurrenceID); p != nil {
@@ -1407,6 +1434,9 @@ func parseAlarms(cal *ical.Calendar) []AlarmInfo {
 		if p := ch.Props.Get(ical.PropAction); p != nil {
 			info.Action = p.Value
 		}
+		if description, derr := eventText(ch.Props, ical.PropDescription); derr == nil && len(description) <= maxAlarmDescriptionBytes {
+			info.Description = description
+		}
 		if p := ch.Props.Get(ical.PropTrigger); p != nil {
 			info.Trigger = p.Value
 			valueType := strings.ToUpper(strings.TrimSpace(p.Params.Get(ical.ParamValue)))
@@ -1428,15 +1458,19 @@ func parseAlarms(cal *ical.Calendar) []AlarmInfo {
 					info.Warning = "unsupported_alarm_trigger"
 					break
 				}
+				// Both signs and both relations are readable: -PT15M is 15
+				// minutes before RelatedTo, +PT30M is 30 minutes after it.
+				minutes, offsetErr := triggerOffsetMinutes(p.Value)
+				if offsetErr != nil {
+					info.Warning = "unsupported_alarm_trigger"
+					break
+				}
 				info.TriggerType = "duration"
 				info.RelatedTo = related
-				if related == "START" {
-					info.MinutesBefore = parseTriggerMinutesBefore(p.Value)
-					if info.MinutesBefore == 0 {
-						if duration, err := parseICalDuration(p.Value); err != nil || duration >= 0 {
-							info.Warning = "unsupported_alarm_trigger"
-						}
-					}
+				if minutes < 0 {
+					info.MinutesBefore = -minutes
+				} else {
+					info.MinutesAfter = minutes
 				}
 			default:
 				info.Warning = "unsupported_alarm_trigger"
@@ -1448,6 +1482,20 @@ func parseAlarms(cal *ical.Calendar) []AlarmInfo {
 		}
 	}
 	return out
+}
+
+// triggerOffsetMinutes parses a relative TRIGGER duration as a signed minute
+// count. A sub-minute remainder is unsupported, so it fails instead of rounding
+// an alarm to a different instant.
+func triggerOffsetMinutes(value string) (int, error) {
+	duration, err := parseICalDuration(value)
+	if err != nil || duration%time.Minute != 0 {
+		return 0, fmt.Errorf("unsupported trigger duration")
+	}
+	if duration > time.Duration(maxAlarmMinutes)*time.Minute || duration < -time.Duration(maxAlarmMinutes)*time.Minute {
+		return 0, fmt.Errorf("trigger duration is out of range")
+	}
+	return int(duration / time.Minute), nil
 }
 
 // parseTriggerMinutesBefore parses common -PTnM / -PTnH triggers.

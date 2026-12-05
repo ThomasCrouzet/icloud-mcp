@@ -28,6 +28,12 @@ type countingService struct {
 
 	deleteCalls int
 	deleteFailN int
+
+	syncCalls int
+	syncFailN int
+
+	collectionCalls int
+	collectionErr   error
 }
 
 var _ Service = (*countingService)(nil)
@@ -62,6 +68,18 @@ func (s *countingService) GetEvent(ctx context.Context, calendarPath, uid string
 	return &EventDetail{Event: Event{UID: uid}}, nil
 }
 
+func (s *countingService) GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error) {
+	s.mu.Lock()
+	s.syncCalls++
+	syncCalls := s.syncCalls
+	failN := s.syncFailN
+	s.mu.Unlock()
+	if syncCalls <= failN {
+		return CalendarSyncResult{}, fmt.Errorf("simulated sync failure %d", syncCalls)
+	}
+	return CalendarSyncResult{Calendar: calendarPath, Baseline: opts == nil || opts.SyncToken == ""}, nil
+}
+
 func (s *countingService) CreateEvent(ctx context.Context, calendarPath string, ev *NewEvent) (string, error) {
 	s.mu.Lock()
 	s.createCalls++
@@ -88,6 +106,50 @@ func (s *countingService) DeleteEvent(ctx context.Context, calendarPath, uid str
 		return DeleteResult{}, fmt.Errorf("simulated failure %d", calls)
 	}
 	return DeleteResult{Title: "deleted-title", UID: uid}, nil
+}
+
+func (s *countingService) CreateCalendar(ctx context.Context, nc *NewCalendar) (string, error) {
+	s.mu.Lock()
+	s.collectionCalls++
+	s.mu.Unlock()
+	if s.collectionErr != nil {
+		return "", s.collectionErr
+	}
+	return "/cal/new/", nil
+}
+
+func (s *countingService) UpdateCalendar(ctx context.Context, path string, cu *CalendarUpdate) error {
+	s.mu.Lock()
+	s.collectionCalls++
+	s.mu.Unlock()
+	return s.collectionErr
+}
+
+func (s *countingService) DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error) {
+	s.mu.Lock()
+	s.collectionCalls++
+	s.mu.Unlock()
+	if s.collectionErr != nil {
+		return DeleteCalendarResult{}, s.collectionErr
+	}
+	return DeleteCalendarResult{Path: path, Name: "cal"}, nil
+}
+
+func TestGuardedService_CollectionMutationsAreNeverRetried(t *testing.T) {
+	inner := &countingService{collectionErr: fmt.Errorf("transport failed after dispatch")}
+	g := NewGuardedService(inner, 3, time.Millisecond)
+	if _, err := g.CreateCalendar(context.Background(), &NewCalendar{Name: "cal"}); err == nil {
+		t.Fatal("CreateCalendar swallowed the transport failure")
+	}
+	if err := g.UpdateCalendar(context.Background(), "/cal/", &CalendarUpdate{Name: strPtr("cal")}); err == nil {
+		t.Fatal("UpdateCalendar swallowed the transport failure")
+	}
+	if _, err := g.DeleteCalendar(context.Background(), "/cal/", &DeleteCalendarOptions{ConfirmName: "cal"}); err == nil {
+		t.Fatal("DeleteCalendar swallowed the transport failure")
+	}
+	if inner.collectionCalls != 3 {
+		t.Fatalf("collection calls = %d, want 3 (one per request, no replay)", inner.collectionCalls)
+	}
 }
 
 func TestGuardedService_ReadRateLimitBlocksAfterBurst(t *testing.T) {
@@ -129,6 +191,8 @@ func TestGuardedService_WriteBudgetIndependentFromRead(t *testing.T) {
 	}
 }
 
+// semaphoreTestService inherits the collection lifecycle methods from
+// countingService and blocks ListCalendars until released.
 type semaphoreTestService struct {
 	countingService
 	listStarted   chan struct{}
@@ -336,6 +400,9 @@ func (s *classifiedService) SearchEvents(ctx context.Context, calendarPath strin
 func (s *classifiedService) GetEvent(ctx context.Context, calendarPath, uid string) (*EventDetail, error) {
 	return nil, nil
 }
+func (s *classifiedService) GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error) {
+	return CalendarSyncResult{}, nil
+}
 func (s *classifiedService) CreateEvent(ctx context.Context, calendarPath string, ev *NewEvent) (string, error) {
 	return "", nil
 }
@@ -345,12 +412,40 @@ func (s *classifiedService) UpdateEvent(ctx context.Context, calendarPath, uid s
 func (s *classifiedService) DeleteEvent(ctx context.Context, calendarPath, uid string, opts *DeleteOptions) (DeleteResult, error) {
 	return DeleteResult{}, nil
 }
+func (s *classifiedService) CreateCalendar(ctx context.Context, nc *NewCalendar) (string, error) {
+	return "", nil
+}
+func (s *classifiedService) UpdateCalendar(ctx context.Context, path string, cu *CalendarUpdate) error {
+	return nil
+}
+func (s *classifiedService) DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error) {
+	return DeleteCalendarResult{}, nil
+}
 
 func nearly(a, b, eps float64) bool {
 	if a > b {
 		return a-b < eps
 	}
 	return b-a < eps
+}
+
+// TestGuardedService_GetCalendarChanges_RetriesTransientThenSucceeds: a
+// sync-collection REPORT reads state, so the decorator retries it like the
+// other reads.
+func TestGuardedService_GetCalendarChanges_RetriesTransientThenSucceeds(t *testing.T) {
+	inner := &countingService{syncFailN: 2}
+	g := NewGuardedService(inner, 2, time.Millisecond)
+
+	result, err := g.GetCalendarChanges(context.Background(), "/cal/", nil)
+	if err != nil {
+		t.Fatalf("GetCalendarChanges: %v", err)
+	}
+	if !result.Baseline || result.Calendar != "/cal/" {
+		t.Fatalf("result = %#v", result)
+	}
+	if inner.syncCalls != 3 {
+		t.Errorf("syncCalls = %d, want 3 (2 failures + success)", inner.syncCalls)
+	}
 }
 
 // TestGuardedService_SearchEvents_RetriesTransientThenSucceeds drives the

@@ -66,6 +66,7 @@ var presetTable = []Preset{
 		Summary: "Every capability token, including every delete and Mail send.",
 		Permissions: []string{
 			"calendar.read", "calendar.write", "calendar.delete", "calendar.schedule",
+			"calendar.collections", "calendar.collections.delete",
 			"contacts.read", "contacts.write", "contacts.delete",
 			"mail.read", "mail.mutate", "mail.trash", "mail.send", "mail.archive",
 			"mail.attachments.read", "mail.attachments.send", "mail.drafts",

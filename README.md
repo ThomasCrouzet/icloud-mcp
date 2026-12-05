@@ -132,7 +132,7 @@ absolute paths: the server does not expand `~`.
 ```
 
 Quit and reopen the host. Then ask: "Call `icloud_capabilities`, then
-`list_calendars`." The first call must show `readOnly` as true and seven
+`list_calendars`." The first call must show `readOnly` as true and eight
 tools. The same entry, with more optional settings, is in
 [calendar-read-only.json](examples/profiles/calendar-read-only.json). For other
 hosts and profiles, see
@@ -150,6 +150,7 @@ Name each effect in `ICLOUD_MCP_PERMISSIONS`, a comma-separated list.
 | `calendar.read` | List calendars, search and get events, find free slots |
 | `calendar.write`, `calendar.delete` | Create and update events; delete events |
 | `calendar.schedule` | Change events that have attendees; needs `calendar.write` or `calendar.delete` |
+| `calendar.collections`, `calendar.collections.delete` | Create and update calendars; delete a calendar after an exact name confirmation. Both need `calendar.read`; `calendar.write` does not imply them |
 | `contacts.read` | List address books, search and get contacts; also needs `ICLOUD_MCP_ENABLE_CONTACTS=true` |
 | `contacts.write`, `contacts.delete` | Create and update contacts; delete contacts |
 | `mail.read` | List mailboxes, search and get messages; also needs `ICLOUD_MCP_ENABLE_MAIL=true` |
@@ -252,8 +253,8 @@ Read the [threat model and reporting policy](SECURITY.md) and the
 
 <a id="mcp-tools"></a>
 
-The server registers **7 tools with the default read-only profile**, including
-`icloud_capabilities`. It registers **38 when explicit permissions and domain gates enable every capability**.
+The server registers **8 tools with the default read-only profile**, including
+`icloud_capabilities`. It registers **42 when explicit permissions and domain gates enable every capability**.
 Disabled tools do not appear in the tool list.
 
 | Domain | Access | Tools |

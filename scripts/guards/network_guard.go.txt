@@ -49,8 +49,22 @@ func standaloneHostAllowed(value string) bool {
   }
 }
 
+// xmlNamespaceAllowed lists the XML namespace identifiers the CalDAV request
+// bodies name. A namespace is not a network destination: no request ever goes
+// to it. Every other http or https literal is an egress check below.
+func xmlNamespaceAllowed(value string) bool {
+  switch value {
+  case "http://apple.com/ns/ical/":
+    return true
+  case "http://calendarserver.org/ns/":
+    return true
+  default:
+    return false
+  }
+}
+
 func networkURLAllowed(value string) bool {
-  if value == "http://apple.com/ns/ical/" {
+  if xmlNamespaceAllowed(value) {
     return true
   }
   parsed, err := url.Parse(value)

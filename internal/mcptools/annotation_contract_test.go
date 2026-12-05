@@ -35,6 +35,9 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		newCreateReminderTool(),
 		newUpdateReminderTool(),
 		newDeleteReminderTool(),
+		newCreateCalendarTool(),
+		newUpdateCalendarTool(),
+		newDeleteCalendarTool(),
 	}
 	want := map[string]struct {
 		destructive bool
@@ -56,6 +59,9 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		"create_reminder":   {false, false},
 		"update_reminder":   {true, false},
 		"delete_reminder":   {true, false},
+		"create_calendar":   {false, false},
+		"update_calendar":   {true, false},
+		"delete_calendar":   {true, true},
 	}
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {
@@ -102,6 +108,7 @@ func TestAttachmentReadAnnotations(t *testing.T) {
 func TestEveryUpdateToolIsDestructive(t *testing.T) {
 	plan := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,

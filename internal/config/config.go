@@ -70,6 +70,10 @@ type Permissions struct {
 	calendarWrite    bool
 	calendarDelete   bool
 	calendarSchedule bool
+	// Calendar collection lifecycle tokens. Neither is implied by
+	// calendar.write or calendar.delete.
+	calendarCollections       bool
+	calendarCollectionsDelete bool
 
 	contactsRead   bool
 	contactsWrite  bool
@@ -121,6 +125,10 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.calendarDelete = true
 		case "calendar.schedule":
 			permissions.calendarSchedule = true
+		case "calendar.collections":
+			permissions.calendarCollections = true
+		case "calendar.collections.delete":
+			permissions.calendarCollectionsDelete = true
 		case "contacts.read":
 			permissions.contactsRead = true
 		case "contacts.write":
@@ -175,6 +183,16 @@ func (p Permissions) ExplicitCalendarDelete() bool { return p.configured && p.ca
 // not imply it.
 func (p Permissions) ExplicitCalendarSchedule() bool { return p.configured && p.calendarSchedule }
 
+// ExplicitCalendarCollections reports an operator-granted Calendar collection
+// create and update capability. No other token grants it.
+func (p Permissions) ExplicitCalendarCollections() bool { return p.configured && p.calendarCollections }
+
+// ExplicitCalendarCollectionsDelete reports an operator-granted Calendar
+// collection delete capability. No other token grants it.
+func (p Permissions) ExplicitCalendarCollectionsDelete() bool {
+	return p.configured && p.calendarCollectionsDelete
+}
+
 // Effective applies the global read-only kill switch.
 func (p Permissions) Effective(readOnly bool) Permissions {
 	if !p.configured {
@@ -183,6 +201,8 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 	if readOnly {
 		p.calendarWrite = false
 		p.calendarDelete = false
+		p.calendarCollections = false
+		p.calendarCollectionsDelete = false
 		p.contactsWrite = false
 		p.contactsDelete = false
 		p.mailMutate = false
@@ -219,6 +239,11 @@ type CapabilitySet struct {
 	CalendarWrite  bool
 	CalendarDelete bool
 
+	// Calendar collection lifecycle capabilities are explicit tokens only. No
+	// domain switch and no legacy setting grants them.
+	CalendarCollections       bool
+	CalendarCollectionsDelete bool
+
 	ContactsRead   bool
 	ContactsWrite  bool
 	ContactsDelete bool
@@ -253,7 +278,9 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 	effective := p.Effective(readOnly)
 	set := CapabilitySet{
 		CalendarRead: effective.calendarRead, CalendarWrite: effective.calendarWrite, CalendarDelete: effective.calendarDelete,
-		ContactsRead: effective.contactsRead, ContactsWrite: effective.contactsWrite, ContactsDelete: effective.contactsDelete,
+		CalendarCollections:       effective.calendarCollections && effective.calendarRead,
+		CalendarCollectionsDelete: effective.calendarCollectionsDelete && effective.calendarRead,
+		ContactsRead:              effective.contactsRead, ContactsWrite: effective.contactsWrite, ContactsDelete: effective.contactsDelete,
 		MailRead: effective.mailRead, MailMutate: effective.mailMutate, MailTrash: effective.mailTrash, MailSend: effective.mailSend, MailArchive: effective.mailArchive,
 		MailAttachmentsRead: effective.mailAttachmentsRead && effective.mailRead,
 		MailAttachmentsSend: effective.mailAttachmentsSend && effective.mailSend && effective.mailRead,
@@ -265,6 +292,7 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 	}
 	if readOnly {
 		set.CalendarWrite, set.CalendarDelete = false, false
+		set.CalendarCollections, set.CalendarCollectionsDelete = false, false
 		set.ContactsWrite, set.ContactsDelete = false, false
 		set.MailMutate, set.MailTrash, set.MailSend, set.MailArchive = false, false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
@@ -276,7 +304,8 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 
 // RequestsCalendar reports whether any Calendar capability is requested.
 func (p Permissions) RequestsCalendar() bool {
-	return p.calendarRead || p.calendarWrite || p.calendarDelete
+	return p.calendarRead || p.calendarWrite || p.calendarDelete ||
+		p.calendarCollections || p.calendarCollectionsDelete
 }
 
 // RequestsContacts reports whether any Contacts capability is requested.

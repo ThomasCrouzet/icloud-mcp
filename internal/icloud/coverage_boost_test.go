@@ -23,11 +23,14 @@ func TestParseTriggerMinutesBefore(t *testing.T) {
 
 func TestParseAlarms_FromBuiltCalendar(t *testing.T) {
 	start := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
-	cal := buildEventCalendar("u@x", &NewEvent{
+	cal, buildErr := buildEventCalendar("u@x", &NewEvent{
 		Title: "t", StartTime: start, EndTime: start.Add(time.Hour),
 		AlarmMinutesBefore: 10,
-		Alarms:             []AlarmSpec{{MinutesBefore: 30}, {Disable: true, MinutesBefore: 5}},
+		Alarms:             []AlarmSpec{{Trigger: "-PT30M"}, {Disable: true}},
 	})
+	if buildErr != nil {
+		t.Fatalf("buildEventCalendar: %v", buildErr)
+	}
 	alarms := parseAlarms(cal)
 	if len(alarms) < 1 {
 		t.Fatalf("%+v", alarms)
@@ -104,7 +107,7 @@ func TestErrorUnwrap(t *testing.T) {
 func TestCollectAlarms_Disable(t *testing.T) {
 	in := &EventInput{
 		AlarmMinutes: 5,
-		Alarms:       []AlarmSpec{{MinutesBefore: 10}, {Disable: true, MinutesBefore: 20}},
+		Alarms:       []AlarmSpec{{Trigger: "-PT10M"}, {Disable: true}},
 	}
 	a := collectAlarms(in)
 	if len(a) != 2 || a[0] != 5 || a[1] != 10 {
@@ -116,7 +119,7 @@ func TestValidateEventInput_TooManyAlarms(t *testing.T) {
 	start := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	alarms := make([]AlarmSpec, MaxAlarms+1)
 	for i := range alarms {
-		alarms[i] = AlarmSpec{MinutesBefore: 5}
+		alarms[i] = AlarmSpec{Trigger: "-PT5M"}
 	}
 	res := ValidateEventInput(&EventInput{
 		Title: "t", StartTime: start, EndTime: start.Add(time.Hour), Alarms: alarms,

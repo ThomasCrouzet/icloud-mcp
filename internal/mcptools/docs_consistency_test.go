@@ -18,6 +18,7 @@ func TestDocumentedToolManifest(t *testing.T) {
 	legacy := NewCapabilityPlan(false, true, true, true, true)
 	all := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
@@ -27,22 +28,22 @@ func TestDocumentedToolManifest(t *testing.T) {
 	defaultPlan := NewCapabilityPlan(true, false, false, false, false)
 	readOnly := NewCapabilityPlan(true, false, false, false, false)
 
-	if got := defaultPlan.ToolCount(); got != 7 {
-		t.Fatalf("default tool count = %d, want 7", got)
+	if got := defaultPlan.ToolCount(); got != 8 {
+		t.Fatalf("default tool count = %d, want 8", got)
 	}
-	if got := readOnly.ToolCount(); got != 7 {
-		t.Fatalf("read-only tool count = %d, want 7", got)
+	if got := readOnly.ToolCount(); got != 8 {
+		t.Fatalf("read-only tool count = %d, want 8", got)
 	}
-	if got := legacy.ToolCount(); got != 26 {
-		t.Fatalf("legacy all-on tool count = %d, want 26", got)
+	if got := legacy.ToolCount(); got != 27 {
+		t.Fatalf("legacy all-on tool count = %d, want 27", got)
 	}
-	if got := all.ToolCount(); got != 38 {
-		t.Fatalf("all-on tool count = %d, want 38", got)
+	if got := all.ToolCount(); got != 42 {
+		t.Fatalf("all-on tool count = %d, want 42", got)
 	}
 
 	readmeCounts := []string{
-		"**7 tools with the default read-only profile**",
-		"**38 when explicit permissions and domain gates enable every capability**",
+		"**8 tools with the default read-only profile**",
+		"**42 when explicit permissions and domain gates enable every capability**",
 	}
 	for _, claim := range readmeCounts {
 		if !strings.Contains(readme, claim) {
@@ -50,10 +51,10 @@ func TestDocumentedToolManifest(t *testing.T) {
 		}
 	}
 	architectureCounts := []string{
-		"Default registration has seven tools",
-		"enables all 38 tools",
-		"at most **38** tools",
-		"The default surface has seven read-only tools",
+		"Default registration has eight tools",
+		"enables all 42 tools",
+		"at most **42** tools",
+		"The default surface has eight read-only tools",
 		"complete surface has exactly",
 	}
 	for _, claim := range architectureCounts {

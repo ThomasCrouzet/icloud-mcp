@@ -23,6 +23,7 @@ import (
 func contractAllOnPlan() CapabilityPlan {
 	return NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
@@ -90,6 +91,12 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"uid separator", "uid", set("get_event", map[string]any{"uid": "a/b"})},
 			{"relative calendar", "calendar", set("get_event", map[string]any{"calendar": "cal/allowed/"})},
 		},
+		// A sync token this process did not seal is refused with
+		// sync_token_invalid, not validation, so it is proven in
+		// calendar_changes_test.go instead of here.
+		"get_calendar_changes": {
+			{"relative calendar", "calendar", set("get_calendar_changes", map[string]any{"calendar": "cal/allowed/"})},
+		},
 		"search_events": {
 			{"relative calendar", "calendar", set("search_events", map[string]any{"calendar": "cal/allowed/"})},
 			{"relative calendars item", "calendar", set("search_events", map[string]any{"calendars": contractCalendar + ",cal/other/"})},
@@ -126,6 +133,15 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 		},
 		"delete_contact": {
 			{"weak etag", "etag", set("delete_contact", map[string]any{"etag": `W/"v1"`})},
+		},
+		"create_calendar": {
+			{"blank name", "name", set("create_calendar", map[string]any{"name": "   "})},
+		},
+		"update_calendar": {
+			{"nothing to update", "nothing", map[string]any{"calendar": contractCalendar}},
+		},
+		"delete_calendar": {
+			{"blank confirmation", "confirm_name", set("delete_calendar", map[string]any{"confirm_name": "   "})},
 		},
 		"search_contacts": {
 			{"malformed cursor", "cursor", set("search_contacts", map[string]any{"cursor": "not-a-cursor"})},

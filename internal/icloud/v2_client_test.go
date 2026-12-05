@@ -195,7 +195,7 @@ func TestClient_CreateEvent_EnrichedFields(t *testing.T) {
 		Title: "Enriched", StartTime: start, EndTime: start.Add(time.Hour),
 		Status: "CONFIRMED", Transparency: "OPAQUE",
 		URL: "https://example.com/meet", AlarmMinutesBefore: 15,
-		Alarms: []AlarmSpec{{MinutesBefore: 60}},
+		Alarms: []AlarmSpec{{Trigger: "-PT60M"}},
 	})
 	if err != nil {
 		t.Fatal(err)
