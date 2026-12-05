@@ -92,6 +92,10 @@ secret therefore never appears in the argument list. The file fallback writes an
 exclusive temporary file with mode 0600, renames it into place, and checks the
 final mode.
 
+The store account is the Apple ID, which appears in the argument list of a
+lookup, so a process list shows the Apple ID while setup or the server reads the
+store.
+
 Setup prints the store it used. A store failure falls back to the password file
 with a warning, so a missing `secret-tool` cannot block a first run.
 
