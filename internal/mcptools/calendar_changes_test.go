@@ -134,6 +134,62 @@ func TestGetCalendarChangesRefusesForeignTokenBeforeNetwork(t *testing.T) {
 	}
 }
 
+// TestGetCalendarChangesPagesWithAContinuation proves the tool surface of a
+// truncated page: no syncToken, a continuation, and truncation guidance, and
+// the continuation reaches the service unchanged on the next call.
+func TestGetCalendarChangesPagesWithAContinuation(t *testing.T) {
+	service := &icloud.MockService{
+		SyncResult: icloud.CalendarSyncResult{
+			Continuation: "sealed-continuation",
+			Truncated:    true,
+			Changes:      []icloud.CalendarChange{{UID: "uid-1", ETag: `"e1"`}},
+			Warnings:     []string{"the change set is larger than one page"},
+		},
+	}
+	handler := getCalendarChangesHandler(changesDeps(t, service, ""))
+
+	result := callCollectionTool(t, handler, map[string]any{"calendar": "/cal/home/", "sync_token": "baseline-token"})
+	if result.IsError {
+		t.Fatalf("truncated page: %s", resultText(t, result))
+	}
+	payload := decodedPayload(t, result)
+	if payload["truncated"] != true || payload["continuation"] != "sealed-continuation" || payload["syncToken"] != nil {
+		t.Fatalf("truncated page payload = %v", payload)
+	}
+
+	next := callCollectionTool(t, handler, map[string]any{"calendar": "/cal/home/", "continuation": "sealed-continuation"})
+	if next.IsError {
+		t.Fatalf("continuation call: %s", resultText(t, next))
+	}
+	if service.LastSyncContinuation != "sealed-continuation" || service.LastSyncToken != "" {
+		t.Fatalf("the tool did not pass the continuation alone: token %q continuation %q",
+			service.LastSyncToken, service.LastSyncContinuation)
+	}
+}
+
+// TestGetCalendarChangesRefusesTokenAndContinuationTogether proves the two
+// inputs are mutually exclusive and that the refusal happens before the
+// service runs.
+func TestGetCalendarChangesRefusesTokenAndContinuationTogether(t *testing.T) {
+	service := &icloud.MockService{}
+	handler := getCalendarChangesHandler(changesDeps(t, service, ""))
+
+	result := callCollectionTool(t, handler, map[string]any{
+		"calendar":     "/cal/home/",
+		"sync_token":   "baseline-token",
+		"continuation": "sealed-continuation",
+	})
+	if !result.IsError {
+		t.Fatal("the tool accepted sync_token and continuation together")
+	}
+	if decodedPayload(t, result)["code"] != string(icloud.CodeValidation) {
+		t.Fatalf("code = %v", decodedPayload(t, result)["code"])
+	}
+	if service.SyncCallCount != 0 {
+		t.Fatalf("a refused call reached the service %d times", service.SyncCallCount)
+	}
+}
+
 // TestGetCalendarChangesTrimsAnOversizedResult proves the 256 KiB budget: the
 // change list is dropped and the token is withheld, so the caller cannot skip
 // the omitted changes.
@@ -147,7 +203,9 @@ func TestGetCalendarChangesTrimsAnOversizedResult(t *testing.T) {
 			EndTime:   time.Date(2027, 3, 10, 10, 0, 0, 0, time.UTC),
 		})
 	}
-	service := &icloud.MockService{SyncResult: icloud.CalendarSyncResult{SyncToken: "next-token", Changes: changes}}
+	service := &icloud.MockService{SyncResult: icloud.CalendarSyncResult{
+		SyncToken: "next-token", Continuation: "sealed-continuation", Changes: changes,
+	}}
 	handler := getCalendarChangesHandler(changesDeps(t, service, ""))
 
 	result := callCollectionTool(t, handler, map[string]any{"calendar": "/cal/home/", "sync_token": "baseline-token"})
@@ -160,6 +218,9 @@ func TestGetCalendarChangesTrimsAnOversizedResult(t *testing.T) {
 	payload := decodedPayload(t, result)
 	if payload["truncated"] != true || payload["syncToken"] != nil || payload["count"] != float64(0) {
 		t.Fatalf("oversized payload was not trimmed safely: %v", payload)
+	}
+	if payload["continuation"] != nil {
+		t.Fatalf("a trimmed result kept a continuation: %v", payload)
 	}
 	if len(payload["warnings"].([]any)) == 0 {
 		t.Fatal("no warning about the trimmed result")

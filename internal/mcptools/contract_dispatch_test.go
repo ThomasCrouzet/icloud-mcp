@@ -130,7 +130,7 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		"create_event":         {event, contractMerge(fields, map[string]any{"alarms": alarmsFixture, "structured_location": pin, "travel_duration": "PT45M"})},
 		"validate_event":       {map[string]any{"title": "New synthetic", "start": event["start"], "end": event["end"]}, fields},
 		"get_event":            {map[string]any{"calendar": contractCalendar, "uid": "event"}, nil},
-		"get_calendar_changes": {map[string]any{"calendar": contractCalendar}, map[string]any{"sync_token": contractSyncToken()}},
+		"get_calendar_changes": {map[string]any{"calendar": contractCalendar}, map[string]any{"sync_token": contractSyncToken(), "continuation": contractContinuation()}},
 		"update_event":         {map[string]any{"calendar": contractCalendar, "uid": "event", "title": "Changed"}, map[string]any{"alarms": alarmsFixture, "structured_location": pin, "clear_structured_location": false, "travel_duration": "PT45M", "location": "Changed room", "notes": "Changed notes", "start": "2026-07-01T09:00:00Z", "end": "2026-07-01T12:00:00Z", "status": "TENTATIVE", "transparency": "TRANSPARENT", "url": "https://example.invalid/changed", "etag": contractETag, "idempotency_key": "update-key", "scope": "occurrence", "recurrence_id": "2026-07-02T10:00:00Z", "acknowledge_scheduling": true}},
 		"delete_event":         {map[string]any{"calendar": contractCalendar, "uid": "event"}, map[string]any{"dry_run": true, "etag": contractETag, "scope": "occurrence", "recurrence_id": "2026-07-02T10:00:00Z", "acknowledge_scheduling": true}},
 		"search_events":        {when, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "uid": "event", "query": "Synthetic", "limit": 1, "offset": 1, "all_day": false, "status": "CONFIRMED", "busy_only": true, "include_cancelled": true, "compact": true, "expand_recurrence": false, "cursor": "start"}},
@@ -284,9 +284,10 @@ func (f *contractRuntime) verify(t *testing.T, name string, args map[string]any,
 			t.Fatalf("actual event lost: %v", payload)
 		}
 	case "get_calendar_changes":
-		// A baseline call returns a token and no items. A call with a token
-		// returns the changed members the synthetic backend reports.
-		if args["sync_token"] == nil {
+		// A baseline call returns a token and no items. A call with a token or
+		// a continuation returns the changed members the synthetic backend
+		// reports.
+		if args["sync_token"] == nil && args["continuation"] == nil {
 			if payload["baseline"] != true || payload["syncToken"] == nil || payload["count"] != float64(0) {
 				t.Fatalf("no usable baseline: %v", payload)
 			}

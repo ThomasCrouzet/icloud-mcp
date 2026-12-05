@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,12 +16,12 @@ import (
 )
 
 const (
-	// MaxSyncChanges bounds one incremental sync result. The probe recorded
-	// that iCloud ignores DAV:limit and never answers 507, so the client caps
-	// the result itself and asks the caller to resync.
+	// MaxSyncChanges bounds one page of incremental sync results. The probe
+	// recorded that iCloud ignores DAV:limit and never answers 507, so the
+	// client bounds the page itself and pages the rest with a continuation.
 	MaxSyncChanges = 200
 
-	// maxSyncResponses bounds the parsed sync responses before the change cap
+	// maxSyncResponses bounds the parsed sync responses before the page bound
 	// applies. It stops a hostile server from forcing a large parse.
 	maxSyncResponses = MaxSyncChanges * 4
 
@@ -29,10 +30,18 @@ const (
 
 	// MaxSyncTokenLen bounds a sealed token accepted from a caller.
 	MaxSyncTokenLen = 4096
+
+	// MaxSyncContinuationLen bounds a sealed continuation accepted from a
+	// caller. A continuation carries two server tokens and one resource name,
+	// so it is larger than a token.
+	MaxSyncContinuationLen = 16384
 )
 
 // syncTokenRecovery is the fixed recovery rule for an invalid sync token.
 const syncTokenRecovery = "Call get_calendar_changes without sync_token to take a new baseline, then do one full search_events read."
+
+// syncPageAdvice tells the caller how to read the rest of a truncated page.
+const syncPageAdvice = "The change set is larger than one page. Call get_calendar_changes again with this continuation and the same calendar to read the next page; do not send sync_token with a continuation."
 
 // CalendarChange is one changed event in an incremental sync result. It
 // carries the summary fields search_events returns, bounded the same way.
@@ -47,20 +56,32 @@ type CalendarChange struct {
 	Status     string    `json:"status,omitempty"`
 }
 
-// CalendarSyncResult is the output of GetCalendarChanges. SyncToken is empty
-// when Truncated is true: a token would let the caller skip the omitted
-// changes.
+// CalendarSyncOptions configures GetCalendarChanges. Set at most one field:
+// SyncToken reads what changed since an earlier call, Continuation reads the
+// next page of a truncated change set, and neither takes a new baseline.
+type CalendarSyncOptions struct {
+	SyncToken    string
+	Continuation string
+}
+
+// CalendarSyncResult is the output of GetCalendarChanges.
+//
+// SyncToken is empty when Continuation is set. A truncated page carries no
+// token, because that token would let the caller skip the changes the page did
+// not deliver.
 type CalendarSyncResult struct {
 	Calendar  string
 	Baseline  bool
 	SyncToken string
-	Changes   []CalendarChange
-	Deleted   []string
+	// Continuation continues a truncated change read. It is opaque and bound
+	// to this collection.
+	Continuation string
+	Changes      []CalendarChange
+	Deleted      []string
 	// UnidentifiedDeletions counts deleted resources whose name is not a UID.
 	// The caller cannot act on them individually and must resync.
 	UnidentifiedDeletions int
 	Truncated             bool
-	Resync                string
 	Warnings              []string
 }
 
@@ -72,21 +93,64 @@ type syncMultistatus struct {
 	SyncToken string       `xml:"sync-token"`
 }
 
-// GetCalendarChanges returns the events that changed in one calendar since
-// syncToken. An empty syncToken returns a baseline token and no items.
-func (c *Client) GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error) {
+// syncEntry is one changed resource of a sync page, kept in href order so two
+// calls agree on what "the next item" means.
+type syncEntry struct {
+	href    string
+	deleted bool
+	uid     string
+	change  CalendarChange
+}
+
+// GetCalendarChanges returns the events that changed in one calendar since a
+// sealed token or continuation. With neither option it returns a baseline token
+// and no items.
+//
+// A page holds at most MaxSyncChanges items in href order. When more remain,
+// the result carries a continuation instead of a token. Each continuation call
+// repeats the REPORT from the token the first call started from and delivers
+// the items whose resource name orders after the last delivered one. The set of
+// changes in (T0, T1] can only grow while a caller pages, so no change is
+// skipped:
+//   - every change committed after T1 is reported by the next sync from T1,
+//     which the caller takes once the last page returns that token;
+//   - an item delivered on two pages, or on a page and in the next sync, is
+//     harmless because every item is the current state of one resource.
+func (c *Client) GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error) {
 	if err := ValidateCalendarPath(calendarPath); err != nil {
 		return CalendarSyncResult{}, err
 	}
-	if len(syncToken) > MaxSyncTokenLen {
+	if opts == nil {
+		opts = &CalendarSyncOptions{}
+	}
+	if opts.SyncToken != "" && opts.Continuation != "" {
+		return CalendarSyncResult{}, NewValidationError("sync_token and continuation cannot be combined: send the continuation alone to read the next page")
+	}
+	if len(opts.SyncToken) > MaxSyncTokenLen {
 		return CalendarSyncResult{}, syncTokenInvalid("the sync_token is too long")
 	}
-	// Open the token before any network access: a token this process did not
-	// seal, or sealed for another collection, is refused locally.
+	if len(opts.Continuation) > MaxSyncContinuationLen {
+		return CalendarSyncResult{}, syncTokenInvalid("the continuation is too long")
+	}
+	// Open the sealed value before any network access: a value this process
+	// did not seal, or sealed for another collection, is refused locally.
 	identity := syncCollectionIdentity(calendarPath)
 	serverToken := ""
-	if syncToken != "" {
-		opened, err := synctoken.Open(identity, syncToken)
+	after := ""
+	sealToken := ""
+	if opts.Continuation != "" {
+		cursor, err := synctoken.OpenCursor(identity, opts.Continuation)
+		if err != nil {
+			return CalendarSyncResult{}, syncTokenInvalid("the continuation is not valid for this calendar")
+		}
+		serverToken = cursor.From
+		after = cursor.After
+		// The page reports from the first token, so a later page must still
+		// hand the caller the token of the first response: everything after it
+		// is caught by the next sync.
+		sealToken = cursor.To
+	} else if opts.SyncToken != "" {
+		opened, err := synctoken.Open(identity, opts.SyncToken)
 		if err != nil {
 			return CalendarSyncResult{}, syncTokenInvalid("the sync_token is not valid for this calendar")
 		}
@@ -99,21 +163,21 @@ func (c *Client) GetCalendarChanges(ctx context.Context, calendarPath, syncToken
 		return CalendarSyncResult{}, err
 	}
 	if serverToken == "" {
-		serverToken, err := c.calendarSyncToken(ctx, calendarPath)
+		token, err := c.calendarSyncToken(ctx, calendarPath)
 		if err != nil {
 			return CalendarSyncResult{}, err
 		}
-		sealed, err := synctoken.Seal(identity, serverToken)
+		sealed, err := synctoken.Seal(identity, token)
 		if err != nil {
 			return CalendarSyncResult{}, NewError(CodeInternal, 0, "sync token sealing failed", nil)
 		}
 		return CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: sealed}, nil
 	}
-	return c.calendarSyncReport(ctx, calendarPath, serverToken)
+	return c.calendarSyncReport(ctx, calendarPath, serverToken, after, sealToken)
 }
 
 // syncCollectionIdentity normalises the collection identity inside a sealed
-// token, so a trailing slash never changes it.
+// value, so a trailing slash never changes it.
 func syncCollectionIdentity(calendarPath string) string {
 	return strings.TrimSuffix(calendarPath, "/")
 }
@@ -150,8 +214,11 @@ func (c *Client) calendarSyncToken(ctx context.Context, calendarPath string) (st
 	return "", NewError(CodeProtocolError, 0, "iCloud returned no sync token for this calendar", nil)
 }
 
-// calendarSyncReport runs the sync-collection REPORT and maps its result.
-func (c *Client) calendarSyncReport(ctx context.Context, calendarPath, serverToken string) (CalendarSyncResult, error) {
+// calendarSyncReport runs one sync-collection REPORT from serverToken, keeps
+// the items that order after the last delivered resource, and bounds the page.
+// sealToken, when set, is the token to return once the page is complete; it
+// comes from the first report of a paged read, never from a later page.
+func (c *Client) calendarSyncReport(ctx context.Context, calendarPath, serverToken, after, sealToken string) (CalendarSyncResult, error) {
 	target, err := resolvePathOnBase(c.shardBase, calendarPath)
 	if err != nil {
 		return CalendarSyncResult{}, NewError(CodeProtocolError, 0, "Calendar path is invalid", nil)
@@ -215,86 +282,136 @@ func (c *Client) calendarSyncReport(ctx context.Context, calendarPath, serverTok
 		return CalendarSyncResult{}, NewError(CodeProtocolError, resp.StatusCode, "Calendar sync token is malformed", nil)
 	}
 
+	entries, err := c.syncEntries(result.url, calendarPath, resp.StatusCode, multistatus.Responses)
+	if err != nil {
+		return CalendarSyncResult{}, err
+	}
+	// The server does not guarantee an order, so both the first page and a
+	// continuation page sort by resource name before they apply the cursor.
+	sort.Slice(entries, func(i, j int) bool { return entries[i].href < entries[j].href })
+
+	// The token to hand the caller is the one the first report of this read
+	// returned. A later page must never replace it: every change after it is
+	// caught by the next sync, and a change after a later token is not.
+	finalToken := newToken
+	if sealToken != "" {
+		finalToken = sealToken
+	}
+
 	out := CalendarSyncResult{Calendar: calendarPath}
+	delivered := 0
+	lastHref := ""
+	truncated := false
+	for _, entry := range entries {
+		if entry.href <= after {
+			continue
+		}
+		if delivered == MaxSyncChanges {
+			truncated = true
+			break
+		}
+		if entry.deleted {
+			if entry.uid != "" {
+				out.Deleted = append(out.Deleted, entry.uid)
+			} else {
+				out.UnidentifiedDeletions++
+			}
+		} else {
+			out.Changes = append(out.Changes, entry.change)
+		}
+		lastHref = entry.href
+		delivered++
+	}
+	if out.UnidentifiedDeletions > 0 {
+		out.Warnings = append(out.Warnings,
+			fmt.Sprintf("%d deleted resource(s) do not carry a UID in their name; take a new baseline and do one full read", out.UnidentifiedDeletions))
+	}
+	if truncated {
+		out.Truncated = true
+		cursor, sealErr := synctoken.SealCursor(syncCollectionIdentity(calendarPath), synctoken.Cursor{
+			From:  serverToken,
+			To:    finalToken,
+			After: lastHref,
+		})
+		if sealErr != nil {
+			return CalendarSyncResult{}, NewError(CodeInternal, 0, "sync continuation sealing failed", nil)
+		}
+		out.Continuation = cursor
+		out.Warnings = append(out.Warnings, syncPageAdvice)
+		return out, nil
+	}
+	sealed, sealErr := synctoken.Seal(syncCollectionIdentity(calendarPath), finalToken)
+	if sealErr != nil {
+		return CalendarSyncResult{}, NewError(CodeInternal, 0, "sync token sealing failed", nil)
+	}
+	out.SyncToken = sealed
+	return out, nil
+}
+
+// syncEntries maps the REPORT responses to bounded entries. It reads every
+// response, because a page must know the whole change set before it can bound
+// itself without skipping an item.
+func (c *Client) syncEntries(base *url.URL, calendarPath string, status int, responses []msResponse) ([]syncEntry, error) {
 	collectionPath := strings.TrimSuffix(calendarPath, "/")
-	for _, response := range multistatus.Responses {
+	entries := make([]syncEntry, 0, len(responses))
+	for _, response := range responses {
 		href := strings.TrimSpace(response.Href)
 		if href == "" {
-			return CalendarSyncResult{}, NewError(CodeProtocolError, resp.StatusCode, "Calendar sync response has an invalid href", nil)
+			return nil, NewError(CodeProtocolError, status, "Calendar sync response has an invalid href", nil)
 		}
-		resolved, hrefErr := c.resolveDAVHref(result.url, href, calendarPath)
+		resolved, hrefErr := c.resolveDAVHref(base, href, calendarPath)
 		if hrefErr != nil {
-			return CalendarSyncResult{}, hrefErr
+			return nil, hrefErr
 		}
 		resourcePath := strings.TrimSuffix(resolved.EscapedPath(), "/")
 		// iCloud also reports the collection itself; it is not a change.
 		if resourcePath == collectionPath {
 			continue
 		}
-		if status := strings.TrimSpace(response.Status); status != "" && !isOKStatus(status) {
-			code, ok := parseDAVStatus(status)
+		if statusText := strings.TrimSpace(response.Status); statusText != "" && !isOKStatus(statusText) {
+			code, ok := parseDAVStatus(statusText)
 			if ok && code == http.StatusNotFound {
-				if uid, deleted := syncDeletedUID(resolved.EscapedPath()); deleted {
-					out.Deleted = append(out.Deleted, uid)
-				} else {
-					out.UnidentifiedDeletions++
+				uid, deleted := syncDeletedUID(resolved.EscapedPath())
+				entry := syncEntry{href: resourcePath, deleted: true}
+				if deleted {
+					entry.uid = uid
 				}
-				if len(out.Deleted)+out.UnidentifiedDeletions > MaxSyncChanges {
-					out.Truncated = true
-					out.Resync = syncTokenRecovery
-					break
-				}
+				entries = append(entries, entry)
 				continue
 			}
-			return CalendarSyncResult{}, NewError(CodePartialFailure, 0, "Calendar sync returned an incomplete change result", nil)
+			return nil, NewError(CodePartialFailure, 0, "Calendar sync returned an incomplete change result", nil)
 		}
 		prop := mergedOKProp(response)
 		if prop == nil || prop.CalendarData == "" {
-			return CalendarSyncResult{}, NewError(CodePartialFailure, 0, "Calendar sync returned an incomplete change result", nil)
+			return nil, NewError(CodePartialFailure, 0, "Calendar sync returned an incomplete change result", nil)
 		}
 		etag, etagErr := strongETagFromResponse(response)
 		if etagErr != nil {
-			return CalendarSyncResult{}, NewError(CodeProtocolError, resp.StatusCode, "Calendar sync response has an invalid ETag", nil)
+			return nil, NewError(CodeProtocolError, status, "Calendar sync response has an invalid ETag", nil)
 		}
 		cal, decodeErr := decodeRemoteCalendar(strings.NewReader(prop.CalendarData))
 		if decodeErr != nil {
-			return CalendarSyncResult{}, decodeErr
+			return nil, decodeErr
 		}
 		master, _, parseErr := parseCalendarObject(&extcaldav.CalendarObject{Path: resolved.EscapedPath(), Data: cal, ETag: etag})
 		if parseErr != nil {
-			return CalendarSyncResult{}, parseErr
+			return nil, parseErr
 		}
-		out.Changes = append(out.Changes, CalendarChange{
-			UID:        master.UID,
-			ETag:       etag,
-			Title:      master.Title,
-			StartTime:  master.StartTime,
-			EndTime:    master.EndTime,
-			AllDay:     master.AllDay,
-			IsFloating: master.IsFloating,
-			Status:     master.Status,
+		entries = append(entries, syncEntry{
+			href: resourcePath,
+			change: CalendarChange{
+				UID:        master.UID,
+				ETag:       etag,
+				Title:      master.Title,
+				StartTime:  master.StartTime,
+				EndTime:    master.EndTime,
+				AllDay:     master.AllDay,
+				IsFloating: master.IsFloating,
+				Status:     master.Status,
+			},
 		})
-		if len(out.Changes)+len(out.Deleted)+out.UnidentifiedDeletions > MaxSyncChanges {
-			out.Truncated = true
-			out.Resync = syncTokenRecovery
-			break
-		}
 	}
-	if out.Truncated {
-		out.Changes = out.Changes[:min(len(out.Changes), MaxSyncChanges)]
-		out.Deleted = out.Deleted[:min(len(out.Deleted), MaxSyncChanges)]
-		return out, nil
-	}
-	if out.UnidentifiedDeletions > 0 {
-		out.Warnings = append(out.Warnings,
-			fmt.Sprintf("%d deleted resource(s) do not carry a UID in their name; take a new baseline and do one full read", out.UnidentifiedDeletions))
-	}
-	sealed, sealErr := synctoken.Seal(syncCollectionIdentity(calendarPath), newToken)
-	if sealErr != nil {
-		return CalendarSyncResult{}, NewError(CodeInternal, 0, "sync token sealing failed", nil)
-	}
-	out.SyncToken = sealed
-	return out, nil
+	return entries, nil
 }
 
 // syncDeletedUID derives the UID of a deleted resource from its name. This

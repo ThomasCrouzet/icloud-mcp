@@ -59,7 +59,8 @@ key, so a restart invalidates every token. iCloud refusing a token, with 403
 and `DAV:valid-sync-token` for Calendar, or 412 and the same element for
 Contacts, returns the same code with the same `recovery` detail. Every
 response carries no raw server token, no path, and no UID in the message. A truncated change set returns no token at all, so the caller cannot
-skip the omitted changes.
+skip the omitted changes. A page that leaves changes behind returns
+`continuation` and no token; sending `continuation` alone reads the next page.
 
 `search_events` cursor failures use `validation` with a bounded
 `details.cursor` reason. The reasons are `malformed`, `signature`, `expired`,

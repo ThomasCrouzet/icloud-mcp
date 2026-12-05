@@ -68,7 +68,7 @@ func (s *countingService) GetEvent(ctx context.Context, calendarPath, uid string
 	return &EventDetail{Event: Event{UID: uid}}, nil
 }
 
-func (s *countingService) GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error) {
+func (s *countingService) GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error) {
 	s.mu.Lock()
 	s.syncCalls++
 	syncCalls := s.syncCalls
@@ -77,7 +77,7 @@ func (s *countingService) GetCalendarChanges(ctx context.Context, calendarPath, 
 	if syncCalls <= failN {
 		return CalendarSyncResult{}, fmt.Errorf("simulated sync failure %d", syncCalls)
 	}
-	return CalendarSyncResult{Calendar: calendarPath, Baseline: syncToken == ""}, nil
+	return CalendarSyncResult{Calendar: calendarPath, Baseline: opts == nil || opts.SyncToken == ""}, nil
 }
 
 func (s *countingService) CreateEvent(ctx context.Context, calendarPath string, ev *NewEvent) (string, error) {
@@ -400,7 +400,7 @@ func (s *classifiedService) SearchEvents(ctx context.Context, calendarPath strin
 func (s *classifiedService) GetEvent(ctx context.Context, calendarPath, uid string) (*EventDetail, error) {
 	return nil, nil
 }
-func (s *classifiedService) GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error) {
+func (s *classifiedService) GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error) {
 	return CalendarSyncResult{}, nil
 }
 func (s *classifiedService) CreateEvent(ctx context.Context, calendarPath string, ev *NewEvent) (string, error) {
@@ -436,7 +436,7 @@ func TestGuardedService_GetCalendarChanges_RetriesTransientThenSucceeds(t *testi
 	inner := &countingService{syncFailN: 2}
 	g := NewGuardedService(inner, 2, time.Millisecond)
 
-	result, err := g.GetCalendarChanges(context.Background(), "/cal/", "")
+	result, err := g.GetCalendarChanges(context.Background(), "/cal/", nil)
 	if err != nil {
 		t.Fatalf("GetCalendarChanges: %v", err)
 	}

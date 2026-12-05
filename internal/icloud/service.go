@@ -295,8 +295,9 @@ type Service interface {
 	// (series delete, no If-Match, not dry-run).
 	DeleteEvent(ctx context.Context, calendarPath, uid string, opts *DeleteOptions) (DeleteResult, error)
 	// GetCalendarChanges returns the events that changed in one calendar since
-	// syncToken. An empty syncToken returns a baseline token and no items.
-	GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error)
+	// the sealed value in opts. No option returns a baseline token and no
+	// items; opts.Continuation reads the next page of a truncated change set.
+	GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error)
 	// CreateCalendar creates a VEVENT calendar collection and returns its path.
 	CreateCalendar(ctx context.Context, nc *NewCalendar) (path string, err error)
 	// UpdateCalendar changes displayname, color, or order of one collection.

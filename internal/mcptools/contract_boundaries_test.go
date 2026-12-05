@@ -176,7 +176,7 @@ func TestContractExactPublishedBoundaries(t *testing.T) {
 						// the seal. A token of exactly the maximum length
 						// cannot be authenticated, so the boundary is a precise
 						// sync_token_invalid refusal, not schema drift.
-						tokenBounded := property.path[0] == "sync_token" && keyword == "maxLength"
+						tokenBounded := (property.path[0] == "sync_token" || property.path[0] == "continuation") && keyword == "maxLength"
 						semantic := resource || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength" || formatBounded || tokenBounded
 						if semantic {
 							text := resultText(t, res)

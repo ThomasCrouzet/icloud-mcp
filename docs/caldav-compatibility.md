@@ -221,8 +221,8 @@ property.
   writes as `<uid>.ics`. A deleted resource with another name counts as an
   unidentified deletion and asks for a new baseline.
 - `DAV:limit` with `nresults` was ignored: the server returned 207 with the
-  complete set and never 507. `get_calendar_changes` therefore caps a change
-  set at 200 items itself and returns no token when it truncates.
+  complete set and never 507. `get_calendar_changes` therefore bounds one page
+  at 200 items itself and pages the rest with a continuation.
 - An unknown or expired token returns 403 with `<D:valid-sync-token/>`. The
   CardDAV server returns 412 with the same element. Both map to
   `sync_token_invalid`, and the check runs before any request.
@@ -230,8 +230,31 @@ property.
   an opaque token sealed with a process key and bound to one collection, so a
   restart or a token from another collection fails closed. The caller takes a
   new baseline.
-- A truncated result carries `resync` guidance and no token, so the caller
-  cannot skip the omitted changes.
+- A truncated page carries `continuation` and no `syncToken`, so the caller
+  cannot skip the omitted changes. The caller sends `continuation` alone, with
+  the same calendar, and repeats until a page returns `syncToken`.
+  `continuation` is opaque and bound to one collection, like a token, and it
+  also expires when the process restarts.
+
+### Paging a large change set
+
+A continuation page repeats the REPORT from the token the first page started
+from, sorts the whole change set by resource name, and delivers only the items
+that order after the last delivered one. Every page is bounded at 200 items.
+
+- The last page returns the token of the FIRST report, never the token of a
+  later one. Every change committed after that token is reported by the next
+  sync, so no change is lost.
+- The set of changes in the reported window only grows while a caller pages.
+  An item that appears on two pages, or on a page and in the next sync, is
+  harmless: every item is the current state of one resource.
+- A change created between two pages with a resource name before the cursor is
+  not delivered by a later page. The next sync from the first token reports it.
+- A REPORT that iCloud refuses with `<D:valid-sync-token/>` during a paged read
+  returns `sync_token_invalid`, and the caller takes a new baseline.
+- The sealed envelope carries a format version and a kind byte, so a plain
+  token never opens as a continuation and a continuation never opens as a
+  token.
 
 ## Tasks (VTODO)
 

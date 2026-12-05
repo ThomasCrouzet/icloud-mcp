@@ -76,12 +76,13 @@ type MockService struct {
 	LastSearchOpts *SearchOptions
 
 	// Calendar sync fixtures (get_calendar_changes).
-	SyncResult        CalendarSyncResult
-	SyncErr           error
-	SyncBaselineToken string // returned by a baseline call
-	LastSyncPath      string
-	LastSyncToken     string
-	SyncCallCount     int
+	SyncResult           CalendarSyncResult
+	SyncErr              error
+	SyncBaselineToken    string // returned by a baseline call
+	LastSyncPath         string
+	LastSyncToken        string
+	LastSyncContinuation string
+	SyncCallCount        int
 
 	// SearchPaths records each calendar path SearchEvents was called with
 	// (order preserved), for multi-calendar fairness assertions.
@@ -172,19 +173,24 @@ func (m *MockService) GetEvent(ctx context.Context, calendarPath, uid string) (*
 }
 
 // GetCalendarChanges returns m.SyncResult (or m.SyncErr). A baseline call,
-// with an empty syncToken, returns m.SyncBaselineToken and no items so a test
-// can chain a second call.
-func (m *MockService) GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error) {
+// with no option, returns m.SyncBaselineToken and no items so a test can chain
+// a second call.
+func (m *MockService) GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error) {
+	syncToken, continuation := "", ""
+	if opts != nil {
+		syncToken, continuation = opts.SyncToken, opts.Continuation
+	}
 	m.mu.Lock()
 	m.SyncCallCount++
 	m.LastSyncPath = calendarPath
 	m.LastSyncToken = syncToken
+	m.LastSyncContinuation = continuation
 	result := m.SyncResult
 	m.mu.Unlock()
 	if m.SyncErr != nil {
 		return CalendarSyncResult{}, m.SyncErr
 	}
-	if syncToken == "" {
+	if syncToken == "" && continuation == "" {
 		return CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: m.SyncBaselineToken}, nil
 	}
 	result.Calendar = calendarPath

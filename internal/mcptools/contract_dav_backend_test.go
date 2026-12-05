@@ -45,6 +45,21 @@ func contractSyncToken() string {
 	return token
 }
 
+// contractContinuation seals a continuation cursor that continues the same
+// window. The cursor name orders before every fixture object, so a page
+// delivers the whole change set.
+func contractContinuation() string {
+	cursor, err := synctoken.SealCursor(strings.TrimSuffix(contractCalendar, "/"), synctoken.Cursor{
+		From:  contractSyncBaseline,
+		To:    contractSyncNext,
+		After: "/cal/0.ics",
+	})
+	if err != nil {
+		panic(err)
+	}
+	return cursor
+}
+
 type contractDAVBackend struct {
 	mu               sync.Mutex
 	card             bool
