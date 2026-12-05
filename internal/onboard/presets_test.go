@@ -43,25 +43,27 @@ func parserTokens(t *testing.T) map[string]struct{} {
 
 func TestEveryPresetTokenIsAcceptedByTheServer(t *testing.T) {
 	for _, preset := range Presets() {
-		t.Run(preset.Name, func(t *testing.T) {
-			tokens := preset.Tokens("darwin")
-			if len(tokens) == 0 {
-				t.Fatal("preset grants no token")
-			}
-			parsed, err := config.ParsePermissions(strings.Join(tokens, ","))
-			if err != nil {
-				t.Fatalf("the server refuses a preset token: %v", err)
-			}
-			if !parsed.Configured() {
-				t.Fatal("the parsed permission list is not configured")
-			}
-			accepted := parserTokens(t)
-			for _, token := range tokens {
-				if _, ok := accepted[token]; !ok {
-					t.Fatalf("token %q is not an accepted capability token", token)
+		for _, mail := range []bool{false, true} {
+			t.Run(preset.Name, func(t *testing.T) {
+				tokens := preset.Tokens("darwin", mail)
+				if len(tokens) == 0 {
+					t.Fatal("preset grants no token")
 				}
-			}
-		})
+				parsed, err := config.ParsePermissions(strings.Join(tokens, ","))
+				if err != nil {
+					t.Fatalf("the server refuses a preset token: %v", err)
+				}
+				if !parsed.Configured() {
+					t.Fatal("the parsed permission list is not configured")
+				}
+				accepted := parserTokens(t)
+				for _, token := range tokens {
+					if _, ok := accepted[token]; !ok {
+						t.Fatalf("token %q is not an accepted capability token", token)
+					}
+				}
+			})
+		}
 	}
 }
 
@@ -71,7 +73,7 @@ func TestFullPresetHoldsEveryAcceptedToken(t *testing.T) {
 		t.Fatal("the full preset is missing")
 	}
 	preset := make(map[string]struct{})
-	for _, token := range full.Tokens("darwin") {
+	for _, token := range full.Tokens("darwin", true) {
 		preset[token] = struct{}{}
 	}
 	for token := range parserTokens(t) {
@@ -89,7 +91,7 @@ func TestReadOnlyPresetGrantsNoEffect(t *testing.T) {
 	if !preset.ReadOnly {
 		t.Fatal("the default preset must set ICLOUD_MCP_READ_ONLY")
 	}
-	for _, token := range preset.Tokens("darwin") {
+	for _, token := range preset.Tokens("darwin", true) {
 		if _, read := readOnlyTokens[token]; !read {
 			t.Fatalf("the default preset grants the effect %q", token)
 		}
@@ -114,7 +116,7 @@ func TestDarwinOnlyTokensStayOffOtherPlatforms(t *testing.T) {
 	if !ok {
 		t.Fatal("the assistant preset is missing")
 	}
-	for _, token := range assistant.Tokens("linux") {
+	for _, token := range assistant.Tokens("linux", true) {
 		if strings.HasPrefix(token, "reminders.") {
 			t.Fatalf("the linux assistant preset grants %q", token)
 		}
@@ -125,7 +127,7 @@ func TestDarwinOnlyTokensStayOffOtherPlatforms(t *testing.T) {
 	if !assistant.RemindersGate("darwin") {
 		t.Fatal("the darwin assistant preset does not enable the Reminders domain")
 	}
-	for _, token := range assistant.Tokens("darwin") {
+	for _, token := range assistant.Tokens("darwin", true) {
 		if strings.HasPrefix(token, "reminders.") {
 			return
 		}
@@ -156,13 +158,23 @@ func TestShippedProfilesMatchThePresets(t *testing.T) {
 			if !filepath.IsAbs(entry.Command) {
 				t.Fatalf("the profile command is not absolute: %q", entry.Command)
 			}
-			want := strings.Join(preset.Tokens("darwin"), ",")
+			// A shipped profile keeps Mail off until the operator confirms
+			// an iCloud Mail address.
+			want := strings.Join(preset.Tokens("darwin", false), ",")
 			if got := entry.Env[envPermissions]; got != want {
 				t.Fatalf("profile permissions = %q, want %q", got, want)
 			}
 			for _, name := range []string{envEmail, envReadOnly, envContacts, envMail} {
 				if _, ok := entry.Env[name]; !ok {
 					t.Fatalf("the profile omits %s", name)
+				}
+			}
+			if preset.MailConfirm {
+				if got := entry.Env[envMail]; got != "false" {
+					t.Fatalf("profile %s = %q, want false without a confirmed Mail address", envMail, got)
+				}
+				if _, ok := entry.Env[envMailAddress]; ok {
+					t.Fatalf("the profile sets %s without a confirmed Mail address", envMailAddress)
 				}
 			}
 		})

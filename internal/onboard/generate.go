@@ -16,6 +16,9 @@ type GenerateOptions struct {
 	CustomTokens string
 	// AppleID is the Calendar and Contacts identity.
 	AppleID string
+	// MailAddress is the confirmed iCloud Mail address. Empty keeps Mail off
+	// for a preset that asks for the confirmation.
+	MailAddress string
 	// CredentialSource is the accepted ICLOUD_MCP_CREDENTIAL_SOURCE value.
 	CredentialSource string
 	// AllowedRecipients is required when the token list contains mail.send.
@@ -57,6 +60,7 @@ func Generate(options GenerateOptions) (Generated, error) {
 	}
 	env, err := preset.Environment(EnvironmentOptions{
 		AppleID:           options.AppleID,
+		MailAddress:       options.MailAddress,
 		CredentialSource:  options.CredentialSource,
 		AllowedRecipients: options.AllowedRecipients,
 		DefaultTimezone:   options.DefaultTimezone,

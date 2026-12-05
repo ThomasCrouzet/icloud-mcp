@@ -22,11 +22,16 @@ type Preset struct {
 	Summary string
 	// Permissions are the ICLOUD_MCP_PERMISSIONS tokens for every platform.
 	Permissions []string
+	// MailPermissions join Permissions only when the operator confirmed an
+	// iCloud Mail address. Many Apple IDs have no iCloud Mail.
+	MailPermissions []string
 	// DarwinPermissions are added on macOS, where the Reminders domain runs.
 	DarwinPermissions []string
 	// Contacts and Mail set the domain gates that the tokens need.
 	Contacts bool
 	Mail     bool
+	// MailConfirm makes the Mail tokens depend on a confirmed Mail address.
+	MailConfirm bool
 	// Reminders sets the Reminders domain gate on macOS.
 	Reminders bool
 	// ReadOnly sets ICLOUD_MCP_READ_ONLY, which removes every effect.
@@ -36,20 +41,24 @@ type Preset struct {
 // presetTable is the single definition of the shipped presets.
 var presetTable = []Preset{
 	{
-		Name:        "read-only",
-		Summary:     "Calendar, Contacts, and Mail reads, with no effect of any kind.",
-		Permissions: []string{"calendar.read", "contacts.read", "mail.read"},
-		Contacts:    true,
-		Mail:        true,
-		ReadOnly:    true,
+		Name:            "read-only",
+		Summary:         "Calendar and Contacts reads, and Mail reads only when the Mail address is confirmed. No effect of any kind.",
+		Permissions:     []string{"calendar.read", "contacts.read"},
+		MailPermissions: []string{"mail.read"},
+		Contacts:        true,
+		Mail:            true,
+		MailConfirm:     true,
+		ReadOnly:        true,
 	},
 	{
 		Name:              "assistant",
-		Summary:           "Reads, Calendar create and update, Mail drafts, and Reminders on macOS.",
-		Permissions:       []string{"calendar.read", "calendar.write", "contacts.read", "mail.read", "mail.drafts"},
+		Summary:           "Reads, Calendar create and update, Mail drafts when the Mail address is confirmed, and Reminders on macOS.",
+		Permissions:       []string{"calendar.read", "calendar.write", "contacts.read"},
+		MailPermissions:   []string{"mail.read", "mail.drafts"},
 		DarwinPermissions: []string{"reminders.read", "reminders.write"},
 		Contacts:          true,
 		Mail:              true,
+		MailConfirm:       true,
 		Reminders:         true,
 	},
 	{
@@ -95,8 +104,18 @@ func PresetNames() []string {
 	return names
 }
 
-// Tokens returns the permission tokens for one target platform.
-func (p Preset) Tokens(goos string) []string {
+// Tokens returns the permission tokens for one target platform. The Mail
+// tokens join only when mail reports a confirmed iCloud Mail address.
+func (p Preset) Tokens(goos string, mail bool) []string {
+	tokens := p.platformTokens(goos)
+	if mail {
+		tokens = append(tokens, p.MailPermissions...)
+	}
+	return tokens
+}
+
+// platformTokens returns every token that does not depend on the Mail address.
+func (p Preset) platformTokens(goos string) []string {
 	tokens := append([]string(nil), p.Permissions...)
 	if goos == "darwin" {
 		tokens = append(tokens, p.DarwinPermissions...)
@@ -105,8 +124,8 @@ func (p Preset) Tokens(goos string) []string {
 }
 
 // PermissionsValue returns the ICLOUD_MCP_PERMISSIONS value for one platform.
-func (p Preset) PermissionsValue(goos string) string {
-	return strings.Join(p.Tokens(goos), ",")
+func (p Preset) PermissionsValue(goos string, mail bool) string {
+	return strings.Join(p.Tokens(goos, mail), ",")
 }
 
 // RemindersGate reports whether ICLOUD_MCP_ENABLE_REMINDERS belongs in the
@@ -116,7 +135,7 @@ func (p Preset) RemindersGate(goos string) bool {
 	if !p.Reminders {
 		return false
 	}
-	for _, token := range p.Tokens(goos) {
+	for _, token := range p.platformTokens(goos) {
 		if strings.HasPrefix(token, "reminders.") {
 			return true
 		}

@@ -20,6 +20,8 @@ Options:
                                 cursor, vscode, zed, generic.
   --preset NAME                 read-only (default), assistant, full, custom.
   --email APPLE_ID              Apple ID. Default ICLOUD_EMAIL.
+  --mail-address ADDRESS        iCloud Mail address. It adds the Mail capability
+                                to the read-only and assistant presets.
   --permissions TOKENS          Capability tokens of the custom preset.
   --smtp-allowed-recipients L   Exact recipients. Required by mail.send.
   --default-tz ZONE             IANA zone for ICLOUD_MCP_DEFAULT_TZ.
@@ -38,6 +40,7 @@ func runConfigCommand(args []string, stdout, stderr io.Writer) int {
 	preset := flags.String("preset", "", "capability preset")
 	permissions := flags.String("permissions", "", "capability tokens of the custom preset")
 	email := flags.String("email", "", "Apple ID")
+	mailAddress := flags.String("mail-address", "", "iCloud Mail address")
 	recipients := flags.String("smtp-allowed-recipients", "", "exact allowed recipients")
 	timezone := flags.String("default-tz", "", "IANA time zone for ICLOUD_MCP_DEFAULT_TZ")
 	credentialSource := flags.String("credential-source", "", "credential source value")
@@ -87,6 +90,7 @@ func runConfigCommand(args []string, stdout, stderr io.Writer) int {
 		PresetName:        *preset,
 		CustomTokens:      *permissions,
 		AppleID:           appleID,
+		MailAddress:       strings.TrimSpace(*mailAddress),
 		CredentialSource:  source,
 		AllowedRecipients: *recipients,
 		DefaultTimezone:   *timezone,

@@ -72,6 +72,46 @@ func normalizeBlock(block string) string {
 	return strings.Join(lines, "\n")
 }
 
+// TestMailConfirmationShapesTheBlock checks the two shapes of a preset that
+// asks for the Mail address: without it, and with another address than the
+// Apple ID.
+func TestMailConfirmationShapesTheBlock(t *testing.T) {
+	without, err := Generate(GenerateOptions{
+		HostName:         "generic",
+		PresetName:       "read-only",
+		AppleID:          "owner@example.invalid",
+		CredentialSource: CredentialStoreKeychain,
+		Command:          "/usr/local/bin/icloud-mcp",
+		Goos:             "linux",
+	})
+	if err != nil {
+		t.Fatalf("Generate without a Mail address: %v", err)
+	}
+	for _, absent := range []string{"ICLOUD_MAIL_ADDRESS", "mail.read", `"ICLOUD_MCP_ENABLE_MAIL": "true"`} {
+		if strings.Contains(without.Block, absent) {
+			t.Fatalf("the block without a Mail address carries %s: %s", absent, without.Block)
+		}
+	}
+
+	with, err := Generate(GenerateOptions{
+		HostName:         "generic",
+		PresetName:       "read-only",
+		AppleID:          "owner@example.invalid",
+		MailAddress:      "mail@example.invalid",
+		CredentialSource: CredentialStoreKeychain,
+		Command:          "/usr/local/bin/icloud-mcp",
+		Goos:             "linux",
+	})
+	if err != nil {
+		t.Fatalf("Generate with a Mail address: %v", err)
+	}
+	for _, present := range []string{`"ICLOUD_MAIL_ADDRESS": "mail@example.invalid"`, `"ICLOUD_MCP_ENABLE_MAIL": "true"`, "calendar.read,contacts.read,mail.read"} {
+		if !strings.Contains(with.Block, present) {
+			t.Fatalf("the confirmed block omits %s: %s", present, with.Block)
+		}
+	}
+}
+
 func TestHostBlocksCarryNoSecret(t *testing.T) {
 	generated := goldenEntry(t)
 	secret := "app-specific-password"

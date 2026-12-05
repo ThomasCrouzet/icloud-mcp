@@ -19,24 +19,54 @@ func generatedOptions(goos string) EnvironmentOptions {
 func TestEveryPresetEnvironmentBoots(t *testing.T) {
 	for _, preset := range Presets() {
 		for _, goos := range []string{"linux", "darwin"} {
-			t.Run(preset.Name+"/"+goos, func(t *testing.T) {
-				env, err := preset.Environment(generatedOptions(goos))
-				if err != nil {
-					t.Fatalf("Environment: %v", err)
-				}
-				if err := ValidateEnvironment(env); err != nil {
-					t.Fatalf("the generated environment does not boot: %v", err)
-				}
-				for _, variable := range env {
-					if variable.Name == envValidationPassword || variable.Name == "ICLOUD_MAIL_PASSWORD" {
-						t.Fatalf("the generated environment carries %s", variable.Name)
+			for _, mailAddress := range []string{"", "owner@example.invalid"} {
+				t.Run(preset.Name+"/"+goos+"/mail:"+mailAddress, func(t *testing.T) {
+					options := generatedOptions(goos)
+					options.MailAddress = mailAddress
+					env, err := preset.Environment(options)
+					if err != nil {
+						t.Fatalf("Environment: %v", err)
 					}
-					if strings.Contains(variable.Value, validationSecret) {
-						t.Fatalf("the generated environment carries the validation secret")
+					if err := ValidateEnvironment(env); err != nil {
+						t.Fatalf("the generated environment does not boot: %v", err)
 					}
-				}
-			})
+					for _, variable := range env {
+						if variable.Name == envValidationPassword || variable.Name == "ICLOUD_MAIL_PASSWORD" {
+							t.Fatalf("the generated environment carries %s", variable.Name)
+						}
+						if strings.Contains(variable.Value, validationSecret) {
+							t.Fatalf("the generated environment carries the validation secret")
+						}
+					}
+				})
+			}
 		}
+	}
+}
+
+// TestReadOnlyPresetKeepsMailOffWithoutTheConfirmation covers the Apple ID
+// that has no iCloud Mail: no Mail token, no Mail gate, no Mail address.
+func TestReadOnlyPresetKeepsMailOffWithoutTheConfirmation(t *testing.T) {
+	preset, ok := PresetByName(DefaultPresetName)
+	if !ok {
+		t.Fatal("the default preset is missing")
+	}
+	env, err := preset.Environment(generatedOptions("linux"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{}
+	for _, variable := range env {
+		values[variable.Name] = variable.Value
+	}
+	if got := values[envMail]; got != "false" {
+		t.Fatalf("%s = %q, want false", envMail, got)
+	}
+	if _, ok := values[envMailAddress]; ok {
+		t.Fatalf("the environment sets %s without a confirmed Mail address", envMailAddress)
+	}
+	if got := values[envPermissions]; got != "calendar.read,contacts.read" {
+		t.Fatalf("%s = %q, want the Calendar and Contacts reads", envPermissions, got)
 	}
 }
 
@@ -74,7 +104,10 @@ func TestPresetEnvironmentSetsTheDomainGates(t *testing.T) {
 	if !ok {
 		t.Fatal("the assistant preset is missing")
 	}
-	env, err := assistant.Environment(generatedOptions("darwin"))
+	options := generatedOptions("darwin")
+	// Another address than the Apple ID is allowed.
+	options.MailAddress = "mail@example.invalid"
+	env, err := assistant.Environment(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +121,7 @@ func TestPresetEnvironmentSetsTheDomainGates(t *testing.T) {
 		envContacts:        "true",
 		envMail:            "true",
 		envReminders:       "true",
-		envMailAddress:     "owner@example.invalid",
+		envMailAddress:     "mail@example.invalid",
 		envDraftsMailbox:   defaultDraftsMailbox,
 		envDefaultTimezone: "Europe/Paris",
 	}

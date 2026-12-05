@@ -21,7 +21,7 @@ The flow is:
 ```text
 Apple ID, then the app-specific password without echo
   -> read-only Calendar credential check (a failed check saves nothing)
-  -> capability preset
+  -> capability preset, then the iCloud Mail address
   -> password storage
   -> read-only diagnostic of the selected domains
   -> host configuration, with an offer to write the file
@@ -46,9 +46,9 @@ printf '%s\n' "$APP_PASSWORD" | icloud-mcp setup --non-interactive \
 values, and the password is the first line of standard input. The password never
 appears in the argument list, so `ps` cannot show it.
 
-Other flags: `--permissions` for the custom preset, `--smtp-allowed-recipients`
-when the token list contains `mail.send`, `--default-tz`, `--store`, and
-`--password-file`.
+Other flags: `--permissions` for the custom preset, `--mail-address` for the
+Mail capability, `--smtp-allowed-recipients` when the token list contains
+`mail.send`, `--default-tz`, `--store`, and `--password-file`.
 
 ## Presets
 
@@ -57,10 +57,20 @@ same table. Each preset also sets the domain gates its tokens need.
 
 | Preset | Capability tokens | Read-only switch | Tools (macOS / other) |
 |---|---|---|---|
-| `read-only` (default) | `calendar.read`, `contacts.read`, `mail.read` | true | 13 / 13 |
-| `assistant` | `calendar.read`, `calendar.write`, `contacts.read`, `mail.read`, `mail.drafts`, plus the `reminders.read` and `reminders.write` tokens on macOS | false | 22 / 17 |
+| `read-only` (default) | `calendar.read` and `contacts.read`, plus `mail.read` after the Mail address confirmation | true | 10 / 10, or 13 / 13 with Mail |
+| `assistant` | `calendar.read`, `calendar.write` and `contacts.read`, the `reminders.read` and `reminders.write` tokens on macOS, plus `mail.read` and `mail.drafts` after the Mail address confirmation | false | 17 / 12, or 22 / 17 with Mail |
 | `full` | every token, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, and `reminders.delete` on macOS | false | 33 / 27 |
 | `custom` | the exact tokens you name | true when no token grants an effect | depends |
+
+Many Apple IDs have no iCloud Mail address. `read-only` and `assistant`
+therefore keep every Mail token out until you confirm the address. Setup asks
+`iCloud Mail address` with the Apple ID as the default answer. Press Enter when
+the Apple ID is the iCloud Mail address, name another address when it differs,
+and answer `none` for no Mail. Without a confirmed address the block carries no
+Mail token and no `ICLOUD_MAIL_ADDRESS`, and `ICLOUD_MCP_ENABLE_MAIL` is false.
+`--mail-address` does the same in non-interactive use and in the generator.
+`full` and `custom` name their Mail tokens, so they use the Apple ID as the Mail
+address unless `--mail-address` names another one.
 
 `full` grants every effect. The server keeps the global read-only switch off for
 that preset, so a mistake in a host file can change an account. Select it only

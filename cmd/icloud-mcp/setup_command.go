@@ -23,6 +23,9 @@ Options:
   --email APPLE_ID              Apple ID. Default ICLOUD_EMAIL.
   --preset NAME                 read-only (default), assistant, full, custom.
   --permissions TOKENS          Capability tokens of the custom preset.
+  --mail-address ADDRESS        iCloud Mail address. It adds the Mail capability
+                                to the read-only and assistant presets. Leave it
+                                empty when the Apple ID has no iCloud Mail.
   --smtp-allowed-recipients L   Exact recipients. Required by mail.send.
   --default-tz ZONE             IANA zone for ICLOUD_MCP_DEFAULT_TZ.
   --store NAME                  auto (default), keychain, secret-service, file.
@@ -52,6 +55,7 @@ func runSetupCommand(args []string, stdin *os.File, stdout, stderr io.Writer) in
 	email := flags.String("email", "", "Apple ID")
 	preset := flags.String("preset", "", "capability preset")
 	permissions := flags.String("permissions", "", "capability tokens of the custom preset")
+	mailAddress := flags.String("mail-address", "", "iCloud Mail address")
 	recipients := flags.String("smtp-allowed-recipients", "", "exact allowed recipients")
 	timezone := flags.String("default-tz", "", "IANA time zone for ICLOUD_MCP_DEFAULT_TZ")
 	storeName := flags.String("store", onboard.CredentialStoreAuto, "secret store")
@@ -93,6 +97,7 @@ func runSetupCommand(args []string, stdin *os.File, stdout, stderr io.Writer) in
 		Email:             *email,
 		PresetName:        *preset,
 		CustomTokens:      *permissions,
+		MailAddress:       *mailAddress,
 		AllowedRecipients: *recipients,
 		DefaultTimezone:   *timezone,
 		Store:             store,

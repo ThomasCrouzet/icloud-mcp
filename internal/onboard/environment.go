@@ -42,8 +42,12 @@ type Variable struct {
 
 // EnvironmentOptions are the inputs of a generated configuration.
 type EnvironmentOptions struct {
-	// AppleID is the Calendar and Contacts identity, and the Mail address.
+	// AppleID is the Calendar and Contacts identity.
 	AppleID string
+	// MailAddress is the confirmed iCloud Mail address. Empty keeps Mail off
+	// for a preset that asks for the confirmation. The full and custom presets
+	// fall back to the Apple ID.
+	MailAddress string
 	// CredentialSource is the accepted ICLOUD_MCP_CREDENTIAL_SOURCE value.
 	CredentialSource string
 	// AllowedRecipients is required as soon as the token list contains
@@ -63,7 +67,14 @@ func (p Preset) Environment(options EnvironmentOptions) ([]Variable, error) {
 	if goos == "" {
 		goos = hostPlatform()
 	}
-	tokens := p.Tokens(goos)
+	mailAddress := ""
+	if p.Mail {
+		mailAddress = strings.TrimSpace(options.MailAddress)
+		if mailAddress == "" && !p.MailConfirm {
+			mailAddress = strings.TrimSpace(options.AppleID)
+		}
+	}
+	tokens := p.Tokens(goos, mailAddress != "")
 	if len(tokens) == 0 {
 		return nil, fmt.Errorf("preset %s grants no capability token", p.Name)
 	}
@@ -84,13 +95,13 @@ func (p Preset) Environment(options EnvironmentOptions) ([]Variable, error) {
 		{Name: envReadOnly, Value: boolValue(p.ReadOnly)},
 		{Name: envPermissions, Value: strings.Join(tokens, ",")},
 		{Name: envContacts, Value: boolValue(p.Contacts)},
-		{Name: envMail, Value: boolValue(p.Mail)},
+		{Name: envMail, Value: boolValue(mailAddress != "")},
 	}
 	if p.RemindersGate(goos) {
 		variables = append(variables, Variable{Name: envReminders, Value: "true"})
 	}
-	if p.Mail {
-		variables = append(variables, Variable{Name: envMailAddress, Value: options.AppleID})
+	if mailAddress != "" {
+		variables = append(variables, Variable{Name: envMailAddress, Value: mailAddress})
 	}
 	if containsToken(tokens, "mail.drafts") {
 		variables = append(variables, Variable{Name: envDraftsMailbox, Value: defaultDraftsMailbox})

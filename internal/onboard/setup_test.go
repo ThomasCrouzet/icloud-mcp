@@ -67,7 +67,7 @@ func setupOptions(t *testing.T, in *os.File, out *bytes.Buffer) SetupOptions {
 
 func TestSetupInteractiveStoresThePasswordAndWritesTheHostFile(t *testing.T) {
 	var out bytes.Buffer
-	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\n2\nn\n")
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\nnone\n2\nn\n")
 	options := setupOptions(t, input, &out)
 	options.HostName = ""
 
@@ -118,7 +118,7 @@ func TestSetupStopsBeforeSavingWhenTheCredentialFails(t *testing.T) {
 
 func TestSetupWritesTheHostFileWithABackup(t *testing.T) {
 	var out bytes.Buffer
-	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\n2\ny\n")
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\nnone\n2\ny\n")
 	options := setupOptions(t, input, &out)
 	path := filepath.Join(options.Home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -182,6 +182,72 @@ func TestSetupNonInteractiveReadsThePasswordFromStandardInput(t *testing.T) {
 	}
 }
 
+// TestSetupAddsMailOnlyAfterTheAddressConfirmation covers the preset that asks
+// for the Mail address: the default answer is the Apple ID.
+func TestSetupAddsMailOnlyAfterTheAddressConfirmation(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\n\n")
+	options := setupOptions(t, input, &out)
+	options.HostName = "generic"
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, want := range []string{`"ICLOUD_MAIL_ADDRESS": "owner@example.invalid"`, `"ICLOUD_MCP_ENABLE_MAIL": "true"`, "mail.read"} {
+		if !strings.Contains(result.Block, want) {
+			t.Fatalf("the block omits %s: %s", want, result.Block)
+		}
+	}
+	if !strings.Contains(out.String(), "iCloud Mail address") {
+		t.Fatalf("setup asked no Mail question: %s", out.String())
+	}
+}
+
+func TestSetupKeepsMailOffWhenTheOperatorAnswersNone(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\nnone\n")
+	options := setupOptions(t, input, &out)
+	options.HostName = "generic"
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if strings.Contains(result.Block, "ICLOUD_MAIL_ADDRESS") {
+		t.Fatalf("the block carries a Mail address: %s", result.Block)
+	}
+	for _, absent := range []string{"mail.read", `"ICLOUD_MCP_ENABLE_MAIL": "true"`} {
+		if strings.Contains(result.Block, absent) {
+			t.Fatalf("the block carries %s: %s", absent, result.Block)
+		}
+	}
+	if !strings.Contains(out.String(), "no Mail capability") {
+		t.Fatalf("setup did not report the missing Mail capability: %s", out.String())
+	}
+}
+
+func TestSetupNonInteractiveTakesTheMailAddressFromTheFlag(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "app-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.NonInteractive = true
+	options.Email = "owner@example.invalid"
+	options.MailAddress = "mail@example.invalid"
+	options.PresetName = "read-only"
+	options.HostName = "generic"
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, want := range []string{`"ICLOUD_MAIL_ADDRESS": "mail@example.invalid"`, "mail.read"} {
+		if !strings.Contains(result.Block, want) {
+			t.Fatalf("the block omits %s: %s", want, result.Block)
+		}
+	}
+}
+
 func TestSetupFallsBackToThePasswordFile(t *testing.T) {
 	var out bytes.Buffer
 	input := inputPipe(t, "app-specific-password\n")
@@ -235,7 +301,7 @@ func TestSetupCustomPresetFromTheTerminal(t *testing.T) {
 	if result.Preset.Name != CustomPresetName {
 		t.Fatalf("preset = %q", result.Preset.Name)
 	}
-	if got := result.Preset.PermissionsValue("darwin"); got != "calendar.read,calendar.write" {
+	if got := result.Preset.PermissionsValue("darwin", false); got != "calendar.read,calendar.write" {
 		t.Fatalf("permissions = %q", got)
 	}
 }

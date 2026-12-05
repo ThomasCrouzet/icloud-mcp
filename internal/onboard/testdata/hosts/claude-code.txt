@@ -1,4 +1,4 @@
-claude mcp add --transport stdio icloud --env ICLOUD_EMAIL=owner@example.invalid --env ICLOUD_MAIL_ADDRESS=owner@example.invalid --env ICLOUD_MCP_CREDENTIAL_SOURCE=keychain --env ICLOUD_MCP_DEFAULT_TZ=Europe/Paris --env ICLOUD_MCP_DRAFTS_MAILBOX=Drafts --env ICLOUD_MCP_ENABLE_CONTACTS=true --env ICLOUD_MCP_ENABLE_MAIL=true --env ICLOUD_MCP_ENABLE_REMINDERS=true --env ICLOUD_MCP_PERMISSIONS=calendar.read,calendar.write,contacts.read,mail.read,mail.drafts,reminders.read,reminders.write --env ICLOUD_MCP_READ_ONLY=false -- /usr/local/bin/icloud-mcp
+claude mcp add --transport stdio icloud --env ICLOUD_EMAIL=owner@example.invalid --env ICLOUD_MCP_CREDENTIAL_SOURCE=keychain --env ICLOUD_MCP_DEFAULT_TZ=Europe/Paris --env ICLOUD_MCP_ENABLE_CONTACTS=true --env ICLOUD_MCP_ENABLE_MAIL=false --env ICLOUD_MCP_ENABLE_REMINDERS=true --env ICLOUD_MCP_PERMISSIONS=calendar.read,calendar.write,contacts.read,reminders.read,reminders.write --env ICLOUD_MCP_READ_ONLY=false -- /usr/local/bin/icloud-mcp
 
 {
   "mcpServers": {
@@ -7,14 +7,12 @@ claude mcp add --transport stdio icloud --env ICLOUD_EMAIL=owner@example.invalid
       "args": [],
       "env": {
         "ICLOUD_EMAIL": "owner@example.invalid",
-        "ICLOUD_MAIL_ADDRESS": "owner@example.invalid",
         "ICLOUD_MCP_CREDENTIAL_SOURCE": "keychain",
         "ICLOUD_MCP_DEFAULT_TZ": "Europe/Paris",
-        "ICLOUD_MCP_DRAFTS_MAILBOX": "Drafts",
         "ICLOUD_MCP_ENABLE_CONTACTS": "true",
-        "ICLOUD_MCP_ENABLE_MAIL": "true",
+        "ICLOUD_MCP_ENABLE_MAIL": "false",
         "ICLOUD_MCP_ENABLE_REMINDERS": "true",
-        "ICLOUD_MCP_PERMISSIONS": "calendar.read,calendar.write,contacts.read,mail.read,mail.drafts,reminders.read,reminders.write",
+        "ICLOUD_MCP_PERMISSIONS": "calendar.read,calendar.write,contacts.read,reminders.read,reminders.write",
         "ICLOUD_MCP_READ_ONLY": "false"
       }
     }

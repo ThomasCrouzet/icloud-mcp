@@ -38,6 +38,32 @@ func TestConfigCommandPrintsEveryHost(t *testing.T) {
 	}
 }
 
+// TestConfigCommandMailAddressFlag keeps Mail out of the read-only preset
+// unless the operator names the iCloud Mail address.
+func TestConfigCommandMailAddressFlag(t *testing.T) {
+	without := configOutput(t, "--host", "generic", "--preset", "read-only", "--email", "owner@example.invalid")
+	if strings.Contains(without, "ICLOUD_MAIL_ADDRESS") || strings.Contains(without, "mail.read") {
+		t.Fatalf("the block carries Mail without the confirmation: %s", without)
+	}
+	with := configOutput(t, "--host", "generic", "--preset", "read-only", "--email", "owner@example.invalid", "--mail-address", "mail@example.invalid")
+	for _, want := range []string{`"ICLOUD_MAIL_ADDRESS": "mail@example.invalid"`, "mail.read", `"ICLOUD_MCP_ENABLE_MAIL": "true"`} {
+		if !strings.Contains(with, want) {
+			t.Fatalf("the block omits %s: %s", want, with)
+		}
+	}
+}
+
+// configOutput runs the config command and returns its standard output.
+func configOutput(t *testing.T, args ...string) string {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := runConfigCommand(append(args, "--command", "/usr/local/bin/icloud-mcp"), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr.String())
+	}
+	return stdout.String()
+}
+
 func TestConfigCommandNeedsAHostAndAnAppleID(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := runConfigCommand([]string{"--email", "owner@example.invalid"}, &stdout, &stderr); code != 2 {
