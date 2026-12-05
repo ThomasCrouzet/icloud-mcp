@@ -30,6 +30,10 @@ Checks:
     A job that passes --require-cosign installs cosign in an earlier step, with
     a commit-pinned installer and the release version that the tests use. The
     Makefile check-registry and check-workflows targets keep their commands.
+    Dependabot: a pull_request run uses the workflow file of the pull request,
+    so a job that runs dependabot/fetch-metadata with a write token skips the
+    updates of that action, and .github/dependabot.yml keeps that action out of
+    every github-actions group, so its branch name stays visible to the job.
 
 The parser reads the workflow subset that these files use: mappings, block
 scalars, and sequences of mappings. Run from the repository root:
@@ -45,6 +49,9 @@ import sys
 from pathlib import Path
 
 WORKFLOW_DIR = Path(".github/workflows")
+DEPENDABOT_CONFIG = Path(".github/dependabot.yml")
+FETCH_METADATA = "dependabot/fetch-metadata"
+FETCH_METADATA_SKIP = "!contains(github.event.pull_request.head.ref, 'dependabot/fetch-metadata')"
 # needs.secrets.result names a job, not a secret, so it must not match.
 SECRET_REFERENCE = re.compile(
     r"toJSON\s*\(\s*secrets\s*\)|(?<!needs\.)secrets\s*[.\[]"
@@ -730,6 +737,33 @@ def check_registry_workflow(label, workflow, errors):
         )
 
 
+def check_fetch_metadata_skip(root, label, workflow, errors):
+    """Keep Dependabot updates of fetch-metadata out of the write-token job."""
+    for name, job in jobs(workflow, label).items():
+        if not any(
+            str(step.get("uses") or "").startswith(FETCH_METADATA + "@")
+            for step in steps(job, label)
+        ):
+            continue
+        condition = " ".join(str(job.get("if") or "").split())
+        if "||" in condition or FETCH_METADATA_SKIP not in condition.split(" && "):
+            errors.append(
+                f"{label}: job {name} must skip {FETCH_METADATA} updates with "
+                f"{FETCH_METADATA_SKIP!r} as one && term"
+            )
+        config = load(root / DEPENDABOT_CONFIG)
+        updates = config.get("updates") or []
+        for update in updates:
+            if not isinstance(update, dict) or update.get("package-ecosystem") != '"github-actions"':
+                continue
+            for group_name, group in (update.get("groups") or {}).items():
+                excluded = [item.strip('"') for item in (group or {}).get("exclude-patterns") or []]
+                if FETCH_METADATA not in excluded:
+                    errors.append(
+                        f"{DEPENDABOT_CONFIG}: group {group_name} must exclude {FETCH_METADATA}"
+                    )
+
+
 def is_commit_pin(reference):
     _, _, ref = reference.partition("@")
     return bool(re.fullmatch(r"[0-9a-f]{40}", ref))
@@ -837,6 +871,7 @@ def main(argv=None):
         check_makefile(root, errors)
         for filename, workflow in loaded.items():
             check_cosign_installs(filename, workflow, errors)
+            check_fetch_metadata_skip(root, filename, workflow, errors)
     except WorkflowError as exc:
         print(f"release workflow error: {exc}", file=sys.stderr)
         return 1

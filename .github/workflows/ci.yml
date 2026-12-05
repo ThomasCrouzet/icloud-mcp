@@ -50,8 +50,9 @@ jobs:
           check-latest: false
 
       - name: Download Go modules
-        # Download before the checks with bounded retries, so that a module
-        # proxy error does not fail lint or tests. Keep the tool versions
+        # Download before the checks with bounded retries. The lint and test
+        # steps then find the module files in the module cache, so a proxy
+        # stream error during a download is retried. Keep the tool versions
         # equal to the golangci-lint and govulncheck steps.
         run: |
           bash scripts/download_go_modules.sh golang.org/x/vuln/cmd/govulncheck@v1.1.4

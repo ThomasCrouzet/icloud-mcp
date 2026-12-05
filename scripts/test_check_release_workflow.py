@@ -35,11 +35,12 @@ def signing_job(workflow):
 
 
 @contextlib.contextmanager
-def mutated_tree(mutated, name, makefile=None):
+def mutated_tree(mutated, name, makefile=None, dependabot_config=None):
     """Write every workflow plus the Makefile into a temporary tree.
 
     ``mutated`` replaces the workflow called ``name``. With ``name`` None the
     workflows stay as they are and ``makefile`` replaces the real Makefile.
+    ``dependabot_config`` replaces the real .github/dependabot.yml.
     """
     with tempfile.TemporaryDirectory() as temporary:
         target = Path(temporary) / ".github" / "workflows"
@@ -47,6 +48,12 @@ def mutated_tree(mutated, name, makefile=None):
         for path in WORKFLOWS.glob("*.yml"):
             text = mutated if path.name == name else path.read_text(encoding="utf-8")
             (target / path.name).write_text(text, encoding="utf-8")
+        dependabot = ROOT / ".github" / "dependabot.yml"
+        if dependabot_config is None:
+            dependabot_config = dependabot.read_text(encoding="utf-8")
+        (Path(temporary) / ".github" / "dependabot.yml").write_text(
+            dependabot_config, encoding="utf-8"
+        )
         if makefile is None:
             makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         (Path(temporary) / "Makefile").write_text(makefile, encoding="utf-8")
@@ -91,6 +98,41 @@ jobs:
 
     def test_repository_workflows_pass(self):
         self.assertEqual(guard.main([str(ROOT)]), 0)
+
+
+
+class DependabotTests(unittest.TestCase):
+    AUTO_MERGE = WORKFLOWS / "dependabot-auto-merge.yml"
+    SKIP = "      !contains(github.event.pull_request.head.ref, 'dependabot/fetch-metadata') &&\n"
+
+    def run_guard(self, workflow=None, dependabot_config=None):
+        text = workflow if workflow is not None else self.AUTO_MERGE.read_text(encoding="utf-8")
+        with mutated_tree(text, self.AUTO_MERGE.name, dependabot_config=dependabot_config) as root:
+            with contextlib.redirect_stderr(None), contextlib.redirect_stdout(None):
+                return guard.main([root])
+
+    def test_real_files_pass(self):
+        self.assertEqual(self.run_guard(), 0)
+
+    def test_job_without_the_fetch_metadata_skip_is_rejected(self):
+        text = self.AUTO_MERGE.read_text(encoding="utf-8")
+        self.assertIn(self.SKIP, text)
+        self.assertEqual(self.run_guard(workflow=text.replace(self.SKIP, "")), 1)
+
+    def test_skip_inside_an_or_is_rejected(self):
+        text = self.AUTO_MERGE.read_text(encoding="utf-8")
+        widened = text.replace(
+            self.SKIP,
+            "      (!contains(github.event.pull_request.head.ref, 'dependabot/fetch-metadata') || true) &&\n",
+        )
+        self.assertNotEqual(widened, text)
+        self.assertEqual(self.run_guard(workflow=widened), 1)
+
+    def test_grouped_fetch_metadata_is_rejected(self):
+        config = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+        exclusion = '        exclude-patterns:\n          - "dependabot/fetch-metadata"\n'
+        self.assertIn(exclusion, config)
+        self.assertEqual(self.run_guard(dependabot_config=config.replace(exclusion, "")), 1)
 
 
 class SecretTests(unittest.TestCase):

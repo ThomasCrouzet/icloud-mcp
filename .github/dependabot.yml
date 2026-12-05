@@ -32,6 +32,10 @@ updates:
       action-patches:
         patterns:
           - "*"
+        # The auto-merge job skips this action. A separate pull request keeps
+        # its branch name visible to the job condition.
+        exclude-patterns:
+          - "dependabot/fetch-metadata"
         update-types:
           - "minor"
           - "patch"
