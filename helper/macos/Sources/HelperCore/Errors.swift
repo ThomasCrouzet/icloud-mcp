@@ -41,6 +41,9 @@ public enum ErrorReason {
     public static let busy = "busy"
     public static let missing = "missing"
     public static let listMissing = "list_missing"
+    public static let listExists = "list_exists"
+    public static let defaultList = "default_list"
+    public static let listNotEmpty = "list_not_empty"
 }
 
 public struct HelperError: Error, Sendable, Equatable {
@@ -105,6 +108,7 @@ public struct HelperError: Error, Sendable, Equatable {
 public enum StoreError: Error, Sendable, Equatable {
     case notFound
     case listNotFound
+    case listExists
     case readOnlyList(String)
     case failed(String)
     case unavailable(String)

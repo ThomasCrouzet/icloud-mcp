@@ -27,6 +27,10 @@ public struct ReminderDraft: Sendable, Equatable {
     public var due: ReminderDate?
     public var start: ReminderDate?
     public var completed: Bool
+    public var completionDate: Date?
+    public var location: String?
+    public var alarms: [AlarmRecord]
+    public var recurrence: RecurrenceRecord?
 
     public init(
         listID: String,
@@ -36,7 +40,11 @@ public struct ReminderDraft: Sendable, Equatable {
         priority: Int = 0,
         due: ReminderDate? = nil,
         start: ReminderDate? = nil,
-        completed: Bool = false
+        completed: Bool = false,
+        completionDate: Date? = nil,
+        location: String? = nil,
+        alarms: [AlarmRecord] = [],
+        recurrence: RecurrenceRecord? = nil
     ) {
         self.listID = listID
         self.title = title
@@ -46,6 +54,10 @@ public struct ReminderDraft: Sendable, Equatable {
         self.due = due
         self.start = start
         self.completed = completed
+        self.completionDate = completionDate
+        self.location = location
+        self.alarms = alarms
+        self.recurrence = recurrence
     }
 }
 
@@ -57,8 +69,35 @@ public struct ReminderChanges: Sendable, Equatable {
     public var due: Update<ReminderDate> = .absent
     public var start: Update<ReminderDate> = .absent
     public var completed: Update<Bool> = .absent
+    public var completionDate: Update<Date> = .absent
+    public var location: Update<String> = .absent
+    public var alarms: Update<[AlarmRecord]> = .absent
+    public var recurrence: Update<RecurrenceRecord> = .absent
 
     public init() {}
+}
+
+/// A list to create.
+public struct ListDraft: Sendable, Equatable {
+    public var title: String
+    /// #RRGGBB or #RRGGBBAA. Empty means the store default.
+    public var color: String
+
+    public init(title: String, color: String = "") {
+        self.title = title
+        self.color = color
+    }
+}
+
+/// The fields of a list update. A nil field keeps the stored value.
+public struct ListChanges: Sendable, Equatable {
+    public var title: String?
+    public var color: String?
+
+    public init(title: String? = nil, color: String? = nil) {
+        self.title = title
+        self.color = color
+    }
 }
 
 /// EventKit surface behind a protocol. The router and the tests use this
@@ -92,4 +131,18 @@ public protocol ReminderStore: Sendable {
         prepare: (ReminderRecord) throws -> ReminderChanges
     ) throws -> ReminderRecord
     func delete(id: String, check: (ReminderRecord) throws -> Void) throws
+
+    /// Creates a list in the default Reminders source. A title that another
+    /// list of that source already uses reports `StoreError.listExists`.
+    func createList(_ draft: ListDraft) throws -> ListRecord
+    /// Reads the list from a new store, checks that it allows changes, then
+    /// runs the closure and saves on that same store, so the router can see
+    /// the value the store kept.
+    func updateList(
+        id: String,
+        prepare: (ListRecord) throws -> ListChanges
+    ) throws -> ListRecord
+    /// Reads the list and its reminder count from a new store, runs the
+    /// closure with both, then removes the list. Returns the reminder count.
+    func deleteList(id: String, check: (ListRecord, Int) throws -> Void) throws -> Int
 }

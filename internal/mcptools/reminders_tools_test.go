@@ -1,6 +1,7 @@
 package mcptools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"slices"
@@ -62,6 +63,21 @@ func (c *countingReminders) Delete(ctx context.Context, args reminders.DeleteArg
 	return c.inner.Delete(ctx, args)
 }
 
+func (c *countingReminders) CreateList(ctx context.Context, args reminders.ListArgs) (reminders.ListMutationResult, error) {
+	c.calls.Add(1)
+	return c.inner.CreateList(ctx, args)
+}
+
+func (c *countingReminders) UpdateList(ctx context.Context, args reminders.ListUpdateArgs) (reminders.ListMutationResult, error) {
+	c.calls.Add(1)
+	return c.inner.UpdateList(ctx, args)
+}
+
+func (c *countingReminders) DeleteList(ctx context.Context, args reminders.DeleteListArgs) (reminders.DeleteListResult, error) {
+	c.calls.Add(1)
+	return c.inner.DeleteList(ctx, args)
+}
+
 // defaultHelperReply answers every operation with a valid result.
 func defaultHelperReply(listOf func(string) string) reminderstest.Handler {
 	return func(request reminderstest.Request) reminderstest.Reply {
@@ -88,6 +104,18 @@ func defaultHelperReply(listOf func(string) string) reminderstest.Handler {
 			return reminderstest.Reply{Result: map[string]any{"reminder": reminderstest.SampleReminder("RNEW", args.ListID)}}
 		case "delete":
 			return reminderstest.Reply{Result: map[string]any{"deleted": true, "id": args.ID}}
+		case "create_list", "update_list":
+			return reminderstest.Reply{Result: map[string]any{
+				"list": map[string]any{
+					"id": "L9", "title": "Groceries", "source_title": "iCloud", "source_type": "caldav",
+					"allows_modify": true, "is_default": false, "color": "#1F6FEB",
+				},
+				"color_applied": true,
+			}}
+		case "delete_list":
+			return reminderstest.Reply{Result: map[string]any{
+				"deleted": true, "id": args.ID, "title": "Errands", "deleted_reminders": 2,
+			}}
 		}
 		return reminderstest.Reply{Error: map[string]any{"code": "validation", "message": "unknown op"}}
 	}
@@ -627,4 +655,311 @@ func TestRemindersHelperTimeoutOnWriteIsOutcomeUnknown(t *testing.T) {
 			t.Fatalf("helper %s: requests = %d, want 4 (no replay)", reason, got)
 		}
 	}
+}
+
+// TestRemindersDepthFieldsReachTheHelper proves that the alarm, recurrence,
+// location, and completion arguments of #289 reach the helper unchanged.
+func TestRemindersDepthFieldsReachTheHelper(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(allReminderPermissions, ""))
+	result := fixture.call(t, "create_reminder", map[string]any{
+		"list_id": "L1",
+		"title":   "Pay rent",
+		"due":     "2026-12-24T09:00:00Z",
+		"alarms": []any{
+			map[string]any{"relative_seconds": -600},
+			map[string]any{
+				"proximity": "enter",
+				"location": map[string]any{
+					"title": "Shop", "latitude": 45.764043, "longitude": 4.835659, "radius_m": 150,
+				},
+			},
+		},
+		"recurrence": map[string]any{
+			"frequency": "monthly", "days_of_week": []any{"FR"}, "set_positions": []any{-1},
+			"end": map[string]any{"count": 6},
+		},
+		"location":        "Office",
+		"completion_date": "2026-12-04T20:54:06Z",
+	})
+	if result.isError {
+		t.Fatalf("create failed: %+v", result)
+	}
+	sent := string(fixture.helper.Received()[0].Args)
+	want := `{"list_id":"L1","title":"Pay rent","due":"2026-12-24T09:00:00Z",` +
+		`"location":"Office","completion_date":"2026-12-04T20:54:06Z",` +
+		`"alarms":[{"relative_seconds":-600},{"proximity":"enter","location":{"title":"Shop","latitude":45.764043,"longitude":4.835659,"radius_m":150}}],` +
+		`"recurrence":{"frequency":"monthly","interval":1,"days_of_week":["FR"],"set_positions":[-1],"end":{"count":6}}}`
+	if sent != want {
+		t.Fatalf("create args = %s\nwant         %s", sent, want)
+	}
+}
+
+func TestRemindersUpdateDepthFieldsReachTheHelper(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(allReminderPermissions, ""))
+	result := fixture.call(t, "update_reminder", map[string]any{
+		"id": "R1", "if_last_modified": reminderStamp,
+		"alarms": nil, "recurrence": nil, "notify_at_due": true, "location": "Home",
+	})
+	if result.isError {
+		t.Fatalf("update failed: %+v", result)
+	}
+	sent := string(fixture.helper.Received()[0].Args)
+	want := `{"id":"R1","if_last_modified":"` + reminderStamp + `","location":"Home",` +
+		`"alarms":null,"notify_at_due":true,"recurrence":null}`
+	if sent != want {
+		t.Fatalf("update args = %s\nwant         %s", sent, want)
+	}
+}
+
+func TestRemindersDepthValidationBeforeHelper(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(allReminderPermissions, ""))
+	cases := []struct {
+		name string
+		args map[string]any
+	}{
+		{"alarm forms", map[string]any{"list_id": "L1", "title": "x", "alarms": []any{
+			map[string]any{"absolute": "2026-12-24T09:00:00Z", "relative_seconds": -60},
+		}}},
+		{"alarm count", map[string]any{"list_id": "L1", "title": "x", "alarms": []any{
+			map[string]any{"relative_seconds": -60}, map[string]any{"relative_seconds": -120},
+			map[string]any{"relative_seconds": -180}, map[string]any{"relative_seconds": -240},
+			map[string]any{"relative_seconds": -300}, map[string]any{"relative_seconds": -360},
+		}}},
+		{"notify with alarms", map[string]any{"list_id": "L1", "title": "x",
+			"due": "2026-12-24T09:00:00Z", "notify_at_due": true,
+			"alarms": []any{map[string]any{"relative_seconds": -60}}}},
+		{"recurrence frequency", map[string]any{"list_id": "L1", "title": "x",
+			"recurrence": map[string]any{"frequency": "hourly"}}},
+		{"completion form", map[string]any{"list_id": "L1", "title": "x", "completion_date": "2026-12-04"}},
+		{"completion contradicts completed", map[string]any{"list_id": "L1", "title": "x",
+			"completed": false, "completion_date": "2026-12-04T20:54:06Z"}},
+		{"location line feed", map[string]any{"list_id": "L1", "title": "x", "location": "a\nb"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			result := fixture.call(t, "create_reminder", c.args)
+			refused := result.isError && (result.payload.Code == "validation" ||
+				strings.Contains(result.text, "input schema validation failed"))
+			if !refused {
+				t.Fatalf("%s = %+v, want a validation error", c.name, result)
+			}
+		})
+	}
+	if fixture.helper.Requests() != 0 {
+		t.Fatalf("invalid depth arguments reached the helper: %d requests", fixture.helper.Requests())
+	}
+}
+
+func TestRemindersDepthSchemasAreBounded(t *testing.T) {
+	create, err := json.Marshal(newCreateReminderTool())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	update, err := json.Marshal(newUpdateReminderTool())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, text := range []string{string(create), string(update)} {
+		for _, want := range []string{
+			`"alarms"`, `"relative_seconds"`, `"proximity"`, `"radius_m"`,
+			`"recurrence"`, `"days_of_week"`, `"set_positions"`, `"days_of_month"`,
+			`"months_of_year"`, `"weeks_of_year"`, `"days_of_year"`,
+			`"completion_date"`, `"notify_at_due"`, `"location"`,
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("schema omits %s", want)
+			}
+		}
+	}
+	var schema struct {
+		InputSchema struct {
+			Properties map[string]struct {
+				MaxItems int `json:"maxItems"`
+				Items    struct {
+					AdditionalProperties *bool `json:"additionalProperties"`
+				} `json:"items"`
+			} `json:"properties"`
+		} `json:"inputSchema"`
+	}
+	if err := json.Unmarshal(create, &schema); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	properties := schema.InputSchema.Properties
+	if properties["alarms"].MaxItems != 5 {
+		t.Fatalf("alarms maxItems = %d, want 5", properties["alarms"].MaxItems)
+	}
+	if properties["alarms"].Items.AdditionalProperties == nil ||
+		*properties["alarms"].Items.AdditionalProperties {
+		t.Fatal("an alarm item accepts undeclared fields")
+	}
+}
+
+const reminderListPermissions = "reminders.read,reminders.lists,reminders.lists.delete"
+
+// TestRemindersListToolsFollowTheGates proves the two list tokens and their
+// dependency on reminders.read.
+func TestRemindersListToolsFollowTheGates(t *testing.T) {
+	reads := []string{"get_reminder", "icloud_capabilities", "list_reminder_lists", "search_reminders"}
+	cases := []struct {
+		name string
+		env  map[string]string
+		want []string
+	}{
+		{"lists only", remindersEnv("reminders.read,reminders.lists", ""),
+			append(slices.Clone(reads), "create_reminder_list", "update_reminder_list")},
+		{"lists and delete", remindersEnv(reminderListPermissions, ""),
+			append(slices.Clone(reads), "create_reminder_list", "update_reminder_list", "delete_reminder_list")},
+		{"delete without lists", remindersEnv("reminders.read,reminders.lists.delete", ""),
+			append(slices.Clone(reads), "delete_reminder_list")},
+		{"write does not grant lists", remindersEnv("reminders.read,reminders.write,reminders.delete", ""),
+			append(slices.Clone(reads), "create_reminder", "update_reminder", "delete_reminder")},
+		{"read-only removes lists", func() map[string]string {
+			env := remindersEnv(reminderListPermissions, "")
+			env["ICLOUD_MCP_READ_ONLY"] = "true"
+			return env
+		}(), reads},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fixture := newRemindersFixture(t, c.env)
+			want := slices.Clone(c.want)
+			slices.Sort(want)
+			if got := fixture.plan.RegisteredTools(); !slices.Equal(got, want) {
+				t.Fatalf("tools = %v, want %v", got, want)
+			}
+			if !fixture.plan.RemindersEnabled() {
+				t.Fatal("the plan does not report Reminders")
+			}
+		})
+	}
+}
+
+// TestRemindersListToolsReachTheHelper proves the arguments and the results of
+// the three list tools.
+func TestRemindersListToolsReachTheHelper(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(reminderListPermissions, ""))
+	created := fixture.call(t, "create_reminder_list", map[string]any{"title": "Groceries", "color": "#1f6feb"})
+	if created.isError {
+		t.Fatalf("create failed: %+v", created)
+	}
+	for _, want := range []string{`"success": true`, `"id": "L9"`, `"color": "#1F6FEB"`, `"color_applied": true`} {
+		if !strings.Contains(created.text, want) {
+			t.Fatalf("create result %s omits %s", created.text, want)
+		}
+	}
+	updated := fixture.call(t, "update_reminder_list", map[string]any{"id": "L9", "title": "Courses"})
+	if updated.isError || !strings.Contains(updated.text, `"success": true`) {
+		t.Fatalf("update failed: %+v", updated)
+	}
+	deleted := fixture.call(t, "delete_reminder_list", map[string]any{
+		"id": "L9", "confirm_name": "Errands", "delete_reminders": true,
+	})
+	if deleted.isError {
+		t.Fatalf("delete failed: %+v", deleted)
+	}
+	for _, want := range []string{`"success": true`, `"deleted": true`, `"deleted_reminders": 2`, `"title": "Errands"`} {
+		if !strings.Contains(deleted.text, want) {
+			t.Fatalf("delete result %s omits %s", deleted.text, want)
+		}
+	}
+	requests := fixture.helper.Received()
+	if len(requests) != 3 {
+		t.Fatalf("requests = %d, want 3", len(requests))
+	}
+	if string(requests[0].Args) != `{"title":"Groceries","color":"#1f6feb"}` {
+		t.Fatalf("create args = %s", requests[0].Args)
+	}
+	if string(requests[1].Args) != `{"id":"L9","title":"Courses"}` {
+		t.Fatalf("update args = %s", requests[1].Args)
+	}
+	if string(requests[2].Args) != `{"id":"L9","confirm_name":"Errands","delete_reminders":true}` {
+		t.Fatalf("delete args = %s", requests[2].Args)
+	}
+}
+
+// TestRemindersListToolsRefuseOutOfScope proves that a scoped profile never
+// reaches the helper.
+func TestRemindersListToolsRefuseOutOfScope(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(reminderListPermissions, "reminders.lists=L1;reminders.lists.delete=L1"))
+	for _, c := range []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{"create under a list scope", "create_reminder_list", map[string]any{"title": "Groceries"}},
+		{"update another list", "update_reminder_list", map[string]any{"id": "L2", "title": "Courses"}},
+		{"delete another list", "delete_reminder_list", map[string]any{"id": "L2", "confirm_name": "Shared"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			result := fixture.call(t, c.tool, c.args)
+			if result.payload.Code != "authorization" || result.payload.Details["reason"] != "out_of_scope" {
+				t.Fatalf("%s = %+v", c.tool, result)
+			}
+		})
+	}
+	if fixture.helper.Requests() != 0 {
+		t.Fatalf("a scoped list call reached the helper: %d requests", fixture.helper.Requests())
+	}
+	// The scoped list itself goes through.
+	if result := fixture.call(t, "update_reminder_list", map[string]any{"id": "L1", "title": "Home"}); result.isError {
+		t.Fatalf("in-scope update failed: %+v", result)
+	}
+}
+
+// TestRemindersListToolsValidateBeforeHelper proves the local argument checks.
+func TestRemindersListToolsValidateBeforeHelper(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(reminderListPermissions, ""))
+	cases := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{"blank title", "create_reminder_list", map[string]any{"title": " "}},
+		{"title line feed", "create_reminder_list", map[string]any{"title": "a\nb"}},
+		{"bad color", "create_reminder_list", map[string]any{"title": "Groceries", "color": "#12345G"}},
+		{"no change", "update_reminder_list", map[string]any{"id": "L9"}},
+		{"blank confirmation", "delete_reminder_list", map[string]any{"id": "L9", "confirm_name": " "}},
+		{"flag type", "delete_reminder_list", map[string]any{"id": "L9", "confirm_name": "Errands", "delete_reminders": "yes"}},
+		{"unknown field", "create_reminder_list", map[string]any{"title": "Groceries", "source": "iCloud"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			result := fixture.call(t, c.tool, c.args)
+			refused := result.isError && (result.payload.Code == "validation" ||
+				strings.Contains(result.text, "input schema validation failed"))
+			if !refused {
+				t.Fatalf("%s = %+v, want a validation error", c.name, result)
+			}
+		})
+	}
+	if fixture.helper.Requests() != 0 {
+		t.Fatalf("invalid list arguments reached the helper: %d requests", fixture.helper.Requests())
+	}
+}
+
+// TestRemindersListAuditUsesTheListResourceType proves the mutation audit of a
+// list carries the reminder_list resource type and no raw identifier.
+func TestRemindersListAuditUsesTheListResourceType(t *testing.T) {
+	var buffer bytes.Buffer
+	fixture := newRemindersFixture(t, remindersEnv(reminderListPermissions, ""))
+	fixture.deps.Audit = security.NewAuditLogger(&buffer)
+	handler := createReminderListHandler(fixture.deps)
+	result, err := handler(context.Background(), listRequest("create_reminder_list", map[string]any{"title": "Groceries"}))
+	if err != nil || result.IsError {
+		t.Fatalf("create failed: %v", err)
+	}
+	record := buffer.String()
+	if !strings.Contains(record, `"domain":"reminders"`) || !strings.Contains(record, `"resourceType":"reminder_list"`) {
+		t.Fatalf("audit record = %s", record)
+	}
+	if strings.Contains(record, "L9") || strings.Contains(record, "Groceries") {
+		t.Fatalf("audit record holds a raw value: %s", record)
+	}
+}
+
+func listRequest(name string, args map[string]any) mcp.CallToolRequest {
+	request := mcp.CallToolRequest{}
+	request.Params.Name = name
+	request.Params.Arguments = args
+	return request
 }

@@ -127,6 +127,11 @@ func (c *Client) ListLists(ctx context.Context) (ListsResult, error) {
 	if result.Lists == nil {
 		result.Lists = []List{}
 	}
+	for index := range result.Lists {
+		if err := result.Lists[index].checkColor(); err != nil {
+			return ListsResult{}, protocolError(ReasonBadResponse, "Reminders helper returned an invalid list color")
+		}
+	}
 	return result, nil
 }
 
@@ -177,6 +182,28 @@ func (c *Client) Delete(ctx context.Context, args DeleteArgs) (DeleteResult, err
 	return result, err
 }
 
+// CreateList adds one Reminders list.
+func (c *Client) CreateList(ctx context.Context, args ListArgs) (ListMutationResult, error) {
+	var result ListMutationResult
+	err := c.call(ctx, OpCreateList, args, true, &result)
+	return result, err
+}
+
+// UpdateList changes the title or color of one list.
+func (c *Client) UpdateList(ctx context.Context, args ListUpdateArgs) (ListMutationResult, error) {
+	var result ListMutationResult
+	err := c.call(ctx, OpUpdateList, args, true, &result)
+	return result, err
+}
+
+// DeleteList removes one list and, when args.DeleteReminders is true, the
+// reminders it holds.
+func (c *Client) DeleteList(ctx context.Context, args DeleteListArgs) (DeleteListResult, error) {
+	var result DeleteListResult
+	err := c.call(ctx, OpDeleteList, args, true, &result)
+	return result, err
+}
+
 // resultChecker is a decoded result that checks and normalizes its values.
 type resultChecker interface {
 	check() error
@@ -184,13 +211,19 @@ type resultChecker interface {
 
 func (r *reminderResult) check() error {
 	r.Reminder.normalize()
-	return r.Reminder.checkDates()
+	if err := r.Reminder.checkDates(); err != nil {
+		return err
+	}
+	return r.Reminder.checkDepth()
 }
 
 func (r *SearchResult) check() error {
 	for index := range r.Reminders {
 		r.Reminders[index].normalize()
 		if err := r.Reminders[index].checkDates(); err != nil {
+			return err
+		}
+		if err := r.Reminders[index].checkDepth(); err != nil {
 			return err
 		}
 	}

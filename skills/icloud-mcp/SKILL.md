@@ -42,7 +42,7 @@ request.
 ## Permissions
 
 - The default is read-only. No switch grants an effect.
-- `ICLOUD_MCP_PERMISSIONS` names each capability. It accepts these 22 tokens, and
+- `ICLOUD_MCP_PERMISSIONS` names each capability. It accepts these 24 tokens, and
   no other value:
   - Calendar: `calendar.read`, `calendar.write`, `calendar.delete`,
     `calendar.schedule`, `calendar.collections`,
@@ -51,7 +51,7 @@ request.
   - Mail: `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
     `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
     `mail.mailboxes.write`, `mail.mailboxes.delete`.
-  - Reminders: `reminders.read`, `reminders.write`, `reminders.delete`.
+  - Reminders: `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`, `reminders.lists.delete`.
 - A dependent token needs its base. `calendar.schedule` needs `calendar.write` or
   `calendar.delete`. `mail.attachments.read`, `mail.drafts`,
   `mail.mailboxes.write`, and `mail.mailboxes.delete` need `mail.read`.
@@ -184,8 +184,8 @@ Call `create_event` only after the person confirms the fields.
    when this process registers no Reminders read tool.
 3. Draft `create_reminder` with `list_id`, `title`, and `due`.
 
-Call it only after the person confirms. An alarm is optional and this tool takes
-no alarm argument yet.
+Call it only after the person confirms. For an alarm, set `notify_at_due` to
+true (alarm at the due time) or pass `alarms` with the times the person gives.
 
 ### Change one event
 

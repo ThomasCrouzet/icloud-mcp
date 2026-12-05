@@ -52,7 +52,8 @@ public struct RequestRouter: RequestHandling {
             }
             let status = store.requestAccess(timeout: Limits.requestAccessSeconds)
             return statusResult(status)
-        case .listLists, .search, .get, .create, .update, .delete:
+        case .listLists, .search, .get, .create, .update, .delete,
+             .createList, .updateList, .deleteList:
             break
         }
 
@@ -74,6 +75,12 @@ public struct RequestRouter: RequestHandling {
             return try update(request.args, abandoned: abandoned)
         case .delete:
             return try delete(request.args, abandoned: abandoned)
+        case .createList:
+            return try createList(request.args, abandoned: abandoned)
+        case .updateList:
+            return try updateList(request.args, abandoned: abandoned)
+        case .deleteList:
+            return try deleteList(request.args, abandoned: abandoned)
         case .status, .requestAccess:
             throw HelperError.internalFailure("unreachable operation")
         }
@@ -143,6 +150,7 @@ public struct RequestRouter: RequestHandling {
         try args.rejectUnknown(allowed: [
             "list_id", "title", "notes", "url", "priority",
             "due", "due_time_zone", "start", "completed",
+            "location", "completion_date", "alarms", "notify_at_due", "recurrence",
         ])
         let listID = try Self.requiredID(args, "list_id")
         let title = try FieldChecks.title(args.requiredString("title"))
@@ -152,7 +160,28 @@ public struct RequestRouter: RequestHandling {
         let zone = try args.updateString("due_time_zone")
         let due = try resolveDue(args.updateDate("due"), zone: zone, current: nil)
         let start = try resolveStart(args.updateDate("start"))
-        let completed = try args.optionalBool("completed") ?? false
+        let completedInput = try args.optionalBool("completed")
+        let completed = completedInput ?? false
+        let location = try args.updateString("location").mapValue(FieldChecks.location)
+        let completionDate = try args.updateTimestamp("completion_date")
+        let alarmInput = try args.updateAlarms("alarms")
+        let notifyAtDue = try args.optionalBool("notify_at_due")
+        let recurrence = try args.updateRecurrence("recurrence")
+        if completedInput == false, case .set = completionDate {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "completion_date contradicts completed false"
+            )
+        }
+        // A timed due notifies by default, as a reminder created in
+        // Reminders.app does.
+        let alarms = try Self.resolveAlarms(
+            alarmInput,
+            notifyAtDue: notifyAtDue,
+            effectiveDue: due.value,
+            current: [],
+            defaultNotify: true
+        )
 
         let draft = ReminderDraft(
             listID: listID,
@@ -162,7 +191,11 @@ public struct RequestRouter: RequestHandling {
             priority: priority,
             due: due.value,
             start: start.value,
-            completed: completed
+            completed: completed,
+            completionDate: completionDate.value,
+            location: location.value.flatMap { $0.isEmpty ? nil : $0 },
+            alarms: alarms.value ?? [],
+            recurrence: recurrence.value
         )
         let record: ReminderRecord
         do {
@@ -180,6 +213,7 @@ public struct RequestRouter: RequestHandling {
         try args.rejectUnknown(allowed: [
             "id", "if_last_modified", "title", "notes", "url", "priority",
             "due", "due_time_zone", "start", "completed",
+            "location", "completion_date", "alarms", "notify_at_due", "recurrence",
         ])
         let id = try Self.requiredID(args, "id")
         let expected = try Self.requiredID(args, "if_last_modified")
@@ -212,7 +246,18 @@ public struct RequestRouter: RequestHandling {
                 throw HelperError.validation(ErrorReason.invalidField, "completed must be a boolean")
             }
             base.completed = .set(completed)
+            if completed == false, case .set = try args.updateTimestamp("completion_date") {
+                throw HelperError.validation(
+                    ErrorReason.invalidField,
+                    "completion_date contradicts completed false"
+                )
+            }
         }
+        base.location = try args.updateString("location").mapValue(FieldChecks.location)
+        base.completionDate = try args.updateTimestamp("completion_date")
+        let alarmInput = try args.updateAlarms("alarms")
+        let notifyAtDue = try args.optionalBool("notify_at_due")
+        base.recurrence = try args.updateRecurrence("recurrence")
 
         let record: ReminderRecord
         do {
@@ -222,6 +267,19 @@ public struct RequestRouter: RequestHandling {
                     try Self.checkPrecondition(expected: expected, current: current)
                     var changes = base
                     changes.due = try resolveDue(dueInput, zone: zone, current: current)
+                    let effectiveDue: ReminderDate?
+                    if changes.due.isClear {
+                        effectiveDue = nil
+                    } else {
+                        effectiveDue = changes.due.value ?? current.due
+                    }
+                    changes.alarms = try Self.resolveAlarms(
+                        alarmInput,
+                        notifyAtDue: notifyAtDue,
+                        effectiveDue: effectiveDue,
+                        current: current.alarms,
+                        defaultNotify: false
+                    )
                     changes.start = Self.ownedStart(changes, current: current)
                     wantedStart = changes.start.value ?? (changes.start.isClear ? nil : current.start)
                     return changes
@@ -301,6 +359,168 @@ public struct RequestRouter: RequestHandling {
         var object = JSONObject()
         object["deleted"] = .bool(true)
         object["id"] = .string(id)
+        return .object(object)
+    }
+
+    /// Combines the alarm list with the notify_at_due flag.
+    /// - `alarms` replaces the stored list. JSON `null` clears it.
+    /// - `notify_at_due` adds one absolute alarm at the due instant and keeps
+    ///   the other alarms. A second call with the same due adds nothing.
+    /// - On create a timed due notifies by default; on update the default
+    ///   adds nothing.
+    static func resolveAlarms(
+        _ alarms: Update<[AlarmRecord]>,
+        notifyAtDue: Bool?,
+        effectiveDue: ReminderDate?,
+        current: [AlarmRecord],
+        defaultNotify: Bool
+    ) throws -> Update<[AlarmRecord]> {
+        if notifyAtDue == true, !alarms.isAbsent {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "notify_at_due cannot be combined with alarms"
+            )
+        }
+        guard notifyAtDue ?? defaultNotify else { return alarms }
+        guard case .timed(let instant, _)? = effectiveDue else {
+            guard notifyAtDue == true else { return alarms }
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "notify_at_due needs a timed due value"
+            )
+        }
+        var result = alarms.value ?? (alarms.isClear ? [] : current)
+        let alreadyNotifies = result.contains { alarm in
+            guard case .absolute(let date) = alarm else { return false }
+            return abs(date.timeIntervalSince(instant)) < 0.5
+        }
+        if !alreadyNotifies {
+            result.append(.absolute(instant))
+        }
+        guard result.count <= Limits.maxAlarms else {
+            throw HelperError.validation(
+                ErrorReason.fieldTooLarge,
+                "the reminder would hold more than \(Limits.maxAlarms) alarms"
+            )
+        }
+        return .set(result)
+    }
+
+    /// Compares a stored color with a requested one. An opaque #RRGGBB and
+    /// its #RRGGBBFF form are the same color.
+    static func colorMatches(_ stored: String, _ wanted: String) -> Bool {
+        guard !stored.isEmpty else { return false }
+        let left = stored.uppercased()
+        let right = wanted.uppercased()
+        if left == right { return true }
+        if left.count == 9, right.count == 7, left.hasSuffix("FF") {
+            return String(left.dropLast(2)) == right
+        }
+        if left.count == 7, right.count == 9, right.hasSuffix("FF") {
+            return String(right.dropLast(2)) == left
+        }
+        return false
+    }
+
+    private func createList(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
+        try args.rejectUnknown(allowed: ["title", "color"])
+        let title = try FieldChecks.listTitle(args.requiredString("title"))
+        let color = try args.optionalString("color").map { try FieldChecks.color($0) } ?? ""
+        let record: ListRecord
+        do {
+            record = try mutations.run(abandoned: abandoned) {
+                try store.createList(ListDraft(title: title, color: color))
+            }
+        } catch {
+            throw Self.mapStoreError(error)
+        }
+        return Self.listResult(record, colorApplied: true)
+    }
+
+    private func updateList(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
+        try args.rejectUnknown(allowed: ["id", "title", "color"])
+        let id = try Self.requiredID(args, "id")
+        var wanted = ListChanges()
+        if let value = args["title"] {
+            guard let text = value.stringValue else {
+                throw HelperError.validation(ErrorReason.invalidField, "title must be a string")
+            }
+            wanted.title = try FieldChecks.listTitle(text)
+        }
+        if let value = args["color"] {
+            guard let text = value.stringValue else {
+                throw HelperError.validation(ErrorReason.invalidField, "color must be a string")
+            }
+            wanted.color = try FieldChecks.color(text)
+        }
+        guard wanted.title != nil || wanted.color != nil else {
+            throw HelperError.validation(
+                ErrorReason.missingField,
+                "update_list needs title or color"
+            )
+        }
+        let record: ListRecord
+        do {
+            record = try mutations.run(abandoned: abandoned) {
+                try store.updateList(id: id) { _ in wanted }
+            }
+        } catch {
+            throw Self.mapStoreError(error)
+        }
+        let applied = wanted.color.map { Self.colorMatches(record.color, $0) } ?? true
+        return Self.listResult(record, colorApplied: applied)
+    }
+
+    private func deleteList(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
+        try args.rejectUnknown(allowed: ["id", "confirm_name", "delete_reminders"])
+        let id = try Self.requiredID(args, "id")
+        let confirmName = try args.requiredString("confirm_name")
+        guard !confirmName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "confirm_name must be the exact current list title"
+            )
+        }
+        let deleteReminders = try args.optionalBool("delete_reminders") ?? false
+        let count: Int
+        do {
+            count = try mutations.run(abandoned: abandoned) {
+                try store.deleteList(id: id) { record, reminders in
+                    guard record.title == confirmName else {
+                        throw HelperError.validation(
+                            ErrorReason.invalidField,
+                            "confirm_name does not match the list title"
+                        )
+                    }
+                    guard !record.isDefault else {
+                        throw HelperError.validation(
+                            ErrorReason.defaultList,
+                            "the default list cannot be deleted"
+                        )
+                    }
+                    guard reminders == 0 || deleteReminders else {
+                        throw HelperError.validation(
+                            ErrorReason.listNotEmpty,
+                            "the list holds \(reminders) reminders; pass delete_reminders=true to delete them"
+                        )
+                    }
+                }
+            }
+        } catch {
+            throw Self.mapStoreError(error)
+        }
+        var object = JSONObject()
+        object["deleted"] = .bool(true)
+        object["id"] = .string(id)
+        object["title"] = .string(confirmName)
+        object["deleted_reminders"] = .number(Double(count))
+        return .object(object)
+    }
+
+    static func listResult(_ record: ListRecord, colorApplied: Bool) -> JSONValue {
+        var object = JSONObject()
+        object["list"] = record.json
+        object["color_applied"] = .bool(colorApplied)
         return .object(object)
     }
 
@@ -419,6 +639,8 @@ public struct RequestRouter: RequestHandling {
             return .notFound("reminder not found")
         case .listNotFound:
             return .notFound("list not found", reason: ErrorReason.listMissing)
+        case .listExists:
+            return .validation(ErrorReason.listExists, "a list with this title already exists")
         case .readOnlyList:
             return .authorization(ErrorReason.listReadOnly, "the list does not allow changes")
         case .failed(let message):

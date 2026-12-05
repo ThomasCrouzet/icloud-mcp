@@ -157,6 +157,13 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
         // Same order as the EventKit store: due, then start.
         setDue(&record, draft.due)
         record.start = draft.start
+        record.alarms = draft.alarms
+        record.recurrence = draft.recurrence
+        record.location = draft.location ?? ""
+        if let completionDate = draft.completionDate {
+            record.completionDate = completionDate
+            record.completed = true
+        }
         deriveOnSave(&record, dueChanged: draft.due != nil)
         items[id] = record
         writes += 1
@@ -238,7 +245,38 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
         case .clear: record.start = nil
         case .set(let value): record.start = value
         }
-        if case .set(let value) = changes.completed { record.completed = value }
+        switch changes.location {
+        case .absent: break
+        case .clear: record.location = ""
+        case .set(let value): record.location = value
+        }
+        switch changes.alarms {
+        case .absent: break
+        case .clear: record.alarms = []
+        case .set(let value): record.alarms = value
+        }
+        switch changes.recurrence {
+        case .absent: break
+        case .clear: record.recurrence = nil
+        case .set(let value): record.recurrence = value
+        }
+        switch changes.completed {
+        case .absent: break
+        case .clear: break
+        case .set(let value):
+            record.completed = value
+            if !value { record.completionDate = nil }
+        }
+        // The completion date goes last, as in the EventKit store.
+        switch changes.completionDate {
+        case .absent: break
+        case .clear:
+            record.completionDate = nil
+            record.completed = false
+        case .set(let value):
+            record.completionDate = value
+            record.completed = true
+        }
         deriveOnSave(&record, dueChanged: !changes.due.isAbsent)
         record.lastModified = tick()
         items[id] = record
@@ -253,6 +291,75 @@ final class FakeStore: ReminderStore, @unchecked Sendable {
         try check(record)
         items[id] = nil
         writes += 1
+    }
+
+    // MARK: - Lists
+
+    /// When set, the store keeps the old color of a list, as iCloud does
+    /// with a calDAV list.
+    var ignoreColorChanges = false
+    private var nextListID = 3
+
+    func createList(_ draft: ListDraft) throws -> ListRecord {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !listRecords.contains(where: { $0.title == draft.title }) else {
+            throw StoreError.listExists
+        }
+        let record = ListRecord(
+            id: "L\(nextListID)",
+            title: draft.title,
+            sourceTitle: "iCloud",
+            sourceType: .caldav,
+            allowsModify: true,
+            isDefault: false,
+            color: draft.color
+        )
+        nextListID += 1
+        listRecords.append(record)
+        writes += 1
+        return record
+    }
+
+    func updateList(id: String, prepare: (ListRecord) throws -> ListChanges) throws -> ListRecord {
+        lock.lock()
+        defer { lock.unlock() }
+        guard var record = listRecords.first(where: { $0.id == id }) else {
+            throw StoreError.listNotFound
+        }
+        guard record.allowsModify else {
+            throw StoreError.readOnlyList(record.title)
+        }
+        let changes = try prepare(record)
+        if let title = changes.title {
+            guard !listRecords.contains(where: { $0.id != id && $0.title == title }) else {
+                throw StoreError.listExists
+            }
+            record.title = title
+        }
+        if let color = changes.color, !ignoreColorChanges {
+            record.color = color
+        }
+        listRecords = listRecords.map { $0.id == id ? record : $0 }
+        writes += 1
+        return record
+    }
+
+    func deleteList(id: String, check: (ListRecord, Int) throws -> Void) throws -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let record = listRecords.first(where: { $0.id == id }) else {
+            throw StoreError.listNotFound
+        }
+        guard record.allowsModify else {
+            throw StoreError.readOnlyList(record.title)
+        }
+        let count = items.values.filter { $0.listID == id }.count
+        try check(record, count)
+        listRecords.removeAll { $0.id == id }
+        items = items.filter { $0.value.listID != id }
+        writes += 1
+        return count
     }
 }
 
@@ -401,7 +508,7 @@ func requestLine(
     op: String,
     args: String = "{}"
 ) -> Data {
-    Data("{\"v\":2,\"domain\":\"\(domain)\",\"token\":\"\(token)\",\"op\":\"\(op)\",\"args\":\(args)}\n".utf8)
+    Data("{\"v\":3,\"domain\":\"\(domain)\",\"token\":\"\(token)\",\"op\":\"\(op)\",\"args\":\(args)}\n".utf8)
 }
 
 func parseResponse(_ data: Data, file: StaticString = #filePath, line: UInt = #line) -> JSONValue? {

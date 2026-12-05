@@ -94,9 +94,9 @@ final class ServerTests: XCTestCase {
         defer { running.shutdown() }
         for line in [
             requestLine(token: otherToken, op: "list_lists"),
-            Data("{\"v\":2,\"domain\":\"reminders\",\"op\":\"list_lists\",\"args\":{}}\n".utf8),
+            Data("{\"v\":3,\"domain\":\"reminders\",\"op\":\"list_lists\",\"args\":{}}\n".utf8),
             // An unauthenticated caller does not learn about unknown fields.
-            Data("{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(otherToken)\",\"op\":\"list_lists\",\"bogus\":1}\n".utf8),
+            Data("{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(otherToken)\",\"op\":\"list_lists\",\"bogus\":1}\n".utf8),
         ] {
             let response = parseResponse(try exchange(running.path, line)) ?? .null
             XCTAssertEqual(field(response, "ok"), .bool(false))
@@ -108,7 +108,7 @@ final class ServerTests: XCTestCase {
     func testUnknownFieldOverTheSocket() throws {
         let running = try RunningServer(directory: directory)
         defer { running.shutdown() }
-        let line = Data("{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\",\"args\":{},\"x\":1}\n".utf8)
+        let line = Data("{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\",\"args\":{},\"x\":1}\n".utf8)
         let response = parseResponse(try exchange(running.path, line)) ?? .null
         XCTAssertEqual(field(response, "error", "code"), .string("validation"))
         XCTAssertEqual(field(response, "error", "reason"), .string(ErrorReason.unknownField))
@@ -119,7 +119,7 @@ final class ServerTests: XCTestCase {
         defer { running.shutdown() }
 
         // Exactly 64 KiB before the newline is accepted.
-        let prefix = "{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"search\",\"args\":{\"text\":\"a\"}"
+        let prefix = "{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"search\",\"args\":{\"text\":\"a\"}"
         let padding = String(repeating: " ", count: Limits.maxRequestBytes - prefix.utf8.count - 1)
         let exact = Data((prefix + padding + "}\n").utf8)
         XCTAssertEqual(exact.count, Limits.maxRequestBytes + 1)

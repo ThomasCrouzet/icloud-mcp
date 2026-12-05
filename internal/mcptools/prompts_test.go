@@ -263,7 +263,7 @@ func TestPromptArgumentsAreBounded(t *testing.T) {
 		{name: promptScheduleMeeting, arguments: nil},
 		{name: promptScheduleMeeting, arguments: map[string]string{"date": "2026-02-10"}, want: "Show the draft as `create_event` fields"},
 		{name: promptScheduleMeeting, arguments: map[string]string{"duration_minutes": "45"}, want: "`duration_minutes` 45,"},
-		{name: promptCaptureTask, arguments: nil, want: "An alarm is optional"},
+		{name: promptCaptureTask, arguments: nil, want: "set `notify_at_due` to true"},
 		{name: promptCaptureTask, arguments: map[string]string{"due": "2026-02-10"}, want: "due on 2026-02-10"},
 	}
 	for _, testCase := range cases {

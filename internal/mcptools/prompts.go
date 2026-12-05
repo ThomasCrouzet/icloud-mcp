@@ -435,8 +435,8 @@ func renderScheduleMeeting(plan CapabilityPlan, values promptValues) string {
 }
 
 // renderCaptureTask builds the reminder text from the Reminders tools. It names
-// the create_reminder arguments that exist today, and it never asks for an alarm
-// argument.
+// the create_reminder arguments that exist, including notify_at_due for an alarm
+// at the due time.
 func renderCaptureTask(plan CapabilityPlan, values promptValues) string {
 	due := values.get("due", "the date I state")
 	steps := []string{"Take the task text from my message as one single-line `title`, and ask me for the task when my message holds none."}
@@ -446,8 +446,9 @@ func renderCaptureTask(plan CapabilityPlan, values promptValues) string {
 		steps = append(steps, "Ask me for the `list_id` of the list to use, because this process registers no Reminders read tool.")
 	}
 	steps = append(steps,
-		"Draft one `create_reminder` call with that `list_id`, the `title`, and `due` set to "+due+" as `YYYY-MM-DD`.",
-		"Name the list, the title, and the due date of the draft. An alarm is optional and this tool takes no alarm argument yet.",
+		"Draft one `create_reminder` call with that `list_id`, the `title`, and `due` set to "+due+" as `YYYY-MM-DD`, or as a date and time when I give a time.",
+		"When I ask for an alarm, set `notify_at_due` to true for an alarm at the due time, or set `alarms` to the times I give.",
+		"Name the list, the title, the due date, and any alarm of the draft.",
 	)
 	var builder strings.Builder
 	builder.WriteString("Capture one task as a reminder, due on " + due + ".\n")

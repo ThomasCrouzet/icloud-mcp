@@ -1,8 +1,6 @@
 package reminders
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -31,14 +29,28 @@ type Status struct {
 	Authorization string `json:"authorization"`
 }
 
-// List is one Reminders list.
+// List is one Reminders list. Color is null when the store reports no RGB
+// color.
 type List struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	SourceTitle  string `json:"source_title"`
-	SourceType   string `json:"source_type"`
-	AllowsModify bool   `json:"allows_modify"`
-	IsDefault    bool   `json:"is_default"`
+	ID           string  `json:"id"`
+	Title        string  `json:"title"`
+	SourceTitle  string  `json:"source_title"`
+	SourceType   string  `json:"source_type"`
+	AllowsModify bool    `json:"allows_modify"`
+	IsDefault    bool    `json:"is_default"`
+	Color        *string `json:"color"`
+}
+
+// checkColor verifies the stored color of one list.
+func (l *List) checkColor() error {
+	if l.Color == nil {
+		return nil
+	}
+	if *l.Color == "" {
+		l.Color = nil
+		return nil
+	}
+	return ParseListColor(*l.Color)
 }
 
 // ListsResult is the list_lists result.
@@ -51,24 +63,25 @@ type ListsResult struct {
 // helper reports absent or empty notes and url as null; Notes and URL are
 // never a pointer to an empty string after a decode.
 type Reminder struct {
-	ID             string  `json:"id"`
-	ExternalID     string  `json:"external_id"`
-	ListID         string  `json:"list_id"`
-	ListTitle      string  `json:"list_title"`
-	Title          string  `json:"title"`
-	Notes          *string `json:"notes"`
-	NotesTruncated bool    `json:"notes_truncated,omitempty"`
-	URL            *string `json:"url"`
-	Priority       int     `json:"priority"`
-	Completed      bool    `json:"completed"`
-	CompletionDate *string `json:"completion_date"`
-	Due            *string `json:"due"`
-	DueTimeZone    string  `json:"due_time_zone"`
-	Start          *string `json:"start"`
-	HasRecurrence  bool    `json:"has_recurrence"`
-	HasAlarms      bool    `json:"has_alarms"`
-	Created        *string `json:"created"`
-	LastModified   *string `json:"last_modified"`
+	ID             string      `json:"id"`
+	ExternalID     string      `json:"external_id"`
+	ListID         string      `json:"list_id"`
+	ListTitle      string      `json:"list_title"`
+	Title          string      `json:"title"`
+	Notes          *string     `json:"notes"`
+	NotesTruncated bool        `json:"notes_truncated,omitempty"`
+	URL            *string     `json:"url"`
+	Priority       int         `json:"priority"`
+	Completed      bool        `json:"completed"`
+	CompletionDate *string     `json:"completion_date"`
+	Due            *string     `json:"due"`
+	DueTimeZone    string      `json:"due_time_zone"`
+	Start          *string     `json:"start"`
+	Location       *string     `json:"location"`
+	Alarms         []Alarm     `json:"alarms"`
+	Recurrence     *Recurrence `json:"recurrence"`
+	Created        *string     `json:"created"`
+	LastModified   *string     `json:"last_modified"`
 }
 
 // normalize sets an empty notes or url value to null, as the helper
@@ -79,6 +92,12 @@ func (r *Reminder) normalize() {
 	}
 	if r.URL != nil && *r.URL == "" {
 		r.URL = nil
+	}
+	if r.Location != nil && *r.Location == "" {
+		r.Location = nil
+	}
+	if r.Alarms == nil {
+		r.Alarms = []Alarm{}
 	}
 }
 
@@ -129,15 +148,20 @@ type SearchResult struct {
 // CreateArgs are the create arguments. Optional pointer fields are omitted
 // when nil.
 type CreateArgs struct {
-	ListID      string  `json:"list_id"`
-	Title       string  `json:"title"`
-	Notes       *string `json:"notes,omitempty"`
-	URL         *string `json:"url,omitempty"`
-	Priority    *int    `json:"priority,omitempty"`
-	Due         *string `json:"due,omitempty"`
-	DueTimeZone *string `json:"due_time_zone,omitempty"`
-	Start       *string `json:"start,omitempty"`
-	Completed   *bool   `json:"completed,omitempty"`
+	ListID         string      `json:"list_id"`
+	Title          string      `json:"title"`
+	Notes          *string     `json:"notes,omitempty"`
+	URL            *string     `json:"url,omitempty"`
+	Priority       *int        `json:"priority,omitempty"`
+	Due            *string     `json:"due,omitempty"`
+	DueTimeZone    *string     `json:"due_time_zone,omitempty"`
+	Start          *string     `json:"start,omitempty"`
+	Completed      *bool       `json:"completed,omitempty"`
+	Location       *string     `json:"location,omitempty"`
+	CompletionDate *string     `json:"completion_date,omitempty"`
+	Alarms         *[]Alarm    `json:"alarms,omitempty"`
+	NotifyAtDue    *bool       `json:"notify_at_due,omitempty"`
+	Recurrence     *Recurrence `json:"recurrence,omitempty"`
 }
 
 // Field is an optional update field. Set false leaves the value unchanged.
@@ -166,71 +190,39 @@ type UpdateArgs struct {
 	DueTimeZone    Field[string]
 	Start          Field[string]
 	Completed      Field[bool]
+	Location       Field[string]
+	CompletionDate Field[string]
+	Alarms         Field[[]Alarm]
+	NotifyAtDue    Field[bool]
+	Recurrence     Field[Recurrence]
 }
 
 // HasChanges reports whether at least one field is set.
 func (a UpdateArgs) HasChanges() bool {
 	return a.Title.Set || a.Notes.Set || a.URL.Set || a.Priority.Set || a.Due.Set ||
-		a.DueTimeZone.Set || a.Start.Set || a.Completed.Set
+		a.DueTimeZone.Set || a.Start.Set || a.Completed.Set || a.Location.Set ||
+		a.CompletionDate.Set || a.Alarms.Set || a.NotifyAtDue.Set || a.Recurrence.Set
 }
 
 // MarshalJSON writes the set fields only. A cleared field is JSON null.
 func (a UpdateArgs) MarshalJSON() ([]byte, error) {
-	var buffer bytes.Buffer
-	buffer.WriteByte('{')
-	first := true
-	write := func(key string, value any) error {
-		if !first {
-			buffer.WriteByte(',')
-		}
-		first = false
-		encodedKey, _ := json.Marshal(key)
-		buffer.Write(encodedKey)
-		buffer.WriteByte(':')
-		var inner bytes.Buffer
-		encoder := json.NewEncoder(&inner)
-		encoder.SetEscapeHTML(false)
-		if err := encoder.Encode(value); err != nil {
-			return err
-		}
-		buffer.Write(bytes.TrimRight(inner.Bytes(), "\n"))
-		return nil
-	}
-	if err := write("id", a.ID); err != nil {
-		return nil, err
-	}
-	if err := write("if_last_modified", a.IfLastModified); err != nil {
-		return nil, err
-	}
-	fields := []struct {
-		key   string
-		set   bool
-		null  bool
-		value any
-	}{
-		{"title", a.Title.Set, a.Title.Null, a.Title.Value},
-		{"notes", a.Notes.Set, a.Notes.Null, a.Notes.Value},
-		{"url", a.URL.Set, a.URL.Null, a.URL.Value},
-		{"priority", a.Priority.Set, a.Priority.Null, a.Priority.Value},
-		{"due", a.Due.Set, a.Due.Null, a.Due.Value},
-		{"due_time_zone", a.DueTimeZone.Set, a.DueTimeZone.Null, a.DueTimeZone.Value},
-		{"start", a.Start.Set, a.Start.Null, a.Start.Value},
-		{"completed", a.Completed.Set, a.Completed.Null, a.Completed.Value},
-	}
-	for _, field := range fields {
-		if !field.set {
-			continue
-		}
-		value := field.value
-		if field.null {
-			value = nil
-		}
-		if err := write(field.key, value); err != nil {
-			return nil, err
-		}
-	}
-	buffer.WriteByte('}')
-	return buffer.Bytes(), nil
+	return encodeFields([]jsonEntry{
+		{key: "id", set: true, value: a.ID},
+		{key: "if_last_modified", set: true, value: a.IfLastModified},
+		{key: "title", set: a.Title.Set, null: a.Title.Null, value: a.Title.Value},
+		{key: "notes", set: a.Notes.Set, null: a.Notes.Null, value: a.Notes.Value},
+		{key: "url", set: a.URL.Set, null: a.URL.Null, value: a.URL.Value},
+		{key: "priority", set: a.Priority.Set, null: a.Priority.Null, value: a.Priority.Value},
+		{key: "due", set: a.Due.Set, null: a.Due.Null, value: a.Due.Value},
+		{key: "due_time_zone", set: a.DueTimeZone.Set, null: a.DueTimeZone.Null, value: a.DueTimeZone.Value},
+		{key: "start", set: a.Start.Set, null: a.Start.Null, value: a.Start.Value},
+		{key: "completed", set: a.Completed.Set, null: a.Completed.Null, value: a.Completed.Value},
+		{key: "location", set: a.Location.Set, null: a.Location.Null, value: a.Location.Value},
+		{key: "completion_date", set: a.CompletionDate.Set, null: a.CompletionDate.Null, value: a.CompletionDate.Value},
+		{key: "alarms", set: a.Alarms.Set, null: a.Alarms.Null, value: a.Alarms.Value},
+		{key: "notify_at_due", set: a.NotifyAtDue.Set, null: a.NotifyAtDue.Null, value: a.NotifyAtDue.Value},
+		{key: "recurrence", set: a.Recurrence.Set, null: a.Recurrence.Null, value: a.Recurrence.Value},
+	})
 }
 
 // DeleteArgs are the delete arguments.
