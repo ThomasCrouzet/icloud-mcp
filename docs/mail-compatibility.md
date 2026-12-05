@@ -34,10 +34,16 @@ fixed dial -> verified implicit TLS -> greeting -> LOGIN -> capability snapshot
            -> LIST or SELECT -> bounded commands -> logout/close
 ```
 
+The IMAP user must be the iCloud Mail address of the account, not a separate
+Apple Account identifier. Set `ICLOUD_MAIL_ADDRESS` to that full address.
+
 The first LOGIN username is the local part of `ICLOUD_MAIL_ADDRESS`. The adapter
 tries the full address once after an explicit authentication rejection. It does
 not use this fallback after a network, timeout, or generic protocol error.
-Errors do not identify the attempted identity.
+Errors do not identify the attempted identity. The 2026-12-05 probe logged in
+with the configured account address and recorded no rejected attempt, so the
+setup flow must ask for the Mail address and must not ask for another Apple
+Account name. See [probe 0005](research/0005-icloud-imap-probe-20261205.md).
 
 A greeting with BYE, NO, or BAD stops the attempt before LOGIN. The response
 code of that greeting sets the error code: for example, `AUTHENTICATIONFAILED`
@@ -288,6 +294,13 @@ This check ignores attribute case. Use `trash_message` for intentional deletion.
 - It never uses plain EXPUNGE or mailbox-wide EXPUNGE.
 - It waits for definitive completion before the next step. It never retries or
   compensates automatically.
+
+iCloud accepts `UID MOVE` and returns `COPYUID` although `CAPABILITY` does not
+advertise `MOVE`. The client keeps the advertised-capability rule, because
+RFC 9051 section 6.1.1 forbids an extension that the server did not advertise,
+so an iCloud move uses the UIDPLUS path. If iCloud advertises `MOVE`, the native
+path activates with no code change. See
+[decision 0007](decisions/0007-imap-threads-and-idle.md).
 
 A transport ambiguity during native MOVE or COPY returns `outcome_unknown`. A
 definitive failure after COPY or Deleted returns a bounded `partial_failure`.
