@@ -107,8 +107,11 @@ use System Settings, Privacy and Security.
   and its own session token. The socket directory is
   `<user temp dir>/icloud-mcp-helper-<uid>/`, mode 0700, from
   `getconf DARWIN_USER_TEMP_DIR`. There is no fallback to `TMPDIR` or `/tmp`.
-- The helper serves the domains that the launching client enables, and it
-  refuses a request for any other domain with a stable reason.
+- The helper serves the domains that the launching client enables. A launch
+  that names a domain this build does not serve exits with status 2, and the
+  server reports `unavailable` with reason `launch_failed`. A request for a
+  domain that the client did not enable returns `authorization` with reason
+  `domain_not_enabled`.
 
 ## Upgrade from IcloudMcpReminders.app
 

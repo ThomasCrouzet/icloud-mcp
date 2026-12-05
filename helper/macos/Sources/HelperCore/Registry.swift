@@ -67,6 +67,13 @@ public struct DomainRegistry: Sendable {
     /// The domain names that this build knows.
     public var known: Set<String> { Set(handlers.keys) }
 
+    /// The requested domain names that this build does not serve, in order.
+    /// The launch refuses them, so a stale client path cannot reach a domain
+    /// that no module answers.
+    public func unserved(_ requested: Set<String>) -> [String] {
+        requested.subtracting(known).sorted()
+    }
+
     /// Returns the module for a request domain.
     public func handler(for domain: String) throws -> any DomainHandling {
         guard let handler = handlers[domain] else {
@@ -100,7 +107,12 @@ public final class DomainRouter: RequestHandling, @unchecked Sendable {
     }
 
     public func isMutation(_ request: Request) -> Bool {
-        guard let handler = try? registry.handler(for: request.domain) else { return false }
+        // A domain that this build does not know, or that the client did not
+        // enable, has no module to classify its operation. Such a request
+        // counts as a change, so the server takes the single-change slot and
+        // refuses a concurrent one with busy. The request itself still gets
+        // unknown_domain or domain_not_enabled.
+        guard let handler = try? registry.handler(for: request.domain) else { return true }
         return handler.isMutation(request.op)
     }
 

@@ -65,12 +65,13 @@ let domains: [any DomainHandling] = [
 ]
 
 let registry = DomainRegistry(handlers: domains, enabled: Set(options.domains))
-// A domain that this build does not serve stays a refused domain. The client
-// gets a protocol error with a stable reason, not a silent start.
-let unknown = Set(options.domains).subtracting(registry.known)
-if !unknown.isEmpty {
-    let names = unknown.sorted().joined(separator: ",")
-    FileHandle.standardError.write(Data("icloud-mcp-helper: WARNING: this helper build does not serve: \(names)\n".utf8))
+// A domain that this build does not serve stops the launch. The client asked
+// for a domain that no module answers, so the helper fails at boot instead of
+// serving a launch that can only refuse that domain.
+let unserved = registry.unserved(Set(options.domains))
+if !unserved.isEmpty {
+    let names = unserved.joined(separator: ",")
+    fail(.usage("this helper build does not serve: \(names)"))
 }
 let server = SocketServer(
     config: ServerConfig(socketPath: options.socketPath, token: token),

@@ -302,19 +302,3 @@ func TestConnectorHonorsTheContextDeadline(t *testing.T) {
 		t.Fatalf("RoundTrip = %v, want an AfterDispatchError", err)
 	}
 }
-
-// As reports whether err is, or wraps, a value of type T.
-func As[T any](err error, target *T) bool {
-	for err != nil {
-		if typed, ok := err.(T); ok {
-			*target = typed
-			return true
-		}
-		unwrapper, ok := err.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		err = unwrapper.Unwrap()
-	}
-	return false
-}
