@@ -274,13 +274,18 @@ func ValidateCalendarUpdate(cu *CalendarUpdate) error {
 // last calendar that supports events.
 //
 // The member count comes from a preflight, not a transaction. The collection
-// CTag read by that preflight is re-read with a second Depth-0 PROPFIND
-// immediately before the DELETE; a different value means the calendar changed
-// and the delete is refused. iCloud returns no ETag for a calendar collection,
-// and the recorded DELETE carried no If-Match, so a conditional DELETE is not
-// available. One window remains: a change that lands after the second CTag
-// read. It is a single request round trip, and no client can close it without
-// server support for a conditional collection DELETE.
+// CTag is read with a Depth-0 PROPFIND before that preflight and again
+// immediately before the DELETE. An unchanged CTag proves that no collection
+// member changed between the two reads, so the count the caller accepted is
+// still current. A changed CTag returns conflict and no DELETE.
+//
+// The order matters: the first CTag read must come before the count. A read
+// after the count would already contain a change the count missed. iCloud
+// returns no ETag for a calendar collection, and the recorded DELETE carried no
+// If-Match, so a conditional DELETE is not available. One window remains: a
+// change that lands after the second CTag read. It is a single request round
+// trip, and no client can close it without server support for a conditional
+// collection DELETE.
 func (c *Client) DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error) {
 	if opts == nil {
 		return DeleteCalendarResult{}, NewValidationError("delete options cannot be nil")
@@ -304,6 +309,10 @@ func (c *Client) DeleteCalendar(ctx context.Context, path string, opts *DeleteCa
 		return DeleteCalendarResult{}, err
 	}
 
+	ctag, err := c.calendarCTag(ctx, path)
+	if err != nil {
+		return DeleteCalendarResult{}, err
+	}
 	preflight, err := c.calendarCollectionPreflight(ctx, path)
 	if err != nil {
 		return DeleteCalendarResult{}, err
@@ -336,7 +345,7 @@ func (c *Client) DeleteCalendar(ctx context.Context, path string, opts *DeleteCa
 			return DeleteCalendarResult{}, last
 		}
 	}
-	if err := c.confirmCalendarUnchanged(ctx, path, preflight.ctag); err != nil {
+	if err := c.confirmCalendarUnchanged(ctx, path, ctag); err != nil {
 		return DeleteCalendarResult{}, err
 	}
 	if opts.DryRun {
@@ -371,9 +380,6 @@ func (c *Client) DeleteCalendar(ctx context.Context, path string, opts *DeleteCa
 type collectionPreflight struct {
 	name    string
 	members int
-	// ctag is the collection CTag the probe recorded as supported. An empty
-	// value means iCloud did not report it.
-	ctag string
 	// vevent reports whether the collection supports events. An unknown
 	// component set counts as supporting events, so the last-calendar rule
 	// stays conservative.
@@ -411,7 +417,6 @@ func (c *Client) calendarCollectionPreflight(ctx context.Context, path string) (
 		if href == wanted {
 			found = true
 			preflight.name = prop.DisplayName
-			preflight.ctag = strings.TrimSpace(prop.CTag)
 			preflight.vevent = prop.SupportedComps == nil || supportsVEvent(prop.SupportedComps)
 			if prop.ResourceType == nil || prop.ResourceType.Calendar == nil {
 				return collectionPreflight{}, NewValidationError("path does not name a calendar collection")
@@ -534,13 +539,12 @@ func newCollectionSegment() (string, error) {
 }
 
 const propfindCollectionPreflightBody = `<?xml version="1.0" encoding="UTF-8"?>
-<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:CS="http://calendarserver.org/ns/">
+<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <D:prop>
     <D:resourcetype/>
     <D:displayname/>
     <D:getetag/>
     <C:supported-calendar-component-set/>
-    <CS:getctag/>
   </D:prop>
 </D:propfind>`
 

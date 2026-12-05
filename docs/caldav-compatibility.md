@@ -164,12 +164,15 @@ PROPPATCH, and DELETE on the collection itself.
 that still holds events unless `delete_events` is true. It counts events with a
 Depth-1 PROPFIND, so the count is a preflight, not a transaction.
 
-The preflight also reads `CS:getctag`, and one Depth-0 PROPFIND reads it again
-immediately before the DELETE. A different value returns `conflict` with
-`details.reason` = `calendar_changed` and no DELETE: an event created between
-the count and the delete is therefore not destroyed silently. A calendar
-without a CTag returns `protocol_error`, because the server cannot confirm that
-the count is current.
+One Depth-0 PROPFIND reads `CS:getctag` before the count, and a second reads it
+again immediately before the DELETE. An unchanged CTag proves that no member
+changed between the two reads, so the count the caller accepted is still
+current. A different value returns `conflict` with `details.reason` =
+`calendar_changed` and no DELETE: an event created between the count and the
+delete is therefore not destroyed silently. The first read must come before the
+count, because a CTag read after the count already contains the change the
+count missed. A calendar without a CTag returns `protocol_error`, because the
+server cannot confirm that the count is current.
 
 `delete_calendar` also refuses to delete the last calendar that supports events:
 it counts the other event calendars with the same Depth-1 home-set PROPFIND that

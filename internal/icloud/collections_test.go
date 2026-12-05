@@ -294,39 +294,53 @@ func TestUpdateCalendarRefusesEmptyOrInvalidUpdate(t *testing.T) {
 }
 
 func TestDeleteCalendarRequiresMatchingConfirmName(t *testing.T) {
-	doer := &collectionsDoer{status: 207, reply: collectionMultistatus(preflightBody)}
+	doer := &collectionsDoer{replies: deletePreflightReplies(preflightBody, homeListingBody(1), "ctag-1", "ctag-1")}
 	client := initializedSecurityClient(doer)
 	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Personal"})
 	requireICloudCode(t, err, CodeValidation)
-	if doer.method != "PROPFIND" {
+	if doer.method == http.MethodDelete {
 		t.Fatalf("a refused confirmation must stop before DELETE, got %q", doer.method)
+	}
+	if doer.calls != 2 {
+		t.Fatalf("the delete read the collection %d times, want the CTag and the preflight", doer.calls)
 	}
 }
 
 func TestDeleteCalendarRefusesNonEmptyCalendar(t *testing.T) {
-	doer := &collectionsDoer{status: 207, reply: collectionMultistatus(preflightBody)}
+	doer := &collectionsDoer{replies: deletePreflightReplies(preflightBody, homeListingBody(1), "ctag-1", "ctag-1")}
 	client := initializedSecurityClient(doer)
 	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
 	requireICloudCode(t, err, CodeConflict)
-	if doer.method != "PROPFIND" {
+	if doer.method == http.MethodDelete {
 		t.Fatalf("a refused delete must stop before DELETE, got %q", doer.method)
 	}
-	var typed *Error
-	if AsICloudError(err) != nil {
-		typed = AsICloudError(err)
-	}
+	typed := AsICloudError(err)
 	if typed == nil || typed.Details["eventCount"] != "1" {
 		t.Fatalf("details do not report the event count: %#v", typed)
 	}
 }
 
+// deletePreflightReplies builds the reads of one calendar delete in the order
+// the client performs them: the CTag before the count, the Depth-1 preflight,
+// the home-set listing that counts the remaining event calendars, and the CTag
+// read before the DELETE.
+func deletePreflightReplies(preflight, homeListing, ctagBefore, ctagAfter string) []collectionsReply {
+	replies := []collectionsReply{
+		{status: 207, body: ctagBody(ctagBefore)},
+		{status: 207, body: collectionMultistatus(preflight)},
+	}
+	// A collection that does not support events skips the home-set listing.
+	if homeListing != "" {
+		replies = append(replies, collectionsReply{status: 207, body: homeListing})
+	}
+	return append(replies, collectionsReply{status: 207, body: ctagBody(ctagAfter)})
+}
+
 func TestDeleteCalendarWithDeleteEventsUsesDepthInfinity(t *testing.T) {
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(preflightBody)},
-		{status: 207, body: homeListingBody(1)},
-		{status: 207, body: ctagBody("ctag-1")},
-		{status: http.StatusNoContent},
-	}}
+	doer := &collectionsDoer{replies: append(
+		deletePreflightReplies(preflightBody, homeListingBody(1), "ctag-1", "ctag-1"),
+		collectionsReply{status: http.StatusNoContent},
+	)}
 	client := initializedSecurityClient(doer)
 	result, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{
 		ConfirmName: "Work", DeleteEvents: true,
@@ -346,12 +360,10 @@ func TestDeleteCalendarWithDeleteEventsUsesDepthInfinity(t *testing.T) {
 }
 
 func TestDeleteCalendarOfEmptyCalendarNeedsNoFlag(t *testing.T) {
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
-		{status: 207, body: homeListingBody(1)},
-		{status: 207, body: ctagBody("ctag-1")},
-		{status: http.StatusNoContent},
-	}}
+	doer := &collectionsDoer{replies: append(
+		deletePreflightReplies(emptyPreflightBody, homeListingBody(1), "ctag-1", "ctag-1"),
+		collectionsReply{status: http.StatusNoContent},
+	)}
 	client := initializedSecurityClient(doer)
 	if _, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"}); err != nil {
 		t.Fatalf("DeleteCalendar: %v", err)
@@ -362,11 +374,7 @@ func TestDeleteCalendarOfEmptyCalendarNeedsNoFlag(t *testing.T) {
 }
 
 func TestDeleteCalendarDryRunEmitsNoDeletion(t *testing.T) {
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(preflightBody)},
-		{status: 207, body: homeListingBody(1)},
-		{status: 207, body: ctagBody("ctag-1")},
-	}}
+	doer := &collectionsDoer{replies: deletePreflightReplies(preflightBody, homeListingBody(1), "ctag-1", "ctag-1")}
 	client := initializedSecurityClient(doer)
 	result, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{
 		ConfirmName: "Work", DeleteEvents: true, DryRun: true,
@@ -374,7 +382,7 @@ func TestDeleteCalendarDryRunEmitsNoDeletion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeleteCalendar: %v", err)
 	}
-	if doer.method != "PROPFIND" {
+	if doer.method == http.MethodDelete {
 		t.Fatalf("dry run sent %q", doer.method)
 	}
 	if result.Deleted || !result.WouldMutate || result.EventCount != 1 {
@@ -383,15 +391,10 @@ func TestDeleteCalendarDryRunEmitsNoDeletion(t *testing.T) {
 }
 
 // TestDeleteCalendarRefusesAChangedCalendar proves the CTag re-check: an event
-// created between the preflight and the DELETE stops the delete with the
-// conflict code and no DELETE request.
+// created between the count and the DELETE stops the delete with the conflict
+// code and no DELETE request.
 func TestDeleteCalendarRefusesAChangedCalendar(t *testing.T) {
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
-		{status: 207, body: homeListingBody(1)},
-		{status: 207, body: ctagBody("ctag-2")},
-		{status: http.StatusNoContent},
-	}}
+	doer := &collectionsDoer{replies: deletePreflightReplies(emptyPreflightBody, homeListingBody(1), "ctag-1", "ctag-2")}
 	client := initializedSecurityClient(doer)
 	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
 	requireICloudCode(t, err, CodeConflict)
@@ -402,50 +405,46 @@ func TestDeleteCalendarRefusesAChangedCalendar(t *testing.T) {
 	if doer.method == http.MethodDelete {
 		t.Fatal("a changed calendar was deleted anyway")
 	}
-	if doer.calls != 3 {
-		t.Fatalf("the delete read the account %d times, want 3", doer.calls)
-	}
 }
 
-// TestDeleteCalendarRechecksTheCTagAfterTheCount proves the order: the second
-// CTag read comes after the member count and before the DELETE.
-func TestDeleteCalendarRechecksTheCTagAfterTheCount(t *testing.T) {
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(preflightBody)},
-		{status: 207, body: homeListingBody(1)},
-		{status: 207, body: ctagBody("ctag-1")},
-		{status: http.StatusNoContent},
-	}}
+// TestDeleteCalendarReadsTheCTagBeforeTheCount proves the order that makes the
+// check meaningful: a CTag read after the count would already contain a change
+// the count missed.
+func TestDeleteCalendarReadsTheCTagBeforeTheCount(t *testing.T) {
+	doer := &collectionsDoer{replies: append(
+		deletePreflightReplies(preflightBody, homeListingBody(1), "ctag-1", "ctag-1"),
+		collectionsReply{status: http.StatusNoContent},
+	)}
 	client := initializedSecurityClient(doer)
 	if _, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{
 		ConfirmName: "Work", DeleteEvents: true,
 	}); err != nil {
 		t.Fatalf("DeleteCalendar: %v", err)
 	}
-	if len(doer.depths) != 4 || doer.depths[0] != "1" || doer.depths[2] != "0" {
-		t.Fatalf("request depths = %v, want a Depth-1 preflight, the home listing, then the Depth-0 CTag read", doer.depths)
+	want := []string{"0", "1", "1", "0", "infinity"}
+	if len(doer.depths) != len(want) {
+		t.Fatalf("request depths = %v, want %v", doer.depths, want)
 	}
-	if !strings.Contains(doer.bodies[2], "getctag") || strings.Contains(doer.bodies[2], "displayname") {
-		t.Fatalf("the confirmation request does not read only the CTag: %s", doer.bodies[2])
+	for i := range want {
+		if doer.depths[i] != want[i] {
+			t.Fatalf("request depths = %v, want %v", doer.depths, want)
+		}
 	}
-	if doer.method != http.MethodDelete {
-		t.Fatalf("last request = %q, want DELETE", doer.method)
+	if !strings.Contains(doer.bodies[0], "getctag") || strings.Contains(doer.bodies[0], "displayname") {
+		t.Fatalf("the first request does not read only the CTag: %s", doer.bodies[0])
+	}
+	if !strings.Contains(doer.bodies[3], "getctag") || strings.Contains(doer.bodies[3], "displayname") {
+		t.Fatalf("the last read does not read only the CTag: %s", doer.bodies[3])
 	}
 }
 
 // TestDeleteCalendarRefusesWithoutACTag proves the fail-closed path: without
 // the collection CTag this server cannot confirm that the count is current.
 func TestDeleteCalendarRefusesWithoutACTag(t *testing.T) {
-	noCTag := `<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
-		`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
-		`<D:displayname>Work</D:displayname>` +
-		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(noCTag)},
-		{status: 207, body: homeListingBody(1)},
-		{status: 207, body: ctagBody("ctag-1")},
-		{status: http.StatusNoContent},
-	}}
+	doer := &collectionsDoer{replies: append(
+		deletePreflightReplies(emptyPreflightBody, homeListingBody(1), "", "ctag-1"),
+		collectionsReply{status: http.StatusNoContent},
+	)}
 	client := initializedSecurityClient(doer)
 	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
 	requireICloudCode(t, err, CodeProtocolError)
@@ -461,12 +460,10 @@ func TestDeleteCalendarRefusesWithoutACTag(t *testing.T) {
 // the account has no server-designated default calendar, so the server refuses
 // to delete the only collection that holds events.
 func TestDeleteCalendarRefusesTheLastEventCalendar(t *testing.T) {
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
-		{status: 207, body: homeListingBody(0)},
-		{status: 207, body: ctagBody("ctag-1")},
-		{status: http.StatusNoContent},
-	}}
+	doer := &collectionsDoer{replies: append(
+		deletePreflightReplies(emptyPreflightBody, homeListingBody(0), "ctag-1", "ctag-1"),
+		collectionsReply{status: http.StatusNoContent},
+	)}
 	client := initializedSecurityClient(doer)
 	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
 	requireICloudCode(t, err, CodeConflict)
@@ -483,6 +480,7 @@ func TestDeleteCalendarRefusesTheLastEventCalendar(t *testing.T) {
 // reports the refusal instead of a silent wouldMutate.
 func TestDeleteCalendarRefusesTheLastEventCalendarOnADryRun(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
+		{status: 207, body: ctagBody("ctag-1")},
 		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
 		{status: 207, body: homeListingBody(0)},
 	}}
@@ -501,14 +499,13 @@ func TestDeleteCalendarRefusesTheLastEventCalendarOnADryRun(t *testing.T) {
 func TestDeleteCalendarAllowsAVtodoCollection(t *testing.T) {
 	vtodoPreflight := `<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
 		`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
-		`<D:displayname>Tasks</D:displayname><CS:getctag>ctag-1</CS:getctag>` +
+		`<D:displayname>Tasks</D:displayname>` +
 		`<C:supported-calendar-component-set><C:comp name="VTODO"/></C:supported-calendar-component-set>` +
 		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(vtodoPreflight)},
-		{status: 207, body: ctagBody("ctag-1")},
-		{status: http.StatusNoContent},
-	}}
+	doer := &collectionsDoer{replies: append(
+		deletePreflightReplies(vtodoPreflight, "", "ctag-1", "ctag-1"),
+		collectionsReply{status: http.StatusNoContent},
+	)}
 	client := initializedSecurityClient(doer)
 	if _, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Tasks"}); err != nil {
 		t.Fatalf("DeleteCalendar: %v", err)
@@ -516,8 +513,8 @@ func TestDeleteCalendarAllowsAVtodoCollection(t *testing.T) {
 	if doer.method != http.MethodDelete {
 		t.Fatalf("method = %q, want DELETE", doer.method)
 	}
-	if doer.calls != 3 {
-		t.Fatalf("a task collection made %d requests, want only the preflight, the CTag read, and the DELETE", doer.calls)
+	if doer.calls != 4 {
+		t.Fatalf("a task collection made %d requests, want two CTag reads, the preflight, and the DELETE", doer.calls)
 	}
 }
 
@@ -526,14 +523,12 @@ func TestDeleteCalendarAllowsAVtodoCollection(t *testing.T) {
 func TestDeleteCalendarTreatsAnUnknownComponentSetAsEventCalendar(t *testing.T) {
 	unknown := `<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
 		`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
-		`<D:displayname>Work</D:displayname><CS:getctag>ctag-1</CS:getctag>` +
+		`<D:displayname>Work</D:displayname>` +
 		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
-	doer := &collectionsDoer{replies: []collectionsReply{
-		{status: 207, body: collectionMultistatus(unknown)},
-		{status: 207, body: homeListingBody(0)},
-		{status: 207, body: ctagBody("ctag-1")},
-		{status: http.StatusNoContent},
-	}}
+	doer := &collectionsDoer{replies: append(
+		deletePreflightReplies(unknown, homeListingBody(0), "ctag-1", "ctag-1"),
+		collectionsReply{status: http.StatusNoContent},
+	)}
 	client := initializedSecurityClient(doer)
 	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
 	requireICloudCode(t, err, CodeConflict)
