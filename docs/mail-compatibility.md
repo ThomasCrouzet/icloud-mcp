@@ -107,12 +107,15 @@ Apple Mail displays, compared without case and without accents:
 | Junk | `Junk`, `Junk E-mail`, `Spam`, `Bulk Mail`, `Indesirables`, `Unerwunscht`, `Correo no deseado`, `Posta indesiderata` |
 | Archive | `Archive`, `Archives`, `Archiv`, `Archivo`, `Archivio` |
 
-`Notes`, `Templates`, `Outbox`, `Flagged`, and `Flagges` are protected too. A
-name below a protected name, with the `/` delimiter, inherits the protection, so
-`INBOX/Archive` is also refused. Every other name is a candidate that still needs
-its scope, and a delete still needs an empty mailbox. This name list is a safety
-net, not a role. It never makes a mailbox a Sent or Trash target, because the
-client still requires the SPECIAL-USE attribute for those tools.
+`Flagged` is protected too, because RFC 6154 section 2 gives it a role. Two
+sources define the whole list: the default folders that iCloud creates, with the
+names Apple Mail displays for them, and the role names of RFC 6154. A name with
+no source in either group stays a candidate. A name below a protected name, with
+the `/` delimiter, inherits the protection, so `INBOX/Archive` is also refused.
+Every other name still needs its scope, and a delete still needs an empty
+mailbox. This name list is a safety net, not a role. It never makes a mailbox a
+Sent or Trash target, because the client still requires the SPECIAL-USE
+attribute for those tools.
 
 `create_mailbox` sends LIST, then one CREATE. It refuses a protected name,
 because that name already belongs to a real mailbox, and a present name returns

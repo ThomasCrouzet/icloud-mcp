@@ -13,27 +13,36 @@ import (
 // iCloud advertises no SPECIAL-USE role and rejects both LIST forms that ask for
 // one, so the client cannot learn a mailbox purpose from the protocol. A rename
 // or a delete of a real system mailbox is destructive and irreversible, so the
-// list stays fail-closed by name. It covers the English names that the iCloud
-// server uses and the localized names that Apple Mail clients display for the
-// same mailboxes. A name outside the list is still subject to the scope, the
-// confirmation, and the empty-mailbox check.
+// list stays fail-closed by name.
+//
+// Two sources define the list. Each group below names its source. A name with no
+// source in either group stays out. A name outside the list is still subject to
+// the scope, the confirmation, and the empty-mailbox check.
 var protectedMailboxNames = map[string]bool{
+	// iCloud Inbox. RFC 3501 section 5.1 reserves INBOX in every letter case.
 	"inbox": true,
 
+	// iCloud Sent. The rest are the names that Apple Mail displays for it.
 	"sent": true, "sent messages": true, "sent items": true,
 	"messages envoyes": true, "gesendet": true, "enviados": true, "inviati": true,
 
+	// iCloud Drafts, then the Apple Mail display names.
 	"drafts": true, "brouillons": true, "entwurfe": true, "borradores": true, "bozze": true,
 
+	// iCloud Deleted Messages, then the Apple Mail display names. The RFC 6154
+	// Trash role name is in this group.
 	"deleted messages": true, "trash": true, "bin": true,
 	"messages supprimes": true, "papierkorb": true, "eliminados": true, "cestino": true,
 
+	// iCloud Junk, then the Apple Mail display names.
 	"junk": true, "junk e-mail": true, "spam": true, "bulk mail": true,
 	"indesirables": true, "unerwunscht": true, "correo no deseado": true, "posta indesiderata": true,
 
+	// iCloud Archive, then the Apple Mail display names.
 	"archive": true, "archives": true, "archiv": true, "archivo": true, "archivio": true,
 
-	"notes": true, "templates": true, "outbox": true, "flagges": true, "flagged": true,
+	// The RFC 6154 Flagged role name, which iCloud also uses.
+	"flagged": true,
 }
 
 // accentFold maps the accented letters of the localized system mailbox names to

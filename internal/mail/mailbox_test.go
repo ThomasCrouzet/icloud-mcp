@@ -303,15 +303,17 @@ func TestQuotaBytes(t *testing.T) {
 
 func TestProtectedMailboxNames(t *testing.T) {
 	for _, name := range []string{"INBOX", "inbox", "Sent Messages", "Drafts", "Deleted Messages",
-		"Junk", "Archive", "Notes", "Trash", "Sent", "Bulk Mail", "Messages envoyes",
+		"Junk", "Archive", "Flagged", "Trash", "Sent", "Bulk Mail", "Messages envoyes",
 		"Messages supprimes", "Indesirables", "Brouillons"} {
 		if !isProtectedMailbox(name) {
 			t.Fatalf("%q is not protected", name)
 		}
 	}
-	for _, name := range []string{"Projects", "Work", "Archive 2026", "My INBOX", "Inbox old"} {
+	// A name with no iCloud default and no RFC 6154 role is a candidate.
+	for _, name := range []string{"Projects", "Work", "Archive 2026", "My INBOX", "Inbox old",
+		"Notes", "Templates", "Outbox", "Flagges"} {
 		if isProtectedMailbox(name) {
-			t.Fatalf("%q is protected", name)
+			t.Fatalf("%q is protected without a source", name)
 		}
 	}
 }
