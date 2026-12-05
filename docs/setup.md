@@ -28,7 +28,9 @@ Apple ID, then the app-specific password without echo
 ```
 
 The exit status is 0 on success, 1 when the credential check or the diagnostic
-fails, and 2 for a usage error.
+fails, and 2 for a usage error. Ctrl-C at the password prompt restores the
+terminal echo and ends the command with status 130, so the shell keeps its
+normal echo setting.
 
 ### Non-interactive use
 

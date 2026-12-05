@@ -5,7 +5,9 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // inputPipe returns a read end that yields the given text.
@@ -82,6 +84,54 @@ func TestPromptChoiceRejectsAnEmptyMenu(t *testing.T) {
 	prompt := NewPrompter(inputPipe(t, "\n"), &bytes.Buffer{})
 	if _, err := prompt.Choice("Preset", nil, 0); err == nil {
 		t.Fatal("an empty menu was accepted")
+	}
+}
+
+// TestInterruptRestoresTheTerminalBeforeExit keeps Ctrl-C from leaving the
+// shell with echo off: the saved terminal state is written back before the
+// process ends. The signal channel is injected, so the test process survives.
+func TestInterruptRestoresTheTerminalBeforeExit(t *testing.T) {
+	signals := make(chan os.Signal, 1)
+	var restored atomic.Bool
+	exited := make(chan int, 1)
+	stop := watchInterrupts(signals, func() { restored.Store(true) }, func(code int) {
+		if !restored.Load() {
+			exited <- -1
+			return
+		}
+		exited <- code
+	})
+	defer stop()
+
+	signals <- os.Interrupt
+	select {
+	case code := <-exited:
+		if code == -1 {
+			t.Fatal("the process ended before the terminal state was restored")
+		}
+		if code != interruptExitCode {
+			t.Fatalf("exit status = %d, want %d", code, interruptExitCode)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("an interrupt did not end the read")
+	}
+}
+
+func TestWatchInterruptsStopsAfterTheRead(t *testing.T) {
+	signals := make(chan os.Signal, 1)
+	var restores atomic.Int32
+	exited := make(chan int, 1)
+	stop := watchInterrupts(signals, func() { restores.Add(1) }, func(code int) { exited <- code })
+
+	stop()
+	signals <- os.Interrupt
+	select {
+	case <-exited:
+		t.Fatal("a stopped watch still ended the process")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if restores.Load() != 0 {
+		t.Fatal("a stopped watch still restored the terminal")
 	}
 }
 

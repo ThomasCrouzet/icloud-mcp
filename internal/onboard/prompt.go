@@ -6,18 +6,32 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 )
 
 // errNoInput reports a closed or exhausted input stream.
 var errNoInput = errors.New("input ended before an answer")
+
+// interruptExitCode is the exit status of an interrupted command. A shell
+// reports the same status for a process that dies from SIGINT.
+const interruptExitCode = 130
+
+// exitAfterInterrupt ends the process after the terminal state is restored.
+// Tests replace it, so the interrupt path runs without ending the test process.
+var exitAfterInterrupt = func(code int) { os.Exit(code) }
 
 // Prompter reads one answer at a time from a terminal or a pipe.
 type Prompter struct {
 	in  *os.File
 	out io.Writer
 	buf *bufio.Reader
+	// signals delivers the interrupt signals of the no-echo read. A nil value
+	// installs the process handler.
+	signals <-chan os.Signal
 }
 
 // NewPrompter returns a prompter over in that writes questions to out.
@@ -121,16 +135,61 @@ func (p *Prompter) secret() (string, error) {
 		line, err := p.line()
 		return strings.TrimSpace(line), err
 	}
-	state, err := disableEcho(p.in.Fd())
+	fd := p.in.Fd()
+	state, err := disableEcho(fd)
 	if err != nil {
 		return "", err
 	}
-	defer restoreEcho(p.in.Fd(), state)
+	// An interrupt ends the process without running this function to its
+	// return, so the handler writes the saved state back first. The watch
+	// disarms before the restore, so a signal that arrives after the read
+	// cannot restore the state twice.
+	stop := watchInterrupts(p.signals, func() { restoreEcho(fd, state) }, exitAfterInterrupt)
+	defer func() {
+		restoreEcho(fd, state)
+		stop()
+	}()
 	line, err := p.line()
 	if writeErr := p.write("\n"); writeErr != nil && err == nil {
 		return "", writeErr
 	}
 	return strings.TrimSpace(line), err
+}
+
+// watchInterrupts runs restore, then exit, when one of the interrupt signals
+// arrives, for as long as the returned function has not been called. A nil
+// signals channel takes the process handler for SIGINT and SIGTERM, and the
+// returned function removes it again. The channel is injectable, so a test
+// exercises the interrupt path without ending its own process.
+func watchInterrupts(signals <-chan os.Signal, restore func(), exit func(int)) func() {
+	channel := signals
+	own := make(chan os.Signal, 1)
+	if channel == nil {
+		signal.Notify(own, os.Interrupt, syscall.SIGTERM)
+		channel = own
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-channel:
+		case <-done:
+			return
+		}
+		select {
+		case <-done:
+			return
+		default:
+		}
+		restore()
+		exit(interruptExitCode)
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			signal.Stop(own)
+		})
+	}
 }
 
 func (p *Prompter) line() (string, error) {
