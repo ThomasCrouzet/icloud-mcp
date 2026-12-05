@@ -328,5 +328,139 @@ class BundleTests(unittest.TestCase):
         self.assertNotIn("/Users/", json.dumps(manifest))
 
 
+HELPER = "IcloudMcpReminders.app"
+HELPER_FILES = {
+    f"{HELPER}/Contents/MacOS/icloud-mcp-reminders": (b"\xcf\xfa\xed\xfe program", 0o755),
+    f"{HELPER}/Contents/Info.plist": (b"<plist/>", 0o644),
+    f"{HELPER}/Contents/_CodeSignature/CodeResources": (b"<resources/>", 0o644),
+    f"{HELPER}/Contents/CodeResources": (b"ticket", 0o644),
+}
+
+
+def add_helper(source, files=None):
+    for name, (data, mode) in (files or HELPER_FILES).items():
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        path.chmod(mode)
+
+
+def write_helper_archive(root, source, name="release.tar.gz"):
+    archive = root / name
+    with tarfile.open(archive, "w:gz") as handle:
+        for entry in ("icloud-mcp", HELPER, "LICENSE", "THIRD_PARTY_NOTICES.md"):
+            path = source / entry
+            if path.exists():
+                handle.add(path, arcname=entry)
+    return archive
+
+
+class HelperBundleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.server = self.root / "server.json"
+        write_server(self.server)
+        self.source = write_source(self.root)
+        add_helper(self.source)
+        self.archive = write_helper_archive(self.root, self.source)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def build(self, source=None, target="darwin/arm64", **options):
+        output = self.root / f"bundle-{target.replace('/', '-')}.mcpb"
+        return mcpb.build_bundle(
+            source or self.archive, target, VERSION, self.server, output, **options
+        )
+
+    def test_darwin_bundle_carries_the_helper_with_its_modes(self):
+        summary = self.build(require_helper=True)
+        self.assertTrue(summary["helper"])
+        entries = {name: (data, mode) for name, data, mode in read_entries(summary["bundle"])}
+        for name, (data, mode) in HELPER_FILES.items():
+            stored = entries[f"server/{name}"]
+            self.assertEqual(stored[0], data, name)
+            self.assertEqual(stored[1], mode, name)
+        self.assertEqual(entries["server/icloud-mcp"][1], 0o755)
+        verified = mcpb.verify_bundle(
+            Path(summary["bundle"]), self.server, execute=False, require_helper=True
+        )
+        self.assertTrue(verified["helper"])
+        self.assertIn(f"server/{HELPER}/Contents/Info.plist", verified["entries"])
+
+    def test_helper_survives_a_directory_source_too(self):
+        summary = self.build(source=self.source, require_helper=True)
+        self.assertTrue(summary["helper"])
+
+    def test_bundle_with_helper_is_deterministic(self):
+        first = self.build()
+        again = self.root / "again.mcpb"
+        second = mcpb.build_bundle(self.archive, "darwin/arm64", VERSION, self.server, again)
+        self.assertEqual(first["sha256"], second["sha256"])
+
+    def test_required_helper_missing_fails(self):
+        bare = self.root / "bare"
+        bare.mkdir()
+        write_binary(bare / "icloud-mcp")
+        (bare / "LICENSE").write_text("MIT License\n", encoding="utf-8")
+        (bare / "THIRD_PARTY_NOTICES.md").write_text("Notices.\n", encoding="utf-8")
+        archive = write_helper_archive(self.root, bare, "bare.tar.gz")
+        with self.assertRaisesRegex(mcpb.BundleError, "no IcloudMcpReminders.app"):
+            self.build(source=archive, require_helper=True)
+        self.assertFalse(self.build(source=archive)["helper"])
+
+    def test_linux_bundle_rejects_the_helper(self):
+        with self.assertRaisesRegex(mcpb.BundleError, "only a darwin bundle"):
+            self.build(target="linux/amd64")
+
+    def test_incomplete_helper_source_is_rejected(self):
+        broken = self.root / "broken"
+        broken.mkdir()
+        write_binary(broken / "icloud-mcp")
+        (broken / "LICENSE").write_text("MIT License\n", encoding="utf-8")
+        (broken / "THIRD_PARTY_NOTICES.md").write_text("Notices.\n", encoding="utf-8")
+        add_helper(broken, {k: v for k, v in HELPER_FILES.items() if "CodeResources" not in k})
+        archive = write_helper_archive(self.root, broken, "broken.tar.gz")
+        with self.assertRaisesRegex(mcpb.BundleError, "helper app is not valid"):
+            self.build(source=archive)
+
+    def test_verify_rejects_a_helper_program_without_the_exec_bit(self):
+        entries = []
+        for name, data, mode in read_entries(self.build()["bundle"]):
+            if name.endswith("Contents/MacOS/icloud-mcp-reminders"):
+                mode = 0o644
+            entries.append((name, data, mode))
+        broken = self.root / "broken.mcpb"
+        write_zip(broken, entries)
+        with self.assertRaisesRegex(mcpb.BundleError, "not executable"):
+            mcpb.verify_bundle(broken, self.server, execute=False)
+
+    def test_verify_rejects_a_helper_in_a_linux_bundle(self):
+        entries = read_entries(self.build()["bundle"])
+        manifest = json.loads(dict((n, d) for n, d, _ in entries)["manifest.json"])
+        manifest["compatibility"]["platforms"] = ["linux"]
+        entries = [
+            (n, mcpb.manifest_bytes(manifest) if n == "manifest.json" else d, m)
+            for n, d, m in entries
+        ]
+        broken = self.root / "linux.mcpb"
+        write_zip(broken, entries)
+        with self.assertRaisesRegex(mcpb.BundleError, "only a darwin bundle"):
+            mcpb.verify_bundle(broken, self.server, execute=False)
+
+    def test_verify_require_helper_fails_without_it(self):
+        entries = [
+            entry
+            for entry in read_entries(self.build()["bundle"])
+            if f"server/{HELPER}/" not in entry[0]
+        ]
+        bare = self.root / "bare.mcpb"
+        write_zip(bare, entries)
+        self.assertFalse(mcpb.verify_bundle(bare, self.server, execute=False)["helper"])
+        with self.assertRaisesRegex(mcpb.BundleError, "no IcloudMcpReminders.app"):
+            mcpb.verify_bundle(bare, self.server, execute=False, require_helper=True)
+
+
 if __name__ == "__main__":
     unittest.main()

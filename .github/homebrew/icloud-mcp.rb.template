@@ -1,0 +1,29 @@
+# Homebrew cask template for ThomasCrouzet/homebrew-tap.
+#
+# The update-homebrew-tap job of .github/workflows/ci.yml fills in the version
+# and the checksum and writes the result to Casks/icloud-mcp.rb in the tap
+# repository. Do not edit the cask in the tap repository by hand.
+#
+# The archive holds the signed icloud-mcp binary and the signed, notarized
+# IcloudMcpReminders.app. The app stanza puts the helper in /Applications,
+# where the server looks for it after the folder of its own binary.
+cask "icloud-mcp" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-darwin-arm64.tar.gz"
+  name "icloud-mcp"
+  desc "MCP server for iCloud Calendar, Reminders, Contacts and Mail"
+  homepage "https://github.com/ThomasCrouzet/icloud-mcp"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on arch: :arm64
+  depends_on macos: :sonoma
+
+  app "IcloudMcpReminders.app"
+  binary "icloud-mcp"
+end
