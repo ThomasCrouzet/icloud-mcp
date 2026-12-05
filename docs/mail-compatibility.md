@@ -133,10 +133,13 @@ delimiter, because that move would place a mailbox below itself. A server that
 reports no delimiter has no hierarchy, and a name that carries the delimiter
 character stays legal.
 
-`delete_mailbox` sends LIST, then `STATUS MESSAGES`, then one DELETE. It requires
-`confirm_name` equal to the exact `name`, and a message count of zero. A mailbox
-with one or more messages returns `conflict`, so the tool never removes a
-message. The result reports `deleted`.
+`delete_mailbox` sends LIST, then a child LIST, then `STATUS MESSAGES`, then one
+DELETE. It requires `confirm_name` equal to the exact `name`, and a message count
+of zero. A mailbox with one or more messages returns `conflict`, so the tool never
+removes a message. The child LIST sends `LIST "" "name<delimiter>%"`. A mailbox
+with one or more child mailboxes returns `conflict` too, because RFC 3501 section
+6.3.4 makes such a delete an error and a server can leave a residue. The result
+reports `deleted`.
 
 A transport ambiguity after the command returns `outcome_unknown`, with
 reconciliation guidance that names no mailbox. The audit record carries the

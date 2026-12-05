@@ -253,6 +253,37 @@ func TestDeleteMailboxReportsAnAmbiguousFailure(t *testing.T) {
 	}
 }
 
+func TestDeleteMailboxRefusesAMailboxWithChildren(t *testing.T) {
+	fake := &fakeIMAP{
+		mailboxes:         listedMailboxes("INBOX", "Projects"),
+		statusByMailbox:   map[string]imapadapter.MailboxStatus{"Projects": {Messages: 0}},
+		childrenByMailbox: map[string][]imapadapter.Mailbox{"Projects": listedMailboxes("Projects/2026")},
+	}
+	service := mailboxService(t, fake)
+	_, err := service.DeleteMailbox(context.Background(), DeleteMailboxInput{Name: "Projects", ConfirmName: "Projects"})
+	if errorCode(t, err) != CodeConflict {
+		t.Fatalf("delete with a child mailbox = %v, want conflict", err)
+	}
+	if len(fake.deletedMailboxes) != 0 {
+		t.Fatalf("a delete with a child mailbox reached the server: %v", fake.deletedMailboxes)
+	}
+}
+
+func TestDeleteMailboxAcceptsAMailboxWithoutChildren(t *testing.T) {
+	fake := &fakeIMAP{
+		mailboxes:         listedMailboxes("INBOX", "Projects", "Projects/2026"),
+		statusByMailbox:   map[string]imapadapter.MailboxStatus{"Projects/2026": {Messages: 0}},
+		childrenByMailbox: map[string][]imapadapter.Mailbox{},
+	}
+	service := mailboxService(t, fake)
+	if _, err := service.DeleteMailbox(context.Background(), DeleteMailboxInput{Name: "Projects/2026", ConfirmName: "Projects/2026"}); err != nil {
+		t.Fatalf("delete without children: %v", err)
+	}
+	if len(fake.deletedMailboxes) != 1 || fake.deletedMailboxes[0] != "Projects/2026" {
+		t.Fatalf("deleted mailboxes = %v", fake.deletedMailboxes)
+	}
+}
+
 func TestGetMailQuotaConvertsUnitsToBytes(t *testing.T) {
 	fake := &fakeIMAP{
 		caps:  imapadapter.Capabilities{Quota: true},

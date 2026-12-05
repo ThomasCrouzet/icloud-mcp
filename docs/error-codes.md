@@ -291,7 +291,8 @@ The mailbox lifecycle tools report:
   not repeat the exact name, an identical rename, or a scope refusal before
   dispatch.
 - `conflict` for an existing create destination, an existing rename destination,
-  or a delete of a mailbox that reports one or more messages.
+  a delete of a mailbox that reports one or more messages, or a delete of a
+  mailbox that has child mailboxes.
 - `not_found` when LIST does not return the source mailbox as selectable.
 - `authorization` when the matching permission token is absent.
 - `outcome_unknown` when the command may have reached the server and no

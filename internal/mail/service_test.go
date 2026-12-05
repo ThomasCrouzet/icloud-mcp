@@ -60,6 +60,7 @@ type fakeIMAP struct {
 	quota                imapadapter.Quota
 	quotaErr             error
 	statusByMailbox      map[string]imapadapter.MailboxStatus
+	childrenByMailbox    map[string][]imapadapter.Mailbox
 	statusErr            error
 	createErr            error
 	renameErr            error
@@ -161,6 +162,15 @@ func (f *fakeIMAP) DeleteMailbox(name string) error {
 	f.mu.Unlock()
 	return f.deleteErr
 }
+func (f *fakeIMAP) ListChildren(name string, delimiter rune) ([]imapadapter.Mailbox, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listFn != nil {
+		return f.listFn()
+	}
+	return f.childrenByMailbox[name], nil
+}
+
 func (f *fakeIMAP) StatusMessages(name string) (imapadapter.MailboxStatus, error) {
 	f.record("status:" + name)
 	if f.statusByMailbox != nil {
@@ -1182,6 +1192,9 @@ func (b *blockingIMAP) QuotaRoot(string) (imapadapter.Quota, error) {
 func (b *blockingIMAP) CreateMailbox(string) error         { return nil }
 func (b *blockingIMAP) RenameMailbox(string, string) error { return nil }
 func (b *blockingIMAP) DeleteMailbox(string) error         { return nil }
+func (b *blockingIMAP) ListChildren(string, rune) ([]imapadapter.Mailbox, error) {
+	return nil, nil
+}
 func (b *blockingIMAP) StatusMessages(string) (imapadapter.MailboxStatus, error) {
 	return imapadapter.MailboxStatus{}, nil
 }

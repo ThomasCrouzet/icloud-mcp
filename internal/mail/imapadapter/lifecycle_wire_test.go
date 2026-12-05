@@ -242,6 +242,39 @@ func TestMailboxLifecycleRejectsEmptyNames(t *testing.T) {
 	}
 }
 
+func TestListChildrenUsesTheHierarchyPattern(t *testing.T) {
+	script := &cannedIMAP{replies: map[string]string{
+		"LIST": "* LIST (\\HasNoChildren) \"/\" \"Projects/2026\"\r\n",
+	}}
+	session, closeSession := cannedSession(t, script)
+	defer closeSession()
+	children, err := session.ListChildren("Projects", '/')
+	if err != nil {
+		t.Fatalf("list children: %v", err)
+	}
+	if len(children) != 1 || children[0].Name != "Projects/2026" {
+		t.Fatalf("children = %+v", children)
+	}
+	if sent := script.sent(); !strings.Contains(sent, "LIST \"\" \"Projects/%\"") {
+		t.Fatalf("hierarchy pattern missing from:\n%s", sent)
+	}
+}
+
+func TestListChildrenRejectsAMissingNameOrDelimiter(t *testing.T) {
+	script := &cannedIMAP{}
+	session, closeSession := cannedSession(t, script)
+	defer closeSession()
+	if _, err := session.ListChildren("", '/'); !isAdapterKind(err, ErrorProtocol) {
+		t.Fatalf("empty name = %v", err)
+	}
+	if _, err := session.ListChildren("Projects", 0); !isAdapterKind(err, ErrorProtocol) {
+		t.Fatalf("missing delimiter = %v", err)
+	}
+	if sent := script.sent(); strings.Contains(sent, "LIST") {
+		t.Fatalf("an invalid child lookup reached the wire:\n%s", sent)
+	}
+}
+
 func TestSearchHeaderSendsOneBoundedWindow(t *testing.T) {
 	script := &cannedIMAP{replies: map[string]string{
 		"UID SEARCH": "* SEARCH 4 2 3\r\n",

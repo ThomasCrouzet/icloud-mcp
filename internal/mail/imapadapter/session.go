@@ -223,6 +223,46 @@ func (s *Session) List() ([]Mailbox, error) {
 	return out, nil
 }
 
+// ListChildren returns the mailboxes that the server reports directly below one
+// mailbox. It sends LIST "" "name<delimiter>%" so the server splits the
+// hierarchy, and it keeps the same response bound as List.
+func (s *Session) ListChildren(name string, delimiter rune) ([]Mailbox, error) {
+	if name == "" || delimiter == 0 {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	pattern := name + string(delimiter) + "%"
+	if boundedString(pattern) != nil {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	command := s.client.List("", pattern, nil)
+	defer func() { _ = command.Close() }()
+	out := make([]Mailbox, 0, maxMailboxResponses)
+	for {
+		item := command.Next()
+		if item == nil {
+			break
+		}
+		if len(out) >= maxMailboxResponses-1 {
+			return nil, &Error{Kind: ErrorTooLarge}
+		}
+		if err := boundedString(item.Mailbox); err != nil {
+			return nil, err
+		}
+		attrs := make([]string, len(item.Attrs))
+		for i, attr := range item.Attrs {
+			attrs[i] = string(attr)
+			if err := boundedString(attrs[i]); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, Mailbox{Name: item.Mailbox, Delimiter: item.Delim, Attributes: attrs})
+	}
+	if err := command.Close(); err != nil {
+		return nil, classify(err, false)
+	}
+	return out, nil
+}
+
 func (s *Session) Select(mailbox string, readOnly bool) (SelectedMailbox, error) {
 	data, err := s.client.Select(mailbox, &imap.SelectOptions{ReadOnly: readOnly, CondStore: s.caps.CondStore}).Wait()
 	if err != nil {

@@ -201,6 +201,22 @@ func (s *Client) RenameMailbox(ctx context.Context, input RenameMailboxInput) (R
 	return value.(RenameMailboxResult), nil
 }
 
+// refuseMailboxWithChildren refuses a delete when the server reports a mailbox
+// below the name. RFC 3501 section 6.3.4 makes a delete of a parent with
+// inferior names an error, and a server can then leave a selectable residue.
+func refuseMailboxWithChildren(session imapSession, name string, delimiters []rune) error {
+	for _, delimiter := range delimiters {
+		children, err := session.ListChildren(name, delimiter)
+		if err != nil {
+			return err
+		}
+		if len(children) > 0 {
+			return newError(CodeConflict, "mailbox has child mailboxes; rename or delete them first")
+		}
+	}
+	return nil
+}
+
 // DeleteMailbox deletes one empty mailbox. The caller repeats the exact name and
 // the mailbox must report a zero message count.
 func (s *Client) DeleteMailbox(ctx context.Context, input DeleteMailboxInput) (DeleteMailboxResult, error) {
@@ -224,6 +240,9 @@ func (s *Client) DeleteMailbox(ctx context.Context, input DeleteMailboxInput) (D
 		}
 		if !selectableMailbox(mailboxes, input.Name) {
 			return nil, newError(CodeNotFound, "mailbox was not returned as selectable by LIST")
+		}
+		if err := refuseMailboxWithChildren(session, input.Name, mailboxDelimiters(mailboxes)); err != nil {
+			return nil, err
 		}
 		status, err := session.StatusMessages(input.Name)
 		if err != nil {

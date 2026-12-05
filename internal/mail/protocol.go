@@ -19,6 +19,7 @@ type imapSession interface {
 	SupportsModifiedDetection() bool
 	SupportsConditionalStore() bool
 	List() ([]imapadapter.Mailbox, error)
+	ListChildren(name string, delimiter rune) ([]imapadapter.Mailbox, error)
 	Select(mailbox string, readOnly bool) (imapadapter.SelectedMailbox, error)
 	Search(request imapadapter.SearchRequest) ([]uint32, error)
 	SearchHeader(request imapadapter.HeaderSearchRequest) ([]uint32, error)
