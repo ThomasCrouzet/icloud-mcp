@@ -193,7 +193,7 @@ func (s *Client) RenameMailbox(ctx context.Context, input RenameMailboxInput) (R
 		if err := session.RenameMailbox(input.Name, input.NewName); err != nil {
 			return nil, err
 		}
-		return RenameMailboxResult{Name: input.Name, NewName: input.NewName}, nil
+		return RenameMailboxResult(input), nil
 	})
 	if err != nil {
 		return RenameMailboxResult{}, err
