@@ -30,7 +30,7 @@ does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
-1. `config.Load` reads and validates the 18 environment variables. It resolves
+1. `config.Load` reads and validates the 19 environment variables. It resolves
    boot-only `file://` identity and password values.
 2. Each secret file must be a regular file of 4 KiB or less. Its mode must be
    0600 or stricter.
@@ -123,8 +123,8 @@ The following table groups the complete surface:
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder` |
 
 Default registration has seven tools: six Calendar read tools and the global
-capability tool. An explicit operator profile enables all 33 tools. The legacy
-switches reach at most 24 tools, because no switch grants the attachment and
+capability tool. An explicit operator profile enables all 38 tools. The legacy
+switches reach at most 26 tools, because no switch grants the attachment and
 draft tokens. Disabled
 tools have no handler. Disabled optional domains have no client.
 
@@ -138,7 +138,7 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **33** tools. Disabled tools are absent from
+The server exposes at most **38** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
@@ -159,7 +159,7 @@ The server exposes at most **33** tools. Disabled tools are absent from
 | Reminders delete | `delete_reminder` |
 
 The default surface has seven read-only tools. The complete surface has exactly
-33 tools with explicit permissions and domain gates.
+38 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 

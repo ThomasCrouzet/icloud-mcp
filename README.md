@@ -158,6 +158,7 @@ Name each effect in `ICLOUD_MCP_PERMISSIONS`, a comma-separated list.
 | `mail.archive` | Save a copy of a sent message in the Sent mailbox |
 | `mail.attachments.read`, `mail.attachments.send` | Read attachments; send attachments (needs `mail.send`) |
 | `mail.drafts` | Stage attachments and create drafts |
+| `mail.mailboxes.write`, `mail.mailboxes.delete` | Create and rename mailboxes; delete an empty mailbox. Both need `mail.read` |
 | `reminders.read`, `reminders.write`, `reminders.delete` | Read, create and update, and delete reminders; also need `ICLOUD_MCP_ENABLE_REMINDERS=true` |
 
 Other controls:
@@ -168,23 +169,25 @@ Other controls:
   example, `calendar.write=/path/to/calendar/`. The actions are
   `calendar.read`, `calendar.write`, `calendar.delete`, `contacts.read`,
   `contacts.write`, `contacts.delete`, `mail.read`, `mail.mutate`,
-  `mail.archive`, `reminders.read`, `reminders.write`, and
-  `reminders.delete`. A scope limits a permission. It never grants one.
+  `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
+  `reminders.read`, `reminders.write`, and `reminders.delete`. A scope limits a permission. It never grants one.
 - Sending mail needs an exact recipient list. The value `*` allows any
   recipient and logs a warning.
 
 ### Configuration reference
 
-The binary reads exactly **17 product environment variables** from its process
+The binary reads exactly **19 product environment variables** from its process
 environment. It does not read `.env` files. [`.env.example`](.env.example)
 lists them. Restart the process after a change.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `ICLOUD_EMAIL` | None | Calendar and Contacts identity; supports `file://` |
+| `ICLOUD_MCP_CREDENTIAL_SOURCE` | None | Where the server reads the app-specific password: `keychain`, `secret-service`, or `file:PATH`. Needs `ICLOUD_EMAIL`; never combined with `ICLOUD_PASSWORD` |
 | `ICLOUD_PASSWORD` | None | App-specific password; supports `file://` |
 | `ICLOUD_MCP_READ_ONLY` | `false` | Remove every change and send tool |
 | `ICLOUD_MCP_PERMISSIONS` | Reads only | Comma-separated permission list |
+| `ICLOUD_MCP_CONFIRM_EFFECTS` | `off` | Opt-in user confirmation of effects: `off`, `destructive`, or `all` |
 | `ICLOUD_MCP_RESOURCE_SCOPES` | All resources | Per-action resource allowlists |
 | `ICLOUD_MCP_LOG_LEVEL` | `info` | Log level on stderr |
 | `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA time zone for times without an offset |
@@ -250,7 +253,7 @@ Read the [threat model and reporting policy](SECURITY.md) and the
 <a id="mcp-tools"></a>
 
 The server registers **7 tools with the default read-only profile**, including
-`icloud_capabilities`. It registers **33 when explicit permissions and domain gates enable every capability**.
+`icloud_capabilities`. It registers **38 when explicit permissions and domain gates enable every capability**.
 Disabled tools do not appear in the tool list.
 
 | Domain | Access | Tools |
@@ -260,8 +263,8 @@ Disabled tools do not appear in the tool list.
 | Calendar | Write | `create_event`, `update_event`, `delete_event` |
 | Contacts | Read | `list_address_books`, `search_contacts`, `get_contact` |
 | Contacts | Write | `create_contact`, `update_contact`, `delete_contact` |
-| Mail | Read | `list_mailboxes`, `search_messages`, `get_message`, `get_attachment` |
-| Mail | Write | `set_message_flags`, `move_message`, `trash_message`, `stage_attachment`, `create_draft` |
+| Mail | Read | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota`, `get_attachment` |
+| Mail | Write | `set_message_flags`, `move_message`, `trash_message`, `stage_attachment`, `create_draft`, `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Mail | Send | `send_message`, `reply_message` |
 | Reminders | Read | `list_reminder_lists`, `search_reminders`, `get_reminder` |
 | Reminders | Write | `create_reminder`, `update_reminder`, `delete_reminder` |
