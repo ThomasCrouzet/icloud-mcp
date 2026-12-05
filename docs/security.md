@@ -128,7 +128,7 @@ exceptions apply, in `internal/reminders` only:
   per-user temporary directory. It runs with a fixed environment that holds
   only `PATH=/usr/bin:/bin`. The base must be a real directory that the user or
   root owns.
-- The socket directory is `<user temp dir>/icloud-mcp-reminders-<uid>/`, mode
+- The socket directory is `<user temp dir>/icloud-mcp-helper-<uid>/`, mode
   0700, owned by the user, not a symlink. The base never comes from `TMPDIR` or
   `/tmp`: a failed lookup returns `insecure_socket_dir`. Each launch uses new
   random names, `helper-<random>.sock` and `token-<random>`, so each server

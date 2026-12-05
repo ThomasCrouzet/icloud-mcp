@@ -4,56 +4,51 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"sync"
 	"time"
+
+	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
 )
 
 // Client timeouts from the protocol.
 const (
-	DefaultConnectTimeout  = 2 * time.Second
-	DefaultExchangeTimeout = 15 * time.Second
+	DefaultConnectTimeout  = machelper.DefaultConnectTimeout
+	DefaultExchangeTimeout = machelper.DefaultExchangeTimeout
 	// RequestAccessTimeout bounds the authorize exchange. The helper waits
 	// at most 20 s for the person at the Mac.
 	RequestAccessTimeout = 30 * time.Second
 )
 
-// Endpoint is a running helper: its socket path and the token that the Go
-// side wrote for it. The token stays in memory only.
-type Endpoint struct {
-	Socket string
-	Token  string
-}
+// Endpoint is a running helper: its socket path and the token that the Go side
+// wrote for it. The token stays in memory only.
+type Endpoint = machelper.Endpoint
 
 // LaunchOptions selects how the helper starts.
-type LaunchOptions struct {
-	// RequestAccess adds --request-access. Only the authorize command sets it.
-	RequestAccess bool
-}
+type LaunchOptions = machelper.LaunchOptions
 
 // Launcher starts a new helper and returns its endpoint once the socket
 // exists. Errors are *Error values with code unavailable.
-type Launcher interface {
-	Launch(ctx context.Context, options LaunchOptions) (Endpoint, error)
-}
-
-// endpointReleaser is a launcher that can remove the files of an endpoint
-// that it created. The client calls it for a replaced endpoint and on Close.
-type endpointReleaser interface {
-	Release(endpoint Endpoint)
-}
+type Launcher = machelper.Launcher
 
 // PeerVerifier checks the process on the other end of a connected socket
-// before the client writes any byte. An error means the peer is not the
-// signed helper of the current user.
-type PeerVerifier interface {
-	VerifyPeer(ctx context.Context, conn *net.UnixConn, socket string) error
-}
+// before the client writes any byte. An error means the peer is not the signed
+// helper of the current user.
+type PeerVerifier = machelper.PeerVerifier
+
+// Supported reports whether this build can run the macOS helper.
+func Supported() bool { return machelper.Supported() }
+
+// DevAdhocHelper reports a development build that accepts an ad hoc signed
+// helper.
+const DevAdhocHelper = machelper.DevAdhocHelper
 
 // Options configures a client. Zero timeouts select the protocol defaults.
 type Options struct {
-	Launcher        Launcher
-	Verifier        PeerVerifier
+	Launcher Launcher
+	Verifier PeerVerifier
+	// RequestAccess starts the helper with --request-access. Only the
+	// authorize command sets it.
+	RequestAccess   bool
 	ConnectTimeout  time.Duration
 	ExchangeTimeout time.Duration
 }
@@ -61,10 +56,8 @@ type Options struct {
 // Client sends one request per connection to the helper. It is safe for
 // concurrent use.
 type Client struct {
-	launcher        Launcher
-	verifier        PeerVerifier
-	connectTimeout  time.Duration
-	exchangeTimeout time.Duration
+	launcher  Launcher
+	connector machelper.Connector
 
 	mu         sync.Mutex
 	endpoint   Endpoint
@@ -74,33 +67,35 @@ type Client struct {
 
 // NewClient returns a client with an injected launcher and verifier.
 func NewClient(options Options) *Client {
-	client := &Client{
-		launcher:        options.Launcher,
-		verifier:        options.Verifier,
-		connectTimeout:  options.ConnectTimeout,
-		exchangeTimeout: options.ExchangeTimeout,
+	return &Client{
+		launcher: options.Launcher,
+		connector: machelper.Connector{
+			Verifier:        options.Verifier,
+			ConnectTimeout:  options.ConnectTimeout,
+			ExchangeTimeout: options.ExchangeTimeout,
+		},
+		launch: LaunchOptions{
+			Domains:       []string{machelper.DomainReminders},
+			RequestAccess: options.RequestAccess,
+		},
 	}
-	if client.connectTimeout <= 0 {
-		client.connectTimeout = DefaultConnectTimeout
-	}
-	if client.exchangeTimeout <= 0 {
-		client.exchangeTimeout = DefaultExchangeTimeout
-	}
-	return client
 }
 
 // NewDefaultClient returns the production client of this platform. On a
 // platform other than macOS every call fails with reason not_darwin.
 func NewDefaultClient() *Client {
-	return NewClient(Options{Launcher: platformLauncher(), Verifier: platformVerifier()})
+	return NewClient(Options{Launcher: machelper.NewLauncher(), Verifier: machelper.NewVerifier()})
 }
 
 // NewAuthorizeClient returns a production client that starts its helper with
 // --request-access. Use it only for the authorize command.
 func NewAuthorizeClient() *Client {
-	client := NewDefaultClient()
-	client.launch = LaunchOptions{RequestAccess: true}
-	client.exchangeTimeout = RequestAccessTimeout
+	client := NewClient(Options{
+		Launcher:        machelper.NewLauncher(),
+		Verifier:        machelper.NewVerifier(),
+		RequestAccess:   true,
+		ExchangeTimeout: RequestAccessTimeout,
+	})
 	return client
 }
 
@@ -126,7 +121,7 @@ func (c *Client) ListLists(ctx context.Context) (ListsResult, error) {
 		return ListsResult{}, err
 	}
 	if len(result.Lists) > MaxLists {
-		return ListsResult{}, protocolError("Reminders helper returned too many lists")
+		return ListsResult{}, protocolError(ReasonBadResponse, "Reminders helper returned too many lists")
 	}
 	if result.Lists == nil {
 		result.Lists = []List{}
@@ -145,7 +140,7 @@ func (c *Client) Search(ctx context.Context, args SearchArgs) (SearchResult, err
 		limit = DefaultSearchLimit
 	}
 	if len(result.Reminders) > limit {
-		return SearchResult{}, protocolError("Reminders helper returned more reminders than the limit")
+		return SearchResult{}, protocolError(ReasonBadResponse, "Reminders helper returned more reminders than the limit")
 	}
 	if result.Reminders == nil {
 		result.Reminders = []Reminder{}
@@ -201,22 +196,17 @@ func (r *SearchResult) check() error {
 	return nil
 }
 
-func contextError(ctx context.Context) error {
-	if ctx.Err() == nil {
-		return nil
-	}
-	return &Error{Code: CodeTimeout, Reason: ReasonDeadline, Message: "tool deadline reached before the Reminders helper call"}
-}
+func contextError(ctx context.Context) error { return machelper.ContextError(ctx) }
 
 // call runs one exchange. A done context fails before any launch or
-// connection. A refused connection or a bad_token reply means the helper
-// did not run the request, so the client starts a new helper and tries once
-// more. No other failure is retried.
+// connection. A refused connection or a bad_token reply means the helper did
+// not run the request, so the client starts a new helper and tries once more.
+// No other failure is retried.
 func (c *Client) call(ctx context.Context, op string, args any, mutation bool, out any) error {
 	if err := contextError(ctx); err != nil {
 		return err
 	}
-	if c.launcher == nil || c.verifier == nil {
+	if c.launcher == nil || c.connector.Verifier == nil {
 		return unavailable(ReasonNotDarwin, "Reminders need the macOS helper")
 	}
 	endpoint, generation, err := c.currentEndpoint(ctx)
@@ -234,7 +224,7 @@ func (c *Client) call(ctx context.Context, op string, args any, mutation bool, o
 				if mutation {
 					return outcomeUnknown("Reminders helper result is not valid; re-read the reminder before a retry")
 				}
-				return protocolError("Reminders helper result does not match the protocol")
+				return protocolError(ReasonBadResponse, "Reminders helper result does not match the protocol")
 			}
 			return nil
 		}
@@ -282,7 +272,8 @@ func (c *Client) Close() {
 }
 
 func (c *Client) releaseLocked() {
-	if releaser, ok := c.launcher.(endpointReleaser); ok && c.endpoint.Socket != "" {
+	releaser, ok := c.launcher.(interface{ Release(Endpoint) })
+	if ok && c.endpoint.Socket != "" {
 		releaser.Release(c.endpoint)
 	}
 }
@@ -291,7 +282,11 @@ func (c *Client) launchLocked(ctx context.Context) (Endpoint, uint64, error) {
 	c.releaseLocked()
 	c.endpoint = Endpoint{}
 	c.generation++
-	endpoint, err := c.launcher.Launch(ctx, c.launch)
+	options := c.launch
+	if len(options.Domains) == 0 {
+		options.Domains = []string{machelper.DomainReminders}
+	}
+	endpoint, err := c.launcher.Launch(ctx, options)
 	if err != nil {
 		if typed := AsError(err); typed != nil {
 			return Endpoint{}, c.generation, typed
@@ -299,75 +294,52 @@ func (c *Client) launchLocked(ctx context.Context) (Endpoint, uint64, error) {
 		if ctxErr := contextError(ctx); ctxErr != nil {
 			return Endpoint{}, c.generation, ctxErr
 		}
-		return Endpoint{}, c.generation, unavailable(ReasonLaunchFailed, "Reminders helper did not start")
+		return Endpoint{}, c.generation, unavailable(ReasonLaunchFailed, "macOS helper did not start")
 	}
 	if endpoint.Socket == "" || len(endpoint.Token) != TokenHexLength {
-		return Endpoint{}, c.generation, unavailable(ReasonLaunchFailed, "Reminders helper did not start")
+		return Endpoint{}, c.generation, unavailable(ReasonLaunchFailed, "macOS helper did not start")
 	}
 	c.endpoint = endpoint
 	return endpoint, c.generation, nil
 }
 
-// exchange sends one request on a new connection. retry is true only when
-// the helper certainly did not run the request.
+// exchange sends one request on a new connection. retry is true only when the
+// helper certainly did not run the request.
 func (c *Client) exchange(ctx context.Context, endpoint Endpoint, op string, args any, mutation bool) (json.RawMessage, bool, error) {
-	line, err := encodeRequest(endpoint.Token, op, args)
+	line, err := encodeRequest(endpoint.Token, machelper.DomainReminders, op, args)
 	if err != nil {
 		return nil, false, err
 	}
-	conn, err := c.dial(ctx, endpoint.Socket)
+	response, err := c.connector.RoundTrip(ctx, endpoint.Socket, line)
 	if err != nil {
-		if ctxErr := contextError(ctx); ctxErr != nil {
-			return nil, false, ctxErr
-		}
-		return nil, true, unavailable(ReasonHelperUnreachable, "Reminders helper is not reachable")
-	}
-	defer func() { _ = conn.Close() }()
-
-	deadline := time.Now().Add(c.exchangeTimeout)
-	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
-		deadline = ctxDeadline
-	}
-	_ = conn.SetDeadline(deadline)
-	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
-	defer stop()
-
-	// The peer check runs before the first byte, so the token never reaches
-	// an unverified process.
-	if err := c.verifier.VerifyPeer(ctx, conn, endpoint.Socket); err != nil {
-		if ctxErr := contextError(ctx); ctxErr != nil {
-			return nil, false, ctxErr
-		}
-		return nil, false, unavailable(ReasonHelperIdentityMismatch, "Reminders helper identity check failed")
-	}
-	if err := contextError(ctx); err != nil {
-		return nil, false, err
-	}
-
-	if _, err := conn.Write(line); err != nil {
-		return nil, false, c.afterDispatch(ctx, mutation, err)
-	}
-	response, err := readResponseLine(conn)
-	if err != nil {
-		if errors.Is(err, errResponseTooLarge) {
+		if errors.Is(err, machelper.ErrResponseTooLarge) {
 			if mutation {
 				return nil, false, outcomeUnknown("Reminders helper response exceeds 1 MiB; re-read the reminder before a retry")
 			}
 			return nil, false, &Error{Code: CodePayloadTooLarge, Reason: ReasonResponseTooLarge, Message: "Reminders helper response exceeds 1 MiB"}
 		}
-		return nil, false, c.afterDispatch(ctx, mutation, err)
+		var after *machelper.AfterDispatchError
+		if errors.As(err, &after) {
+			return nil, false, c.afterDispatch(ctx, mutation, after.Err)
+		}
+		if typed := AsError(err); typed != nil {
+			// A refused connection is the only failure that certainly did not
+			// run the request, so the caller may start a new helper.
+			return nil, typed.Reason == ReasonHelperUnreachable, typed
+		}
+		return nil, false, err
 	}
 	result, err := decodeResponse(response)
 	if err != nil {
 		typed := AsError(err)
-		if typed != nil && typed.fromHelper && typed.Code == CodeAuthorization && typed.Reason == ReasonBadToken {
+		if typed != nil && typed.FromHelper && typed.Code == CodeAuthorization && typed.Reason == ReasonBadToken {
 			// The helper rejected the token before it ran the request.
 			return nil, true, unavailable(ReasonBadToken, "Reminders helper rejected the session token")
 		}
-		if typed != nil && !typed.fromHelper && mutation {
+		if typed != nil && !typed.FromHelper && mutation {
 			return nil, false, outcomeUnknown("Reminders helper response is not valid; re-read the reminder before a retry")
 		}
-		if typed != nil && typed.fromHelper && typed.Code == CodeTimeout && mutation {
+		if typed != nil && typed.FromHelper && typed.Code == CodeTimeout && mutation {
 			// The helper stops waiting for EventKit but cannot cancel it, so
 			// the write can still complete after this reply.
 			return nil, false, outcomeUnknown("Reminders helper did not finish the change in time; re-read the reminder before a retry")
@@ -377,25 +349,11 @@ func (c *Client) exchange(ctx context.Context, endpoint Endpoint, op string, arg
 	return result, false, nil
 }
 
-func (c *Client) dial(ctx context.Context, socket string) (*net.UnixConn, error) {
-	dialer := net.Dialer{Timeout: c.connectTimeout}
-	conn, err := dialer.DialContext(ctx, "unix", socket)
-	if err != nil {
-		return nil, err
-	}
-	unixConn, ok := conn.(*net.UnixConn)
-	if !ok {
-		_ = conn.Close()
-		return nil, errors.New("not a unix connection")
-	}
-	return unixConn, nil
-}
-
-// afterDispatch classifies a failure after the request bytes left. A read
-// gets timeout or unavailable. A mutation gets outcome_unknown, because the
-// helper can have saved the change.
+// afterDispatch classifies a failure after the request bytes left. A read gets
+// timeout or unavailable. A mutation gets outcome_unknown, because the helper
+// can have saved the change.
 func (c *Client) afterDispatch(ctx context.Context, mutation bool, err error) error {
-	var netErr net.Error
+	var netErr interface{ Timeout() bool }
 	timedOut := ctx.Err() != nil || (errors.As(err, &netErr) && netErr.Timeout())
 	if mutation {
 		return outcomeUnknown("Reminders helper did not confirm the change; re-read the reminder before a retry")

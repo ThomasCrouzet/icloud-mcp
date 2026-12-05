@@ -77,6 +77,9 @@ func main() {
 		fmt.Println(version)
 		return
 	}
+	if flag.NArg() > 0 && flag.Arg(0) == "helper" {
+		os.Exit(runHelperCommand(flag.Args()[1:], os.Stdout, os.Stderr))
+	}
 	if flag.NArg() > 0 && flag.Arg(0) == "reminders" {
 		os.Exit(runRemindersCommand(flag.Args()[1:], os.Stdout, os.Stderr))
 	}
@@ -162,7 +165,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 	if plan.RemindersEnabled() {
 		remindersService = newRemindersService()
 		if reminders.DevAdhocHelper {
-			slog.Warn(remindersDevBuildWarning)
+			slog.Warn(helperDevBuildWarning)
 		}
 		// On shutdown, remove the socket and token files of this process.
 		if closer, ok := remindersService.(interface{ Close() }); ok {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Check and unpack the Reminders helper app for the darwin release assets.
+"""Check and unpack the macOS helper app for the darwin release assets.
 
-The helper is a signed app bundle, IcloudMcpReminders.app. A release archive
+The helper is a signed app bundle, IcloudMcpHelper.app. A release archive
 and a darwin MCPB bundle carry its files. The code signature and the stapled
 notarization ticket cover the file bytes, and the launcher needs the executable
 bit on the main program. This module keeps the layout, the bytes, and the modes
@@ -14,7 +14,7 @@ Commands:
 Run from the repository root:
 
     python3 scripts/helper_bundle.py unpack signed-helper.zip helper
-    python3 scripts/helper_bundle.py check helper/IcloudMcpReminders.app
+    python3 scripts/helper_bundle.py check helper/IcloudMcpHelper.app
 """
 
 import argparse
@@ -27,8 +27,8 @@ import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-APP_NAME = "IcloudMcpReminders.app"
-EXECUTABLE = f"{APP_NAME}/Contents/MacOS/icloud-mcp-reminders"
+APP_NAME = "IcloudMcpHelper.app"
+EXECUTABLE = f"{APP_NAME}/Contents/MacOS/icloud-mcp-helper"
 INFO_PLIST = f"{APP_NAME}/Contents/Info.plist"
 SIGNATURE = f"{APP_NAME}/Contents/_CodeSignature/CodeResources"
 TICKET = f"{APP_NAME}/Contents/CodeResources"

@@ -32,6 +32,7 @@ func clearEnv(t *testing.T) {
 		"ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS",
 		"ICLOUD_MCP_DRAFTS_MAILBOX",
 		"ICLOUD_MCP_ENABLE_REMINDERS",
+		"ICLOUD_MCP_HELPER",
 	} {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
@@ -1297,5 +1298,39 @@ func TestLoad_AttachmentAndDraftPermissions(t *testing.T) {
 		if _, err := Load(); err == nil {
 			t.Errorf("Load() accepted permissions %q with drafts mailbox %q", tc.permissions, tc.drafts)
 		}
+	}
+}
+
+func TestParseHelperPath(t *testing.T) {
+	for _, value := range []string{"", "   "} {
+		path, err := parseHelperPath(value)
+		if err != nil || path != "" {
+			t.Fatalf("parseHelperPath(%q) = %q, %v, want empty", value, path, err)
+		}
+	}
+	if path, err := parseHelperPath(" /Applications/IcloudMcpHelper.app "); err != nil || path != "/Applications/IcloudMcpHelper.app" {
+		t.Fatalf("parseHelperPath of an absolute app path = %q, %v", path, err)
+	}
+	for _, value := range []string{
+		"IcloudMcpHelper.app",
+		"/Applications/IcloudMcpHelper",
+		"/Applications/IcloudMcpHelper.app\n/apps/Other.app",
+		"/Applications/IcloudMcpHelper.app\x00",
+	} {
+		if _, err := parseHelperPath(value); err == nil {
+			t.Fatalf("parseHelperPath(%q) accepted the value", value)
+		} else if !strings.Contains(err.Error(), HelperPathEnvVar) {
+			t.Fatalf("parseHelperPath(%q) error does not name the variable: %v", value, err)
+		}
+	}
+}
+
+func TestLoadRejectsABadHelperPath(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("ICLOUD_EMAIL", "user@example.com")
+	t.Setenv("ICLOUD_PASSWORD", "app-specific-password")
+	t.Setenv(HelperPathEnvVar, "relative/IcloudMcpHelper.app")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted a relative helper path")
 	}
 }

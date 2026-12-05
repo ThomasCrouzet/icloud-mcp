@@ -72,7 +72,7 @@ check-workflows: ## Guard the release workflows and the release checks: secrets,
 	python3 -m unittest scripts/test_check_release_workflow.py
 	python3 -m unittest scripts/test_check_release.py
 	python3 -m unittest scripts/test_mcpb.py scripts/test_helper_bundle.py
-	python3 -m unittest scripts/test_package_release.py scripts/test_build_reminders_helper.py
+	python3 -m unittest scripts/test_package_release.py scripts/test_build_macos_helper.py
 
 release: check-release-version check-release-clean ## Static linux/arm64 archive with a fixed Go 1.26.11 container.
 	@set -eu; \
@@ -147,7 +147,7 @@ release-all: check-release-version check-release-clean ## Cross-compile and pack
 # the signed darwin binary from the release signing job. It keeps the archive
 # layout and checksums order of release-all. It does not require a clean tree,
 # because the binaries are downloaded build artifacts. HELPER=DIR names a
-# directory that holds IcloudMcpReminders.app. The darwin archive then carries
+# directory that holds IcloudMcpHelper.app. The darwin archive then carries
 # the app. release-all does not build the helper, so a local archive has none.
 release-package: check-release-version ## Package prebuilt BINARIES=DIR (and optional HELPER=DIR) into archives and checksums.
 	@test -n "$(BINARIES)" || { \

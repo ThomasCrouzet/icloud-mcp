@@ -8,7 +8,7 @@ Commands:
 
 The bundle contains only the native executable, LICENSE,
 THIRD_PARTY_NOTICES.md, and manifest.json. A darwin bundle also carries the
-Reminders helper app, server/IcloudMcpReminders.app, with its modes. It contains
+macOS helper app, server/IcloudMcpHelper.app, with its modes. It contains
 no JavaScript runtime and no credentials. Run this script from the repository
 root.
 """
@@ -886,7 +886,7 @@ def build_parser():
     build.add_argument(
         "--require-helper",
         action="store_true",
-        help="fail unless the source holds IcloudMcpReminders.app",
+        help="fail unless the source holds IcloudMcpHelper.app",
     )
     build.set_defaults(func=command_build)
 
@@ -900,7 +900,7 @@ def build_parser():
     verify.add_argument(
         "--require-helper",
         action="store_true",
-        help="fail unless the bundle holds server/IcloudMcpReminders.app",
+        help="fail unless the bundle holds server/IcloudMcpHelper.app",
     )
     verify.set_defaults(func=command_verify)
 

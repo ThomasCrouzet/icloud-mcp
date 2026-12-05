@@ -56,28 +56,32 @@ new public error codes.
 
 Reminders errors use the public codes above and add `details.reason`. A
 `conflict` also has `details.current_last_modified`. See
-[Reminders](reminders.md) for setup.
+[Reminders](reminders.md) for the tool limits and
+[macOS helper](macos-helper.md) for setup.
 
 | Code | Reason | Meaning and next action |
 |------|--------|-------------------------|
 | `unavailable` | `not_darwin` | This build is not for macOS. Reminders need the macOS binary. |
-| `unavailable` | `helper_not_found` | No `IcloudMcpReminders.app` next to the binary, in `/Applications`, in `~/Applications`, or at `ICLOUD_MCP_REMINDERS_HELPER`. |
+| `unavailable` | `helper_not_found` | No `IcloudMcpHelper.app` next to the binary, in `/Applications`, in `~/Applications`, or at `ICLOUD_MCP_HELPER`. The server still accepts `IcloudMcpReminders.app` and `ICLOUD_MCP_REMINDERS_HELPER`, with a warning. |
 | `unavailable` | `helper_identity_mismatch` | The socket file, the peer uid, or the helper code signature failed the check. The client sent no token. Install a correctly signed helper. |
-| `unavailable` | `insecure_socket_dir` | The per-user temporary directory is not available, the socket directory or token file is not a 0700 directory or 0600 file of the current user, or a file already exists at the new socket path. Check `getconf DARWIN_USER_TEMP_DIR`, remove `<user temp dir>/icloud-mcp-reminders-<uid>/` when no server runs, and try again. |
+| `unavailable` | `insecure_socket_dir` | The per-user temporary directory is not available, the socket directory or token file is not a 0700 directory or 0600 file of the current user, or a file already exists at the new socket path. Check `getconf DARWIN_USER_TEMP_DIR`, remove `<user temp dir>/icloud-mcp-helper-<uid>/` when no server runs, and try again. |
 | `unavailable` | `busy` | An earlier create, update, or delete still runs in the helper, also after it ran past the helper time limit. The helper runs one write at a time and refused this write before it ran it. Retry later. |
-| `unavailable` | `dev_helper_not_pinned` | A development build has no valid `ICLOUD_MCP_DEV_HELPER_CDHASH`. Set it to the helper cdhash, see [Development builds](reminders.md#development-builds). |
-| `unavailable` | `launch_failed` | LaunchServices did not start the helper, or its socket did not appear within 5 seconds. Check that the user session is logged in. |
+| `unavailable` | `dev_helper_not_pinned` | A development build has no valid `ICLOUD_MCP_DEV_HELPER_CDHASH`. Set it to the helper cdhash, see [Development builds](macos-helper.md#development-builds). |
+| `unavailable` | `launch_failed` | LaunchServices did not start the helper, or its socket did not appear within 5 seconds. The first launch of a copy downloaded from the Internet waits for the macOS confirmation, so accept it and run the authorize command again. Check that the user session is logged in. |
 | `unavailable` | `helper_unreachable`, `helper_closed`, `bad_token` | The helper is not running, closed the connection without a reply to a read, or has another session token. For an unreachable helper or a token mismatch, the client already started a new helper and tried once more. Retry later. A write that lost its reply after dispatch returns `outcome_unknown` instead. |
-| `authorization` | `tcc_not_determined`, `tcc_denied`, `tcc_restricted`, `tcc_write_only` | The helper has no full access. Run `icloud-mcp reminders authorize` at the Mac, or change System Settings, Privacy and Security, Reminders. |
+| `authorization` | `tcc_not_determined`, `tcc_denied`, `tcc_restricted`, `tcc_write_only` | The helper has no full access for the domain. Run `icloud-mcp helper authorize reminders` at the Mac, or change System Settings, Privacy and Security. |
 | `authorization` | `out_of_scope` | The list is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The server refused the call before the helper. |
 | `authorization` | `list_read_only` | The list does not allow changes. |
 | `authorization` | `not_allowed` | The helper got `request_access` without `--request-access`. Use the authorize command. |
+| `authorization` | `domain_not_enabled` | The request names a domain that the launching client did not enable. The helper refuses it before the domain runs. |
+| `validation` | `unknown_domain` | The request names a domain that this helper build does not serve. Install the helper from the same release as the binary. |
 | `conflict` | `stale` | `if_last_modified` does not match, or another write took part in the save. The reminder stays as EventKit stored it. Re-read it, then retry with its new `last_modified`. |
 | `not_found` | `missing`, `list_missing` | The reminder or list does not exist, for example after a full sync. |
 | `validation` | `unknown_field`, `missing_field`, `invalid_field`, `field_too_large` | The helper refused an argument. The server checks the same rules first, so this is rare. |
 | `payload_too_large` | `request_too_large`, `response_too_large`, `too_many_results` | Narrow the search or shorten the text. |
 | `timeout` | `deadline`, `read_timeout`, `work_timeout` | A read, or a write before dispatch, ran out of the tool deadline or a helper bound. Retry later. A write never gets this code after dispatch: it gets `outcome_unknown`. |
-| `protocol_error` | `bad_response` | The helper reply does not match protocol version 1. Install the helper version that matches the server. |
+| `protocol_error` | `bad_response` | The helper reply does not match protocol version 2. |
+| `protocol_error` | `helper_version_mismatch` | The helper speaks another protocol version, for example the old `IcloudMcpReminders.app`. Install `IcloudMcpHelper.app` from the same release as the binary. |
 | `outcome_unknown` | `unconfirmed` | A create, update, or delete lost its reply after dispatch: a client timeout, a helper `timeout` reply (the helper cannot stop EventKit work that ran out of time), a closed connection, or a reply that is too large or not valid. The write can have happened. Not retryable. The client never repeats it. Read the reminder, or search for a created one, before a retry. |
 
 ## Mail doctor diagnostics (unreleased)

@@ -805,8 +805,8 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_build_helper_that_signs_with_an_identity(self):
         self.assertRejected(
-            '          HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-reminders-helper.sh\n',
-            '          CODESIGN_IDENTITY=x HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-reminders-helper.sh\n',
+            '          HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-macos-helper.sh\n',
+            '          CODESIGN_IDENTITY=x HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-macos-helper.sh\n',
             "build-helper must not sign with a Developer ID identity",
         )
 
@@ -936,7 +936,7 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_notarization_without_the_helper(self):
         self.assertRejected(
-            '          ditto helper-work/IcloudMcpReminders.app "$stage/IcloudMcpReminders.app"\n',
+            '          ditto helper-work/IcloudMcpHelper.app "$stage/IcloudMcpHelper.app"\n',
             "",
             "the notarization archive must carry the signed helper",
         )
@@ -979,8 +979,8 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_packaging_without_the_ticket_requirement(self):
         self.assertRejected(
-            "helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app",
-            "helper_bundle.py check helper/IcloudMcpReminders.app",
+            "helper_bundle.py check --require-ticket helper/IcloudMcpHelper.app",
+            "helper_bundle.py check helper/IcloudMcpHelper.app",
             "release-candidates lacks 'helper_bundle.py check --require-ticket",
         )
 
@@ -1121,8 +1121,8 @@ class HelperMutationTests(unittest.TestCase):
         self.assertRejected(
             None,
             None,
-            'the cask lacks \'app "IcloudMcpReminders.app"\'',
-            extra={guard.CASK_TEMPLATE: self.template.replace('app "IcloudMcpReminders.app"\n', "")},
+            'the cask lacks \'app "IcloudMcpHelper.app"\'',
+            extra={guard.CASK_TEMPLATE: self.template.replace('app "IcloudMcpHelper.app"\n', "")},
         )
 
     def test_cask_template_without_the_binary_stanza(self):

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/mail"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -38,6 +39,9 @@ var (
 const defaultTZEnvVar = "ICLOUD_MCP_DEFAULT_TZ"
 
 const (
+	// HelperPathEnvVar names the absolute path of the macOS helper app. The
+	// launcher in internal/machelper reads the same variable on macOS.
+	HelperPathEnvVar            = "ICLOUD_MCP_HELPER"
 	readOnlyEnvVar              = "ICLOUD_MCP_READ_ONLY"
 	permissionsEnvVar           = "ICLOUD_MCP_PERMISSIONS"
 	enableContactsEnvVar        = "ICLOUD_MCP_ENABLE_CONTACTS"
@@ -422,6 +426,7 @@ type Config struct {
 	MailFrom              string          // ICLOUD_MAIL_FROM: optional sender (From and MAIL FROM), e.g. a custom-domain alias; ASCII only; empty means MailAddress
 	MailPassword          string          // ICLOUD_MAIL_PASSWORD (file:// supported), NEVER log it
 	DraftsMailbox         string          // ICLOUD_MCP_DRAFTS_MAILBOX: Drafts mailbox name used only when no SPECIAL-USE \Drafts mailbox exists
+	HelperPath            string          // ICLOUD_MCP_HELPER: absolute path of the macOS helper app; empty means discovery
 	SMTPAllowedRecipients []string        // normalized exact addresses, or a single literal "*"
 	SMTPRecipientPolicy   RecipientPolicy // immutable exact-match policy for SMTP authorization
 	Timeout               time.Duration   // 30s constant
@@ -472,6 +477,10 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	enableReminders, err := parseBool(enableRemindersEnvVar, os.Getenv(enableRemindersEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	helperPath, err := parseHelperPath(os.Getenv(HelperPathEnvVar))
 	if err != nil {
 		return nil, err
 	}
@@ -553,6 +562,7 @@ func Load() (*Config, error) {
 		MailFrom:              mailFrom,
 		MailPassword:          mailPassword,
 		DraftsMailbox:         os.Getenv(draftsMailboxEnvVar),
+		HelperPath:            helperPath,
 		SMTPAllowedRecipients: recipientPolicy.Recipients(),
 		SMTPRecipientPolicy:   recipientPolicy,
 		Timeout:               icloudTimeout,
@@ -571,6 +581,27 @@ func Load() (*Config, error) {
 // defaults to UTC when the setting is empty. It validates the IANA name before
 // network access. Without this check, a typo could silently produce an
 // incorrect event time instead of a clear boot error.
+// parseHelperPath validates ICLOUD_MCP_HELPER. An unset value is valid: the
+// launcher then searches its documented folders. A set value must be an
+// absolute path to an app bundle, because the launcher starts it through
+// LaunchServices.
+func parseHelperPath(value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(trimmed, "\x00\r\n") {
+		return "", fmt.Errorf("invalid %s: must not contain CR, LF, or NUL", HelperPathEnvVar)
+	}
+	if !filepath.IsAbs(trimmed) {
+		return "", fmt.Errorf("invalid %s: must be an absolute path", HelperPathEnvVar)
+	}
+	if !strings.HasSuffix(trimmed, ".app") {
+		return "", fmt.Errorf("invalid %s: must name an .app bundle", HelperPathEnvVar)
+	}
+	return filepath.Clean(trimmed), nil
+}
+
 func loadDefaultLocation(tz string) (*time.Location, error) {
 	if tz == "" {
 		return time.UTC, nil

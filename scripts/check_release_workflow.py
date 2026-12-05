@@ -30,12 +30,12 @@ Checks:
     A job that passes --require-cosign installs cosign in an earlier step, with
     a commit-pinned installer and the release version that the tests use. The
     Makefile check-registry and check-workflows targets keep their commands.
-    Helper: build-helper builds the Reminders helper on macOS without Apple
+    Helper: build-helper builds the macOS helper on macOS without Apple
     material and without an environment. sign-macos signs the helper bundle with
     the hardened runtime and the calendars entitlement, notarizes it with the
     binary, staples its ticket, and verifies it with the install and exec
-    assessments. The inline entitlements equal helper/reminders/
-    IcloudMcpReminders.entitlements. The packaging job binds the helper digest to
+    assessments. The inline entitlements equal helper/macos/
+    IcloudMcpHelper.entitlements. The packaging job binds the helper digest to
     the signing job output, unpacks the helper with its modes, and requires it
     in the darwin archive and bundle. The native smoke runs the helper check on
     the darwin leg.
@@ -93,7 +93,7 @@ TAP_JOB = "update-homebrew-tap"
 TAP_SECRET = "HOMEBREW_TAP_DEPLOY_KEY"
 TAP_SECRET_STEP = "Update the tap repository"
 HELPER_ARTIFACT = "release-helper-unsigned-"
-ENTITLEMENTS_FILE = Path("helper/reminders/IcloudMcpReminders.entitlements")
+ENTITLEMENTS_FILE = Path("helper/macos/IcloudMcpHelper.entitlements")
 CASK_TEMPLATE = Path(".github/homebrew/icloud-mcp.rb.template")
 ANY_PINNED_ACTION = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 BUILD_CONDITION = (
@@ -615,7 +615,7 @@ def check_signing_job(label, workflow, errors):
         signing, label, "Notarize the darwin binary and the helper"
     )
     notary_body = (notary_step or {}).get("run") or ""
-    if 'ditto helper-work/IcloudMcpReminders.app "$stage/IcloudMcpReminders.app"' not in notary_body:
+    if 'ditto helper-work/IcloudMcpHelper.app "$stage/IcloudMcpHelper.app"' not in notary_body:
         errors.append(f"{label}: the notarization archive must carry the signed helper")
     if 'rm -f "$RUNNER_TEMP/AuthKey.p8"' not in notary_body:
         errors.append(f"{label}: the App Store Connect key must be deleted after the submission")
@@ -626,7 +626,7 @@ def check_signing_job(label, workflow, errors):
     for required in (
         "helper.sha256",
         'echo "helper_sha256=',
-        "ditto -c -k --norsrc --keepParent helper-work/IcloudMcpReminders.app",
+        "ditto -c -k --norsrc --keepParent helper-work/IcloudMcpHelper.app",
     ):
         if required not in record_body:
             errors.append(f"{label}: the signed digest step lacks {required!r}")
@@ -753,9 +753,9 @@ def check_helper_job(label, workflow, errors):
     if job.get("permissions") not in (None, {"contents": "read"}):
         errors.append(f"{label}: build-helper permissions must stay contents: read")
     text = run_text(job, label)
-    if "scripts/build-reminders-helper.sh" not in text or 'HELPER_VERSION="${VERSION#v}"' not in text:
+    if "scripts/build-macos-helper.sh" not in text or 'HELPER_VERSION="${VERSION#v}"' not in text:
         errors.append(
-            f"{label}: build-helper must build with scripts/build-reminders-helper.sh "
+            f"{label}: build-helper must build with scripts/build-macos-helper.sh "
             "and the release version"
         )
     if "CODESIGN_IDENTITY" in text or "APPLE_" in text:
@@ -860,7 +860,7 @@ def check_cask_template(root, errors):
         "releases/download/v#{version}/icloud-mcp-v#{version}-darwin-arm64.tar.gz",
         "depends_on macos: :sonoma",
         "depends_on arch: :arm64",
-        'app "IcloudMcpReminders.app"',
+        'app "IcloudMcpHelper.app"',
         'binary "icloud-mcp"',
         "livecheck do",
     ):
@@ -931,9 +931,9 @@ def check_pipeline(label, workflow, errors):
         '--require-helper darwin/arm64',
         "--require-helper)",
         'test "$(cut -d" " -f1 signed/helper.sha256)" = "$HELPER_SHA256"',
-        'test "$(sha256sum signed/IcloudMcpReminders.app.zip | cut -d" " -f1)" = "$HELPER_SHA256"',
-        "helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app",
-        "helper_bundle.py unpack unsigned-helper/IcloudMcpReminders.app.zip helper",
+        'test "$(sha256sum signed/IcloudMcpHelper.app.zip | cut -d" " -f1)" = "$HELPER_SHA256"',
+        "helper_bundle.py check --require-ticket helper/IcloudMcpHelper.app",
+        "helper_bundle.py unpack unsigned-helper/IcloudMcpHelper.app.zip helper",
     ):
         if required not in text:
             errors.append(f"{label}: release-candidates lacks {required!r}")

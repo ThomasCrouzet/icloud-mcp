@@ -1,0 +1,112 @@
+import AppKit
+import Darwin
+import Foundation
+import HelperCore
+import RemindersDomain
+
+// icloud-mcp macOS helper. LaunchServices starts it with
+// `--socket <path> --token-file <path> --domains <list> [--request-access]`.
+// It serves the protocol on a 0600 Unix socket and exits after 60 s without a
+// connection. Exit status: 0 idle exit, 1 system failure, 2 bad launch,
+// 3 socket in use.
+
+signal(SIGPIPE, SIG_IGN)
+
+func fail(_ error: StartupError) -> Never {
+    FileHandle.standardError.write(Data("icloud-mcp-helper: \(error.message)\n".utf8))
+    exit(error.exitStatus)
+}
+
+let options: LaunchOptions
+do {
+    options = try LaunchOptions.parse(Array(CommandLine.arguments.dropFirst()))
+} catch let error as StartupError {
+    fail(error)
+} catch {
+    fail(.usage("cannot read the arguments"))
+}
+
+let token: String
+do {
+    token = try TokenFile.readOnce(path: options.tokenFilePath)
+} catch let error as StartupError {
+    fail(error)
+} catch {
+    fail(.tokenFile("cannot read the token"))
+}
+
+// The client requirement. A release build accepts only the signed
+// icloud-mcp binary of the project team. The ICLOUDMCP_DEV_CLIENT_PIN
+// condition, set only by `build-macos-helper.sh --dev-client-cdhash`,
+// accepts one local binary named by its cdhash in Info.plist instead.
+#if ICLOUDMCP_DEV_CLIENT_PIN
+let pinned = Bundle.main.object(forInfoDictionaryKey: ClientRequirement.developmentPinKey) as? String ?? ""
+guard let clientRequirement = ClientRequirement.development(cdhash: pinned) else {
+    fail(.usage("development build without a valid \(ClientRequirement.developmentPinKey) in Info.plist"))
+}
+FileHandle.standardError.write(Data(
+    "icloud-mcp-helper: WARNING: development build; the client check accepts only the local binary with cdhash \(pinned), not the signed release client\n".utf8
+))
+#else
+let clientRequirement = ClientRequirement.release
+#endif
+
+/// Every domain module of this build. A new domain adds its module here.
+let domains: [any DomainHandling] = [
+    RemindersDomain(store: EventKitStore(), context: RouterContext(
+        helperVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev",
+        macOSVersion: {
+            let version = ProcessInfo.processInfo.operatingSystemVersion
+            return "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+        }(),
+        allowRequestAccess: options.requestAccess,
+        defaultTimeZone: TimeZone.current.identifier
+    )),
+]
+
+let registry = DomainRegistry(handlers: domains, enabled: Set(options.domains))
+// A domain that this build does not serve stays a refused domain. The client
+// gets a protocol error with a stable reason, not a silent start.
+let unknown = Set(options.domains).subtracting(registry.known)
+if !unknown.isEmpty {
+    let names = unknown.sorted().joined(separator: ",")
+    FileHandle.standardError.write(Data("icloud-mcp-helper: WARNING: this helper build does not serve: \(names)\n".utf8))
+}
+let server = SocketServer(
+    config: ServerConfig(socketPath: options.socketPath, token: token),
+    handler: DomainRouter(registry: registry),
+    verifier: CodeRequirementVerifier(requirement: clientRequirement)
+)
+
+do {
+    try server.bind()
+} catch let error as StartupError {
+    fail(error)
+} catch {
+    fail(.system("cannot bind the socket"))
+}
+
+// SIGTERM and SIGINT stop the server, so it removes its own socket.
+var signalSources: [DispatchSourceSignal] = []
+for number in [SIGTERM, SIGINT] {
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { server.stop() }
+    source.resume()
+    signalSources.append(source)
+}
+
+Thread.detachNewThread {
+    let stop = server.run()
+    if case .failed(let message) = stop {
+        FileHandle.standardError.write(Data("icloud-mcp-helper: \(message)\n".utf8))
+        exit(1)
+    }
+    exit(0)
+}
+
+// The main thread runs an accessory application, so that macOS can show
+// the privacy consent prompts for this bundle.
+let application = NSApplication.shared
+application.setActivationPolicy(.accessory)
+application.run()

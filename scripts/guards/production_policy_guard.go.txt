@@ -93,11 +93,11 @@ func isNil(expression ast.Expr) bool {
 }
 
 // remindersFilesystemCalls lists the only filesystem calls of the macOS
-// Reminders launcher and peer check: the private socket directory, the token
+// helper launcher and peer check: the private socket directory, the token
 // file, the socket, and the helper bundle lookup.
 var remindersFilesystemCalls = map[string]map[string]bool{
-  "internal/reminders/launcher_darwin.go": {"Mkdir": true, "Lstat": true, "Stat": true, "OpenFile": true, "Remove": true},
-  "internal/reminders/peer_darwin.go":     {"Lstat": true},
+  "internal/machelper/launcher_darwin.go": {"Mkdir": true, "Lstat": true, "Stat": true, "OpenFile": true, "Remove": true},
+  "internal/machelper/peer_darwin.go":     {"Lstat": true},
 }
 
 func filesystemViolation(path, function string, call *ast.CallExpr, packages map[string]string) string {
