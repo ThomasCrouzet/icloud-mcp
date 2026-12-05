@@ -47,6 +47,8 @@ type fakeContactsService struct {
 	lastSearch contacts.SearchOptions
 	lastBook   string
 	lastUID    string
+	photo      *contacts.PhotoImage
+
 	lastCreate *contacts.CreateContactInput
 	lastUpdate *contacts.UpdateContactInput
 	lastDelete *contacts.DeleteContactInput
@@ -80,6 +82,21 @@ func (f *fakeContactsService) GetContact(_ context.Context, addressBook, uid str
 	}
 	copy := *f.contact
 	return &copy, f.getErr
+}
+
+func (f *fakeContactsService) GetContactWithPhoto(_ context.Context, addressBook, uid string) (*contacts.Contact, *contacts.PhotoImage, error) {
+	f.mu.Lock()
+	f.getCalls++
+	f.lastBook = addressBook
+	f.lastUID = uid
+	photo := f.photo
+	contactErr := f.getErr
+	f.mu.Unlock()
+	if f.contact == nil {
+		return nil, nil, contactErr
+	}
+	copy := *f.contact
+	return &copy, photo, contactErr
 }
 
 func (f *fakeContactsService) CreateContact(_ context.Context, input *contacts.CreateContactInput) (contacts.CreateResult, error) {
@@ -117,6 +134,7 @@ func (f *fakeContactsService) snapshot() fakeContactsService {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return fakeContactsService{
+		photo:     f.photo,
 		listCalls: f.listCalls, searchCalls: f.searchCalls, getCalls: f.getCalls,
 		createCalls: f.createCalls, updateCalls: f.updateCalls, deleteCalls: f.deleteCalls,
 		lastSearch: f.lastSearch, lastBook: f.lastBook, lastUID: f.lastUID,

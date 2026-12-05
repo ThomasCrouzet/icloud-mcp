@@ -364,22 +364,35 @@ func acceptableVCardContentType(mediaType string) bool {
 
 // GetContact returns one modeled contact after UID query and full GET.
 func (c *Client) GetContact(ctx context.Context, addressBook, uid string) (*Contact, error) {
+	detail, _, err := c.GetContactWithPhoto(ctx, addressBook, uid)
+	return detail, err
+}
+
+// GetContactWithPhoto returns one modeled contact and its inline photo when the
+// card carries the image within MaxPhotoBytes. iCloud stores a written photo as
+// a remote URI reference, so a real card usually returns no image and reports
+// photo.reference "remote".
+func (c *Client) GetContactWithPhoto(ctx context.Context, addressBook, uid string) (*Contact, *PhotoImage, error) {
 	if err := validateUID(uid); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	book, err := c.book(ctx, addressBook)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	object, err := c.findByUID(ctx, book, uid)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	detail := cardDetail(newCardView(object.card, object.raw), object.version, addressBook, object.etag)
 	if !resultFits(detail) {
-		return nil, newError(CodePayloadTooLarge, 0, "contact detail exceeds the result limit")
+		return nil, nil, newError(CodePayloadTooLarge, 0, "contact detail exceeds the result limit")
 	}
-	return detail, nil
+	photo, data := decodeInlinePhoto(firstField(object.card, vcard.FieldPhoto))
+	if photo == nil || data == nil || len(data) > MaxPhotoBytes || photo.MIMEType == "" {
+		return detail, nil, nil
+	}
+	return detail, &PhotoImage{MIMEType: photo.MIMEType, Data: data}, nil
 }
 
 // CreateContact writes vCard 3.0 with If-None-Match and re-GETs normalization.

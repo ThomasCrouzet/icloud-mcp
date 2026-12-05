@@ -67,6 +67,14 @@ func contractBoundValue(property contractProperty, keyword string, number json.N
 		prefix := "https://example.invalid/"
 		return prefix + strings.Repeat("x", n-len(prefix))
 	}
+	if len(property.path) > 1 && property.path[0] == "social_profiles" && key == "value" {
+		prefix := "https://example.invalid/"
+		return prefix + strings.Repeat("x", n-len(prefix))
+	}
+	if len(property.path) > 1 && property.path[0] == "impp" && key == "value" {
+		prefix := "xmpp:"
+		return prefix + strings.Repeat("x", n-len(prefix))
+	}
 	if len(property.path) > 1 && property.path[0] == "emails" && key == "value" {
 		suffix := "@example.invalid"
 		return strings.Repeat("x", n-len(suffix)) + suffix
@@ -162,7 +170,10 @@ func TestContractExactPublishedBoundaries(t *testing.T) {
 						before := f.counts()
 						res := f.call(t, name, args)
 						resource := property.path[0] == "calendar" && keyword == "maxLength"
-						semantic := resource || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
+						// A photo payload bound is checked by the Contacts service,
+						// because only a decoded image can prove its size and type.
+						photoPayload := property.path[0] == "photo"
+						semantic := resource || photoPayload || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
 						if semantic {
 							text := resultText(t, res)
 							payload := contractPayload(t, res)

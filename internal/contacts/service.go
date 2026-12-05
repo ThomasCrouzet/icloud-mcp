@@ -10,10 +10,59 @@ const (
 	MaxReportBytes  = 32 << 20
 )
 
+// MaxPhotoBytes bounds the decoded photo a caller can write. iCloud refused a
+// photo of 247731 bytes for the test address book.
+const MaxPhotoBytes = 200 << 10
+
 // TypedValue is a labeled contact value such as an email address or phone.
+// Label holds the Apple label of a grouped property: a stable enum value for a
+// standard label such as home or work, or the custom label text.
 type TypedValue struct {
 	Type  string `json:"type,omitempty"`
+	Label string `json:"label,omitempty"`
 	Value string `json:"value"`
+}
+
+// RelatedName is one labeled X-ABRELATEDNAMES value.
+type RelatedName struct {
+	Label string `json:"label,omitempty"`
+	Value string `json:"value"`
+}
+
+// ContactDate is one labeled X-ABDATE date, for example an anniversary.
+type ContactDate struct {
+	Type  string `json:"type,omitempty"`
+	Label string `json:"label,omitempty"`
+	Date  string `json:"date"`
+}
+
+// SocialProfile is one labeled X-SOCIALPROFILE entry. Type names the service.
+type SocialProfile struct {
+	Type  string `json:"type,omitempty"`
+	Label string `json:"label,omitempty"`
+	Value string `json:"value"`
+}
+
+// PhotoInfo describes the stored photo without returning its bytes. Reference
+// is inline when the card carries the image and remote when iCloud stored only
+// a URI reference. SizeBytes and SHA256 describe inline bytes only.
+type PhotoInfo struct {
+	Reference string `json:"reference"`
+	MIMEType  string `json:"mimeType,omitempty"`
+	SizeBytes int    `json:"sizeBytes,omitempty"`
+	SHA256    string `json:"sha256,omitempty"`
+}
+
+// PhotoImage is an inline photo returned only when a caller asks for it.
+type PhotoImage struct {
+	MIMEType string
+	Data     []byte
+}
+
+// PhotoInput is one inline PNG or JPEG image to write.
+type PhotoInput struct {
+	MIMEType   string `json:"mime_type"`
+	DataBase64 string `json:"data_base64"`
 }
 
 // StructuredName contains the five components of the vCard N property.
@@ -28,6 +77,7 @@ type StructuredName struct {
 // PostalAddress is a labeled, structured vCard ADR value.
 type PostalAddress struct {
 	Type            string `json:"type,omitempty"`
+	Label           string `json:"label,omitempty"`
 	PostOfficeBox   string `json:"postOfficeBox,omitempty"`
 	ExtendedAddress string `json:"extendedAddress,omitempty"`
 	StreetAddress   string `json:"streetAddress,omitempty"`
@@ -75,10 +125,17 @@ type Contact struct {
 	Title             string          `json:"title,omitempty"`
 	Nickname          string          `json:"nickname,omitempty"`
 	Birthday          string          `json:"birthday,omitempty"`
+	Department        string          `json:"department,omitempty"`
+	ShowAs            string          `json:"showAs,omitempty"`
+	RelatedNames      []RelatedName   `json:"relatedNames,omitempty"`
+	OtherDates        []ContactDate   `json:"otherDates,omitempty"`
+	SocialProfiles    []SocialProfile `json:"socialProfiles,omitempty"`
+	IMPP              []TypedValue    `json:"impp,omitempty"`
 	Addresses         []PostalAddress `json:"addresses,omitempty"`
 	URLs              []TypedValue    `json:"urls,omitempty"`
 	Notes             string          `json:"notes,omitempty"`
 	HasPhoto          bool            `json:"hasPhoto,omitempty"`
+	Photo             *PhotoInfo      `json:"photo,omitempty"`
 	UnsupportedFields []string        `json:"unsupportedFields,omitempty"`
 }
 
@@ -114,35 +171,52 @@ type SearchResult struct {
 
 // CreateContactInput contains the editable vCard 3.0 fields accepted on create.
 type CreateContactInput struct {
-	AddressBook  string          `json:"address_book"`
-	DisplayName  string          `json:"display_name,omitempty"`
-	Name         StructuredName  `json:"name,omitempty"`
-	Organization string          `json:"organization,omitempty"`
-	Title        string          `json:"title,omitempty"`
-	Nickname     string          `json:"nickname,omitempty"`
-	Birthday     string          `json:"birthday,omitempty"`
-	Notes        string          `json:"notes,omitempty"`
-	Emails       []TypedValue    `json:"emails,omitempty"`
-	Phones       []TypedValue    `json:"phones,omitempty"`
-	Addresses    []PostalAddress `json:"addresses,omitempty"`
-	URLs         []TypedValue    `json:"urls,omitempty"`
-	ClientUID    string          `json:"client_uid,omitempty"`
+	AddressBook    string          `json:"address_book"`
+	DisplayName    string          `json:"display_name,omitempty"`
+	Name           StructuredName  `json:"name,omitempty"`
+	Organization   string          `json:"organization,omitempty"`
+	Department     string          `json:"department,omitempty"`
+	Title          string          `json:"title,omitempty"`
+	Nickname       string          `json:"nickname,omitempty"`
+	Birthday       string          `json:"birthday,omitempty"`
+	ShowAs         string          `json:"show_as,omitempty"`
+	RelatedNames   []RelatedName   `json:"related_names,omitempty"`
+	OtherDates     []ContactDate   `json:"other_dates,omitempty"`
+	SocialProfiles []SocialProfile `json:"social_profiles,omitempty"`
+	IMPP           []TypedValue    `json:"impp,omitempty"`
+	Photo          *PhotoInput     `json:"photo,omitempty"`
+	Notes          string          `json:"notes,omitempty"`
+	Emails         []TypedValue    `json:"emails,omitempty"`
+	Phones         []TypedValue    `json:"phones,omitempty"`
+	Addresses      []PostalAddress `json:"addresses,omitempty"`
+	URLs           []TypedValue    `json:"urls,omitempty"`
+	ClientUID      string          `json:"client_uid,omitempty"`
 }
 
 // ContactPatch uses pointers to distinguish omitted fields from explicit
 // empty values. A pointer to an empty slice clears that repeated property.
 type ContactPatch struct {
-	DisplayName  *string          `json:"display_name,omitempty"`
-	Name         *StructuredName  `json:"name,omitempty"`
-	Organization *string          `json:"organization,omitempty"`
-	Title        *string          `json:"title,omitempty"`
-	Nickname     *string          `json:"nickname,omitempty"`
-	Birthday     *string          `json:"birthday,omitempty"`
-	Notes        *string          `json:"notes,omitempty"`
-	Emails       *[]TypedValue    `json:"emails,omitempty"`
-	Phones       *[]TypedValue    `json:"phones,omitempty"`
-	Addresses    *[]PostalAddress `json:"addresses,omitempty"`
-	URLs         *[]TypedValue    `json:"urls,omitempty"`
+	DisplayName    *string          `json:"display_name,omitempty"`
+	Name           *StructuredName  `json:"name,omitempty"`
+	Organization   *string          `json:"organization,omitempty"`
+	Department     *string          `json:"department,omitempty"`
+	Title          *string          `json:"title,omitempty"`
+	Nickname       *string          `json:"nickname,omitempty"`
+	Birthday       *string          `json:"birthday,omitempty"`
+	ShowAs         *string          `json:"show_as,omitempty"`
+	Notes          *string          `json:"notes,omitempty"`
+	RelatedNames   *[]RelatedName   `json:"related_names,omitempty"`
+	OtherDates     *[]ContactDate   `json:"other_dates,omitempty"`
+	SocialProfiles *[]SocialProfile `json:"social_profiles,omitempty"`
+	IMPP           *[]TypedValue    `json:"impp,omitempty"`
+	Emails         *[]TypedValue    `json:"emails,omitempty"`
+	Phones         *[]TypedValue    `json:"phones,omitempty"`
+	Addresses      *[]PostalAddress `json:"addresses,omitempty"`
+	URLs           *[]TypedValue    `json:"urls,omitempty"`
+	// Photo sets an inline image. RemovePhoto deletes the stored photo and is
+	// refused together with Photo.
+	Photo       *PhotoInput `json:"photo,omitempty"`
+	RemovePhoto bool        `json:"remove_photo,omitempty"`
 }
 
 // UpdateContactInput identifies a contact and supplies a field patch. ETag is
@@ -196,6 +270,7 @@ type Service interface {
 	ListAddressBooks(ctx context.Context) ([]AddressBook, error)
 	SearchContacts(ctx context.Context, opts SearchOptions) (SearchResult, error)
 	GetContact(ctx context.Context, addressBook, uid string) (*Contact, error)
+	GetContactWithPhoto(ctx context.Context, addressBook, uid string) (*Contact, *PhotoImage, error)
 	CreateContact(ctx context.Context, input *CreateContactInput) (CreateResult, error)
 	UpdateContact(ctx context.Context, input *UpdateContactInput) (UpdateResult, error)
 	DeleteContact(ctx context.Context, input *DeleteContactInput) (DeleteResult, error)

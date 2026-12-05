@@ -32,7 +32,17 @@ const (
 	contactsMaxPhones          = 10
 	contactsMaxURLs            = 5
 	contactsMaxAddresses       = 5
+	contactsMaxRelatedNames    = 10
+	contactsMaxOtherDates      = 10
+	contactsMaxSocialProfiles  = 10
+	contactsMaxIMPP            = 10
+	contactsMaxLabelBytes      = 64
+	contactsMaxPhotoBytes      = 200 << 10
+	contactsMaxPhotoBase64     = 273068
 	contactsMaxResultBytes     = 256 << 10
+	// contactsMaxPhotoFrameBytes bounds one get_contact frame that carries the
+	// inline photo as image content, as get_attachment does for a file.
+	contactsMaxPhotoFrameBytes = 1 << 20
 )
 
 // ContactsDeps groups the dependencies used by Contacts tool handlers.
@@ -242,7 +252,7 @@ func parseContactsTypedValues(args contactsRawArgs, key string, maxItems, maxVal
 	values := make([]contacts.TypedValue, 0, len(items))
 	for index, item := range items {
 		path := fmt.Sprintf("%s[%d]", key, index)
-		object, parseErr := parseContactsObject(item, path, "type", "value")
+		object, parseErr := parseContactsObject(item, path, "type", "label", "value")
 		if parseErr != nil {
 			return nil, true, parseErr
 		}
@@ -253,6 +263,10 @@ func parseContactsTypedValues(args contactsRawArgs, key string, maxItems, maxVal
 		if kind != "" && !validContactsType(kind) {
 			return nil, true, fmt.Errorf("%s.type must contain only letters, digits, '-', or '_'", path)
 		}
+		label, _, parseErr := contactsString(object, "label", false, contactsMaxLabelBytes, true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
 		value, _, parseErr := contactsString(object, "value", true, maxValueBytes, true)
 		if parseErr != nil {
 			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
@@ -260,7 +274,7 @@ func parseContactsTypedValues(args contactsRawArgs, key string, maxItems, maxVal
 		if strings.TrimSpace(value) == "" {
 			return nil, true, fmt.Errorf("%s.value cannot be empty", path)
 		}
-		values = append(values, contacts.TypedValue{Type: kind, Value: value})
+		values = append(values, contacts.TypedValue{Type: kind, Label: label, Value: value})
 	}
 	return values, true, nil
 }
@@ -271,7 +285,7 @@ func parseContactsAddresses(args contactsRawArgs, key string) ([]contacts.Postal
 		return nil, exists, err
 	}
 	values := make([]contacts.PostalAddress, 0, len(items))
-	keys := []string{"type", "postOfficeBox", "extendedAddress", "streetAddress", "locality", "region", "postalCode", "country"}
+	keys := []string{"type", "label", "postOfficeBox", "extendedAddress", "streetAddress", "locality", "region", "postalCode", "country"}
 	for index, item := range items {
 		path := fmt.Sprintf("%s[%d]", key, index)
 		object, parseErr := parseContactsObject(item, path, keys...)
@@ -281,8 +295,11 @@ func parseContactsAddresses(args contactsRawArgs, key string) ([]contacts.Postal
 		parts := make(map[string]string, len(object))
 		for _, field := range keys {
 			limit := contactsMaxTextBytes
-			if field == "type" {
+			switch field {
+			case "type":
 				limit = contactsMaxTypeBytes
+			case "label":
+				limit = contactsMaxLabelBytes
 			}
 			value, present, fieldErr := contactsString(object, field, false, limit, true)
 			if fieldErr != nil {
@@ -297,6 +314,7 @@ func parseContactsAddresses(args contactsRawArgs, key string) ([]contacts.Postal
 		}
 		values = append(values, contacts.PostalAddress{
 			Type:            parts["type"],
+			Label:           parts["label"],
 			PostOfficeBox:   parts["postOfficeBox"],
 			ExtendedAddress: parts["extendedAddress"],
 			StreetAddress:   parts["streetAddress"],
@@ -487,6 +505,7 @@ func contactsTypedValueSchema(description string, maxValueLength int) map[string
 				"pattern":     `^[A-Za-z0-9_-]*$`,
 				"description": "Optional vCard type label such as home, work, or cell",
 			},
+			"label": contactsLabelSchema(),
 			"value": map[string]any{
 				"type":        "string",
 				"minLength":   1,
@@ -499,7 +518,8 @@ func contactsTypedValueSchema(description string, maxValueLength int) map[string
 
 func contactsAddressSchema() map[string]any {
 	properties := map[string]any{
-		"type": contactsStringProperty("Optional vCard type label such as home or work", contactsMaxTypeBytes),
+		"type":  contactsStringProperty("Optional vCard type label such as home or work", contactsMaxTypeBytes),
+		"label": contactsLabelSchema(),
 	}
 	for name, description := range map[string]string{
 		"postOfficeBox":   "Post office box",
@@ -517,4 +537,218 @@ func contactsAddressSchema() map[string]any {
 		"additionalProperties": false,
 		"properties":           properties,
 	}
+}
+
+func contactsLabelSchema() map[string]any {
+	return map[string]any{
+		"type":        "string",
+		"maxLength":   contactsMaxLabelBytes,
+		"description": "Optional standard label such as home, work, homePage, friend, or anniversary, or custom label text",
+	}
+}
+
+func contactsRelatedNameSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"required":             []string{"value"},
+		"properties": map[string]any{
+			"label": contactsLabelSchema(),
+			"value": contactsStringProperty("Related name", contactsMaxTextBytes),
+		},
+	}
+}
+
+func contactsDateSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"required":             []string{"date"},
+		"properties": map[string]any{
+			"type": map[string]any{
+				"type":        "string",
+				"maxLength":   contactsMaxTypeBytes,
+				"pattern":     `^[A-Za-z0-9_-]*$`,
+				"description": "Optional vCard type such as anniversary",
+			},
+			"label": contactsLabelSchema(),
+			"date": map[string]any{
+				"type":        "string",
+				"pattern":     `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`,
+				"description": "Date in YYYY-MM-DD format",
+			},
+		},
+	}
+}
+
+func contactsSocialProfileSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"required":             []string{"value"},
+		"properties": map[string]any{
+			"type": map[string]any{
+				"type":        "string",
+				"maxLength":   contactsMaxTypeBytes,
+				"pattern":     `^[A-Za-z0-9_-]*$`,
+				"description": "Optional service name such as twitter or linkedin",
+			},
+			"label": contactsLabelSchema(),
+			"value": contactsStringProperty("Absolute profile URI", contactsMaxURLBytes),
+		},
+	}
+}
+
+// contactsRequiredFields declares the required member names of an object
+// property. mcp.Required() marks a whole property, not its members.
+func contactsRequiredFields(names ...string) mcp.PropertyOption {
+	return func(schema map[string]any) {
+		required := make([]any, len(names))
+		for index, name := range names {
+			required[index] = name
+		}
+		schema["required"] = required
+	}
+}
+
+func contactsPhotoSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"required":             []string{"mime_type", "data_base64"},
+		"properties": map[string]any{
+			"mime_type": map[string]any{
+				"type":        "string",
+				"pattern":     `^image/(png|jpeg)$`,
+				"description": "Image media type of the photo: image/png or image/jpeg",
+			},
+			"data_base64": map[string]any{
+				"type":        "string",
+				"minLength":   4,
+				"maxLength":   contactsMaxPhotoBase64,
+				"description": "Standard base64 of a PNG or JPEG image of at most 200 KiB decoded",
+			},
+		},
+	}
+}
+
+// parseContactsRelatedNames parses the labelled related-name array.
+func parseContactsRelatedNames(args contactsRawArgs, key string) ([]contacts.RelatedName, bool, error) {
+	items, exists, err := contactsArray(args, key, contactsMaxRelatedNames)
+	if err != nil || !exists {
+		return nil, exists, err
+	}
+	values := make([]contacts.RelatedName, 0, len(items))
+	for index, item := range items {
+		path := fmt.Sprintf("%s[%d]", key, index)
+		object, parseErr := parseContactsObject(item, path, "label", "value")
+		if parseErr != nil {
+			return nil, true, parseErr
+		}
+		label, _, parseErr := contactsString(object, "label", false, contactsMaxLabelBytes, true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
+		value, _, parseErr := contactsString(object, "value", true, contactsMaxTextBytes, true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
+		if strings.TrimSpace(value) == "" {
+			return nil, true, fmt.Errorf("%s.value cannot be empty", path)
+		}
+		values = append(values, contacts.RelatedName{Label: label, Value: value})
+	}
+	return values, true, nil
+}
+
+// parseContactsOtherDates parses the labelled X-ABDATE array.
+func parseContactsOtherDates(args contactsRawArgs, key string) ([]contacts.ContactDate, bool, error) {
+	items, exists, err := contactsArray(args, key, contactsMaxOtherDates)
+	if err != nil || !exists {
+		return nil, exists, err
+	}
+	values := make([]contacts.ContactDate, 0, len(items))
+	for index, item := range items {
+		path := fmt.Sprintf("%s[%d]", key, index)
+		object, parseErr := parseContactsObject(item, path, "type", "label", "date")
+		if parseErr != nil {
+			return nil, true, parseErr
+		}
+		kind, _, parseErr := contactsString(object, "type", false, contactsMaxTypeBytes, true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
+		if kind != "" && !validContactsType(kind) {
+			return nil, true, fmt.Errorf("%s.type must contain only letters, digits, '-', or '_'", path)
+		}
+		label, _, parseErr := contactsString(object, "label", false, contactsMaxLabelBytes, true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
+		date, _, parseErr := contactsString(object, "date", true, len("2006-01-02"), true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
+		values = append(values, contacts.ContactDate{Type: kind, Label: label, Date: date})
+	}
+	return values, true, nil
+}
+
+// parseContactsSocialProfiles parses the labelled X-SOCIALPROFILE array.
+func parseContactsSocialProfiles(args contactsRawArgs, key string) ([]contacts.SocialProfile, bool, error) {
+	items, exists, err := contactsArray(args, key, contactsMaxSocialProfiles)
+	if err != nil || !exists {
+		return nil, exists, err
+	}
+	values := make([]contacts.SocialProfile, 0, len(items))
+	for index, item := range items {
+		path := fmt.Sprintf("%s[%d]", key, index)
+		object, parseErr := parseContactsObject(item, path, "type", "label", "value")
+		if parseErr != nil {
+			return nil, true, parseErr
+		}
+		kind, _, parseErr := contactsString(object, "type", false, contactsMaxTypeBytes, true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
+		if kind != "" && !validContactsType(kind) {
+			return nil, true, fmt.Errorf("%s.type must contain only letters, digits, '-', or '_'", path)
+		}
+		label, _, parseErr := contactsString(object, "label", false, contactsMaxLabelBytes, true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
+		value, _, parseErr := contactsString(object, "value", true, contactsMaxURLBytes, true)
+		if parseErr != nil {
+			return nil, true, fmt.Errorf("%s.%w", path, parseErr)
+		}
+		if strings.TrimSpace(value) == "" {
+			return nil, true, fmt.Errorf("%s.value cannot be empty", path)
+		}
+		values = append(values, contacts.SocialProfile{Type: kind, Label: label, Value: value})
+	}
+	return values, true, nil
+}
+
+// parseContactsPhoto parses one inline photo object.
+func parseContactsPhoto(raw json.RawMessage, path string) (*contacts.PhotoInput, error) {
+	object, err := parseContactsObject(raw, path, "mime_type", "data_base64")
+	if err != nil {
+		return nil, err
+	}
+	mimeType, _, err := contactsString(object, "mime_type", true, contactsMaxTypeBytes, true)
+	if err != nil {
+		return nil, fmt.Errorf("%s.%w", path, err)
+	}
+	if mimeType != "image/png" && mimeType != "image/jpeg" {
+		return nil, fmt.Errorf("%s.mime_type must be image/png or image/jpeg", path)
+	}
+	encoded, _, err := contactsString(object, "data_base64", true, contactsMaxPhotoBase64, true)
+	if err != nil {
+		return nil, fmt.Errorf("%s.%w", path, err)
+	}
+	if strings.TrimSpace(encoded) == "" {
+		return nil, fmt.Errorf("%s.data_base64 cannot be empty", path)
+	}
+	return &contacts.PhotoInput{MIMEType: mimeType, DataBase64: encoded}, nil
 }
