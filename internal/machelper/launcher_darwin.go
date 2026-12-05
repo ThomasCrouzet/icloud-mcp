@@ -150,7 +150,7 @@ func (l *darwinLauncher) Launch(ctx context.Context, options LaunchOptions) (End
 		}
 		return Endpoint{}, Unavailable(ReasonLaunchFailed, "LaunchServices did not start the macOS helper")
 	}
-	if err := waitForSocket(ctx, socket); err != nil {
+	if err := waitForSocket(ctx, socket, options); err != nil {
 		l.release(socket, tokenPath)
 		return Endpoint{}, err
 	}
@@ -315,11 +315,15 @@ func removeIfPresent(path string) error {
 	return nil
 }
 
-// waitForSocket polls for the helper socket for at most socketPollLimit.
-func waitForSocket(ctx context.Context, socket string) error {
-	if err := pollForSocket(ctx, socket, socketPollLimit, probeSocket); err != nil {
+// waitForSocket polls for the helper socket. An authorize launch polls for the
+// whole command budget, because the first launch waits for the macOS
+// confirmation to open the app and for the privacy dialogs. A tool call polls
+// for five seconds only.
+func waitForSocket(ctx context.Context, socket string, options LaunchOptions) error {
+	limit, message := socketPollPlan(options.RequestAccess)
+	if err := pollForSocket(ctx, socket, limit, probeSocket); err != nil {
 		if errors.Is(err, errSocketMissing) {
-			return Unavailable(ReasonLaunchFailed, "macOS helper socket did not appear within 5 s")
+			return Unavailable(ReasonLaunchFailed, message)
 		}
 		return err
 	}

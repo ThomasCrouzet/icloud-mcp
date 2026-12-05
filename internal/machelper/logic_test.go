@@ -94,20 +94,37 @@ func TestValidateDomains(t *testing.T) {
 	}
 }
 
-// TestPollForSocketFindsALateSocket checks that a socket that appears after the
-// poll started is found while the limit has not passed.
-func TestPollForSocketFindsALateSocket(t *testing.T) {
+// TestAuthorizePollWaitsForALateSocket proves the fix of the first authorize
+// failure: a socket that appears six seconds after the launch passes in
+// authorize mode, because that mode waits for the macOS confirmation, and it
+// fails in server mode, because a tool call never waits for a dialog.
+func TestAuthorizePollWaitsForALateSocket(t *testing.T) {
 	if testing.Short() {
-		t.Skip("waits six seconds")
+		t.Skip("waits eleven seconds")
 	}
-	appear := time.Now().Add(6 * time.Second)
-	probe := func(string) bool { return time.Now().After(appear) }
 	started := time.Now()
-	if err := pollForSocket(context.Background(), "/tmp/x.sock", 120*time.Second, probe); err != nil {
-		t.Fatalf("pollForSocket: %v", err)
+	appear := started.Add(6 * time.Second)
+	probe := func(string) bool { return time.Now().After(appear) }
+
+	serverLimit, serverMessage := socketPollPlan(false)
+	if serverLimit != socketPollLimit || !strings.Contains(serverMessage, "5 s") {
+		t.Fatalf("server mode plan = %v %q", serverLimit, serverMessage)
+	}
+	if err := pollForSocket(context.Background(), "/tmp/x.sock", serverLimit, probe); err != errSocketMissing {
+		t.Fatalf("server mode poll = %v, want errSocketMissing", err)
+	}
+
+	authorizeLimit, authorizeMessage := socketPollPlan(true)
+	if authorizeLimit != 0 || !strings.Contains(authorizeMessage, "confirmation") {
+		t.Fatalf("authorize mode plan = %v %q", authorizeLimit, authorizeMessage)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if err := pollForSocket(ctx, "/tmp/x.sock", authorizeLimit, probe); err != nil {
+		t.Fatalf("authorize mode poll: %v", err)
 	}
 	if elapsed := time.Since(started); elapsed < 5*time.Second {
-		t.Fatalf("poll returned after %v, before the socket appeared", elapsed)
+		t.Fatalf("the authorize poll returned after %v, before the socket appeared", elapsed)
 	}
 }
 

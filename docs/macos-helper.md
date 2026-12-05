@@ -66,9 +66,10 @@ On Linux and Windows the helper domains stay unavailable:
    IcloudMcpHelper to access your reminders?". Accept both.
 
    The command prints the status as JSON and exits 0 only with `full_access`.
-   It waits up to 30 seconds for an answer. If nobody answers in time, the
-   dialog can stay open; answer it, then run the command again to see the
-   result.
+   It waits up to 120 seconds, so the person at the Mac has time to answer.
+   While it waits, it prints one line on stderr and asks for an answer. If
+   nobody answers, the dialog can stay open; answer it, then run the command
+   again.
 
    The domain argument is optional. Without it, the command authorizes every
    domain that the helper serves today.

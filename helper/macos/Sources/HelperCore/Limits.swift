@@ -16,9 +16,12 @@ public enum Limits {
     public static let readTimeoutSeconds: TimeInterval = 5
     public static let eventKitBudgetSeconds: TimeInterval = 10
     public static let idleExitSeconds: TimeInterval = 60
-    public static let requestAccessSeconds: TimeInterval = 20
-    /// Work cap for request_access: the 20 s prompt wait plus a margin.
-    public static let requestAccessBudgetSeconds: TimeInterval = 25
+    /// How long the helper waits for the person at the Mac to answer the
+    /// privacy dialogs. The first launch of a downloaded app also waits for
+    /// the confirmation to open it, so the wait covers both dialogs.
+    public static let requestAccessSeconds: TimeInterval = 90
+    /// Work cap for request_access: the prompt wait plus a margin.
+    public static let requestAccessBudgetSeconds: TimeInterval = 95
     public static let writeTimeoutSeconds: TimeInterval = 5
     public static let maxIdentifierBytes = 1024
     public static let maxConcurrentConnections = 16

@@ -80,6 +80,17 @@ func validDomainName(value string) bool {
 	return true
 }
 
+// socketPollPlan returns the poll limit and the failure message of one launch.
+// An authorize launch waits for the person at the Mac, so it polls for the
+// whole command budget and reports that the confirmation can be on screen. A
+// tool call never waits for a dialog: it gives up after five seconds.
+func socketPollPlan(requestAccess bool) (time.Duration, string) {
+	if requestAccess {
+		return 0, "macOS helper socket did not appear in time; accept the macOS confirmation to open the app, then run the authorize command again"
+	}
+	return socketPollLimit, "macOS helper socket did not appear within 5 s"
+}
+
 // pollForSocket calls probe until it returns true, the limit passes, or the
 // context ends. A zero limit waits for the context alone.
 func pollForSocket(ctx context.Context, socket string, limit time.Duration, probe func(string) bool) error {

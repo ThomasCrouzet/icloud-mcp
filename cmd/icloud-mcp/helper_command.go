@@ -11,8 +11,14 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 )
 
-// helperAuthorizeTimeout bounds the authorize command of one domain.
-const helperAuthorizeTimeout = 30 * time.Second
+// helperAuthorizeTimeout bounds the authorize command of one domain. The
+// budget covers the macOS confirmation to open a downloaded app, the privacy
+// dialog, and the helper answer, so the person at the Mac has time to read
+// them. A tool call keeps its own 25 s deadline and never waits for a dialog.
+const helperAuthorizeTimeout = 120 * time.Second
+
+// helperAuthorizeWaiting asks the person at the Mac to answer the dialogs.
+const helperAuthorizeWaiting = "icloud-mcp helper authorize: waiting for the macOS helper; accept the confirmation and the privacy dialog on the Mac"
 
 // helperStatusTimeout bounds the status command of one domain. It covers the
 // first launch of the helper and the status exchange.
@@ -141,6 +147,7 @@ func runHelperAuthorize(ctx context.Context, domain helperDomain, stdout, stderr
 	if closer, ok := client.(interface{ Close() }); ok {
 		defer closer.Close()
 	}
+	_, _ = fmt.Fprintln(stderr, helperAuthorizeWaiting)
 	status, err := client.RequestAccess(ctx)
 	if err != nil {
 		encoder := json.NewEncoder(stdout)

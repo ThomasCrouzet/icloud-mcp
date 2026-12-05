@@ -128,6 +128,9 @@ func TestHelperAuthorizePrintsFinalStatus(t *testing.T) {
 			if !ok || time.Until(deadline) > helperAuthorizeTimeout {
 				t.Fatalf("authorize context has no %v bound", helperAuthorizeTimeout)
 			}
+			if !strings.Contains(stderr.String(), "accept the confirmation and the privacy dialog") {
+				t.Fatalf("stderr = %q, want the dialog hint", stderr.String())
+			}
 		})
 	}
 }
@@ -274,5 +277,16 @@ func TestHelperCommandsCloseTheClientOnce(t *testing.T) {
 				t.Fatalf("status Close calls = %d, want 1", got)
 			}
 		})
+	}
+}
+
+// TestAuthorizeBudgetLetsThePersonAnswer keeps the authorize budget at 120 s or
+// more, so the two macOS dialogs and a slow answer fit in the budget.
+func TestAuthorizeBudgetLetsThePersonAnswer(t *testing.T) {
+	if helperAuthorizeTimeout < 120*time.Second {
+		t.Fatalf("helperAuthorizeTimeout = %v, want at least 120 s", helperAuthorizeTimeout)
+	}
+	if helperStatusTimeout > helperAuthorizeTimeout {
+		t.Fatalf("helperStatusTimeout = %v, want at most the authorize budget", helperStatusTimeout)
 	}
 }

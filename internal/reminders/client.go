@@ -15,8 +15,9 @@ const (
 	DefaultConnectTimeout  = machelper.DefaultConnectTimeout
 	DefaultExchangeTimeout = machelper.DefaultExchangeTimeout
 	// RequestAccessTimeout bounds the authorize exchange. The helper waits
-	// at most 20 s for the person at the Mac.
-	RequestAccessTimeout = 30 * time.Second
+	// at most 90 s for the person at the Mac, and the helper answer needs a
+	// margin. The authorize command gives the whole exchange 120 s.
+	RequestAccessTimeout = 100 * time.Second
 )
 
 // Endpoint is a running helper: its socket path and the token that the Go side
