@@ -130,6 +130,26 @@ func (f *fakeContactsService) DeleteContact(_ context.Context, input *contacts.D
 	return f.deleteResult, f.deleteErr
 }
 
+func (f *fakeContactsService) ListContactGroups(context.Context, string) (contacts.ContactGroupList, error) {
+	return contacts.ContactGroupList{}, nil
+}
+
+func (f *fakeContactsService) GetContactGroup(context.Context, string, string) (*contacts.ContactGroup, error) {
+	return nil, nil
+}
+
+func (f *fakeContactsService) CreateContactGroup(context.Context, *contacts.CreateContactGroupInput) (contacts.CreateContactGroupResult, error) {
+	return contacts.CreateContactGroupResult{}, nil
+}
+
+func (f *fakeContactsService) UpdateContactGroup(context.Context, *contacts.UpdateContactGroupInput) (contacts.UpdateContactGroupResult, error) {
+	return contacts.UpdateContactGroupResult{}, nil
+}
+
+func (f *fakeContactsService) DeleteContactGroup(context.Context, *contacts.DeleteContactGroupInput) (contacts.DeleteContactGroupResult, error) {
+	return contacts.DeleteContactGroupResult{}, nil
+}
+
 func (f *fakeContactsService) snapshot() fakeContactsService {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -170,15 +190,15 @@ func contactsErrorPayloadFromResult(t *testing.T, result *mcp.CallToolResult) to
 }
 
 func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
-	readNames := []string{"list_address_books", "search_contacts", "get_contact"}
-	writeNames := []string{"create_contact", "update_contact", "delete_contact"}
+	readNames := []string{"list_address_books", "search_contacts", "get_contact", "list_contact_groups", "get_contact_group"}
+	writeNames := []string{"create_contact", "update_contact", "delete_contact", "create_contact_group", "update_contact_group", "delete_contact_group"}
 	for _, test := range []struct {
 		name        string
 		allowWrites bool
 		wantCount   int
 	}{
-		{name: "read only", allowWrites: false, wantCount: 3},
-		{name: "read write", allowWrites: true, wantCount: 6},
+		{name: "read only", allowWrites: false, wantCount: 5},
+		{name: "read write", allowWrites: true, wantCount: 11},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			mcpServer := server.NewMCPServer("contacts-test", "0", server.WithToolCapabilities(false))
@@ -210,6 +230,12 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		"create_contact":     newCreateContactTool(),
 		"update_contact":     newUpdateContactTool(),
 		"delete_contact":     newDeleteContactTool(),
+
+		"list_contact_groups":  newListContactGroupsTool(),
+		"get_contact_group":    newGetContactGroupTool(),
+		"create_contact_group": newCreateContactGroupTool(),
+		"update_contact_group": newUpdateContactGroupTool(),
+		"delete_contact_group": newDeleteContactGroupTool(),
 	}
 	wantRequired := map[string][]string{
 		"list_address_books": {},
@@ -218,6 +244,12 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		"create_contact":     {"address_book"},
 		"update_contact":     {"address_book", "uid"},
 		"delete_contact":     {"address_book", "uid"},
+
+		"list_contact_groups":  {},
+		"get_contact_group":    {"address_book", "uid"},
+		"create_contact_group": {"address_book", "name"},
+		"update_contact_group": {"address_book", "uid"},
+		"delete_contact_group": {"address_book", "uid"},
 	}
 	wantIdempotent := map[string]bool{
 		"list_address_books": true,
@@ -226,6 +258,12 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		"create_contact":     false,
 		"update_contact":     false,
 		"delete_contact":     true,
+
+		"list_contact_groups":  true,
+		"get_contact_group":    true,
+		"create_contact_group": false,
+		"update_contact_group": false,
+		"delete_contact_group": true,
 	}
 	for name, tool := range tools {
 		if !strings.Contains(strings.ToLower(tool.Description), "untrusted") {
@@ -241,7 +279,8 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		if tool.Annotations.ReadOnlyHint == nil || *tool.Annotations.ReadOnlyHint != readOnly {
 			t.Errorf("%s readOnlyHint is incorrect", name)
 		}
-		wantDestructive := name == "delete_contact" || name == "update_contact"
+		wantDestructive := name == "delete_contact" || name == "update_contact" ||
+			name == "delete_contact_group" || name == "update_contact_group"
 		if tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint != wantDestructive {
 			t.Errorf("%s destructiveHint is incorrect", name)
 		}

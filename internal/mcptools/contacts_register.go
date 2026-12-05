@@ -17,16 +17,21 @@ func RegisterContacts(s *server.MCPServer, deps ContactsDeps, allowRead, allowWr
 		s.AddTool(newListAddressBooksTool(), listAddressBooksHandler(deps))
 		s.AddTool(newSearchContactsTool(), searchContactsHandler(deps))
 		s.AddTool(newGetContactTool(), getContactHandler(deps))
-		names = append(names, "list_address_books", "search_contacts", "get_contact")
+		s.AddTool(newListContactGroupsTool(), listContactGroupsHandler(deps))
+		s.AddTool(newGetContactGroupTool(), getContactGroupHandler(deps))
+		names = append(names, contactsReadToolNames()...)
 	}
 	if allowWrite {
 		s.AddTool(newCreateContactTool(), createContactHandler(deps))
 		s.AddTool(newUpdateContactTool(), updateContactHandler(deps))
-		names = append(names, "create_contact", "update_contact")
+		s.AddTool(newCreateContactGroupTool(), createContactGroupHandler(deps))
+		s.AddTool(newUpdateContactGroupTool(), updateContactGroupHandler(deps))
+		names = append(names, "create_contact", "update_contact", "create_contact_group", "update_contact_group")
 	}
 	if allowDelete {
 		s.AddTool(newDeleteContactTool(), deleteContactHandler(deps))
-		names = append(names, "delete_contact")
+		s.AddTool(newDeleteContactGroupTool(), deleteContactGroupHandler(deps))
+		names = append(names, "delete_contact", "delete_contact_group")
 	}
 	return names
 }

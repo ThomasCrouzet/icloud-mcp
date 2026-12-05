@@ -253,10 +253,10 @@ func (p CapabilityPlan) RegisteredTools() []string {
 		names = append(names, contactsReadToolNames()...)
 	}
 	if p.contactsWrite {
-		names = append(names, "create_contact", "update_contact")
+		names = append(names, "create_contact", "update_contact", "create_contact_group", "update_contact_group")
 	}
 	if p.contactsDelete {
-		names = append(names, "delete_contact")
+		names = append(names, "delete_contact", "delete_contact_group")
 	}
 	if p.mailRead {
 		names = append(names, mailReadToolNames()...)
@@ -308,7 +308,10 @@ func calendarWriteToolNames() []string {
 }
 
 func contactsReadToolNames() []string {
-	return []string{"list_address_books", "search_contacts", "get_contact"}
+	return []string{
+		"list_address_books", "search_contacts", "get_contact",
+		"list_contact_groups", "get_contact_group",
+	}
 }
 
 func remindersReadToolNames() []string {

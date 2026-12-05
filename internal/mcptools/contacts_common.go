@@ -36,6 +36,8 @@ const (
 	contactsMaxOtherDates      = 10
 	contactsMaxSocialProfiles  = 10
 	contactsMaxIMPP            = 10
+	contactsMaxGroupMembers    = 100
+	contactsMaxGroups          = 100
 	contactsMaxLabelBytes      = 64
 	contactsMaxPhotoBytes      = 200 << 10
 	contactsMaxPhotoBase64     = 273068

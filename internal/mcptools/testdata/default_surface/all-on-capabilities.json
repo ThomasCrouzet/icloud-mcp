@@ -5,7 +5,7 @@
     "content": [
       {
         "type": "text",
-        "text": "{\n  \"version\": \"golden\",\n  \"readOnly\": false,\n  \"healthcheckActive\": false,\n  \"domains\": {\n    \"calendar\": true,\n    \"contacts\": true,\n    \"mail\": true\n  },\n  \"capabilityGroups\": {\n    \"calendarRead\": true,\n    \"calendarWrite\": true,\n    \"calendarDelete\": true,\n    \"contactsRead\": true,\n    \"contactsWrite\": true,\n    \"contactsDelete\": true,\n    \"mailRead\": true,\n    \"mailMutation\": true,\n    \"mailTrash\": true,\n    \"mailSend\": true,\n    \"mailReply\": true\n  },\n  \"tools\": [\n    \"calendar_capabilities\",\n    \"create_contact\",\n    \"create_event\",\n    \"delete_contact\",\n    \"delete_event\",\n    \"find_free_slots\",\n    \"get_contact\",\n    \"get_event\",\n    \"get_message\",\n    \"icloud_capabilities\",\n    \"list_address_books\",\n    \"list_calendars\",\n    \"list_mailboxes\",\n    \"move_message\",\n    \"reply_message\",\n    \"search_contacts\",\n    \"search_events\",\n    \"search_messages\",\n    \"send_message\",\n    \"set_message_flags\",\n    \"trash_message\",\n    \"update_contact\",\n    \"update_event\",\n    \"validate_event\"\n  ],\n  \"toolCount\": 24\n}"
+        "text": "{\n  \"version\": \"golden\",\n  \"readOnly\": false,\n  \"healthcheckActive\": false,\n  \"domains\": {\n    \"calendar\": true,\n    \"contacts\": true,\n    \"mail\": true\n  },\n  \"capabilityGroups\": {\n    \"calendarRead\": true,\n    \"calendarWrite\": true,\n    \"calendarDelete\": true,\n    \"contactsRead\": true,\n    \"contactsWrite\": true,\n    \"contactsDelete\": true,\n    \"mailRead\": true,\n    \"mailMutation\": true,\n    \"mailTrash\": true,\n    \"mailSend\": true,\n    \"mailReply\": true\n  },\n  \"tools\": [\n    \"calendar_capabilities\",\n    \"create_contact\",\n    \"create_contact_group\",\n    \"create_event\",\n    \"delete_contact\",\n    \"delete_contact_group\",\n    \"delete_event\",\n    \"find_free_slots\",\n    \"get_contact\",\n    \"get_contact_group\",\n    \"get_event\",\n    \"get_message\",\n    \"icloud_capabilities\",\n    \"list_address_books\",\n    \"list_calendars\",\n    \"list_contact_groups\",\n    \"list_mailboxes\",\n    \"move_message\",\n    \"reply_message\",\n    \"search_contacts\",\n    \"search_events\",\n    \"search_messages\",\n    \"send_message\",\n    \"set_message_flags\",\n    \"trash_message\",\n    \"update_contact\",\n    \"update_contact_group\",\n    \"update_event\",\n    \"validate_event\"\n  ],\n  \"toolCount\": 29\n}"
       }
     ],
     "structuredContent": {
@@ -29,20 +29,24 @@
       },
       "healthcheckActive": false,
       "readOnly": false,
-      "toolCount": 24,
+      "toolCount": 29,
       "tools": [
         "calendar_capabilities",
         "create_contact",
+        "create_contact_group",
         "create_event",
         "delete_contact",
+        "delete_contact_group",
         "delete_event",
         "find_free_slots",
         "get_contact",
+        "get_contact_group",
         "get_event",
         "get_message",
         "icloud_capabilities",
         "list_address_books",
         "list_calendars",
+        "list_contact_groups",
         "list_mailboxes",
         "move_message",
         "reply_message",
@@ -53,6 +57,7 @@
         "set_message_flags",
         "trash_message",
         "update_contact",
+        "update_contact_group",
         "update_event",
         "validate_event"
       ],

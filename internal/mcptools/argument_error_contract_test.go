@@ -129,6 +129,20 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 		"search_contacts": {
 			{"malformed cursor", "cursor", set("search_contacts", map[string]any{"cursor": "not-a-cursor"})},
 		},
+		"list_contact_groups": nil,
+		"get_contact_group": {
+			{"uid control", "uid", set("get_contact_group", map[string]any{"uid": "a\x01b"})},
+		},
+		"create_contact_group": {
+			{"blank name", "name", set("create_contact_group", map[string]any{"name": "   "})},
+		},
+		"update_contact_group": {
+			{"weak etag", "etag", set("update_contact_group", map[string]any{"etag": `W/"v1"`})},
+			{"same member added and removed", "remove_members", set("update_contact_group", map[string]any{"add_members": []any{"contact"}, "remove_members": []any{"contact"}})},
+		},
+		"delete_contact_group": {
+			{"weak etag", "etag", set("delete_contact_group", map[string]any{"etag": `W/"v1"`})},
+		},
 		"get_message": {
 			{"mailbox control", "mailbox", contractMerge(identity, map[string]any{"mailbox": "IN\x01BOX"})},
 		},

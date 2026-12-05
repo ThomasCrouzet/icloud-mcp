@@ -265,6 +265,96 @@ type DeleteResult struct {
 	WouldDelete bool   `json:"wouldDelete,omitempty"`
 }
 
+// ContactGroupSummary is one Apple group card with its stored member count.
+// The count includes members whose contact no longer exists.
+type ContactGroupSummary struct {
+	AddressBook string `json:"addressBook"`
+	UID         string `json:"uid"`
+	ETag        string `json:"etag,omitempty"`
+	Name        string `json:"name"`
+	MemberCount int    `json:"memberCount"`
+}
+
+// ContactGroupList is the bounded result of ListContactGroups.
+type ContactGroupList struct {
+	Count     int                   `json:"count"`
+	Groups    []ContactGroupSummary `json:"groups"`
+	Truncated bool                  `json:"truncated,omitempty"`
+}
+
+// GroupMember is one group member resolved to an existing contact.
+type GroupMember struct {
+	UID         string `json:"uid"`
+	DisplayName string `json:"displayName,omitempty"`
+}
+
+// ContactGroup is one group with its members resolved to contacts. A member
+// whose contact no longer exists is hidden and counted in DanglingMembers.
+type ContactGroup struct {
+	AddressBook     string        `json:"addressBook"`
+	UID             string        `json:"uid"`
+	ETag            string        `json:"etag,omitempty"`
+	Name            string        `json:"name"`
+	MemberCount     int           `json:"memberCount"`
+	Members         []GroupMember `json:"members"`
+	DanglingMembers int           `json:"danglingMembers,omitempty"`
+	Truncated       bool          `json:"truncated,omitempty"`
+}
+
+// CreateContactGroupInput creates one group card in an address book.
+type CreateContactGroupInput struct {
+	AddressBook string   `json:"address_book"`
+	Name        string   `json:"name"`
+	MemberUIDs  []string `json:"member_uids,omitempty"`
+	ClientUID   string   `json:"client_uid,omitempty"`
+}
+
+// UpdateContactGroupInput renames a group or adds and removes its members. A
+// nil Name keeps the current name.
+type UpdateContactGroupInput struct {
+	AddressBook   string   `json:"address_book"`
+	UID           string   `json:"uid"`
+	ETag          string   `json:"etag,omitempty"`
+	Name          *string  `json:"name,omitempty"`
+	AddMembers    []string `json:"add_members,omitempty"`
+	RemoveMembers []string `json:"remove_members,omitempty"`
+}
+
+// DeleteContactGroupInput deletes one group card. It never deletes a member.
+type DeleteContactGroupInput struct {
+	AddressBook string `json:"address_book"`
+	UID         string `json:"uid"`
+	ETag        string `json:"etag,omitempty"`
+	DryRun      bool   `json:"dry_run,omitempty"`
+}
+
+// CreateContactGroupResult describes a definitively applied group create.
+type CreateContactGroupResult struct {
+	AddressBook      string `json:"addressBook"`
+	UID              string `json:"uid"`
+	ETag             string `json:"etag,omitempty"`
+	ResultIncomplete bool   `json:"resultIncomplete,omitempty"`
+	Warning          string `json:"warning,omitempty"`
+}
+
+// UpdateContactGroupResult describes a definitively applied group update.
+type UpdateContactGroupResult struct {
+	AddressBook      string `json:"addressBook"`
+	UID              string `json:"uid"`
+	ETag             string `json:"etag,omitempty"`
+	MemberCount      int    `json:"memberCount"`
+	ResultIncomplete bool   `json:"resultIncomplete,omitempty"`
+	Warning          string `json:"warning,omitempty"`
+}
+
+// DeleteContactGroupResult describes a group delete or dry run.
+type DeleteContactGroupResult struct {
+	AddressBook string `json:"addressBook"`
+	UID         string `json:"uid"`
+	DryRun      bool   `json:"dryRun,omitempty"`
+	WouldDelete bool   `json:"wouldDelete,omitempty"`
+}
+
 // Service is the Contacts API consumed by MCP integration and test doubles.
 type Service interface {
 	ListAddressBooks(ctx context.Context) ([]AddressBook, error)
@@ -274,4 +364,9 @@ type Service interface {
 	CreateContact(ctx context.Context, input *CreateContactInput) (CreateResult, error)
 	UpdateContact(ctx context.Context, input *UpdateContactInput) (UpdateResult, error)
 	DeleteContact(ctx context.Context, input *DeleteContactInput) (DeleteResult, error)
+	ListContactGroups(ctx context.Context, addressBook string) (ContactGroupList, error)
+	GetContactGroup(ctx context.Context, addressBook, uid string) (*ContactGroup, error)
+	CreateContactGroup(ctx context.Context, input *CreateContactGroupInput) (CreateContactGroupResult, error)
+	UpdateContactGroup(ctx context.Context, input *UpdateContactGroupInput) (UpdateContactGroupResult, error)
+	DeleteContactGroup(ctx context.Context, input *DeleteContactGroupInput) (DeleteContactGroupResult, error)
 }

@@ -106,8 +106,18 @@ func contractBoundRuntime(t *testing.T, args map[string]any) *contractRuntime {
 			f.calendar.objects = objects
 		}
 		if uid, ok := args["uid"].(string); ok {
-			for path, object := range f.contacts.objects {
-				f.contacts.objects[path] = strings.ReplaceAll(object, "UID:contact\r\n", "UID:"+uid+"\r\n")
+			// Rewrite the fixture identity unless another fixture object already
+			// carries it, because a duplicate exact UID is a protocol error.
+			collides := false
+			for _, object := range f.contacts.objects {
+				if strings.Contains(object, "\r\nUID:"+uid+"\r\n") {
+					collides = true
+				}
+			}
+			if !collides {
+				for path, object := range f.contacts.objects {
+					f.contacts.objects[path] = strings.ReplaceAll(object, "UID:contact\r\n", "UID:"+uid+"\r\n")
+				}
 			}
 		}
 		if value, ok := args["mailbox"].(string); ok {
@@ -173,7 +183,10 @@ func TestContractExactPublishedBoundaries(t *testing.T) {
 						// A photo payload bound is checked by the Contacts service,
 						// because only a decoded image can prove its size and type.
 						photoPayload := property.path[0] == "photo"
-						semantic := resource || photoPayload || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
+						// A group lookup cannot follow the rewritten fixture UID,
+						// so a maximal group UID must be a precise business refusal.
+						groupUID := strings.HasSuffix(name, "_group") && property.path[0] == "uid"
+						semantic := resource || photoPayload || groupUID || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
 						if semantic {
 							text := resultText(t, res)
 							payload := contractPayload(t, res)

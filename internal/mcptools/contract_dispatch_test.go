@@ -113,13 +113,18 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		"search_events":   {when, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "uid": "event", "query": "Synthetic", "limit": 1, "offset": 1, "all_day": false, "status": "CONFIRMED", "busy_only": true, "include_cancelled": true, "compact": true, "expand_recurrence": false, "cursor": "start"}},
 		"find_free_slots": {map[string]any{"start": when["start"], "end": when["end"], "duration_minutes": 60}, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "timezone": "Europe/Paris", "working_hours_start": "09:00", "working_hours_end": "17:00", "days_of_week": "wed,thu", "buffer_before_minutes": 15, "buffer_after_minutes": 15, "include_all_day_busy": false, "limit": 2}},
 		"get_contact":     {book, map[string]any{"include_photo": true}}, "create_contact": {map[string]any{"address_book": "$book", "display_name": "New synthetic"}, contact},
-		"update_contact":    {map[string]any{"address_book": "$book", "uid": "contact", "display_name": "Changed"}, contractMerge(contractOmit(contact, "client_uid"), map[string]any{"etag": contractETag, "idempotency_key": "update-key", "remove_photo": false})},
-		"delete_contact":    {book, map[string]any{"etag": contractETag, "dry_run": true}},
-		"search_contacts":   {map[string]any{}, map[string]any{"address_book": "$book", "query": "Synthetic", "email": "reply", "phone": "1234", "include_groups": true, "limit": 1, "cursor": "start"}},
-		"get_message":       {identity(), map[string]any{"max_body_bytes": 4, "allow_html_fallback": true}},
-		"search_messages":   {map[string]any{"mailbox": "INBOX"}, map[string]any{"query": "Synthetic", "from": "reply", "to": "fixture", "subject": "Synthetic", "since": "2026-07-01", "before": "2026-07-03", "unseen_only": true, "flagged_only": true, "before_uid": 3, "uid_validity": 9, "limit": 1}},
-		"set_message_flags": {contractMerge(identity(), map[string]any{"operation": "add", "flags": []any{"seen"}}), map[string]any{"expected_modseq": 42}},
-		"move_message":      {contractMerge(identity(), map[string]any{"destination": "Archive"}), nil}, "trash_message": {identity(), nil},
+		"update_contact":       {map[string]any{"address_book": "$book", "uid": "contact", "display_name": "Changed"}, contractMerge(contractOmit(contact, "client_uid"), map[string]any{"etag": contractETag, "idempotency_key": "update-key", "remove_photo": false})},
+		"delete_contact":       {book, map[string]any{"etag": contractETag, "dry_run": true}},
+		"search_contacts":      {map[string]any{}, map[string]any{"address_book": "$book", "query": "Synthetic", "email": "reply", "phone": "1234", "include_groups": true, "limit": 1, "cursor": "start"}},
+		"list_contact_groups":  {map[string]any{}, map[string]any{"address_book": "$book"}},
+		"get_contact_group":    {map[string]any{"address_book": "$book", "uid": "group"}, nil},
+		"create_contact_group": {map[string]any{"address_book": "$book", "name": "Synthetic Group", "member_uids": []any{"contact"}}, map[string]any{"client_uid": "created-group"}},
+		"update_contact_group": {map[string]any{"address_book": "$book", "uid": "group", "name": "Renamed Group", "add_members": []any{"contact-added"}}, map[string]any{"etag": contractETag, "add_members": []any{"contact-added"}, "remove_members": []any{"contact"}}},
+		"delete_contact_group": {map[string]any{"address_book": "$book", "uid": "group"}, map[string]any{"etag": contractETag, "dry_run": false}},
+		"get_message":          {identity(), map[string]any{"max_body_bytes": 4, "allow_html_fallback": true}},
+		"search_messages":      {map[string]any{"mailbox": "INBOX"}, map[string]any{"query": "Synthetic", "from": "reply", "to": "fixture", "subject": "Synthetic", "since": "2026-07-01", "before": "2026-07-03", "unseen_only": true, "flagged_only": true, "before_uid": 3, "uid_validity": 9, "limit": 1}},
+		"set_message_flags":    {contractMerge(identity(), map[string]any{"operation": "add", "flags": []any{"seen"}}), map[string]any{"expected_modseq": 42}},
+		"move_message":         {contractMerge(identity(), map[string]any{"destination": "Archive"}), nil}, "trash_message": {identity(), nil},
 		"send_message":  {map[string]any{"to": []any{"recipient@example.invalid"}, "body": "Synthetic outgoing body"}, map[string]any{"cc": []any{"copy@example.invalid"}, "bcc": []any{"reply@example.invalid"}, "subject": "Synthetic subject", "idempotency_key": "send-key", "archive_sent": true}},
 		"reply_message": {contractMerge(identity(), map[string]any{"body": "Synthetic reply body"}), map[string]any{"mode": "reply_all", "idempotency_key": "reply-key"}},
 	}
@@ -268,6 +273,30 @@ func (f *contractRuntime) verify(t *testing.T, name string, args map[string]any,
 	case "list_address_books":
 		if payload["count"] != float64(1) {
 			t.Fatalf("actual discovered books lost: %v", payload)
+		}
+	case "list_contact_groups":
+		if payload["count"] == nil {
+			t.Fatalf("group listing lost its count: %v", payload)
+		}
+	case "get_contact_group":
+		if payload["uid"] != "group" || payload["name"] != "Synthetic Group" {
+			t.Fatalf("actual group lost: %v", payload)
+		}
+	case "create_contact_group":
+		if payload["uid"] == nil || f.contacts.mutations != 1 {
+			t.Fatalf("no actual group write: %v", payload)
+		}
+	case "update_contact_group":
+		if payload["uid"] != "group" || f.contacts.mutations != 1 {
+			t.Fatalf("no actual group update: %v", payload)
+		}
+	case "delete_contact_group":
+		want := 1
+		if args["dry_run"] == true {
+			want = 0
+		}
+		if f.contacts.mutations != want {
+			t.Fatalf("group delete effect: %v", payload)
 		}
 	case "list_calendars", "list_mailboxes", "search_events", "search_contacts", "search_messages", "find_free_slots":
 		if len(f.calendar.requests) == 0 && len(f.contacts.requests) <= 3 && f.mail.imapDials == 0 {
