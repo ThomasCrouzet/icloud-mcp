@@ -159,12 +159,6 @@ type Launcher interface {
 	Launch(ctx context.Context, options LaunchOptions) (Endpoint, error)
 }
 
-// endpointReleaser is a launcher that can remove the files of an endpoint that
-// it created. The client calls it for a replaced endpoint and on Close.
-type endpointReleaser interface {
-	Release(endpoint Endpoint)
-}
-
 // PeerVerifier checks the process on the other end of a connected socket
 // before the client writes any byte. An error means that the peer is not the
 // signed helper of the current user.
