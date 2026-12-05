@@ -38,6 +38,20 @@ type guardedConn struct {
 	quotedLength     int
 	escaped          bool
 	observation      atomic.Pointer[storeObservation]
+	// greeting keeps a bounded prefix of the first protocol line. NewSession
+	// reads it only after go-imap stopped reading.
+	greeting atomic.Pointer[[]byte]
+	greeted  bool
+}
+
+const maxGreetingRecord = 256
+
+// firstLine returns the recorded greeting prefix, or nil.
+func (c *guardedConn) firstLine() []byte {
+	if line := c.greeting.Load(); line != nil {
+		return *line
+	}
+	return nil
 }
 
 func newGuardedConn(conn net.Conn) *guardedConn {
@@ -120,6 +134,15 @@ func (c *guardedConn) scanProtocolByte(b byte) error {
 		size, err := literalSize(c.line[:len(c.line)-2])
 		if err != nil {
 			return err
+		}
+		if !c.greeted {
+			record := c.line[:len(c.line)-2]
+			if len(record) > maxGreetingRecord {
+				record = record[:maxGreetingRecord]
+			}
+			record = append([]byte(nil), record...)
+			c.greeting.Store(&record)
+			c.greeted = true
 		}
 		if c.literalRemaining == 0 {
 			if observation := c.observation.Load(); observation != nil {
