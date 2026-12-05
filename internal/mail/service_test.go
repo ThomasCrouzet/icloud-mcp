@@ -57,6 +57,16 @@ type fakeIMAP struct {
 	appendedMessage      []byte
 	nativeMoveFn         func() (imapadapter.CopyData, error)
 	headerFn             func(imapadapter.HeaderSearchRequest) ([]uint32, error)
+	quota                imapadapter.Quota
+	quotaErr             error
+	statusByMailbox      map[string]imapadapter.MailboxStatus
+	statusErr            error
+	createErr            error
+	renameErr            error
+	deleteErr            error
+	createdMailboxes     []string
+	renamedMailboxes     [][2]string
+	deletedMailboxes     []string
 	closeFn              func()
 	errors               map[string]error
 	log                  []string
@@ -125,6 +135,38 @@ func (f *fakeIMAP) SearchHeader(request imapadapter.HeaderSearchRequest) ([]uint
 		return f.headerFn(request)
 	}
 	return nil, f.operationError("search-header")
+}
+func (f *fakeIMAP) QuotaRoot(mailbox string) (imapadapter.Quota, error) {
+	f.record("quota:" + mailbox)
+	return f.quota, f.quotaErr
+}
+func (f *fakeIMAP) CreateMailbox(name string) error {
+	f.record("create:" + name)
+	f.mu.Lock()
+	f.createdMailboxes = append(f.createdMailboxes, name)
+	f.mu.Unlock()
+	return f.createErr
+}
+func (f *fakeIMAP) RenameMailbox(name, newName string) error {
+	f.record("rename:" + name)
+	f.mu.Lock()
+	f.renamedMailboxes = append(f.renamedMailboxes, [2]string{name, newName})
+	f.mu.Unlock()
+	return f.renameErr
+}
+func (f *fakeIMAP) DeleteMailbox(name string) error {
+	f.record("delete:" + name)
+	f.mu.Lock()
+	f.deletedMailboxes = append(f.deletedMailboxes, name)
+	f.mu.Unlock()
+	return f.deleteErr
+}
+func (f *fakeIMAP) StatusMessages(name string) (imapadapter.MailboxStatus, error) {
+	f.record("status:" + name)
+	if f.statusByMailbox != nil {
+		return f.statusByMailbox[name], f.statusErr
+	}
+	return imapadapter.MailboxStatus{}, f.statusErr
 }
 func (f *fakeIMAP) FetchMetadata(uids []uint32, projection imapadapter.Projection) ([]imapadapter.Message, error) {
 	f.record("metadata")
@@ -1133,6 +1175,15 @@ func (b *blockingIMAP) Select(string, bool) (imapadapter.SelectedMailbox, error)
 func (b *blockingIMAP) Search(imapadapter.SearchRequest) ([]uint32, error) { return nil, nil }
 func (b *blockingIMAP) SearchHeader(imapadapter.HeaderSearchRequest) ([]uint32, error) {
 	return nil, nil
+}
+func (b *blockingIMAP) QuotaRoot(string) (imapadapter.Quota, error) {
+	return imapadapter.Quota{}, nil
+}
+func (b *blockingIMAP) CreateMailbox(string) error         { return nil }
+func (b *blockingIMAP) RenameMailbox(string, string) error { return nil }
+func (b *blockingIMAP) DeleteMailbox(string) error         { return nil }
+func (b *blockingIMAP) StatusMessages(string) (imapadapter.MailboxStatus, error) {
+	return imapadapter.MailboxStatus{}, nil
 }
 func (b *blockingIMAP) FetchMetadata([]uint32, imapadapter.Projection) ([]imapadapter.Message, error) {
 	return nil, nil

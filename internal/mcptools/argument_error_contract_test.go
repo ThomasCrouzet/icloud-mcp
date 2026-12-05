@@ -26,6 +26,7 @@ func contractAllOnPlan() CapabilityPlan {
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+		MailMailboxesWrite: true, MailMailboxesDelete: true,
 		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
 	})
 }
@@ -156,6 +157,18 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 		},
 		"get_thread": {
 			{"mailbox control", "mailbox", contractMerge(identity, map[string]any{"mailbox": "IN\x01BOX"})},
+		},
+		"get_mail_quota": {},
+		"create_mailbox": {
+			{"name control", "name", set("create_mailbox", map[string]any{"name": "Work\x01"})},
+		},
+		"rename_mailbox": {
+			{"name control", "name", set("rename_mailbox", map[string]any{"name": "Work\x01", "new_name": "Projects"})},
+			{"unchanged name", "new_name", set("rename_mailbox", map[string]any{"name": "Work", "new_name": "Work"})},
+		},
+		"delete_mailbox": {
+			{"confirmation mismatch", "confirm_name", set("delete_mailbox", map[string]any{"name": "Work", "confirm_name": "Other"})},
+			{"name control", "name", set("delete_mailbox", map[string]any{"name": "Work\x01", "confirm_name": "Work\x01"})},
 		},
 		"get_attachment": {
 			{"mailbox control", "mailbox", contractMerge(part, map[string]any{"mailbox": "IN\x01BOX"})},

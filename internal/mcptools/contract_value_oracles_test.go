@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
+
 	"github.com/ThomasCrouzet/icloud-mcp/internal/contacts"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	msgmail "github.com/emersion/go-message/mail"
@@ -264,8 +266,31 @@ func (f *contractRuntime) verifyValues(t *testing.T, name string, path []string,
 			t.Fatalf("delta operation dropped: %s", commands)
 		}
 		for _, flag := range args["flags"].([]any) {
-			if !strings.Contains(strings.ToLower(commands), "\\"+flag.(string)) {
+			token := "\\" + flag.(string)
+			// The keyword flags keep their Apple spelling on the wire.
+			switch flag.(string) {
+			case "forwarded":
+				token = "$forwarded"
+			case "junk":
+				token = "$junk"
+			case "not_junk":
+				token = "$notjunk"
+			}
+			if !strings.Contains(strings.ToLower(commands), token) {
 				t.Fatalf("flag dropped: %s", commands)
+			}
+		}
+		if color, ok := args["color"].(string); ok {
+			keywords, known := maildomain.ColorKeywords(maildomain.MessageColor(color))
+			if !known {
+				t.Fatalf("color fixture is not a known color: %s", color)
+			}
+			// Red is the flagged state with no bit keyword, so an empty set is
+			// the expected wire form of that color.
+			for _, keyword := range keywords {
+				if !strings.Contains(strings.ToLower(commands), strings.ToLower(keyword)) {
+					t.Fatalf("color keyword dropped: %s", commands)
+				}
 			}
 		}
 	case "move_message", "trash_message":

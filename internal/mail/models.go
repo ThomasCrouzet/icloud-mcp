@@ -37,6 +37,10 @@ const (
 	MaxThreadSearchWindows = 4
 	// ThreadSearchWindow is the UID width of one header search.
 	ThreadSearchWindow = 5000
+
+	// MaxFlagsPerStore bounds one flag delta. The seven colors use at most
+	// three keywords, and the five other flags add one each.
+	MaxFlagsPerStore = 10
 )
 
 // Config contains the immutable service settings. NewService copies it.
@@ -58,6 +62,10 @@ type Config struct {
 	// DraftsMailbox names the Drafts mailbox only when the server marks no
 	// mailbox with SPECIAL-USE \Drafts. iCloud does not mark it.
 	DraftsMailbox string `json:"-"`
+	// Mailbox lifecycle capabilities. Each one has its own permission token, so
+	// neither follows the flag mutation switch or the archive capability.
+	EnableMailboxWrite  bool `json:"-"`
+	EnableMailboxDelete bool `json:"-"`
 }
 
 // Mailbox is one bounded LIST response item. Delimiter is empty when the
@@ -80,20 +88,71 @@ type Address struct {
 	Address string `json:"address"`
 }
 
-// MessageFlag is one exposed system flag.
+// MessageFlag is one exposed message flag. The three system flags keep the
+// names that earlier versions published. The keyword flags have the same
+// public spelling as the system flags.
 type MessageFlag string
 
 const (
-	FlagSeen     MessageFlag = "seen"
-	FlagFlagged  MessageFlag = "flagged"
-	FlagAnswered MessageFlag = "answered"
+	FlagSeen      MessageFlag = "seen"
+	FlagFlagged   MessageFlag = "flagged"
+	FlagAnswered  MessageFlag = "answered"
+	FlagForwarded MessageFlag = "forwarded"
+	FlagJunk      MessageFlag = "junk"
+	FlagNotJunk   MessageFlag = "not_junk"
 )
 
+// MessageColor is one Apple Mail flag color. Apple Mail stores the color as
+// three IMAP keywords ($MailFlagBit0, $MailFlagBit1, $MailFlagBit2) on a
+// message that also has \Flagged. Draft-eggert-mailflagcolors-00 registers the
+// keywords and their bit pattern.
+type MessageColor string
+
+const (
+	ColorRed    MessageColor = "red"
+	ColorOrange MessageColor = "orange"
+	ColorYellow MessageColor = "yellow"
+	ColorGreen  MessageColor = "green"
+	ColorBlue   MessageColor = "blue"
+	ColorPurple MessageColor = "purple"
+	ColorGray   MessageColor = "gray"
+)
+
+// ColorKeywords returns the keyword bit pattern of one color, innermost first.
+// Red is the flagged state with no bit keyword, as the draft defines it.
+func ColorKeywords(color MessageColor) ([]string, bool) {
+	switch color {
+	case ColorRed:
+		return nil, true
+	case ColorOrange:
+		return []string{"$MailFlagBit0"}, true
+	case ColorYellow:
+		return []string{"$MailFlagBit1"}, true
+	case ColorGreen:
+		return []string{"$MailFlagBit0", "$MailFlagBit1"}, true
+	case ColorBlue:
+		return []string{"$MailFlagBit2"}, true
+	case ColorPurple:
+		return []string{"$MailFlagBit0", "$MailFlagBit2"}, true
+	case ColorGray:
+		return []string{"$MailFlagBit1", "$MailFlagBit2"}, true
+	default:
+		return nil, false
+	}
+}
+
+// colorKeywords is the full set of color bit keywords. A color change always
+// clears all three before it sets the new pattern.
+var colorKeywords = []string{"$MailFlagBit0", "$MailFlagBit1", "$MailFlagBit2"}
+
 type MessageSummary struct {
-	Mailbox      string        `json:"mailbox"`
-	UIDValidity  uint32        `json:"uidValidity"`
-	UID          uint32        `json:"uid"`
-	Flags        []MessageFlag `json:"flags,omitempty"`
+	Mailbox     string        `json:"mailbox"`
+	UIDValidity uint32        `json:"uidValidity"`
+	UID         uint32        `json:"uid"`
+	Flags       []MessageFlag `json:"flags,omitempty"`
+	// Color is present only when the message carries the Flagged flag and one
+	// valid bit pattern, so it never invents a color.
+	Color        *MessageColor `json:"color,omitempty"`
 	From         []Address     `json:"from,omitempty"`
 	To           []Address     `json:"to,omitempty"`
 	Cc           []Address     `json:"cc,omitempty"`
@@ -170,12 +229,15 @@ const (
 )
 
 type SetFlagsInput struct {
-	Mailbox        string        `json:"mailbox"`
-	UIDValidity    uint32        `json:"uid_validity"`
-	UID            uint32        `json:"uid"`
-	Operation      FlagOperation `json:"operation"`
-	Flags          []MessageFlag `json:"flags"`
-	ExpectedModSeq uint64        `json:"expected_modseq,omitempty"`
+	Mailbox     string        `json:"mailbox"`
+	UIDValidity uint32        `json:"uid_validity"`
+	UID         uint32        `json:"uid"`
+	Operation   FlagOperation `json:"operation"`
+	Flags       []MessageFlag `json:"flags"`
+	// Color is an optional Apple Mail flag color. An add sets the color
+	// keywords and the Flagged flag; a remove clears all three color keywords.
+	Color          MessageColor `json:"color,omitempty"`
+	ExpectedModSeq uint64       `json:"expected_modseq,omitempty"`
 }
 
 type SetFlagsResult struct {
@@ -183,6 +245,7 @@ type SetFlagsResult struct {
 	UIDValidity       uint32        `json:"uidValidity"`
 	UID               uint32        `json:"uid"`
 	Flags             []MessageFlag `json:"flags,omitempty"`
+	Color             *MessageColor `json:"color,omitempty"`
 	ModSeq            uint64        `json:"modSeq,omitempty"`
 	ConditionalUpdate bool          `json:"conditionalUpdate"`
 	ResultIncomplete  bool          `json:"resultIncomplete,omitempty"`
@@ -216,6 +279,46 @@ type ThreadResult struct {
 	Truncated bool `json:"truncated,omitempty"`
 	// SearchLimited reports that the UID window scan stopped before UID 1.
 	SearchLimited bool `json:"searchLimited,omitempty"`
+}
+
+// CreateMailboxInput names one new mailbox.
+type CreateMailboxInput struct {
+	Name string `json:"name"`
+}
+
+type CreateMailboxResult struct {
+	Name      string `json:"name"`
+	Delimiter string `json:"delimiter,omitempty"`
+}
+
+// RenameMailboxInput names one existing mailbox and its new name.
+type RenameMailboxInput struct {
+	Name    string `json:"name"`
+	NewName string `json:"new_name"`
+}
+
+type RenameMailboxResult struct {
+	Name    string `json:"name"`
+	NewName string `json:"newName"`
+}
+
+// DeleteMailboxInput names one empty mailbox. ConfirmName must repeat the exact
+// name.
+type DeleteMailboxInput struct {
+	Name        string `json:"name"`
+	ConfirmName string `json:"confirm_name"`
+}
+
+type DeleteMailboxResult struct {
+	Name    string `json:"name"`
+	Deleted bool   `json:"deleted"`
+}
+
+// QuotaResult reports the account storage quota in bytes. The IMAP quota is in
+// 1024-octet units and never leaves this layer unconverted.
+type QuotaResult struct {
+	UsedBytes  int64 `json:"usedBytes"`
+	LimitBytes int64 `json:"limitBytes"`
 }
 
 type MoveInput struct {
@@ -292,6 +395,10 @@ type Service interface {
 	GetMessage(ctx context.Context, input GetMessageInput) (Message, error)
 	SetMessageFlags(ctx context.Context, input SetFlagsInput) (SetFlagsResult, error)
 	GetThread(ctx context.Context, input GetThreadInput) (ThreadResult, error)
+	CreateMailbox(ctx context.Context, input CreateMailboxInput) (CreateMailboxResult, error)
+	RenameMailbox(ctx context.Context, input RenameMailboxInput) (RenameMailboxResult, error)
+	DeleteMailbox(ctx context.Context, input DeleteMailboxInput) (DeleteMailboxResult, error)
+	GetMailQuota(ctx context.Context) (QuotaResult, error)
 	MoveMessage(ctx context.Context, input MoveInput) (MoveResult, error)
 	TrashMessage(ctx context.Context, input TrashInput) (MoveResult, error)
 	SendMessage(ctx context.Context, input SendInput) (SendResult, error)

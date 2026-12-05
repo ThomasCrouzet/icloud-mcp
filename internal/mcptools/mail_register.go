@@ -41,6 +41,7 @@ func RegisterMail(s *server.MCPServer, deps MailDeps, allowRead, allowMutations,
 			registration{newSearchMessagesTool(), searchMessagesHandler(deps)},
 			registration{newGetMessageTool(), getMessageHandler(deps)},
 			registration{newGetThreadTool(), getThreadHandler(deps)},
+			registration{newGetMailQuotaTool(), getMailQuotaHandler(deps)},
 		)
 	}
 	if allowMutations {
@@ -67,6 +68,15 @@ func RegisterMail(s *server.MCPServer, deps MailDeps, allowRead, allowMutations,
 			registration{newStageAttachmentTool(), stageAttachmentHandler(deps)},
 			registration{newCreateDraftTool(), createDraftHandler(deps)},
 		)
+	}
+	if allowRead && deps.Plan.MailMailboxesWriteEnabled() {
+		registrations = append(registrations,
+			registration{newCreateMailboxTool(), createMailboxHandler(deps)},
+			registration{newRenameMailboxTool(), renameMailboxHandler(deps)},
+		)
+	}
+	if allowRead && deps.Plan.MailMailboxesDeleteEnabled() {
+		registrations = append(registrations, registration{newDeleteMailboxTool(), deleteMailboxHandler(deps)})
 	}
 
 	names := make([]string, 0, len(registrations))
@@ -128,8 +138,8 @@ func newGetMessageTool() mcp.Tool {
 }
 
 func newSetMessageFlagsTool() mcp.Tool {
-	return mcp.NewTool("set_message_flags",
-		mcp.WithDescription("Adds or removes only the safe seen, flagged, and answered flags on one message identified by (mailbox, UIDVALIDITY, UID). It never replaces all flags and cannot set Deleted, Recent, or arbitrary keywords. expected_modseq is required when the server advertises CONDSTORE. The adapter sends one UID STORE with UNCHANGEDSINCE, observes the tagged status of that command, and requires the returned FETCH metadata, so a stale MODSEQ returns concurrent_modification and an unverifiable return reports outcome_unknown. Mutations are never automatically retried."),
+	tool := mcp.NewTool("set_message_flags",
+		mcp.WithDescription("Adds or removes only the documented flags and one Apple Mail flag color on one message identified by (mailbox, UIDVALIDITY, UID). The flags are seen, flagged, answered, forwarded, junk, and not_junk; the colors are red, orange, yellow, green, blue, purple, and gray, stored as the $MailFlagBit0-2 keywords. Adding a color also sets flagged, because clients ignore the color keywords without it. Removing a color clears all three color keywords. At least one of flags and color is required. It never replaces all flags and cannot set Deleted, Recent, or an arbitrary keyword. expected_modseq is required when the server advertises CONDSTORE. The adapter sends one UID STORE with UNCHANGEDSINCE, observes the tagged status of that command, and requires the returned FETCH metadata, so a stale MODSEQ returns concurrent_modification and an unverifiable return reports outcome_unknown. Mutations are never automatically retried."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),
@@ -138,9 +148,26 @@ func newSetMessageFlagsTool() mcp.Tool {
 		mailUint32Property("uid_validity", "Expected UIDVALIDITY from search_messages or get_message", true),
 		mailUint32Property("uid", "Non-zero message UID", true),
 		mcp.WithString("operation", mcp.Required(), mcp.Enum("add", "remove"), mcp.Description("Flag delta operation: add or remove")),
-		mcp.WithArray("flags", mcp.Required(), mcp.MinItems(1), mcp.MaxItems(3), mcp.UniqueItems(true), mcp.WithStringEnumItems([]string{"seen", "flagged", "answered"}), mcp.Description("One or more safe flags; Deleted and arbitrary keywords are not supported")),
+		mcp.WithArray("flags", mcp.MinItems(1), mcp.MaxItems(6), mcp.UniqueItems(true), mcp.WithStringEnumItems([]string{"seen", "flagged", "answered", "forwarded", "junk", "not_junk"}), mcp.Description("One or more supported flags; Deleted and arbitrary keywords are not supported")),
+		mcp.WithString("color", mcp.Enum("red", "orange", "yellow", "green", "blue", "purple", "gray"), mcp.Description("Apple Mail flag color for this delta; a remove clears all three color keywords")),
 		mcp.WithInteger("expected_modseq", mcp.Min(1), mailMaximum(^uint64(0)), mcp.Description("Expected non-zero MODSEQ from a read result; required when CONDSTORE is available")),
 	)
+	schema, err := json.Marshal(map[string]any{
+		"type":                 tool.InputSchema.Type,
+		"properties":           tool.InputSchema.Properties,
+		"required":             tool.InputSchema.Required,
+		"additionalProperties": tool.InputSchema.AdditionalProperties,
+		"anyOf": []any{
+			map[string]any{"required": []string{"flags"}},
+			map[string]any{"required": []string{"color"}},
+		},
+	})
+	if err != nil {
+		panic("marshal set_message_flags input schema: " + err.Error())
+	}
+	tool.InputSchema = mcp.ToolInputSchema{}
+	tool.RawInputSchema = schema
+	return tool
 }
 
 func newMoveMessageTool() mcp.Tool {
@@ -223,6 +250,55 @@ func newGetThreadTool() mcp.Tool {
 		mailMailboxProperty("mailbox", "Mailbox name returned by list_mailboxes", true),
 		mailUint32Property("uid_validity", "UIDVALIDITY returned by search_messages", true),
 		mailUint32Property("uid", "Non-zero message UID returned by search_messages", true),
+	)
+}
+
+func newGetMailQuotaTool() mcp.Tool {
+	return mcp.NewTool("get_mail_quota",
+		mcp.WithOutputSchema[maildomain.QuotaResult](),
+		mcp.WithDescription("Reads the account storage quota of the iCloud Mail account with GETQUOTAROOT and returns used and limit bytes. The IMAP quota is in 1024-octet units and is converted to bytes here. It reads no message and returns no folder or account identifier."),
+		mcp.WithReadOnlyHintAnnotation(true),
+		mcp.WithIdempotentHintAnnotation(true),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithSchemaAdditionalProperties(false),
+	)
+}
+
+func newCreateMailboxTool() mcp.Tool {
+	return mcp.NewTool("create_mailbox",
+		mcp.WithOutputSchema[maildomain.CreateMailboxResult](),
+		mcp.WithDescription("Creates one iCloud Mail mailbox. It rejects a system mailbox name, because that name already belongs to a real mailbox. An existing name returns conflict. Requires the mail.mailboxes.write permission and its resource scope. Submission is never automatically retried."),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithSchemaAdditionalProperties(false),
+		mailMailboxProperty("name", "New mailbox name, without a hierarchy delimiter prefix", true),
+	)
+}
+
+func newRenameMailboxTool() mcp.Tool {
+	return mcp.NewTool("rename_mailbox",
+		mcp.WithOutputSchema[maildomain.RenameMailboxResult](),
+		mcp.WithDescription("Renames one iCloud Mail mailbox and keeps its messages. It refuses a system mailbox on either side, so INBOX, Sent Messages, Drafts, Deleted Messages, Junk, Archive, and their known localized names keep their meaning. The destination must not exist. Requires the mail.mailboxes.write permission and its resource scope. A rename is never automatically retried."),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithSchemaAdditionalProperties(false),
+		mailMailboxProperty("name", "Existing mailbox name returned by list_mailboxes", true),
+		mailMailboxProperty("new_name", "New mailbox name, without a hierarchy delimiter prefix", true),
+	)
+}
+
+func newDeleteMailboxTool() mcp.Tool {
+	return mcp.NewTool("delete_mailbox",
+		mcp.WithOutputSchema[maildomain.DeleteMailboxResult](),
+		mcp.WithDescription("Deletes one empty iCloud Mail mailbox. It refuses a system mailbox, a mailbox that reports one or more messages, and a confirm_name that does not repeat the exact name. Requires the mail.mailboxes.delete permission and its resource scope. A delete is irreversible and is never automatically retried."),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+		mcp.WithSchemaAdditionalProperties(false),
+		mailMailboxProperty("name", "Empty mailbox name returned by list_mailboxes", true),
+		mailMailboxProperty("confirm_name", "Exact copy of name; the call fails when it differs", true),
 	)
 }
 

@@ -415,6 +415,12 @@
                 "mailDrafts": {
                   "type": "boolean"
                 },
+                "mailMailboxesDelete": {
+                  "type": "boolean"
+                },
+                "mailMailboxesWrite": {
+                  "type": "boolean"
+                },
                 "mailMutation": {
                   "type": "boolean"
                 },

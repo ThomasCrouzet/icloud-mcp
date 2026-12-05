@@ -481,5 +481,7 @@ func mailServiceConfig(cfg *config.Config) (maildomain.Config, error) {
 		DraftsScope:          draftsScope,
 		DraftsReadScope:      draftsReadScope,
 		DraftsMailbox:        strings.Clone(cfg.DraftsMailbox),
+		EnableMailboxWrite:   capabilities.MailMailboxesWrite,
+		EnableMailboxDelete:  capabilities.MailMailboxesDelete,
 	}, nil
 }

@@ -181,10 +181,132 @@ func getThreadHandler(deps MailDeps) server.ToolHandlerFunc {
 	}
 }
 
+func getMailQuotaHandler(deps MailDeps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if _, err := mailArguments(req, nil); err != nil {
+			return mailValidationResult(deps, err), nil
+		}
+		if err := mailContextError(ctx, "reading the mail quota"); err != nil {
+			return mailServiceErrorResult(deps, "getting mail quota", err), nil
+		}
+		result, err := deps.Service.GetMailQuota(ctx)
+		if cerr := mailContextError(ctx, "reading the mail quota"); cerr != nil {
+			return mailServiceErrorResult(deps, "getting mail quota", cerr), nil
+		}
+		if err != nil {
+			return mailServiceErrorResult(deps, "getting mail quota", err), nil
+		}
+		return writeJSON(mailRedactor(deps), result), nil
+	}
+}
+
+func createMailboxHandler(deps MailDeps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "create_mailbox"
+		args, err := mailArguments(req, mailKeySet("name"))
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", "invalid", "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		name, err := mailRequiredMailbox(args, "name")
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", "invalid", "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		if err := authorizeMailbox(deps.ResourceScopes, "mail.mailboxes.write", name); err != nil {
+			mailAudit(deps, tool, "mailbox", name, "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		result, err := deps.Service.CreateMailbox(ctx, maildomain.CreateMailboxInput{Name: name})
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", name, mailAuditErrorStatus(err))
+			return mailServiceErrorResult(deps, "creating mailbox", err), nil
+		}
+		mailAudit(deps, tool, "mailbox", name, "success")
+		return writeJSON(mailRedactor(deps), result), nil
+	}
+}
+
+func renameMailboxHandler(deps MailDeps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "rename_mailbox"
+		args, err := mailArguments(req, mailKeySet("name", "new_name"))
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", "invalid", "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		name, err := mailRequiredMailbox(args, "name")
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", "invalid", "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		newName, err := mailRequiredMailbox(args, "new_name")
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", name, "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		if name == newName {
+			mailAudit(deps, tool, "mailbox", name, "denied")
+			return mailValidationResult(deps, fmt.Errorf("new_name must differ from name")), nil
+		}
+		if err := authorizeMailbox(deps.ResourceScopes, "mail.mailboxes.write", name); err != nil {
+			mailAudit(deps, tool, "mailbox", name, "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		if err := authorizeMailbox(deps.ResourceScopes, "mail.mailboxes.write", newName); err != nil {
+			mailAudit(deps, tool, "mailbox", name, "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		result, err := deps.Service.RenameMailbox(ctx, maildomain.RenameMailboxInput{Name: name, NewName: newName})
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", name, mailAuditErrorStatus(err))
+			return mailServiceErrorResult(deps, "renaming mailbox", err), nil
+		}
+		mailAudit(deps, tool, "mailbox", name, "success")
+		return writeJSON(mailRedactor(deps), result), nil
+	}
+}
+
+func deleteMailboxHandler(deps MailDeps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "delete_mailbox"
+		args, err := mailArguments(req, mailKeySet("name", "confirm_name"))
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", "invalid", "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		name, err := mailRequiredMailbox(args, "name")
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", "invalid", "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		confirm, err := mailRequiredString(args, "confirm_name")
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", name, "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		if confirm != name {
+			mailAudit(deps, tool, "mailbox", name, "denied")
+			return mailValidationResult(deps, fmt.Errorf("confirm_name must equal the exact mailbox name")), nil
+		}
+		if err := authorizeMailbox(deps.ResourceScopes, "mail.mailboxes.delete", name); err != nil {
+			mailAudit(deps, tool, "mailbox", name, "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		result, err := deps.Service.DeleteMailbox(ctx, maildomain.DeleteMailboxInput{Name: name, ConfirmName: confirm})
+		if err != nil {
+			mailAudit(deps, tool, "mailbox", name, mailAuditErrorStatus(err))
+			return mailServiceErrorResult(deps, "deleting mailbox", err), nil
+		}
+		mailAudit(deps, tool, "mailbox", name, "success")
+		return writeJSON(mailRedactor(deps), result), nil
+	}
+}
+
 func setMessageFlagsHandler(deps MailDeps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		const tool = "set_message_flags"
-		args, err := mailArguments(req, mailKeySet("mailbox", "uid_validity", "uid", "operation", "flags", "expected_modseq"))
+		args, err := mailArguments(req, mailKeySet("mailbox", "uid_validity", "uid", "operation", "flags", "color", "expected_modseq"))
 		if err != nil {
 			mailAudit(deps, tool, "message", "invalid", "denied")
 			return mailValidationResult(deps, err), nil
@@ -203,7 +325,7 @@ func setMessageFlagsHandler(deps MailDeps) server.ToolHandlerFunc {
 			mailAudit(deps, tool, "message", resource, "denied")
 			return mailValidationResult(deps, err), nil
 		}
-		flagValues, err := mailStringArray(args, "flags", true)
+		flagValues, err := mailStringArray(args, "flags", false)
 		if err != nil {
 			mailAudit(deps, tool, "message", resource, "denied")
 			return mailValidationResult(deps, err), nil
@@ -212,6 +334,15 @@ func setMessageFlagsHandler(deps MailDeps) server.ToolHandlerFunc {
 		if err != nil {
 			mailAudit(deps, tool, "message", resource, "denied")
 			return mailValidationResult(deps, err), nil
+		}
+		color, _, err := mailOptionalString(args, "color")
+		if err != nil {
+			mailAudit(deps, tool, "message", resource, "denied")
+			return mailValidationResult(deps, err), nil
+		}
+		if len(flags) == 0 && color == "" {
+			mailAudit(deps, tool, "message", resource, "denied")
+			return mailValidationResult(deps, fmt.Errorf("flags or color is required")), nil
 		}
 		expectedModSeq, present, err := mailOptionalUnsigned(args, "expected_modseq", 64)
 		if err != nil || present && expectedModSeq == 0 {
@@ -227,7 +358,8 @@ func setMessageFlagsHandler(deps MailDeps) server.ToolHandlerFunc {
 		}
 		result, err := deps.Service.SetMessageFlags(ctx, maildomain.SetFlagsInput{
 			Mailbox: identity.Mailbox, UIDValidity: identity.UIDValidity, UID: identity.UID,
-			Operation: maildomain.FlagOperation(operation), Flags: flags, ExpectedModSeq: expectedModSeq,
+			Operation: maildomain.FlagOperation(operation), Flags: flags,
+			Color: maildomain.MessageColor(color), ExpectedModSeq: expectedModSeq,
 		})
 		if err != nil {
 			mailAudit(deps, tool, "message", resource, mailAuditErrorStatus(err))
@@ -588,16 +720,17 @@ func mailSearchInput(args map[string]any) (maildomain.SearchInput, error) {
 }
 
 func mailFlags(values []string) ([]maildomain.MessageFlag, error) {
-	if len(values) < 1 || len(values) > 3 {
-		return nil, fmt.Errorf("flags must contain between 1 and 3 values")
+	if len(values) > 6 {
+		return nil, fmt.Errorf("flags must contain at most 6 values")
 	}
 	flags := make([]maildomain.MessageFlag, 0, len(values))
 	seen := make(map[string]struct{}, len(values))
 	for _, value := range values {
 		switch maildomain.MessageFlag(value) {
-		case maildomain.FlagSeen, maildomain.FlagFlagged, maildomain.FlagAnswered:
+		case maildomain.FlagSeen, maildomain.FlagFlagged, maildomain.FlagAnswered,
+			maildomain.FlagForwarded, maildomain.FlagJunk, maildomain.FlagNotJunk:
 		default:
-			return nil, fmt.Errorf("flags may contain only seen, flagged, or answered")
+			return nil, fmt.Errorf("flags may contain only seen, flagged, answered, forwarded, junk, or not_junk")
 		}
 		if _, duplicate := seen[value]; duplicate {
 			return nil, fmt.Errorf("flags must not contain duplicate values")

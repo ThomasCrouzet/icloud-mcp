@@ -62,13 +62,16 @@ with them, but it prevents registration of any effect.
 `ICLOUD_MCP_RESOURCE_SCOPES` uses `action=value[,value]` entries separated by
 `;`. Actions are `calendar.read`, `calendar.write`, `calendar.delete`,
 `contacts.read`, `contacts.write`, `contacts.delete`, `mail.read`,
-`mail.mutate`, `mail.archive`, `reminders.read`, `reminders.write`, and
-`reminders.delete`. A single value `*` means unrestricted.
+`mail.mutate`, `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
+`reminders.read`, `reminders.write`, and `reminders.delete`. A single value `*`
+means unrestricted.
 Calendar values are paths. Contacts values are opaque identifiers or exact
 display names. Mail values are exact mailbox names. Reminders values are list
 identifiers, at most 50 for each action. A delete scope falls back to the write
 scope, then to the read scope. A write, delete, or mutate
-scope falls back to the domain read scope when unset. Ambiguous or stale
+scope falls back to the domain read scope when unset. The Mail mailbox write
+scope falls back to `mail.mutate`, then to `mail.read`. The Mail mailbox delete
+scope falls back to the mailbox write scope first. Ambiguous or stale
 Contacts names fail closed. Unknown, duplicate, empty, or malformed entries fail
 before network access.
 
@@ -77,9 +80,12 @@ before network access.
 `contacts.delete`,
 `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
 `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
+`mail.mailboxes.write`, `mail.mailboxes.delete`,
 `reminders.read`, `reminders.write`, and `reminders.delete`.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
-needs `mail.send`. Unknown, duplicate, or empty tokens cause a boot error. A Contacts, Mail, or
+needs `mail.send`. Both mailbox tokens need `mail.read` and the Mail domain
+switch; `ICLOUD_MCP_ENABLE_MAIL_WRITE` neither grants them nor is it required.
+Unknown, duplicate, or empty tokens cause a boot error. A Contacts, Mail, or
 Reminders token needs its domain switch. A list with only `reminders.*` tokens
 needs no Apple ID email or password. An unset or empty value grants reads only for the
 enabled domains. Name every effect. The Mail write and send flags do not add

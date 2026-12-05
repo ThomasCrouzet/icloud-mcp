@@ -17,6 +17,10 @@ const (
 	ResourceMailRead       = "mail.read"
 	ResourceMailMutate     = "mail.mutate"
 	ResourceMailArchive    = "mail.archive"
+	// Mailbox lifecycle scopes name the mailboxes that a mailbox tool may
+	// create, rename, or delete.
+	ResourceMailMailboxesWrite  = "mail.mailboxes.write"
+	ResourceMailMailboxesDelete = "mail.mailboxes.delete"
 
 	ResourceRemindersRead   = "reminders.read"
 	ResourceRemindersWrite  = "reminders.write"
@@ -27,6 +31,7 @@ var resourceScopeKeys = map[string]bool{
 	ResourceCalendarRead: true, ResourceCalendarWrite: true, ResourceCalendarDelete: true,
 	ResourceContactsRead: true, ResourceContactsWrite: true, ResourceContactsDelete: true,
 	ResourceMailRead: true, ResourceMailMutate: true, ResourceMailArchive: true,
+	ResourceMailMailboxesWrite: true, ResourceMailMailboxesDelete: true,
 	ResourceRemindersRead: true, ResourceRemindersWrite: true, ResourceRemindersDelete: true,
 }
 
@@ -206,6 +211,10 @@ func (s ResourceScopes) Mail(action string) ([]string, bool) {
 		return s.forAction(action, ResourceMailRead)
 	case ResourceMailArchive:
 		return s.forAction(action, ResourceMailMutate, ResourceMailRead)
+	case ResourceMailMailboxesWrite:
+		return s.forAction(action, ResourceMailMutate, ResourceMailRead)
+	case ResourceMailMailboxesDelete:
+		return s.forAction(action, ResourceMailMailboxesWrite, ResourceMailMutate, ResourceMailRead)
 	default:
 		return s.forAction(action)
 	}

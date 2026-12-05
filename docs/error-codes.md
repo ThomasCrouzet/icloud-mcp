@@ -273,6 +273,32 @@ have the same preference. After expiry or restart the key is a new operation; it
 no conflict guarantee and does not prove the earlier outcome failed. Restarting does
 not resolve an uncertain outcome.
 
+## Mail threads, quota, and mailboxes
+
+`get_thread` reads metadata only. A changed UIDVALIDITY returns
+`concurrent_modification`. A mailbox outside the `mail.read` scope returns
+`validation` before any IMAP command. `truncated` and `searchLimited` are result
+fields, not errors, so a partial thread stays a success. A thread whose metadata
+alone exceeds 256 KiB returns `payload_too_large`.
+
+`get_mail_quota` returns `protocol_error` when the server does not advertise
+`QUOTA`, or when a `STORAGE` value is missing, negative, or overflowing, or when
+the limit is below the usage.
+
+The mailbox lifecycle tools report:
+
+- `validation` for a protected system mailbox name, a `confirm_name` that does
+  not repeat the exact name, an identical rename, or a scope refusal before
+  dispatch.
+- `conflict` for an existing create destination, an existing rename destination,
+  or a delete of a mailbox that reports one or more messages.
+- `not_found` when LIST does not return the source mailbox as selectable.
+- `authorization` when the matching permission token is absent.
+- `outcome_unknown` when the command may have reached the server and no
+  definitive reply exists. Follow `reconciliation` and list mailboxes.
+
+None of these paths retries.
+
 ## Internal retries
 
 The server already retries **safe Calendar and Contacts reads** after HTTP 429,

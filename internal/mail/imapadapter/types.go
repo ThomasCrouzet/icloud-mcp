@@ -31,12 +31,26 @@ type Capabilities struct {
 	UIDPlus    bool
 	Binary     bool
 	SpecialUse bool
+	Quota      bool
 }
 
 type Mailbox struct {
 	Name       string
 	Delimiter  rune
 	Attributes []string
+}
+
+// MailboxStatus is one bounded STATUS result. Only the message count matters to
+// the mailbox lifecycle tools, so no other counter is modeled.
+type MailboxStatus struct {
+	Messages uint32
+}
+
+// Quota is one STORAGE quota in the 1024-octet units that RFC 2087 section 4
+// and RFC 9208 define. The caller converts to bytes.
+type Quota struct {
+	StorageUsage int64
+	StorageLimit int64
 }
 
 type SelectedMailbox struct {

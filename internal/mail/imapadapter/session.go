@@ -102,6 +102,7 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 		UIDPlus:    caps.Has(imap.CapUIDPlus),
 		Binary:     caps.Has(imap.CapBinary),
 		SpecialUse: caps.Has(imap.CapSpecialUse),
+		Quota:      caps.Has(imap.CapQuota),
 	}
 	return s, nil
 }
@@ -323,6 +324,69 @@ func (s *Session) SearchHeader(request HeaderSearchRequest) ([]uint32, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out, nil
+}
+
+// QuotaRoot reads the STORAGE quota of one mailbox with GETQUOTAROOT.
+//
+// The server returns one quota root. The reader accepts exactly one QUOTA
+// response that carries one STORAGE resource, and fails closed on a missing
+// resource, a second root, or a negative value.
+func (s *Session) QuotaRoot(mailbox string) (Quota, error) {
+	if !s.caps.Quota || mailbox == "" || boundedString(mailbox) != nil {
+		return Quota{}, &Error{Kind: ErrorProtocol}
+	}
+	command := s.client.GetQuotaRoot(mailbox)
+	data, err := command.Wait()
+	if err != nil {
+		return Quota{}, classify(err, false)
+	}
+	if len(data) != 1 {
+		return Quota{}, &Error{Kind: ErrorProtocol}
+	}
+	resource, ok := data[0].Resources[imap.QuotaResourceStorage]
+	if !ok || resource.Usage < 0 || resource.Limit < 0 {
+		return Quota{}, &Error{Kind: ErrorProtocol}
+	}
+	return Quota{StorageUsage: resource.Usage, StorageLimit: resource.Limit}, nil
+}
+
+// CreateMailbox creates one mailbox. An existing name fails closed.
+func (s *Session) CreateMailbox(name string) error {
+	if name == "" || boundedString(name) != nil {
+		return &Error{Kind: ErrorProtocol}
+	}
+	return classify(s.client.Create(name, nil).Wait(), true)
+}
+
+// RenameMailbox renames one mailbox. The server keeps the messages.
+func (s *Session) RenameMailbox(name, newName string) error {
+	if name == "" || newName == "" || boundedString(name) != nil || boundedString(newName) != nil {
+		return &Error{Kind: ErrorProtocol}
+	}
+	return classify(s.client.Rename(name, newName, nil).Wait(), true)
+}
+
+// DeleteMailbox deletes one mailbox. The caller proves that it is empty first.
+func (s *Session) DeleteMailbox(name string) error {
+	if name == "" || boundedString(name) != nil {
+		return &Error{Kind: ErrorProtocol}
+	}
+	return classify(s.client.Delete(name).Wait(), true)
+}
+
+// StatusMessages reads the message count of one mailbox without selecting it.
+func (s *Session) StatusMessages(name string) (MailboxStatus, error) {
+	if name == "" || boundedString(name) != nil {
+		return MailboxStatus{}, &Error{Kind: ErrorProtocol}
+	}
+	data, err := s.client.Status(name, &imap.StatusOptions{NumMessages: true}).Wait()
+	if err != nil {
+		return MailboxStatus{}, classify(err, false)
+	}
+	if data == nil || data.NumMessages == nil {
+		return MailboxStatus{}, &Error{Kind: ErrorProtocol}
+	}
+	return MailboxStatus{Messages: *data.NumMessages}, nil
 }
 
 func expandUIDSet(numSet imap.NumSet, requestedMin, requestedMax uint32, maxCount uint64) ([]uint32, error) {

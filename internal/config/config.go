@@ -77,6 +77,9 @@ type Permissions struct {
 	mailAttachmentsSend bool
 	mailDrafts          bool
 
+	mailMailboxesWrite  bool
+	mailMailboxesDelete bool
+
 	remindersRead   bool
 	remindersWrite  bool
 	remindersDelete bool
@@ -132,6 +135,10 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.mailAttachmentsSend = true
 		case "mail.drafts":
 			permissions.mailDrafts = true
+		case "mail.mailboxes.write":
+			permissions.mailMailboxesWrite = true
+		case "mail.mailboxes.delete":
+			permissions.mailMailboxesDelete = true
 		case "reminders.read":
 			permissions.remindersRead = true
 		case "reminders.write":
@@ -176,6 +183,8 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 		p.mailArchive = false
 		p.mailAttachmentsSend = false
 		p.mailDrafts = false
+		p.mailMailboxesWrite = false
+		p.mailMailboxesDelete = false
 		p.remindersWrite = false
 		p.remindersDelete = false
 	}
@@ -218,6 +227,11 @@ type CapabilitySet struct {
 	MailAttachmentsSend bool
 	MailDrafts          bool
 
+	// Mailbox lifecycle capabilities are explicit tokens only. Each one needs
+	// mail.read, because a mailbox tool must be able to name and read a mailbox.
+	MailMailboxesWrite  bool
+	MailMailboxesDelete bool
+
 	// Reminders capabilities need ICLOUD_MCP_ENABLE_REMINDERS=true. Reads
 	// follow the switch when no explicit permission list is set. Write and
 	// delete are explicit tokens only.
@@ -236,6 +250,8 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		MailAttachmentsRead: effective.mailAttachmentsRead && effective.mailRead,
 		MailAttachmentsSend: effective.mailAttachmentsSend && effective.mailSend && effective.mailRead,
 		MailDrafts:          effective.mailDrafts && effective.mailRead,
+		MailMailboxesWrite:  effective.mailMailboxesWrite && effective.mailRead,
+		MailMailboxesDelete: effective.mailMailboxesDelete && effective.mailRead,
 
 		RemindersRead: effective.remindersRead, RemindersWrite: effective.remindersWrite, RemindersDelete: effective.remindersDelete,
 	}
@@ -244,6 +260,7 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		set.ContactsWrite, set.ContactsDelete = false, false
 		set.MailMutate, set.MailTrash, set.MailSend, set.MailArchive = false, false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
+		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
 	}
 	return set
@@ -276,6 +293,12 @@ func (p Permissions) RequestsMailArchive() bool { return p.mailArchive }
 // is requested.
 func (p Permissions) RequestsMailAttachments() bool {
 	return p.mailAttachmentsRead || p.mailAttachmentsSend || p.mailDrafts
+}
+
+// RequestsMailMailboxes reports whether any mailbox lifecycle capability is
+// requested.
+func (p Permissions) RequestsMailMailboxes() bool {
+	return p.mailMailboxesWrite || p.mailMailboxesDelete
 }
 
 // RequestedMailSend reports whether the configuration requests SMTP send
@@ -659,7 +682,7 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("%s requires %s=true for Contacts capabilities", permissionsEnvVar, enableContactsEnvVar)
 			}
 		}
-		if c.Permissions.RequestedMailRead() || c.Permissions.RequestedMailMutation() || c.Permissions.RequestedMailSend() || c.Permissions.RequestsMailArchive() || c.Permissions.RequestsMailAttachments() {
+		if c.Permissions.RequestedMailRead() || c.Permissions.RequestedMailMutation() || c.Permissions.RequestedMailSend() || c.Permissions.RequestsMailArchive() || c.Permissions.RequestsMailAttachments() || c.Permissions.RequestsMailMailboxes() {
 			if !c.EnableMail {
 				return fmt.Errorf("%s requires %s=true for Mail capabilities", permissionsEnvVar, enableMailEnvVar)
 			}

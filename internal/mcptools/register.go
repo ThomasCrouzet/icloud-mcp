@@ -96,6 +96,9 @@ type CapabilityPlan struct {
 	mailAttachmentsSend bool
 	mailDrafts          bool
 
+	mailMailboxesWrite  bool
+	mailMailboxesDelete bool
+
 	remindersRead   bool
 	remindersWrite  bool
 	remindersDelete bool
@@ -131,6 +134,7 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		set.ContactsWrite, set.ContactsDelete = false, false
 		set.MailMutate, set.MailTrash, set.MailSend = false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
+		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
 	}
 	return CapabilityPlan{
@@ -151,6 +155,9 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		mailAttachmentsRead: set.MailRead && set.MailAttachmentsRead,
 		mailAttachmentsSend: set.MailRead && set.MailSend && set.MailAttachmentsSend,
 		mailDrafts:          set.MailRead && set.MailDrafts,
+
+		mailMailboxesWrite:  set.MailRead && set.MailMailboxesWrite,
+		mailMailboxesDelete: set.MailRead && set.MailMailboxesDelete,
 
 		remindersRead:   set.RemindersRead,
 		remindersWrite:  set.RemindersWrite,
@@ -235,6 +242,14 @@ func (p CapabilityPlan) MailAttachmentsSendEnabled() bool { return p.mailAttachm
 // effective. Both are absent under global read-only.
 func (p CapabilityPlan) MailDraftsEnabled() bool { return p.mailDrafts }
 
+// MailMailboxesWriteEnabled reports whether create_mailbox and rename_mailbox
+// are effective. Both need an explicit mail.mailboxes.write grant.
+func (p CapabilityPlan) MailMailboxesWriteEnabled() bool { return p.mailMailboxesWrite }
+
+// MailMailboxesDeleteEnabled reports whether delete_mailbox is effective. It
+// needs an explicit mail.mailboxes.delete grant.
+func (p CapabilityPlan) MailMailboxesDeleteEnabled() bool { return p.mailMailboxesDelete }
+
 // RemindersReadEnabled reports whether Reminders read tools are effective.
 func (p CapabilityPlan) RemindersReadEnabled() bool { return p.remindersRead }
 
@@ -293,6 +308,12 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	if p.mailDrafts {
 		names = append(names, "stage_attachment", "create_draft")
 	}
+	if p.mailMailboxesWrite {
+		names = append(names, "create_mailbox", "rename_mailbox")
+	}
+	if p.mailMailboxesDelete {
+		names = append(names, "delete_mailbox")
+	}
 	if p.remindersRead {
 		names = append(names, remindersReadToolNames()...)
 	}
@@ -330,7 +351,7 @@ func remindersReadToolNames() []string {
 }
 
 func mailReadToolNames() []string {
-	return []string{"list_mailboxes", "search_messages", "get_message", "get_thread"}
+	return []string{"list_mailboxes", "search_messages", "get_message", "get_thread", "get_mail_quota"}
 }
 
 // defaultLocationName returns the display name for tool descriptions and error

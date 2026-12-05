@@ -54,6 +54,8 @@ type icloudCapabilityGroups struct {
 	MailAttachmentsRead bool `json:"mailAttachmentsRead,omitempty"`
 	MailAttachmentsSend bool `json:"mailAttachmentsSend,omitempty"`
 	MailDrafts          bool `json:"mailDrafts,omitempty"`
+	MailMailboxesWrite  bool `json:"mailMailboxesWrite,omitempty"`
+	MailMailboxesDelete bool `json:"mailMailboxesDelete,omitempty"`
 }
 
 type icloudCapabilitiesResponse struct {
@@ -91,6 +93,8 @@ type icloudCapabilityGroupsWithReminders struct {
 	MailAttachmentsRead bool `json:"mailAttachmentsRead,omitempty"`
 	MailAttachmentsSend bool `json:"mailAttachmentsSend,omitempty"`
 	MailDrafts          bool `json:"mailDrafts,omitempty"`
+	MailMailboxesWrite  bool `json:"mailMailboxesWrite,omitempty"`
+	MailMailboxesDelete bool `json:"mailMailboxesDelete,omitempty"`
 	RemindersRead       bool `json:"remindersRead"`
 	RemindersWrite      bool `json:"remindersWrite"`
 	RemindersDelete     bool `json:"remindersDelete"`
@@ -149,6 +153,8 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 					MailAttachmentsRead: plan.MailAttachmentsReadEnabled(),
 					MailAttachmentsSend: plan.MailAttachmentsSendEnabled(),
 					MailDrafts:          plan.MailDraftsEnabled(),
+					MailMailboxesWrite:  plan.MailMailboxesWriteEnabled(),
+					MailMailboxesDelete: plan.MailMailboxesDeleteEnabled(),
 					RemindersRead:       plan.RemindersReadEnabled(),
 					RemindersWrite:      plan.RemindersWriteEnabled(),
 					RemindersDelete:     plan.RemindersDeleteEnabled(),
@@ -182,6 +188,8 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 				MailAttachmentsRead: plan.MailAttachmentsReadEnabled(),
 				MailAttachmentsSend: plan.MailAttachmentsSendEnabled(),
 				MailDrafts:          plan.MailDraftsEnabled(),
+				MailMailboxesWrite:  plan.MailMailboxesWriteEnabled(),
+				MailMailboxesDelete: plan.MailMailboxesDeleteEnabled(),
 			},
 			Tools:     tools,
 			ToolCount: len(tools),
