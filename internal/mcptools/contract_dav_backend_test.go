@@ -21,6 +21,7 @@ type contractDAVBackend struct {
 	mu               sync.Mutex
 	card             bool
 	objects          map[string]string
+	collections      map[string]string
 	requests         []contractDAVRequest
 	mutations        int
 	collection       string
@@ -31,10 +32,12 @@ type contractDAVBackend struct {
 type contractDAVRequest struct{ Method, Path, Body, IfMatch, IfNoneMatch string }
 
 func newContractDAV(card bool) *contractDAVBackend {
-	b := &contractDAVBackend{card: card, objects: map[string]string{}, collection: contractCalendar}
+	b := &contractDAVBackend{card: card, objects: map[string]string{}, collections: map[string]string{"": "Synthetic"}, collection: contractCalendar}
 	if card {
 		b.collection = contractBookPath
 	}
+	b.collections[contractCalendar] = "Synthetic"
+	b.collections[contractBookPath] = "Synthetic"
 	if card {
 		b.objects[contractBookPath+"opaque.vcf"] = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:contact\r\nFN:Synthetic Person\r\nN:Person;Synthetic;;;\r\nEMAIL:reply@example.invalid\r\nTEL:+331234\r\nNOTE:Original notes\r\nEND:VCARD\r\n"
 	} else {
@@ -115,6 +118,24 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 			}
 			return response(207, contractMulti(rows)), nil
 		}
+		// Depth-0/1 PROPFIND on one calendar collection: the collection itself
+		// plus its member resources. delete_calendar uses it to read the
+		// display name and count events.
+		if strings.HasPrefix(path, "/cal/") && strings.HasSuffix(path, "/") {
+			collection := path
+			rows := contractRow(collection, `<D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>`+b.collectionName(collection)+`</D:displayname><D:getetag>`+contractEscape(contractETag)+`</D:getetag>`)
+			keys := make([]string, 0, len(b.objects))
+			for key := range b.objects {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				if strings.HasPrefix(key, collection) {
+					rows += contractRow(key, `<D:getetag>`+contractEscape(contractETag)+`</D:getetag>`)
+				}
+			}
+			return response(207, contractMulti(rows)), nil
+		}
 	case "REPORT":
 		collection := b.collection
 		property := "C:calendar-data"
@@ -189,7 +210,38 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 			status = 204
 		}
 		return response(status, ""), nil
+	case "MKCALENDAR":
+		if !strings.HasPrefix(path, "/cal/") {
+			return response(403, ""), nil
+		}
+		if !strings.Contains(body, `name="VEVENT"`) {
+			return nil, fmt.Errorf("synthetic MKCALENDAR without a VEVENT component set")
+		}
+		b.mutations++
+		b.collections[path] = "Synthetic"
+		return response(201, ""), nil
+	case "PROPPATCH":
+		if _, ok := b.collections[path]; !ok && path != b.collection {
+			return response(404, ""), nil
+		}
+		b.mutations++
+		// One 200 propstat, as the recorded iCloud answer carries one status
+		// per property.
+		return response(207, contractMulti(contractRow(path, `<D:displayname></D:displayname>`))), nil
 	case http.MethodDelete:
+		if strings.HasSuffix(path, "/") {
+			if _, ok := b.collections[path]; !ok && path != b.collection {
+				return response(404, ""), nil
+			}
+			b.mutations++
+			delete(b.collections, path)
+			for key := range b.objects {
+				if strings.HasPrefix(key, path) {
+					delete(b.objects, key)
+				}
+			}
+			return response(204, ""), nil
+		}
 		if _, exists := b.objects[path]; !exists {
 			return response(404, ""), nil
 		}
@@ -207,4 +259,13 @@ func (b *contractDAVBackend) snapshot() map[string]any {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return map[string]any{"requests": append([]contractDAVRequest(nil), b.requests...), "mutations": b.mutations}
+}
+
+// collectionName returns the display name of one synthetic collection. The
+// default collection answers "Synthetic", as the home listing does.
+func (b *contractDAVBackend) collectionName(path string) string {
+	if name, ok := b.collections[path]; ok && name != "" {
+		return name
+	}
+	return "Synthetic"
 }

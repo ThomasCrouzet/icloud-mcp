@@ -524,13 +524,31 @@
                   "color": {
                     "type": "string"
                   },
+                  "components": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
                   "description": {
                     "type": "string"
                   },
                   "name": {
                     "type": "string"
                   },
+                  "order": {
+                    "type": "integer"
+                  },
                   "path": {
+                    "type": "string"
+                  },
+                  "quotaAvailableBytes": {
+                    "type": "integer"
+                  },
+                  "timezone": {
                     "type": "string"
                   }
                 },

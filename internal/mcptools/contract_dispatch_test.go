@@ -120,8 +120,11 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		"search_messages":   {map[string]any{"mailbox": "INBOX"}, map[string]any{"query": "Synthetic", "from": "reply", "to": "fixture", "subject": "Synthetic", "since": "2026-07-01", "before": "2026-07-03", "unseen_only": true, "flagged_only": true, "before_uid": 3, "uid_validity": 9, "limit": 1}},
 		"set_message_flags": {contractMerge(identity(), map[string]any{"operation": "add", "flags": []any{"seen"}}), map[string]any{"expected_modseq": 42}},
 		"move_message":      {contractMerge(identity(), map[string]any{"destination": "Archive"}), nil}, "trash_message": {identity(), nil},
-		"send_message":  {map[string]any{"to": []any{"recipient@example.invalid"}, "body": "Synthetic outgoing body"}, map[string]any{"cc": []any{"copy@example.invalid"}, "bcc": []any{"reply@example.invalid"}, "subject": "Synthetic subject", "idempotency_key": "send-key", "archive_sent": true}},
-		"reply_message": {contractMerge(identity(), map[string]any{"body": "Synthetic reply body"}), map[string]any{"mode": "reply_all", "idempotency_key": "reply-key"}},
+		"send_message":    {map[string]any{"to": []any{"recipient@example.invalid"}, "body": "Synthetic outgoing body"}, map[string]any{"cc": []any{"copy@example.invalid"}, "bcc": []any{"reply@example.invalid"}, "subject": "Synthetic subject", "idempotency_key": "send-key", "archive_sent": true}},
+		"reply_message":   {contractMerge(identity(), map[string]any{"body": "Synthetic reply body"}), map[string]any{"mode": "reply_all", "idempotency_key": "reply-key"}},
+		"create_calendar": {map[string]any{"name": "New synthetic calendar"}, map[string]any{"color": "#1F6FEB", "order": 4}},
+		"update_calendar": {map[string]any{"calendar": contractCalendar, "name": "Renamed synthetic"}, map[string]any{"color": "#2C6BB0", "order": 5}},
+		"delete_calendar": {map[string]any{"calendar": contractCalendar, "confirm_name": "Synthetic"}, map[string]any{"delete_events": true, "dry_run": true}},
 	}
 }
 
@@ -232,6 +235,18 @@ func (f *contractRuntime) verify(t *testing.T, name string, args map[string]any,
 	case "create_contact", "update_contact":
 		if payload["uid"] == nil || f.contacts.mutations != 1 {
 			t.Fatalf("no actual Contacts write: %v", payload)
+		}
+	case "create_calendar", "update_calendar":
+		if payload["success"] != true || f.calendar.mutations != 1 {
+			t.Fatalf("no actual Calendar collection write: %v", payload)
+		}
+	case "delete_calendar":
+		want := 1
+		if args["dry_run"] == true {
+			want = 0
+		}
+		if payload["success"] != true || f.calendar.mutations != want {
+			t.Fatalf("Calendar collection delete effect: %v", payload)
 		}
 	case "delete_contact":
 		want := 1

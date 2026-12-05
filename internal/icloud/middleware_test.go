@@ -28,6 +28,9 @@ type countingService struct {
 
 	deleteCalls int
 	deleteFailN int
+
+	collectionCalls int
+	collectionErr   error
 }
 
 var _ Service = (*countingService)(nil)
@@ -90,6 +93,50 @@ func (s *countingService) DeleteEvent(ctx context.Context, calendarPath, uid str
 	return DeleteResult{Title: "deleted-title", UID: uid}, nil
 }
 
+func (s *countingService) CreateCalendar(ctx context.Context, nc *NewCalendar) (string, error) {
+	s.mu.Lock()
+	s.collectionCalls++
+	s.mu.Unlock()
+	if s.collectionErr != nil {
+		return "", s.collectionErr
+	}
+	return "/cal/new/", nil
+}
+
+func (s *countingService) UpdateCalendar(ctx context.Context, path string, cu *CalendarUpdate) error {
+	s.mu.Lock()
+	s.collectionCalls++
+	s.mu.Unlock()
+	return s.collectionErr
+}
+
+func (s *countingService) DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error) {
+	s.mu.Lock()
+	s.collectionCalls++
+	s.mu.Unlock()
+	if s.collectionErr != nil {
+		return DeleteCalendarResult{}, s.collectionErr
+	}
+	return DeleteCalendarResult{Path: path, Name: "cal"}, nil
+}
+
+func TestGuardedService_CollectionMutationsAreNeverRetried(t *testing.T) {
+	inner := &countingService{collectionErr: fmt.Errorf("transport failed after dispatch")}
+	g := NewGuardedService(inner, 3, time.Millisecond)
+	if _, err := g.CreateCalendar(context.Background(), &NewCalendar{Name: "cal"}); err == nil {
+		t.Fatal("CreateCalendar swallowed the transport failure")
+	}
+	if err := g.UpdateCalendar(context.Background(), "/cal/", &CalendarUpdate{Name: strPtr("cal")}); err == nil {
+		t.Fatal("UpdateCalendar swallowed the transport failure")
+	}
+	if _, err := g.DeleteCalendar(context.Background(), "/cal/", &DeleteCalendarOptions{ConfirmName: "cal"}); err == nil {
+		t.Fatal("DeleteCalendar swallowed the transport failure")
+	}
+	if inner.collectionCalls != 3 {
+		t.Fatalf("collection calls = %d, want 3 (one per request, no replay)", inner.collectionCalls)
+	}
+}
+
 func TestGuardedService_ReadRateLimitBlocksAfterBurst(t *testing.T) {
 	inner := &countingService{}
 	g := NewGuardedService(inner, 0, time.Millisecond)
@@ -129,6 +176,8 @@ func TestGuardedService_WriteBudgetIndependentFromRead(t *testing.T) {
 	}
 }
 
+// semaphoreTestService inherits the collection lifecycle methods from
+// countingService and blocks ListCalendars until released.
 type semaphoreTestService struct {
 	countingService
 	listStarted   chan struct{}
@@ -344,6 +393,15 @@ func (s *classifiedService) UpdateEvent(ctx context.Context, calendarPath, uid s
 }
 func (s *classifiedService) DeleteEvent(ctx context.Context, calendarPath, uid string, opts *DeleteOptions) (DeleteResult, error) {
 	return DeleteResult{}, nil
+}
+func (s *classifiedService) CreateCalendar(ctx context.Context, nc *NewCalendar) (string, error) {
+	return "", nil
+}
+func (s *classifiedService) UpdateCalendar(ctx context.Context, path string, cu *CalendarUpdate) error {
+	return nil
+}
+func (s *classifiedService) DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error) {
+	return DeleteCalendarResult{}, nil
 }
 
 func nearly(a, b, eps float64) bool {

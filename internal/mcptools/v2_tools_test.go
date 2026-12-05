@@ -89,7 +89,10 @@ func TestCalendarCapabilities_NoSecrets(t *testing.T) {
 		t.Errorf("features: %+v", cap.Features)
 	}
 	calendarNames := map[string]bool{}
-	for _, name := range append(calendarReadToolNames(), calendarWriteToolNames()...) {
+	calendarToolNames := append(calendarReadToolNames(), calendarWriteToolNames()...)
+	calendarToolNames = append(calendarToolNames, calendarCollectionToolNames()...)
+	calendarToolNames = append(calendarToolNames, calendarCollectionDeleteToolNames()...)
+	for _, name := range calendarToolNames {
 		calendarNames[name] = true
 	}
 	for _, name := range cap.Tools {

@@ -23,6 +23,7 @@ import (
 func contractAllOnPlan() CapabilityPlan {
 	return NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
@@ -125,6 +126,15 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 		},
 		"delete_contact": {
 			{"weak etag", "etag", set("delete_contact", map[string]any{"etag": `W/"v1"`})},
+		},
+		"create_calendar": {
+			{"blank name", "name", set("create_calendar", map[string]any{"name": "   "})},
+		},
+		"update_calendar": {
+			{"nothing to update", "nothing", map[string]any{"calendar": contractCalendar}},
+		},
+		"delete_calendar": {
+			{"blank confirmation", "confirm_name", set("delete_calendar", map[string]any{"confirm_name": "   "})},
 		},
 		"search_contacts": {
 			{"malformed cursor", "cursor", set("search_contacts", map[string]any{"cursor": "not-a-cursor"})},

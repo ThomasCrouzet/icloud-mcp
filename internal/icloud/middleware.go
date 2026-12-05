@@ -263,3 +263,41 @@ func (g *GuardedService) DeleteEvent(ctx context.Context, calendarPath, uid stri
 	defer func() { <-g.writeSem }()
 	return g.inner.DeleteEvent(ctx, calendarPath, uid, opts)
 }
+
+// CreateCalendar: write, NEVER retried. A transport error after dispatch
+// cannot prove whether iCloud created the collection.
+func (g *GuardedService) CreateCalendar(ctx context.Context, nc *NewCalendar) (string, error) {
+	if err := g.waitWrite(ctx); err != nil {
+		return "", err
+	}
+	if err := acquireCalendar(ctx, g.writeSem); err != nil {
+		return "", err
+	}
+	defer func() { <-g.writeSem }()
+	return g.inner.CreateCalendar(ctx, nc)
+}
+
+// UpdateCalendar: write, NEVER retried.
+func (g *GuardedService) UpdateCalendar(ctx context.Context, path string, cu *CalendarUpdate) error {
+	if err := g.waitWrite(ctx); err != nil {
+		return err
+	}
+	if err := acquireCalendar(ctx, g.writeSem); err != nil {
+		return err
+	}
+	defer func() { <-g.writeSem }()
+	return g.inner.UpdateCalendar(ctx, path, cu)
+}
+
+// DeleteCalendar is never retried: a DELETE of a collection has no
+// conditional form on iCloud.
+func (g *GuardedService) DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error) {
+	if err := g.waitWrite(ctx); err != nil {
+		return DeleteCalendarResult{}, err
+	}
+	if err := acquireCalendar(ctx, g.writeSem); err != nil {
+		return DeleteCalendarResult{}, err
+	}
+	defer func() { <-g.writeSem }()
+	return g.inner.DeleteCalendar(ctx, path, opts)
+}

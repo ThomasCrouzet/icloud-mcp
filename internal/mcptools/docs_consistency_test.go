@@ -18,6 +18,7 @@ func TestDocumentedToolManifest(t *testing.T) {
 	legacy := NewCapabilityPlan(false, true, true, true, true)
 	all := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,

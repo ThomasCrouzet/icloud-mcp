@@ -67,6 +67,12 @@ type CapabilityPlan struct {
 	calendarWrite  bool
 	calendarDelete bool
 
+	// calendarCollections and calendarCollectionsDelete are explicit
+	// permission tokens. No legacy switch and no other Calendar token grants
+	// them.
+	calendarCollections       bool
+	calendarCollectionsDelete bool
+
 	contactsRead   bool
 	contactsWrite  bool
 	contactsDelete bool
@@ -114,6 +120,7 @@ func NewCapabilityPlan(readOnly, contactsEnabled, mailEnabled, mailMutations, ma
 func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) CapabilityPlan {
 	if readOnly {
 		set.CalendarWrite, set.CalendarDelete = false, false
+		set.CalendarCollections, set.CalendarCollectionsDelete = false, false
 		set.ContactsWrite, set.ContactsDelete = false, false
 		set.MailMutate, set.MailTrash, set.MailSend = false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
@@ -124,15 +131,18 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		calendarRead:   set.CalendarRead,
 		calendarWrite:  set.CalendarWrite,
 		calendarDelete: set.CalendarDelete,
-		contactsRead:   set.ContactsRead,
-		contactsWrite:  set.ContactsWrite,
-		contactsDelete: set.ContactsDelete,
-		mailRead:       set.MailRead,
-		mailMutate:     set.MailMutate,
-		mailTrash:      set.MailTrash,
-		mailSend:       set.MailSend,
-		mailReply:      set.MailRead && set.MailSend,
-		mailArchive:    set.MailArchive,
+
+		calendarCollections:       set.CalendarCollections,
+		calendarCollectionsDelete: set.CalendarCollectionsDelete,
+		contactsRead:              set.ContactsRead,
+		contactsWrite:             set.ContactsWrite,
+		contactsDelete:            set.ContactsDelete,
+		mailRead:                  set.MailRead,
+		mailMutate:                set.MailMutate,
+		mailTrash:                 set.MailTrash,
+		mailSend:                  set.MailSend,
+		mailReply:                 set.MailRead && set.MailSend,
+		mailArchive:               set.MailArchive,
 
 		mailAttachmentsRead: set.MailRead && set.MailAttachmentsRead,
 		mailAttachmentsSend: set.MailRead && set.MailSend && set.MailAttachmentsSend,
@@ -159,7 +169,18 @@ func (p CapabilityPlan) CalendarDeleteEnabled() bool { return p.calendarDelete }
 
 // CalendarWritesEnabled reports whether any Calendar mutation is effective.
 func (p CapabilityPlan) CalendarWritesEnabled() bool {
-	return p.calendarWrite || p.calendarDelete
+	return p.calendarWrite || p.calendarDelete ||
+		p.calendarCollections || p.calendarCollectionsDelete
+}
+
+// CalendarCollectionsEnabled reports whether create_calendar and update_calendar
+// are effective. It needs the calendar.collections token.
+func (p CapabilityPlan) CalendarCollectionsEnabled() bool { return p.calendarCollections }
+
+// CalendarCollectionsDeleteEnabled reports whether delete_calendar is
+// effective. It needs the calendar.collections.delete token.
+func (p CapabilityPlan) CalendarCollectionsDeleteEnabled() bool {
+	return p.calendarCollectionsDelete
 }
 
 // ContactsReadEnabled reports whether Contacts read tools are effective.
@@ -249,6 +270,12 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	if p.calendarDelete {
 		names = append(names, "delete_event")
 	}
+	if p.calendarCollections {
+		names = append(names, calendarCollectionToolNames()...)
+	}
+	if p.calendarCollectionsDelete {
+		names = append(names, calendarCollectionDeleteToolNames()...)
+	}
 	if p.contactsRead {
 		names = append(names, contactsReadToolNames()...)
 	}
@@ -305,6 +332,16 @@ func calendarReadToolNames() []string {
 
 func calendarWriteToolNames() []string {
 	return []string{"create_event", "update_event", "delete_event"}
+}
+
+// calendarCollectionToolNames lists the calendar.collections tools.
+func calendarCollectionToolNames() []string {
+	return []string{"create_calendar", "update_calendar"}
+}
+
+// calendarCollectionDeleteToolNames lists the calendar.collections.delete tool.
+func calendarCollectionDeleteToolNames() []string {
+	return []string{"delete_calendar"}
 }
 
 func contactsReadToolNames() []string {
@@ -377,7 +414,7 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	deps.ReadOnly = plan.ReadOnly()
 	var registered []string
 	if plan.CalendarReadEnabled() || plan.CalendarWritesEnabled() {
-		registered = registerCalendar(s, deps, plan.CalendarReadEnabled(), plan.CalendarCreateUpdateEnabled(), plan.CalendarDeleteEnabled())
+		registered = registerCalendar(s, deps, plan.CalendarReadEnabled(), plan.CalendarCreateUpdateEnabled(), plan.CalendarDeleteEnabled(), plan.CalendarCollectionsEnabled(), plan.CalendarCollectionsDeleteEnabled())
 	}
 	if plan.ContactsEnabled() {
 		registered = append(registered, RegisterContacts(s, ContactsDeps{
@@ -426,7 +463,7 @@ func isNilDependency(dependency any) bool {
 	}
 }
 
-func registerCalendar(s *server.MCPServer, deps Deps, allowRead, allowWrite, allowDelete bool) []string {
+func registerCalendar(s *server.MCPServer, deps Deps, allowRead, allowWrite, allowDelete, allowCollections, allowCollectionsDelete bool) []string {
 	var names []string
 	if allowRead {
 		s.AddTool(newListCalendarsTool(), listCalendarsHandler(deps))
@@ -445,6 +482,15 @@ func registerCalendar(s *server.MCPServer, deps Deps, allowRead, allowWrite, all
 	if allowDelete {
 		s.AddTool(newDeleteEventTool(deps.DefaultLocation), deleteEventHandler(deps))
 		names = append(names, "delete_event")
+	}
+	if allowCollections {
+		s.AddTool(newCreateCalendarTool(), createCalendarHandler(deps))
+		s.AddTool(newUpdateCalendarTool(), updateCalendarHandler(deps))
+		names = append(names, calendarCollectionToolNames()...)
+	}
+	if allowCollectionsDelete {
+		s.AddTool(newDeleteCalendarTool(), deleteCalendarHandler(deps))
+		names = append(names, calendarCollectionDeleteToolNames()...)
 	}
 	return names
 }
