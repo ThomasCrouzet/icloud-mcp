@@ -4,6 +4,7 @@ export const sidebar = [
   {
     label: 'Start',
     items: [
+      { slug: 'setup' },
       { slug: 'agent-hosts' },
       { slug: 'demo/read-only-transcript' },
     ],
@@ -11,6 +12,7 @@ export const sidebar = [
   {
     label: 'Guides',
     items: [
+      { slug: 'macos-helper' },
       { slug: 'reminders' },
       { slug: 'mail-network-troubleshooting' },
       { slug: 'platform-support' },

@@ -178,7 +178,7 @@ accepts only that signature. Development builds pin each side to one local binar
 `ICLOUD_MCP_DEV_HELPER_CDHASH` and starts no helper without it, and a helper
 built with `--dev-client-cdhash` accepts only that client cdhash. Never ship
 either. See
-[Reminders](reminders.md#development-builds).
+[macOS helper](macos-helper.md#development-builds).
 
 ## Read-only and capability gates
 
