@@ -230,6 +230,36 @@ jobs:
             exit 1
           fi
 
+  reminders-helper:
+    name: Reminders helper swift test / ad hoc bundle
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Show the Swift toolchain
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = 'arm64'
+          swift --version
+
+      - name: Swift tests
+        run: swift test --package-path helper/reminders
+
+      - name: Build the ad hoc signed helper bundle
+        run: |
+          set -euo pipefail
+          app="$(scripts/build-reminders-helper.sh | tail -n 1)"
+          test -d "$app"
+          codesign --verify --strict --verbose=2 "$app"
+          details="$(codesign -dv "$app" 2>&1)"
+          echo "$details"
+          echo "$details" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.reminders$'
+          echo "$details" | grep -q 'flags=0x10002(adhoc,runtime)'
+          plutil -lint "$app/Contents/Info.plist"
+          lipo -archs "$app/Contents/MacOS/icloud-mcp-reminders" | grep -qx 'arm64'
+
   release-metadata:
     name: release metadata
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || (github.event_name == 'workflow_dispatch' && inputs.native)

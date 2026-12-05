@@ -110,7 +110,70 @@ rejects an empty path and a path component equal to `..`.
 
 Read errors report only `not_found`, `permission_denied`, `not_regular`,
 `too_large`, `insecure_permissions`, or `unreadable`. They never report the
-path. The server does not access the disk after boot.
+path. Outside the optional macOS Reminders domain, the server does not access
+the disk after boot.
+
+## macOS Reminders helper boundary
+
+Reminders are off by default and work only in a darwin build. The Go process
+never links EventKit. A separate signed helper app holds the macOS privacy
+grant and talks to the server over one Unix socket. These darwin-only
+exceptions apply, in `internal/reminders` only:
+
+- `/usr/bin/open` starts the helper through LaunchServices, so macOS charges
+  the grant to the helper bundle. `/usr/bin/codesign` checks the peer process
+  signature against the designated requirement: the bundle identifier and a
+  Developer ID certificate of team `7LJSG2GM3X`. `/usr/bin/getconf
+  DARWIN_USER_TEMP_DIR` returns `confstr(_CS_DARWIN_USER_TEMP_DIR)`, the private
+  per-user temporary directory. It runs with a fixed environment that holds
+  only `PATH=/usr/bin:/bin`. The base must be a real directory that the user or
+  root owns.
+- The socket directory is `<user temp dir>/icloud-mcp-reminders-<uid>/`, mode
+  0700, owned by the user, not a symlink. The base never comes from `TMPDIR` or
+  `/tmp`: a failed lookup returns `insecure_socket_dir`. Each launch uses new
+  random names, `helper-<random>.sock` and `token-<random>`, so each server
+  process has its own helper. The client writes a new 32-byte token file with
+  mode 0600 and `O_EXCL|O_NOFOLLOW`. The helper reads it once and deletes it.
+  Apart from the token file, which the helper deletes after it reads it,
+  neither side removes a socket or token file that it did not create. The
+  server removes its own files when it replaces a helper and on shutdown.
+- Before it sends the token, the client checks the socket type, owner, and
+  mode, the peer uid, and the peer signature. A failed check returns
+  `helper_identity_mismatch` and sends nothing. The client caches one verified
+  helper. The cache key is the pid and the process start time
+  (`kern.proc.pid` `p_starttime`), read again after the signature check, so a
+  reused pid does not inherit the result.
+- The helper checks each client before it reads the request: the peer uid
+  (`LOCAL_PEERCRED`), then the code signature. It reads the peer audit token
+  (`LOCAL_PEERTOKEN`), gets the client code with
+  `SecCodeCopyGuestWithAttributes` and `kSecGuestAttributeAudit`, and calls
+  `SecCodeCheckValidity` with the requirement `identifier
+  "io.github.thomascrouzet.icloud-mcp" and anchor apple generic and certificate
+  leaf[subject.OU] = "7LJSG2GM3X" and certificate
+  1[field.1.2.840.113635.100.6.2.6] exists and certificate
+  leaf[field.1.2.840.113635.100.6.1.13] exists`: the identifier and a
+  Developer ID Application certificate of team `7LJSG2GM3X`. The audit token names one process
+  instance, so the helper keeps no cache. A client that fails either check gets
+  no reply, for every operation, `request_access` included. Then the helper
+  refuses a wrong token. One request per connection, at most 64 KiB in and
+  1 MiB out. No network request leaves the Mac.
+- A Reminders tokens-only permission list needs no Apple ID credential, so no
+  iCloud secret is in that process.
+
+Residual risk: the grant belongs to the helper, and the helper trusts the
+signed `icloud-mcp` binary, not one MCP caller. After the grant, any process
+of the same user that can run the signed `icloud-mcp` gets Reminders access
+through it. Permissions, resource scopes, and the read-only switch bind only
+the MCP caller of one server process; they do not stop a local process of the
+user that starts its own server with other settings.
+
+The release pipeline does not ship or sign the helper yet. Development builds
+pin each side to one local binary by cdhash: a server built with the
+`icloudmcp_dev_adhoc_helper` tag accepts only the helper cdhash in
+`ICLOUD_MCP_DEV_HELPER_CDHASH` and starts no helper without it, and a helper
+built with `--dev-client-cdhash` accepts only that client cdhash. Never ship
+either. See
+[Reminders](reminders.md#development-builds).
 
 ## Read-only and capability gates
 

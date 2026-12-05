@@ -21,8 +21,11 @@ type Deps struct {
 	Service         icloud.Service
 	ContactsService contacts.Service
 	MailService     maildomain.Service
-	Audit           *security.AuditLogger
-	Redactor        *security.Redactor
+	// RemindersService talks to the local macOS helper. It is required only
+	// when a Reminders capability is effective.
+	RemindersService RemindersService
+	Audit            *security.AuditLogger
+	Redactor         *security.Redactor
 
 	// DefaultLocation is the timezone used to interpret start/end values
 	// supplied without an explicit RFC3339 offset (ICLOUD_MCP_DEFAULT_TZ).
@@ -78,6 +81,10 @@ type CapabilityPlan struct {
 	mailAttachmentsRead bool
 	mailAttachmentsSend bool
 	mailDrafts          bool
+
+	remindersRead   bool
+	remindersWrite  bool
+	remindersDelete bool
 }
 
 // NewCapabilityPlan applies the global read-only and domain enable gates to
@@ -110,6 +117,7 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		set.ContactsWrite, set.ContactsDelete = false, false
 		set.MailMutate, set.MailTrash, set.MailSend = false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
+		set.RemindersWrite, set.RemindersDelete = false, false
 	}
 	return CapabilityPlan{
 		readOnly:       readOnly,
@@ -129,6 +137,10 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		mailAttachmentsRead: set.MailRead && set.MailAttachmentsRead,
 		mailAttachmentsSend: set.MailRead && set.MailSend && set.MailAttachmentsSend,
 		mailDrafts:          set.MailRead && set.MailDrafts,
+
+		remindersRead:   set.RemindersRead,
+		remindersWrite:  set.RemindersWrite,
+		remindersDelete: set.RemindersDelete,
 	}
 }
 
@@ -209,6 +221,22 @@ func (p CapabilityPlan) MailAttachmentsSendEnabled() bool { return p.mailAttachm
 // effective. Both are absent under global read-only.
 func (p CapabilityPlan) MailDraftsEnabled() bool { return p.mailDrafts }
 
+// RemindersReadEnabled reports whether Reminders read tools are effective.
+func (p CapabilityPlan) RemindersReadEnabled() bool { return p.remindersRead }
+
+// RemindersWriteEnabled reports whether create_reminder and update_reminder
+// are effective.
+func (p CapabilityPlan) RemindersWriteEnabled() bool { return p.remindersWrite }
+
+// RemindersDeleteEnabled reports whether delete_reminder is effective.
+func (p CapabilityPlan) RemindersDeleteEnabled() bool { return p.remindersDelete }
+
+// RemindersEnabled reports whether any Reminders capability is effective.
+// It is false for every configuration without ICLOUD_MCP_ENABLE_REMINDERS.
+func (p CapabilityPlan) RemindersEnabled() bool {
+	return p.remindersRead || p.remindersWrite || p.remindersDelete
+}
+
 // RegisteredTools returns a sorted copy of the exact registration manifest.
 func (p CapabilityPlan) RegisteredTools() []string {
 	var names []string
@@ -251,6 +279,15 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	if p.mailDrafts {
 		names = append(names, "stage_attachment", "create_draft")
 	}
+	if p.remindersRead {
+		names = append(names, remindersReadToolNames()...)
+	}
+	if p.remindersWrite {
+		names = append(names, "create_reminder", "update_reminder")
+	}
+	if p.remindersDelete {
+		names = append(names, "delete_reminder")
+	}
 	names = append(names, "icloud_capabilities")
 	sort.Strings(names)
 	return names
@@ -272,6 +309,10 @@ func calendarWriteToolNames() []string {
 
 func contactsReadToolNames() []string {
 	return []string{"list_address_books", "search_contacts", "get_contact"}
+}
+
+func remindersReadToolNames() []string {
+	return []string{"list_reminder_lists", "search_reminders", "get_reminder"}
 }
 
 func mailReadToolNames() []string {
@@ -324,8 +365,12 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	if plan.MailEnabled() && isNilDependency(deps.MailService) {
 		panic("mcptools: Mail tools are enabled but Mail service is nil")
 	}
+	if plan.RemindersEnabled() && isNilDependency(deps.RemindersService) {
+		panic("mcptools: Reminders tools are enabled but Reminders service is nil")
+	}
 	mutationsEnabled := plan.CalendarWritesEnabled() || plan.ContactsWritesEnabled() ||
-		plan.MailMutationsEnabled() || plan.MailTrashEnabled() || plan.MailSendEnabled() || plan.MailDraftsEnabled()
+		plan.MailMutationsEnabled() || plan.MailTrashEnabled() || plan.MailSendEnabled() || plan.MailDraftsEnabled() ||
+		plan.RemindersWriteEnabled() || plan.RemindersDeleteEnabled()
 	if mutationsEnabled && deps.Audit == nil {
 		panic("mcptools: enabled mutation tools require a non-nil audit logger")
 	}
@@ -346,7 +391,10 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 			Plan: plan,
 		}, plan.MailReadEnabled(), plan.MailMutationsEnabled(), plan.MailTrashEnabled(), plan.MailSendEnabled(), plan.MailReplyEnabled())...)
 	}
-	s.AddTool(newICloudCapabilitiesTool(), icloudCapabilitiesHandler(deps, plan))
+	if plan.RemindersEnabled() {
+		registered = append(registered, registerReminders(s, deps, plan)...)
+	}
+	s.AddTool(newICloudCapabilitiesTool(plan), icloudCapabilitiesHandler(deps, plan))
 	registered = append(registered, "icloud_capabilities")
 	sort.Strings(registered)
 

@@ -36,5 +36,8 @@ func (p CapabilityPlan) enabledDomainNames() []string {
 	if p.MailEnabled() {
 		domains = append(domains, "Mail")
 	}
+	if p.RemindersEnabled() {
+		domains = append(domains, "Reminders")
+	}
 	return domains
 }

@@ -24,7 +24,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **16** product environment variables:
+Exactly **17** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -32,7 +32,7 @@ Exactly **16** product environment variables:
 | `ICLOUD_PASSWORD` | none | Calendar/Contacts app-specific password, or Mail fallback when no separate Mail password is set. `file://` as above. |
 | `ICLOUD_MCP_READ_ONLY` | `false` | Global mutation kill switch. |
 | `ICLOUD_MCP_PERMISSIONS` | reads only | Optional comma-separated capability list. Name every effect. |
-| `ICLOUD_MCP_RESOURCE_SCOPES` | all resources | Optional action resource allowlists for Calendar paths, Contacts address books, and Mail mailboxes. |
+| `ICLOUD_MCP_RESOURCE_SCOPES` | all resources | Optional action resource allowlists for Calendar paths, Contacts address books, Mail mailboxes, and Reminders lists. |
 | `ICLOUD_MCP_LOG_LEVEL` | `info` | Stderr level. See the accepted forms below. |
 | `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA zone for offset-less Calendar inputs and recurring-write fallback. |
 | `ICLOUD_MCP_ENABLE_CONTACTS` | `false` | Contacts reads. Writes require `contacts.write` or `contacts.delete`. |
@@ -43,6 +43,7 @@ Exactly **16** product environment variables:
 | `ICLOUD_MCP_ENABLE_MAIL_WRITE` | `false` | Compatibility gate. Mutation tools require `mail.mutate` or `mail.trash`. |
 | `ICLOUD_MCP_ENABLE_MAIL_SEND` | `false` | Compatibility gate. Send tools require `mail.send`. |
 | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | none | Required if send is on. Use exact addresses or literal `*`. Literal `*` causes a boot warning. Use exact addresses when possible. |
+| `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Reminders reads on macOS 14 or later through the local helper. Writes require `reminders.write` or `reminders.delete`. Needs no Apple ID variable. See [Reminders](reminders.md). |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | none | Drafts mailbox for `create_draft`. The server uses it only when no mailbox has SPECIAL-USE `\Drafts`. Set `Drafts` for iCloud. Requires `mail.drafts`. |
 
 Booleans accept only unset, `0`, `false`, `1`, or `true`. Invalid values cause a
@@ -60,9 +61,12 @@ with them, but it prevents registration of any effect.
 `ICLOUD_MCP_RESOURCE_SCOPES` uses `action=value[,value]` entries separated by
 `;`. Actions are `calendar.read`, `calendar.write`, `calendar.delete`,
 `contacts.read`, `contacts.write`, `contacts.delete`, `mail.read`,
-`mail.mutate`, and `mail.archive`. A single value `*` means unrestricted.
+`mail.mutate`, `mail.archive`, `reminders.read`, `reminders.write`, and
+`reminders.delete`. A single value `*` means unrestricted.
 Calendar values are paths. Contacts values are opaque identifiers or exact
-display names. Mail values are exact mailbox names. A write, delete, or mutate
+display names. Mail values are exact mailbox names. Reminders values are list
+identifiers, at most 50 for each action. A delete scope falls back to the write
+scope, then to the read scope. A write, delete, or mutate
 scope falls back to the domain read scope when unset. Ambiguous or stale
 Contacts names fail closed. Unknown, duplicate, empty, or malformed entries fail
 before network access.
@@ -71,10 +75,12 @@ before network access.
 `calendar.delete`, `calendar.schedule`, `contacts.read`, `contacts.write`,
 `contacts.delete`,
 `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
-`mail.attachments.read`, `mail.attachments.send`, and `mail.drafts`.
+`mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
+`reminders.read`, `reminders.write`, and `reminders.delete`.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
-needs `mail.send`. Unknown, duplicate, or empty tokens cause a boot error. A Contacts or Mail token
-needs its domain switch. An unset or empty value grants reads only for the
+needs `mail.send`. Unknown, duplicate, or empty tokens cause a boot error. A Contacts, Mail, or
+Reminders token needs its domain switch. A list with only `reminders.*` tokens
+needs no Apple ID email or password. An unset or empty value grants reads only for the
 enabled domains. Name every effect. The Mail write and send flags do not add
 one. Global read-only still removes every mutation and send tool.
 `calendar.schedule` is a separate operator grant for group-scheduled mutations.
@@ -89,7 +95,8 @@ values use `info`.
 Enabled domains start independently. Calendar and Contacts discovery runs on the
 first call for that domain. A temporary Calendar outage does not stop Mail or
 Contacts. Mail-only operation does not require Calendar credentials or Calendar
-discovery.
+discovery. Reminders start no helper at boot: the first Reminders tool call or
+`icloud_capabilities` starts it on demand.
 
 Use `-version` to print the version. The optional
 `-health 127.0.0.1:port` flag serves `/healthz` and `/status` on loopback. Both
@@ -304,7 +311,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 16 product variables.
+for all 17 product variables.
 
 ## Logs and health
 
@@ -352,8 +359,9 @@ MCP annotations are untrusted hints, not an authorization boundary. The server
 still enforces permissions, ETag preconditions, and allowlists on every call.
 
 - Treat `destructiveHint=true` as a request for explicit confirmation. This
-  includes `update_event`, `update_contact`, every delete, move, trash, and send
-  tool, because a call can clear, replace, remove, or permanently deliver data.
+  includes `update_event`, `update_contact`, `update_reminder`, every delete,
+  move, trash, and send tool, because a call can clear, replace, remove, or
+  permanently deliver data.
 - `destructiveHint=false` marks additive creates and the reversible flag delta.
 - `idempotentHint=false` means a repeated call can have an additional effect.
   Calendar and Contact updates change `SEQUENCE`, `DTSTAMP`, ETag, or

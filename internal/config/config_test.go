@@ -31,6 +31,7 @@ func clearEnv(t *testing.T) {
 		"ICLOUD_MCP_ENABLE_MAIL_SEND",
 		"ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS",
 		"ICLOUD_MCP_DRAFTS_MAILBOX",
+		"ICLOUD_MCP_ENABLE_REMINDERS",
 	} {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)

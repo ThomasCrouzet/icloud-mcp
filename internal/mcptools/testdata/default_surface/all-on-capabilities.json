@@ -1,0 +1,62 @@
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\n  \"version\": \"golden\",\n  \"readOnly\": false,\n  \"healthcheckActive\": false,\n  \"domains\": {\n    \"calendar\": true,\n    \"contacts\": true,\n    \"mail\": true\n  },\n  \"capabilityGroups\": {\n    \"calendarRead\": true,\n    \"calendarWrite\": true,\n    \"calendarDelete\": true,\n    \"contactsRead\": true,\n    \"contactsWrite\": true,\n    \"contactsDelete\": true,\n    \"mailRead\": true,\n    \"mailMutation\": true,\n    \"mailTrash\": true,\n    \"mailSend\": true,\n    \"mailReply\": true\n  },\n  \"tools\": [\n    \"calendar_capabilities\",\n    \"create_contact\",\n    \"create_event\",\n    \"delete_contact\",\n    \"delete_event\",\n    \"find_free_slots\",\n    \"get_contact\",\n    \"get_event\",\n    \"get_message\",\n    \"icloud_capabilities\",\n    \"list_address_books\",\n    \"list_calendars\",\n    \"list_mailboxes\",\n    \"move_message\",\n    \"reply_message\",\n    \"search_contacts\",\n    \"search_events\",\n    \"search_messages\",\n    \"send_message\",\n    \"set_message_flags\",\n    \"trash_message\",\n    \"update_contact\",\n    \"update_event\",\n    \"validate_event\"\n  ],\n  \"toolCount\": 24\n}"
+      }
+    ],
+    "structuredContent": {
+      "capabilityGroups": {
+        "calendarDelete": true,
+        "calendarRead": true,
+        "calendarWrite": true,
+        "contactsDelete": true,
+        "contactsRead": true,
+        "contactsWrite": true,
+        "mailMutation": true,
+        "mailRead": true,
+        "mailReply": true,
+        "mailSend": true,
+        "mailTrash": true
+      },
+      "domains": {
+        "calendar": true,
+        "contacts": true,
+        "mail": true
+      },
+      "healthcheckActive": false,
+      "readOnly": false,
+      "toolCount": 24,
+      "tools": [
+        "calendar_capabilities",
+        "create_contact",
+        "create_event",
+        "delete_contact",
+        "delete_event",
+        "find_free_slots",
+        "get_contact",
+        "get_event",
+        "get_message",
+        "icloud_capabilities",
+        "list_address_books",
+        "list_calendars",
+        "list_mailboxes",
+        "move_message",
+        "reply_message",
+        "search_contacts",
+        "search_events",
+        "search_messages",
+        "send_message",
+        "set_message_flags",
+        "trash_message",
+        "update_contact",
+        "update_event",
+        "validate_event"
+      ],
+      "version": "golden"
+    }
+  }
+}

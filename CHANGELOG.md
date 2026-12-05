@@ -6,7 +6,43 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Optional macOS Reminders domain (#254). `ICLOUD_MCP_ENABLE_REMINDERS=true`
+  with the `reminders.read`, `reminders.write`, and `reminders.delete`
+  permission tokens registers `list_reminder_lists`, `search_reminders`,
+  `get_reminder`, `create_reminder`, `update_reminder`, and `delete_reminder`.
+  The `reminders.*` resource scopes take list identifiers. A tokens-only
+  Reminders profile needs no Apple ID credential. Without the new variable,
+  `tools/list` and `icloud_capabilities` stay byte-identical.
+  `update_reminder` and `delete_reminder` report `destructiveHint=true`.
+- A signed helper app, `IcloudMcpReminders.app` (Swift, `helper/reminders`),
+  owns EventKit and the macOS privacy grant. The server starts it on demand
+  through LaunchServices, talks to it over a private Unix socket, and checks
+  the socket owner, the peer uid, and the peer code signature before it sends
+  the session token. The helper checks the client code signature from the
+  peer audit token before it reads a request, and accepts only the signed
+  `icloud-mcp` binary. Each server process starts its own helper on a new
+  random socket name in the private per-user temporary directory.
+  `scripts/build-reminders-helper.sh` builds the bundle. The release pipeline
+  does not ship the helper yet.
+- `icloud-mcp reminders authorize` asks for Reminders access at the Mac and
+  prints the status.
+- `update_reminder` and `delete_reminder` need `if_last_modified`. The helper
+  serializes its writes and reports a merged concurrent save as `conflict`;
+  the reminder then keeps the value that EventKit stored. A write that loses
+  its reply, or gets a helper `timeout` reply, returns `outcome_unknown` and is
+  never repeated. The helper runs one write at a time: while a write still
+  runs, also after a timeout, it refuses new writes with `unavailable` and
+  reason `busy`. See
+  [Reminders](docs/reminders.md) and the
+  [Reminders errors](docs/error-codes.md#reminders).
+- CI runs the helper Swift tests and builds an ad hoc signed bundle on
+  `macos-15`.
+
 ### Changed
+- `golang.org/x/sys` is a direct requirement (13 in total). The macOS binary
+  links it for socket peer credentials.
+- The product environment variables are now 17.
 - CI downloads the Go modules, and the module graphs of golangci-lint and
   govulncheck, in a separate step with at most three attempts. This step
   retries a proxy stream error. The lint and test steps then find the module
