@@ -50,11 +50,13 @@ type msProp struct {
 	CalendarTimezone     string          `xml:"urn:ietf:params:xml:ns:caldav calendar-timezone"`
 	QuotaAvailableBytes  string          `xml:"quota-available-bytes"`
 	SyncToken            string          `xml:"sync-token"`
-	CTag                 string          `xml:"http://calendarserver.org/ns/ getctag"`
 	ResourceType         *msResourceType `xml:"resourcetype"`
 	SupportedComps       *msSupportedSet `xml:"urn:ietf:params:xml:ns:caldav supported-calendar-component-set"`
 	CalendarData         string          `xml:"urn:ietf:params:xml:ns:caldav calendar-data"`
 	GetETags             []string        `xml:"getetag"`
+	// CTag stays unqualified on purpose: encoding/xml matches an unqualified
+	// tag in any namespace, which is the convention of this file.
+	CTag string `xml:"getctag"`
 }
 
 type msHref struct {
