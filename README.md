@@ -314,6 +314,7 @@ from the `docs/` folder.
 | Guide | Contents |
 |---|---|
 | [Host integration](https://thomascrouzet.github.io/icloud-mcp/agent-hosts/) | Profiles, all settings, dates, health checks |
+| [Prompts](https://thomascrouzet.github.io/icloud-mcp/prompts/) | Daily brief, week plan, and inbox triage commands |
 | [Reminders](https://thomascrouzet.github.io/icloud-mcp/reminders/) | Helper app setup, limits |
 | [Architecture](https://thomascrouzet.github.io/icloud-mcp/architecture/) | Boundaries, tool inventory, limits |
 | [Security implementation](https://thomascrouzet.github.io/icloud-mcp/security/) | Allowlists, redaction, audit |

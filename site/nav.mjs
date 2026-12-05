@@ -5,6 +5,7 @@ export const sidebar = [
     label: 'Start',
     items: [
       { slug: 'agent-hosts' },
+      { slug: 'prompts' },
       { slug: 'demo/read-only-transcript' },
     ],
   },
