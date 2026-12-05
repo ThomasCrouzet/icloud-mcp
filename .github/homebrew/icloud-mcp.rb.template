@@ -14,7 +14,7 @@ cask "icloud-mcp" do
   url "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-darwin-arm64.tar.gz"
   name "icloud-mcp"
   desc "MCP server for iCloud Calendar, Reminders, Contacts and Mail"
-  homepage "https://github.com/ThomasCrouzet/icloud-mcp"
+  homepage "https://thomascrouzet.github.io/icloud-mcp/"
 
   livecheck do
     url :url
@@ -26,4 +26,13 @@ cask "icloud-mcp" do
 
   app "IcloudMcpReminders.app"
   binary "icloud-mcp"
+
+  uninstall quit: "io.github.thomascrouzet.icloud-mcp.reminders"
+
+  caveats <<~EOS
+    Reminders stay off until you enable them. To grant access once, run this
+    command at the Mac, then accept the macOS prompt:
+      icloud-mcp reminders authorize
+    Setup and the other domains: https://thomascrouzet.github.io/icloud-mcp/reminders/
+  EOS
 end
