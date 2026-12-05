@@ -71,19 +71,9 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 		case <-s.done:
 		}
 	}()
-	if err := client.WaitGreeting(); err != nil {
+	if err := waitGreeting(client); err != nil {
 		_ = s.Close()
-		var imapErr *imap.Error
-		if !errors.As(err, &imapErr) {
-			// After a BYE, NO, or BAD greeting, go-imap closes its greeting and
-			// reader channels, and WaitGreeting selects between them at random.
-			// The reader branch drops the greeting status. The reader stopped
-			// before that branch returns, so the recorded line is complete.
-			if refusal := greetingRefusal(guarded.firstLine()); refusal != nil {
-				err = refusal
-			}
-		}
-		return nil, classify(err, false)
+		return nil, classify(greetingError(err, guarded), false)
 	}
 	local := address
 	if at := strings.LastIndexByte(address, '@'); at > 0 {
@@ -116,26 +106,48 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 	return s, nil
 }
 
+// waitGreeting waits for the server greeting. Tests replace it to make the
+// go-imap reader branch happen on each call.
+var waitGreeting = func(c *imapclient.Client) error { return c.WaitGreeting() }
+
+// greetingError returns the greeting status when WaitGreeting lost it.
+//
+// After a BYE, NO, or BAD greeting, go-imap closes its greeting and reader
+// channels, and WaitGreeting selects between them at random. The reader branch
+// drops the greeting status. The reader stopped before that branch returns, so
+// the recorded line is complete.
+func greetingError(err error, guard *guardedConn) error {
+	var imapErr *imap.Error
+	if errors.As(err, &imapErr) {
+		return err
+	}
+	if refusal := greetingRefusal(guard.firstLine()); refusal != nil {
+		return refusal
+	}
+	return err
+}
+
 // greetingRefusal parses an untagged BYE, NO, or BAD greeting into the same
-// status that go-imap reports. It matches the uppercase status words that the
-// go-imap decoder accepts, and returns nil for any other line.
+// status that go-imap reports. Like the go-imap decoder, it changes the status
+// word to uppercase and keeps the response code as the server sent it. It
+// returns nil for any other line.
 func greetingRefusal(line []byte) *imap.Error {
 	rest, ok := strings.CutPrefix(string(line), "* ")
 	if !ok {
 		return nil
 	}
 	status, text, _ := strings.Cut(rest, " ")
-	switch imap.StatusResponseType(status) {
+	refusal := &imap.Error{Type: imap.StatusResponseType(strings.ToUpper(status))}
+	switch refusal.Type {
 	case imap.StatusResponseTypeBye, imap.StatusResponseTypeNo, imap.StatusResponseTypeBad:
 	default:
 		return nil
 	}
-	refusal := &imap.Error{Type: imap.StatusResponseType(status)}
 	if code, ok := strings.CutPrefix(text, "["); ok {
 		if !strings.Contains(code, "]") {
 			return nil
 		}
-		refusal.Code = imap.ResponseCode(strings.ToUpper(code[:strings.IndexAny(code, " ]")]))
+		refusal.Code = imap.ResponseCode(code[:strings.IndexAny(code, " ]")])
 	}
 	return refusal
 }
