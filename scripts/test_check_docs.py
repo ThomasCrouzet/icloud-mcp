@@ -151,6 +151,18 @@ class CheckDocsTest(unittest.TestCase):
         )
         self.assertFails("links outside the repository")
 
+    def test_generated_site_files_are_skipped(self):
+        for relative in ("site/node_modules/pkg", "site/src/content/docs", "site/.astro"):
+            folder = self.root / relative
+            folder.mkdir(parents=True)
+            (folder / "page.md").write_text("[gone](missing.md)\n", encoding="utf-8")
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
+    def test_site_readme_link_is_checked(self):
+        (self.root / "site").mkdir()
+        (self.root / "site" / "README.md").write_text("[gone](missing.md)\n", encoding="utf-8")
+        self.assertFails("links to a missing target")
+
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
         self.assertFails("no dated section for 0.5.0")

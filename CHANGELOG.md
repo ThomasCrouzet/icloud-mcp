@@ -26,6 +26,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the secret placement, action pinning, and the step order.
 - Docs no longer say that the release pipeline skips the helper.
 
+### Documentation
+- A documentation site at https://thomascrouzet.github.io/icloud-mcp/. The site
+  uses Starlight, builds from `docs/` with a tested sync step in `site/`, adds
+  search and an `llms.txt` index, and deploys to GitHub Pages through
+  `.github/workflows/docs.yml`. Dependabot watches the site dependencies.
+
 ## [1.4.0] - 2026-12-05
 
 This minor release adds an optional macOS Reminders domain with six tools. A

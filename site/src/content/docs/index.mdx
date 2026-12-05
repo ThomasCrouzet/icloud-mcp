@@ -1,0 +1,56 @@
+---
+title: icloud-mcp
+description: iCloud Calendar, Contacts, and Mail, plus optional macOS Reminders, through one stdio MCP server.
+template: splash
+editUrl: https://github.com/ThomasCrouzet/icloud-mcp/edit/main/site/src/content/docs/index.mdx
+hero:
+  tagline: iCloud Calendar, Contacts, and Mail, plus optional macOS Reminders, through one stdio MCP server.
+  actions:
+    - text: Set up a host
+      link: agent-hosts/
+      icon: right-arrow
+    - text: Releases
+      link: https://github.com/ThomasCrouzet/icloud-mcp/releases/latest
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## What it is
+
+`icloud-mcp` is one Go binary. An MCP host starts it as a child process and
+talks to it through standard input and output. Calendar uses CalDAV and is
+always on. Contacts, Mail, and Reminders are optional. Capability gates let you
+start with read-only Calendar access and enable more as you need it.
+
+## Quick start
+
+<CardGrid>
+  <Card title="1. Install" icon="download">
+    Use Homebrew on macOS:
+
+    ```sh
+    brew install --cask thomascrouzet/tap/icloud-mcp
+    ```
+
+    Or download a [release archive](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest)
+    for Linux or macOS and check its checksum and signature.
+  </Card>
+  <Card title="2. Connect a host" icon="setting">
+    Create an app-specific password at appleid.apple.com. Then add the server
+    to your MCP host. The [host setup guide](agent-hosts/) shows the exact
+    configuration and every variable.
+  </Card>
+</CardGrid>
+
+## Explore
+
+<CardGrid>
+  <LinkCard title="Start" description="Host setup and a first-run transcript." href="agent-hosts/" />
+  <LinkCard title="Guides" description="Reminders, Mail network checks, and platform support." href="reminders/" />
+  <LinkCard title="Reference" description="Error codes and iCloud compatibility notes." href="error-codes/" />
+  <LinkCard title="Security" description="How the server limits network access and redacts secrets." href="security/" />
+  <LinkCard title="Architecture and design" description="Design overview, case study, and decision records." href="architecture/" />
+  <LinkCard title="Project" description="Testing, distribution, research, and evidence." href="testing/" />
+</CardGrid>
