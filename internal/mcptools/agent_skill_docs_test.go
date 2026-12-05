@@ -2,7 +2,9 @@ package mcptools
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -72,6 +74,68 @@ func skillVocabulary(t *testing.T) string {
 	}
 	builder.WriteString(readDocFile(t, "../../docs/error-codes.md"))
 	return builder.String()
+}
+
+// permissionTokenPattern matches one accepted ICLOUD_MCP_PERMISSIONS token in
+// the parser of internal/config. scripts/check_docs.py uses the same extractor.
+var permissionTokenPattern = regexp.MustCompile(`case "([a-z][a-z.]+)":`)
+
+// skillDottedToken matches one backticked lower-case name that holds a dot: a
+// capability token or a resource-scope action.
+var skillDottedToken = regexp.MustCompile("`([a-z]+(?:\\.[a-z]+)+)`")
+
+// TestAgentSkillListsEveryPermissionToken checks the Permissions section of the
+// shipped skill against the parser in internal/config: the section lists every
+// accepted token, and it names no token that the parser refuses.
+func TestAgentSkillListsEveryPermissionToken(t *testing.T) {
+	source := readDocFile(t, "../../internal/config/config.go")
+	start := strings.Index(source, "func ParsePermissions(")
+	end := strings.Index(source, "func (p Permissions) Configured()")
+	if start < 0 || end < start {
+		t.Fatal("cannot locate ParsePermissions in internal/config/config.go")
+	}
+	accepted := map[string]bool{}
+	for _, match := range permissionTokenPattern.FindAllStringSubmatch(source[start:end], -1) {
+		accepted[match[1]] = true
+	}
+	if len(accepted) < 20 {
+		t.Fatalf("the parser accepts %d tokens, so the check proves little", len(accepted))
+	}
+	section := skillPermissionSection(t, readDocFile(t, skillPath))
+	if want := fmt.Sprintf("these %d tokens", len(accepted)); !strings.Contains(section, want) {
+		t.Errorf("the Permissions section does not state the token count %q", want)
+	}
+	tokens := make([]string, 0, len(accepted))
+	for token := range accepted {
+		tokens = append(tokens, token)
+	}
+	slices.Sort(tokens)
+	for _, token := range tokens {
+		if !strings.Contains(section, "`"+token+"`") {
+			t.Errorf("the Permissions section omits the accepted token %s", token)
+		}
+	}
+	for _, match := range skillDottedToken.FindAllStringSubmatch(section, -1) {
+		if !accepted[match[1]] {
+			t.Errorf("the Permissions section names %q, which the parser refuses", match[1])
+		}
+	}
+}
+
+// skillPermissionSection returns the Permissions section of the skill, from its
+// heading to the next second-level heading.
+func skillPermissionSection(t *testing.T, skill string) string {
+	t.Helper()
+	const heading = "\n## Permissions\n"
+	start := strings.Index(skill, heading)
+	if start < 0 {
+		t.Fatal("skills/icloud-mcp/SKILL.md has no Permissions section")
+	}
+	rest := skill[start+len(heading):]
+	if end := strings.Index(rest, "\n## "); end >= 0 {
+		return rest[:end]
+	}
+	return rest
 }
 
 // TestAgentSkillFrontmatter checks the Agent Skills frontmatter and the ASCII

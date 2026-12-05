@@ -42,9 +42,22 @@ request.
 ## Permissions
 
 - The default is read-only. No switch grants an effect.
-- `ICLOUD_MCP_PERMISSIONS` names each effect: `calendar.write`, `calendar.delete`,
-  `contacts.write`, `mail.send`, `reminders.write`, and the other tokens of the
-  host configuration.
+- `ICLOUD_MCP_PERMISSIONS` names each capability. It accepts these 22 tokens, and
+  no other value:
+  - Calendar: `calendar.read`, `calendar.write`, `calendar.delete`,
+    `calendar.schedule`, `calendar.collections`,
+    `calendar.collections.delete`.
+  - Contacts: `contacts.read`, `contacts.write`, `contacts.delete`.
+  - Mail: `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
+    `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
+    `mail.mailboxes.write`, `mail.mailboxes.delete`.
+  - Reminders: `reminders.read`, `reminders.write`, `reminders.delete`.
+- A dependent token needs its base. `calendar.schedule` needs `calendar.write` or
+  `calendar.delete`. `mail.attachments.read`, `mail.drafts`,
+  `mail.mailboxes.write`, and `mail.mailboxes.delete` need `mail.read`.
+  `mail.attachments.send` needs `mail.read` and `mail.send`, and `mail.archive`
+  needs `mail.send`. A Contacts, Mail, or Reminders token also needs its domain
+  switch.
 - `ICLOUD_MCP_READ_ONLY=true` removes every effect tool, even from a permission
   list that names one.
 - `ICLOUD_MCP_RESOURCE_SCOPES` limits an action to named calendars, address
