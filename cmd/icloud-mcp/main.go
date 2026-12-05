@@ -184,6 +184,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		Version:          version,
 		HealthEnabled:    healthEnabled,
 		ResourceScopes:   cfg.ResourceScopes,
+		ConfirmEffects:   cfg.ConfirmEffects,
 
 		CalendarWriteExplicit:    cfg.Permissions.ExplicitCalendarWrite(),
 		CalendarDeleteExplicit:   cfg.Permissions.ExplicitCalendarDelete(),
@@ -214,6 +215,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 	}
 	slog.Info("server started",
 		"readOnly", cfg.ReadOnly,
+		"confirmEffects", string(cfg.ConfirmEffects),
 		"calendarEnabled", plan.CalendarReadEnabled() || plan.CalendarWritesEnabled(),
 		"contactsEnabled", plan.ContactsEnabled(),
 		"mailEnabled", plan.MailEnabled(),

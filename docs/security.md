@@ -230,6 +230,56 @@ The default unscoped configuration and an explicit `calendar.read=*` permit all
 discovered calendars. These read operations emit no mutation audit records.
 Local capability and health output does not contain Calendar paths.
 
+## Effect confirmation
+
+A permission token limits which tools exist. A granted tool still runs when the
+host calls it. A compromised or confused host model can therefore run every
+granted effect without a human decision. `ICLOUD_MCP_CONFIRM_EFFECTS` adds an
+opt-in user decision in front of an effect. It is off by default.
+
+The gate is one wrapper around the registered handlers, and it derives coverage
+from the tool annotations, so a tool added later cannot skip it:
+
+- `destructive` covers every tool that declares `destructiveHint=true`, and
+  `send_message` and `reply_message` even if that annotation changes.
+- `all` covers every tool that is not declared read-only.
+- A mutation without a `destructiveHint` stays covered under `destructive`.
+
+The server checks the elicitation capability on every request and never infers
+it from an earlier request. Three outcomes are possible:
+
+- The user accepts. The wrapped handler runs, and the tool returns its normal
+  result.
+- The user declines or cancels. The server returns `declined_by_user` or
+  `canceled_by_user` and runs no effect.
+- The host declares no elicitation capability, or it never answers. The server
+  returns `confirmation_unsupported`, `confirmation_timeout`, or
+  `confirmation_failed` and runs no effect. It never skips the question.
+
+The prompt is a security boundary, so its text is built only from the tool name
+and the call arguments. The server never copies Calendar, Contacts, or Mail text
+that it read from iCloud into a confirmation prompt, so remote data cannot
+address the person who answers. Each argument value is quoted, kept on one line,
+and capped. The complete message is capped at 512 bytes.
+
+On protocol `2026-07-28` and later the server returns one `input_required`
+result that carries an `elicitation/create` request and an opaque
+`requestState`. The state binds the answer to those exact arguments, so an
+answer that arrives with different arguments returns `confirmation_invalid`.
+The host owns the wait for its user. On an earlier protocol the server sends one
+server-initiated request and waits at most 20 seconds, below the 25 second tool
+deadline.
+
+An accepted decision is remembered for the tool and `idempotency_key` pair for
+15 minutes, and until process exit when the outcome is uncertain. A retry with
+the same key and unchanged arguments is not asked again; when the effect
+completed, the tool answers it from its replay cache. A changed argument, a different key, an expired decision,
+and a call without `idempotency_key` ask again. A decline or a cancel is never
+remembered.
+
+Confirmation is not an authorization boundary. Permissions, resource scopes,
+ETags, and the SMTP recipient policy still apply to an accepted call.
+
 ## Group-scheduled Calendar mutations
 
 An event with `ORGANIZER` or `ATTENDEE` can cause a scheduling-capable server to
@@ -462,6 +512,11 @@ no raw Calendar path or UID. They also exclude raw contact UIDs, mailbox names,
 
 Logs never include Calendar title, location, notes, or `deletedTitle`. Allowed
 statuses are `success`, `error`, `denied`, `dry_run`, and `outcome_unknown`.
+
+A covered call that the server refuses writes one record with
+`domain=confirmation`, `resourceType=effect`, `status=denied`, and a token for
+the tool and arguments. It names no argument value. A confirmation that the
+user accepts writes no extra record: the handler writes its own mutation record.
 
 ## Structured errors
 

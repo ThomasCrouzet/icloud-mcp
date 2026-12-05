@@ -44,6 +44,19 @@ type Deps struct {
 	HealthEnabled  bool
 	ResourceScopes config.ResourceScopes
 
+	// ConfirmEffects asks the user for an MCP elicitation decision before a
+	// covered effect runs (ICLOUD_MCP_CONFIRM_EFFECTS). The zero value asks no
+	// confirmation.
+	ConfirmEffects config.ConfirmPolicy
+
+	// ConfirmTimeout bounds the wait for that decision on a host that predates
+	// multi round-trip requests. Zero uses defaultConfirmTimeout.
+	ConfirmTimeout time.Duration
+
+	// confirm holds accepted confirmations for keyed calls. It is initialized
+	// by RegisterUnified when nil.
+	confirm *confirmStore
+
 	// CalendarWriteExplicit and CalendarDeleteExplicit report an operator
 	// capability grant from ICLOUD_MCP_PERMISSIONS. They gate the
 	// group-scheduled approval path; a legacy switch is not sufficient.
@@ -396,6 +409,12 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	s.AddTool(newICloudCapabilitiesTool(plan), icloudCapabilitiesHandler(deps, plan))
 	registered = append(registered, "icloud_capabilities")
+	// One wrapper covers the whole registered surface. It derives coverage from
+	// the tool annotations, so a tool added later cannot skip the confirmation.
+	if deps.confirm == nil {
+		deps.confirm = newConfirmStore()
+	}
+	wrapConfirmedEffects(s, deps)
 	sort.Strings(registered)
 
 	expected := plan.RegisteredTools()
