@@ -1,0 +1,333 @@
+package watch
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
+)
+
+// fakeCalendarChanges answers GetCalendarChanges the way the Calendar service
+// does: a baseline call returns a token and no item, and a call with a token
+// returns the scripted result.
+type fakeCalendarChanges struct {
+	mu      sync.Mutex
+	paths   []string
+	tokens  []string
+	pages   []icloud.CalendarSyncResult
+	err     error
+	calls   chan struct{}
+	results []int
+}
+
+func newFakeCalendarChanges() *fakeCalendarChanges {
+	return &fakeCalendarChanges{calls: make(chan struct{}, 32)}
+}
+
+func (f *fakeCalendarChanges) GetCalendarChanges(_ context.Context, calendarPath string, opts *icloud.CalendarSyncOptions) (icloud.CalendarSyncResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.paths = append(f.paths, calendarPath)
+	token, continuation := "", ""
+	if opts != nil {
+		token, continuation = opts.SyncToken, opts.Continuation
+	}
+	f.tokens = append(f.tokens, token)
+	select {
+	case f.calls <- struct{}{}:
+	default:
+	}
+	if f.err != nil {
+		return icloud.CalendarSyncResult{}, f.err
+	}
+	if token == "" && continuation == "" {
+		f.results = append(f.results, 0)
+		return icloud.CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: "server-0"}, nil
+	}
+	if len(f.pages) == 0 {
+		f.results = append(f.results, 1)
+		return icloud.CalendarSyncResult{Calendar: calendarPath, SyncToken: "server-idle"}, nil
+	}
+	result := f.pages[0]
+	f.pages = f.pages[1:]
+	f.results = append(f.results, 2)
+	return result, nil
+}
+
+func (f *fakeCalendarChanges) snapshot() (paths, tokens []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.paths...), append([]string(nil), f.tokens...)
+}
+
+func withFastInterval(t *testing.T) {
+	t.Helper()
+	previous := minCalendarInterval
+	minCalendarInterval = time.Millisecond
+	t.Cleanup(func() { minCalendarInterval = previous })
+}
+
+// watchFor runs one calendar watch until the wanted number of calls, then stops
+// it and returns the reports it made.
+func watchFor(t *testing.T, source *CalendarSource, path string, calls int) []string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	reports := make([]string, 0, 4)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = source.Watch(ctx, path, func() {
+			mu.Lock()
+			reports = append(reports, path)
+			mu.Unlock()
+		})
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		paths, _ := source.Changes.(*fakeCalendarChanges).snapshot()
+		if len(paths) >= calls {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the calendar watch did not stop")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return append([]string(nil), reports...)
+}
+
+func TestCalendarSourceBaselineThenIdle(t *testing.T) {
+	withFastInterval(t)
+	changes := newFakeCalendarChanges()
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	reports := watchFor(t, source, "1234/calendars/home/", 3)
+	if len(reports) != 0 {
+		t.Fatalf("reports of an idle calendar = %d, want 0", len(reports))
+	}
+	paths, tokens := changes.snapshot()
+	if paths[0] != "/1234/calendars/home/" {
+		t.Fatalf("first path = %q, want the server path", paths[0])
+	}
+	if tokens[0] != "" {
+		t.Fatalf("first token = %q, want a baseline call", tokens[0])
+	}
+	if len(tokens) < 2 || tokens[1] != "server-0" {
+		t.Fatalf("tokens = %v, want the sealed token of the baseline", tokens)
+	}
+}
+
+func TestCalendarSourceReportsOneChangePerTick(t *testing.T) {
+	withFastInterval(t)
+	changes := newFakeCalendarChanges()
+	changes.pages = []icloud.CalendarSyncResult{
+		{Calendar: "1234/calendars/home/", SyncToken: "server-1", Changes: []icloud.CalendarChange{{UID: "u1"}}},
+		{Calendar: "1234/calendars/home/", SyncToken: "server-2"},
+		{Calendar: "1234/calendars/home/", SyncToken: "server-3", Deleted: []string{"u2"}},
+	}
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	reports := watchFor(t, source, "1234/calendars/home/", 5)
+	if len(reports) != 2 {
+		t.Fatalf("reports = %d, want 2", len(reports))
+	}
+	// Each report carries no content: the source hands the engine only the
+	// fact that something changed.
+	if reports[0] != "1234/calendars/home/" {
+		t.Fatalf("report = %q", reports[0])
+	}
+	// Every poll sends the token that the previous poll returned, so the
+	// scripted tokens arrive in order.
+	_, tokens := changes.snapshot()
+	sequence := []string{"", "server-0", "server-1", "server-2", "server-3"}
+	for index, want := range sequence {
+		if index >= len(tokens) {
+			t.Fatalf("tokens = %v, want at least %d", tokens, len(sequence))
+		}
+		if tokens[index] != want {
+			t.Fatalf("token %d = %q, want %q (tokens %v)", index, tokens[index], want, tokens)
+		}
+	}
+}
+
+func TestCalendarSourcePagesATruncatedChangeSet(t *testing.T) {
+	withFastInterval(t)
+	changes := newFakeCalendarChanges()
+	changes.pages = []icloud.CalendarSyncResult{{
+		Calendar:     "1234/calendars/home/",
+		Continuation: "cursor-1",
+		Truncated:    true,
+		Changes:      []icloud.CalendarChange{{UID: "u1"}},
+	}, {
+		Calendar:  "1234/calendars/home/",
+		SyncToken: "server-1",
+	}}
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	reports := watchFor(t, source, "1234/calendars/home/", 4)
+	if len(reports) != 1 {
+		t.Fatalf("reports = %d, want 1 for a paged change set", len(reports))
+	}
+	_, tokens := changes.snapshot()
+	// A continuation call sends no sync token: the sealed cursor carries the
+	// start token.
+	for index, token := range tokens {
+		if index == 2 && token != "" {
+			t.Fatalf("token on the continuation call = %q, want empty", token)
+		}
+	}
+}
+
+func TestCalendarSourceKeepsTheContinuationWhenThePageBudgetEnds(t *testing.T) {
+	withFastInterval(t)
+	changes := newFakeCalendarChanges()
+	pages := make([]icloud.CalendarSyncResult, 0, maxCalendarPagesPerTick+1)
+	for page := 0; page < maxCalendarPagesPerTick; page++ {
+		pages = append(pages, icloud.CalendarSyncResult{
+			Calendar:     "1234/calendars/home/",
+			Continuation: "cursor-" + string(rune('a'+page)),
+			Truncated:    true,
+			Changes:      []icloud.CalendarChange{{UID: "u"}},
+		})
+	}
+	pages = append(pages, icloud.CalendarSyncResult{Calendar: "1234/calendars/home/", SyncToken: "server-1"})
+	changes.pages = pages
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	reports := watchFor(t, source, "1234/calendars/home/", 1+maxCalendarPagesPerTick+2)
+	if len(reports) < 1 {
+		t.Fatalf("reports = %d, want a report for a truncating change set", len(reports))
+	}
+}
+
+func TestCalendarSourceReturnsAnError(t *testing.T) {
+	withFastInterval(t)
+	changes := newFakeCalendarChanges()
+	changes.err = errors.New("calendar unavailable")
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	err := source.Watch(context.Background(), "1234/calendars/home/", func() {})
+	if err == nil {
+		t.Fatal("Watch returned no error for a failing baseline")
+	}
+}
+
+func TestCalendarSourceRefusesWithoutAService(t *testing.T) {
+	source := &CalendarSource{}
+	if err := source.Watch(context.Background(), "1234/calendars/home/", func() {}); err == nil {
+		t.Fatal("Watch returned no error without a Calendar service")
+	}
+}
+
+func TestCalendarSourceRequiresABaselineToken(t *testing.T) {
+	withFastInterval(t)
+	changes := newFakeCalendarChanges()
+	changes.err = nil
+	source := &CalendarSource{Changes: &emptyBaseline{changes: changes}, Interval: time.Millisecond}
+	err := source.Watch(context.Background(), "1234/calendars/home/", func() {})
+	if !errors.Is(err, errCalendarNoProgress) {
+		t.Fatalf("Watch = %v, want errCalendarNoProgress", err)
+	}
+}
+
+// emptyBaseline drops the baseline token, which the real service never does.
+type emptyBaseline struct{ changes *fakeCalendarChanges }
+
+func (e *emptyBaseline) GetCalendarChanges(ctx context.Context, calendarPath string, opts *icloud.CalendarSyncOptions) (icloud.CalendarSyncResult, error) {
+	return icloud.CalendarSyncResult{Calendar: calendarPath}, nil
+}
+
+func TestCalendarSourceClampsTheInterval(t *testing.T) {
+	changes := newFakeCalendarChanges()
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = source.Watch(ctx, "1234/calendars/home/", func() {})
+	}()
+	select {
+	case <-changes.calls:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no baseline call")
+	}
+	// The clamp applies to the whole interval, so a second call cannot arrive
+	// before the minimum.
+	select {
+	case <-changes.calls:
+		t.Fatal("a second call arrived before the minimum interval")
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	<-done
+}
+
+// expiringChanges returns a valid baseline and then rejects the token, which is
+// what iCloud answers for an expired sync token.
+type expiringChanges struct {
+	mu        sync.Mutex
+	baselines int
+	polls     int
+}
+
+func (e *expiringChanges) GetCalendarChanges(_ context.Context, calendarPath string, opts *icloud.CalendarSyncOptions) (icloud.CalendarSyncResult, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if opts == nil || (opts.SyncToken == "" && opts.Continuation == "") {
+		e.baselines++
+		return icloud.CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: "sealed-0"}, nil
+	}
+	e.polls++
+	return icloud.CalendarSyncResult{}, icloud.NewError(icloud.CodeSyncTokenInvalid, 403, "sync token expired", nil)
+}
+
+func (e *expiringChanges) counts() (baselines, polls int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.baselines, e.polls
+}
+
+func TestExpiredCalendarTokenTakesANewBaseline(t *testing.T) {
+	withFastInterval(t)
+	changes := &expiringChanges{}
+	recorder := newRecorder()
+	engine, err := New(Options{
+		Notifier: recorder,
+		Sources:  map[Kind]Source{KindCalendar: &CalendarSource{Changes: changes, Interval: time.Millisecond}},
+		Policy:   Policy{CalendarRead: true},
+		Backoff:  func(int) time.Duration { return time.Millisecond },
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer engine.Close()
+	if err := engine.Subscribe(Resource{KindCalendar, "1234/calendars/home/"}.URI()); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		baselines, polls := changes.counts()
+		if baselines >= 2 && polls >= 1 {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	baselines, polls := changes.counts()
+	if baselines < 2 {
+		t.Fatalf("baselines = %d, want a new baseline after the expired token", baselines)
+	}
+	if polls < 1 {
+		t.Fatalf("polls = %d, want the rejected poll", polls)
+	}
+	if got := engine.Snapshot().Restarts; got < 1 {
+		t.Fatalf("restarts = %d, want the watch to restart", got)
+	}
+	if reports := recorder.reports(); len(reports) != 0 {
+		t.Fatalf("reports = %v, want none for a failed poll", reports)
+	}
+}

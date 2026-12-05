@@ -33,6 +33,7 @@ func clearEnv(t *testing.T) {
 		"ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS",
 		"ICLOUD_MCP_DRAFTS_MAILBOX",
 		"ICLOUD_MCP_ENABLE_REMINDERS",
+		"ICLOUD_MCP_ENABLE_WATCHER",
 		"ICLOUD_MCP_HELPER",
 	} {
 		t.Setenv(k, "")
@@ -1498,5 +1499,71 @@ func TestLoadRejectsABadHelperPath(t *testing.T) {
 	t.Setenv(HelperPathEnvVar, "relative/IcloudMcpHelper.app")
 	if _, err := Load(); err == nil {
 		t.Fatal("Load accepted a relative helper path")
+	}
+}
+
+func TestLoad_EnableWatcher(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("ICLOUD_EMAIL", "user@example.com")
+	t.Setenv("ICLOUD_PASSWORD", "app-specific-password")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.EnableWatcher {
+		t.Fatal("EnableWatcher defaults to true")
+	}
+
+	t.Setenv("ICLOUD_MCP_ENABLE_WATCHER", "true")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() with the watcher enabled: %v", err)
+	}
+	if !cfg.EnableWatcher {
+		t.Fatal("EnableWatcher is false after ICLOUD_MCP_ENABLE_WATCHER=true")
+	}
+}
+
+func TestLoad_EnableWatcherRejectsAnInvalidBoolean(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("ICLOUD_EMAIL", "user@example.com")
+	t.Setenv("ICLOUD_PASSWORD", "app-specific-password")
+	t.Setenv("ICLOUD_MCP_ENABLE_WATCHER", "yes-please")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load accepted an invalid ICLOUD_MCP_ENABLE_WATCHER")
+	}
+}
+
+func TestLoad_EnableWatcherNeedsAReadCapability(t *testing.T) {
+	clearEnv(t)
+	// A Mail-only configuration with no Mail read token grants no read, so a
+	// subscription would watch nothing.
+	t.Setenv("ICLOUD_MCP_ENABLE_MAIL", "true")
+	t.Setenv("ICLOUD_MAIL_ADDRESS", "person@example.com")
+	t.Setenv("ICLOUD_MAIL_PASSWORD", "app-specific-password")
+	t.Setenv("ICLOUD_MCP_PERMISSIONS", "mail.mutate")
+	t.Setenv("ICLOUD_MCP_ENABLE_WATCHER", "true")
+
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "ICLOUD_MCP_ENABLE_WATCHER requires Calendar or Mail reads") {
+		t.Fatalf("Load() error = %v, want the read requirement", err)
+	}
+}
+
+func TestLoad_EnableWatcherWithMailReads(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("ICLOUD_MCP_ENABLE_MAIL", "true")
+	t.Setenv("ICLOUD_MAIL_ADDRESS", "person@example.com")
+	t.Setenv("ICLOUD_MAIL_PASSWORD", "app-specific-password")
+	t.Setenv("ICLOUD_MCP_PERMISSIONS", "mail.read")
+	t.Setenv("ICLOUD_MCP_ENABLE_WATCHER", "true")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if !cfg.EnableWatcher {
+		t.Fatal("EnableWatcher is false with Mail reads")
 	}
 }

@@ -25,7 +25,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **20** product environment variables:
+Exactly **21** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -40,6 +40,7 @@ Exactly **20** product environment variables:
 | `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA zone for offset-less Calendar inputs and recurring-write fallback. |
 | `ICLOUD_MCP_ENABLE_CONTACTS` | `false` | Contacts reads. Writes require `contacts.write` or `contacts.delete`. |
 | `ICLOUD_MCP_ENABLE_MAIL` | `false` | Mail reads. Requires a Mail address and password. |
+| `ICLOUD_MCP_ENABLE_WATCHER` | `false` | Opt-in change notifications through MCP resource subscriptions. Reports the URI of a changed calendar or mailbox and no content. Needs Calendar or Mail reads. See [change notifications](change-notifications.md). |
 | `ICLOUD_MAIL_ADDRESS` | none | Full IMAP/SMTP address when Mail is on. `file://` as above. |
 | `ICLOUD_MAIL_FROM` | `ICLOUD_MAIL_ADDRESS` | Optional sender for From and `MAIL FROM`, such as an iCloud+ custom-domain address. Login stays on `ICLOUD_MAIL_ADDRESS`. ASCII only. `file://` as above; an empty file is an error. |
 | `ICLOUD_MAIL_PASSWORD` | `ICLOUD_PASSWORD` | Optional dedicated Mail app password. `file://` as above. |
@@ -339,7 +340,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 20 product variables.
+for all 21 product variables.
 
 ## Effect confirmation
 

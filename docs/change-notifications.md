@@ -1,0 +1,104 @@
+# Change notifications
+
+An agent cannot learn that a message, an event, or a contact changed without
+polling a read tool and comparing results. `ICLOUD_MCP_ENABLE_WATCHER=true` adds
+MCP resource subscriptions: the server reports that one collection changed, and
+the agent reads the change with the tool it already has.
+
+The watcher is off by default. It adds no tool and no capability.
+
+Decision record: [ADR 0010](decisions/0010-change-notifications.md).
+
+## What a subscription covers
+
+| Resource URI | Collection | Read the change with |
+|--------------|------------|----------------------|
+| `icloud://calendar/<path>` | one calendar; `<path>` is a `list_calendars` path without its leading slash | `get_calendar_changes`, then one `search_events` after a new baseline |
+| `icloud://mail/<mailbox>` | one mailbox; `<mailbox>` is a `list_mailboxes` name | `list_messages`, or `get_message` for a known message |
+
+Example, for the calendar path `/1234/calendars/home/`:
+
+```text
+resources/subscribe   {"uri": "icloud://calendar/1234/calendars/home/"}
+resources/unsubscribe {"uri": "icloud://calendar/1234/calendars/home/"}
+```
+
+A notification is one message and one field:
+
+```json
+{"jsonrpc":"2.0","method":"notifications/resources/updated","params":{"uri":"icloud://calendar/1234/calendars/home/"}}
+```
+
+The notification never carries an event, a message, a subject, or a count. Read
+the collection with the tools so that scopes, redaction, and result limits apply.
+
+`resources/read` of a change feed returns a pointer, not content:
+
+```json
+{"uri":"icloud://calendar/1234/calendars/home/","kind":"calendar","watched":true,"read":"Call get_calendar_changes with sync_token to read what changed. Call it once without sync_token for a baseline."}
+```
+
+`watched` is `false` when the URI is not subscribed now, and `reason` states why
+nothing arrives when the subscription was refused.
+
+## Limits
+
+| Resource | Limit |
+|----------|-------|
+| Watches per server process | 4 |
+| Reports per collection | one per 5 s at most |
+| Calendar polling | every 120 s per watched calendar, never below 60 s |
+| Mail sessions | one IMAP `IDLE` session per watched mailbox |
+| Mail `IDLE` re-issue | every 25 min, below the 29-minute server timeout |
+| Mail reconnect | exponential backoff from 1 s to 30 s with jitter |
+| Mail polling fallback | `STATUS` every 60 s after two `IDLE` refusals on one session |
+
+A subscription is refused when the domain read capability is off or when the
+collection is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The refusal is logged, and
+the URI is removed from the session again, so the client never believes it is
+watching something the server dropped.
+
+## Mail session model
+
+Every Mail tool call still opens one session and closes it. A watch is the only
+long-lived Mail session: it stays outside the read and mutation slots of the
+tool path and consumes no read rate token, because a watch is not a tool call.
+
+A watch writes no audit record. An audit record describes a mutation. The
+session lifecycle appears as structured stderr lines (`change watch started`,
+`change watch restarting`, `change watch stopped`) and in the health check.
+
+## Reporting the state
+
+`icloud-mcp -doctor` adds one line, computed from the configuration with no
+network access:
+
+```text
+watcher: ready max_subscriptions=4 calendar_poll_s=120 mail_idle_refresh_s=1500
+```
+
+The health endpoint `-health` reports the same state when the watcher is on:
+`domains.watcher` in the domain map, and a `watcher` object under `rateLimits`
+with the watched URIs, the refusal counts, the report count, the restart count,
+and the limits in force.
+
+## Host support
+
+Resource subscriptions are optional in MCP, and host support differs. VS Code
+with Copilot agent mode, Zed, and the MCP Inspector send `resources/subscribe`.
+The Inspector and the current TypeScript SDK client also open a
+`subscriptions/listen` stream. Several hosts document nothing either way. When a
+host ignores the templates, nothing changes for the other tools.
+
+If a host sends neither request, the model still learns nothing. Read the change
+with `get_calendar_changes` and `list_messages` in that case.
+
+## What needs a live account
+
+The probe of #276 opened `IDLE` for five seconds and saw no change event. The
+following points are measured on a live account before the release:
+
+- a 25-minute `IDLE` open, and the re-issue that follows it,
+- an untagged `EXISTS` or `FETCH` for a message that another client delivered,
+- one hour of calendar polling at 120 s with a valid sealed token,
+- a subscription that survives a network drop.
