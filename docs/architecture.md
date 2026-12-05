@@ -287,7 +287,8 @@ that loses its reply after dispatch returns `outcome_unknown` and is never
 repeated.
 
 Update and delete need `if_last_modified`. The helper runs every create,
-update, and delete on one serial queue. It reads the item from a new EventKit
+update, and delete on one serial queue, and refuses a second write while one
+runs (`busy`). It reads the item from a new EventKit
 store, compares `last_modified`, and saves. After an update it compares the
 saved title, notes, and url with the request. A difference means that EventKit
 merged another write into the save: the result is `conflict` and the item stays

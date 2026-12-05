@@ -101,9 +101,9 @@ The helper compares `if_last_modified` with the stored value right before the
 save. A mismatch returns `conflict` with reason `stale` and
 `current_last_modified`.
 
-One helper runs every create, update, and delete on one serial queue. Two
-updates through the same helper never interleave: one succeeds, the other gets
-`conflict`.
+The helper runs one write at a time. A write that arrives while another one
+runs gets `unavailable` with reason `busy` and does not run. An update that runs
+after another one with the old `if_last_modified` gets `conflict`.
 
 Each `icloud-mcp` process starts its own helper, with a new random socket name
 and its own session token. Two server processes of the same user run two
