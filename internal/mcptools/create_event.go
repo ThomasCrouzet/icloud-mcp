@@ -39,6 +39,9 @@ func newCreateEventTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithString("notes", mcp.MaxLength(icloud.MaxNotesLen), mcp.Description("Notes; max 4000 UTF-8 bytes")),
 		mcp.WithInteger("alarm_minutes_before", mcp.Min(0), mcp.Max(maxAlarmMinutesBefore), mcp.Description("Single alarm minutes before start")),
 		mcp.WithString("alarms_minutes", mcp.Description("Comma-separated alarm offsets; max 5 total")),
+		mcp.WithArray("alarms", mcp.MaxItems(icloud.MaxAlarms), mcp.Items(alarmItemsSchema()), mcp.Description(alarmsParamDescription)),
+		withStructuredLocation("Apple map pin: title, address, latitude, longitude, and radius in metres. LOCATION follows the title unless location is set."),
+		mcp.WithString("travel_duration", mcp.MaxLength(32), mcp.Description("Travel time as an iCalendar duration such as PT30M; up to 24 hours")),
 		mcp.WithBoolean("all_day", mcp.DefaultBool(false), mcp.Description("If true, write an all-day event (VALUE=DATE)")),
 		mcp.WithString("rrule", mcp.MaxLength(1024), mcp.Description("Raw RRULE without prefix; max 1024 UTF-8 bytes")),
 		mcp.WithString("recurrence_frequency", mcp.Enum("daily", "weekly", "monthly", "yearly"), mcp.Description("Structured recurrence frequency")),
@@ -170,6 +173,21 @@ func createEventHandler(deps Deps) server.ToolHandlerFunc {
 		if aerr != nil {
 			return deny("alarms_minutes parameter", aerr)
 		}
+		alarmSpecs, alarmsPresent, aerr2 := parseAlarmsArg(req)
+		if aerr2 != nil {
+			return deny("alarms parameter", aerr2)
+		}
+		if alarmsPresent && (alarmList != "" || alarm != 0) {
+			return deny("alarms parameter", fmt.Errorf("alarms cannot be combined with alarm_minutes_before or alarms_minutes"))
+		}
+		structuredLocation, lerr := parseStructuredLocationArg(req)
+		if lerr != nil {
+			return deny("structured_location parameter", lerr)
+		}
+		travelDuration, terr := optionalStringArg(req, "travel_duration", "")
+		if terr != nil {
+			return deny("travel_duration parameter", terr)
+		}
 		structured, serr := parseStructuredRecurrence(req, deps.DefaultLocation)
 		if serr != nil {
 			return deny("validation", serr)
@@ -209,12 +227,16 @@ func createEventHandler(deps Deps) server.ToolHandlerFunc {
 			return deny("validation", err)
 		}
 
+		if !alarmsPresent {
+			alarmSpecs = alarms
+		}
 		input := &icloud.EventInput{
 			Title: title, Location: location, Notes: notes,
 			StartTime: start, EndTime: end, AllDay: allDay,
 			Timezone: timezone, Status: status, Transparency: transp,
 			URL: eventURL, Recurrence: rrule, AlarmMinutes: alarm,
-			Alarms: alarms, Structured: structured, ClientUID: clientUID,
+			Alarms: alarmSpecs, Structured: structured, ClientUID: clientUID,
+			StructuredLocation: structuredLocation, TravelDuration: travelDuration,
 		}
 		// Local validate for status/url/uid/recurrence/alarms before network.
 		vr := icloud.ValidateEventInputContext(ctx, input, deps.DefaultLocation)
@@ -277,7 +299,9 @@ func createEventHandler(deps Deps) server.ToolHandlerFunc {
 			StartTime:          start,
 			EndTime:            end,
 			AlarmMinutesBefore: alarm,
-			Alarms:             alarms,
+			Alarms:             alarmSpecs,
+			StructuredLocation: structuredLocation,
+			TravelDuration:     travelDuration,
 			AllDay:             allDay,
 			Recurrence:         finalRule,
 			ExDates:            exDates,
@@ -355,7 +379,7 @@ func parseAlarmsMinutesList(s string) ([]icloud.AlarmSpec, error) {
 		if n == 0 {
 			continue
 		}
-		out = append(out, icloud.AlarmSpec{MinutesBefore: n})
+		out = append(out, icloud.AlarmSpec{Trigger: fmt.Sprintf("-PT%dM", n)})
 		if len(out) > icloud.MaxAlarms {
 			return nil, fmt.Errorf("at most %d alarms allowed", icloud.MaxAlarms)
 		}

@@ -313,6 +313,35 @@
               "minimum": 0,
               "type": "integer"
             },
+            "alarms": {
+              "description": "Up to 5 DISPLAY alarms. One TRIGGER per entry: -PT15M before, PT30M after, or an absolute UTC value. Replaces every alarm.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  "related_to": {
+                    "enum": [
+                      "START",
+                      "END"
+                    ],
+                    "type": "string"
+                  },
+                  "trigger": {
+                    "maxLength": 64,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "trigger"
+                ],
+                "type": "object"
+              },
+              "maxItems": 5,
+              "type": "array"
+            },
             "alarms_minutes": {
               "description": "Comma-separated alarm offsets; max 5 total",
               "type": "string"
@@ -333,7 +362,7 @@
               "type": "string"
             },
             "end": {
-              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. Must be after start. For all_day, exclusive end date (day after the last day of the event).",
+              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. Must be after start. For all_day, exclusive end date (day after the last day of the event).",
               "type": "string"
             },
             "idempotency_key": {
@@ -392,7 +421,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. For all_day, a date (YYYY-MM-DD) or any datetime (date component used) is accepted.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. For all_day, a date (YYYY-MM-DD) or any datetime (date component used) is accepted.",
               "type": "string"
             },
             "status": {
@@ -403,6 +432,40 @@
                 "CANCELLED"
               ],
               "type": "string"
+            },
+            "structured_location": {
+              "additionalProperties": false,
+              "description": "Apple map pin: title, address, latitude, longitude, and radius in metres. LOCATION follows the title unless location is set.",
+              "properties": {
+                "address": {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                "latitude": {
+                  "maximum": 90,
+                  "minimum": -90,
+                  "type": "number"
+                },
+                "longitude": {
+                  "maximum": 180,
+                  "minimum": -180,
+                  "type": "number"
+                },
+                "radius": {
+                  "maximum": 100000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "title": {
+                  "maxLength": 1000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "latitude",
+                "longitude"
+              ],
+              "type": "object"
             },
             "timezone": {
               "description": "IANA timezone for timed writes; defaults to ICLOUD_MCP_DEFAULT_TZ for recurrence",
@@ -421,6 +484,11 @@
                 "OPAQUE",
                 "TRANSPARENT"
               ],
+              "type": "string"
+            },
+            "travel_duration": {
+              "description": "Travel time as an iCalendar duration such as PT30M; up to 24 hours",
+              "maxLength": 32,
               "type": "string"
             },
             "url": {
@@ -491,7 +559,7 @@
         "inputSchema": {
           "properties": {
             "acknowledge_scheduling": {
-              "description": "Required for a non-dry-run delete of an event with organizer or attendee metadata. Requires an explicit operator ICLOUD_MCP_PERMISSIONS grant and the current strong etag.",
+              "description": "Required for a non-dry-run delete of an event with organizer or attendee metadata. Needs an explicit operator grant and the current strong etag.",
               "type": "boolean"
             },
             "calendar": {
@@ -509,7 +577,7 @@
               "type": "string"
             },
             "recurrence_id": {
-              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "scope": {
@@ -575,7 +643,7 @@
               "type": "integer"
             },
             "end": {
-              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. At most 366 days after start.",
+              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. At most 366 days after start.",
               "type": "string"
             },
             "include_all_day_busy": {
@@ -590,7 +658,7 @@
               "type": "integer"
             },
             "start": {
-              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "timezone": {
@@ -932,6 +1000,12 @@
                   },
                   "action": {
                     "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "minutesAfter": {
+                    "type": "integer"
                   },
                   "minutesBefore": {
                     "type": "integer"
@@ -1977,7 +2051,7 @@
           "idempotentHint": true,
           "openWorldHint": true
         },
-        "description": "Searches events over a range. Recurrence expands by default; occurrences include recurrenceId and calendar for follow-up calls. Results are sorted, capped at 400 and 256 KiB, and may report truncation or partial calendar failures.",
+        "description": "Searches events over a range. Recurrence expands by default; occurrences carry recurrenceId and calendar for follow-up calls. Results are sorted, capped at 400 and 256 KiB, and may report truncation or partial calendar failures.",
         "inputSchema": {
           "properties": {
             "all_day": {
@@ -2008,7 +2082,7 @@
               "type": "string"
             },
             "end": {
-              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. At most 366 days after start.",
+              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. At most 366 days after start.",
               "type": "string"
             },
             "expand_recurrence": {
@@ -2040,7 +2114,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "status": {
@@ -2882,20 +2956,53 @@
           "idempotentHint": false,
           "openWorldHint": true
         },
-        "description": "Updates an event series or one occurrence. Omitted fields stay unchanged; empty text clears. Each date value form must match the event: an all-day event requires YYYY-MM-DD and rejects a DATE-TIME value. Use recurrenceId for an occurrence, etag for concurrency safety, and idempotency_key to retrieve prior outcomes.",
+        "description": "Updates an event series or one occurrence. Omitted fields stay unchanged; empty text clears. The value form must match the event: an all-day event needs YYYY-MM-DD. Use recurrence_id for an occurrence, etag for concurrency safety, and idempotency_key to retrieve prior outcomes.",
         "inputSchema": {
           "properties": {
             "acknowledge_scheduling": {
-              "description": "Required for an event with organizer or attendee metadata. Use only after reviewing the notification risk; requires an explicit operator ICLOUD_MCP_PERMISSIONS grant and the current strong etag.",
+              "description": "Required for an event with organizer or attendee metadata. Needs an explicit operator grant and the current strong etag.",
               "type": "boolean"
+            },
+            "alarms": {
+              "description": "Up to 5 DISPLAY alarms. One TRIGGER per entry: -PT15M before, PT30M after, or an absolute UTC value. Replaces every alarm. [] clears all.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "maxLength": 512,
+                    "type": "string"
+                  },
+                  "related_to": {
+                    "enum": [
+                      "START",
+                      "END"
+                    ],
+                    "type": "string"
+                  },
+                  "trigger": {
+                    "maxLength": 64,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "trigger"
+                ],
+                "type": "object"
+              },
+              "maxItems": 5,
+              "type": "array"
             },
             "calendar": {
               "description": "Calendar path; max 1024 UTF-8 bytes",
               "maxLength": 1024,
               "type": "string"
             },
+            "clear_structured_location": {
+              "description": "Remove the map pin. Cannot be combined with structured_location.",
+              "type": "boolean"
+            },
             "end": {
-              "description": "New end time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. The value form must match the stored event: send YYYY-MM-DD for an all-day (VALUE=DATE) event and a DATE-TIME for a timed event. A DATE-TIME value for an all-day event is rejected before any write. For a named-TZID event, an instant in a repeated DST hour must be the first fold; a second-fold instant cannot be stored and is rejected.",
+              "description": "New end time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write.",
               "type": "string"
             },
             "etag": {
@@ -2903,7 +3010,7 @@
               "type": "string"
             },
             "idempotency_key": {
-              "description": "Process-local key. Known outcomes stay 15 minutes; uncertain outcomes stay until process exit. Reconcile uncertain outcomes before using a new key. Different parameters conflict.",
+              "description": "Process-local key. Reconcile an uncertain outcome before using a new one; different parameters conflict.",
               "maxLength": 255,
               "type": "string"
             },
@@ -2918,7 +3025,7 @@
               "type": "string"
             },
             "recurrence_id": {
-              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "scope": {
@@ -2930,12 +3037,46 @@
               "type": "string"
             },
             "start": {
-              "description": "New start time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. The value form must match the stored event: send YYYY-MM-DD for an all-day (VALUE=DATE) event and a DATE-TIME for a timed event. A DATE-TIME value for an all-day event is rejected before any write. For a named-TZID event, an instant in a repeated DST hour must be the first fold; a second-fold instant cannot be stored and is rejected.",
+              "description": "New start time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write.",
               "type": "string"
             },
             "status": {
               "description": "TENTATIVE, CONFIRMED, or CANCELLED",
               "type": "string"
+            },
+            "structured_location": {
+              "additionalProperties": false,
+              "description": "Replacement Apple map pin. LOCATION follows the title unless location is set in the same call.",
+              "properties": {
+                "address": {
+                  "maxLength": 1000,
+                  "type": "string"
+                },
+                "latitude": {
+                  "maximum": 90,
+                  "minimum": -90,
+                  "type": "number"
+                },
+                "longitude": {
+                  "maximum": 180,
+                  "minimum": -180,
+                  "type": "number"
+                },
+                "radius": {
+                  "maximum": 100000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "title": {
+                  "maxLength": 1000,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "latitude",
+                "longitude"
+              ],
+              "type": "object"
             },
             "title": {
               "description": "New title; empty clears; max 500 UTF-8 bytes",
@@ -2944,6 +3085,11 @@
             },
             "transparency": {
               "description": "OPAQUE or TRANSPARENT",
+              "type": "string"
+            },
+            "travel_duration": {
+              "description": "Travel time as an iCalendar duration; empty clears; up to 24 hours",
+              "maxLength": 32,
               "type": "string"
             },
             "uid": {
@@ -2996,7 +3142,7 @@
               "type": "string"
             },
             "end": {
-              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "idempotency_key": {
@@ -3055,7 +3201,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "status": {

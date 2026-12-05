@@ -660,7 +660,8 @@ func TestParseAlarmsPreservesTriggerSemantics(t *testing.T) {
 	if alarms[0].RelatedTo != "START" || alarms[0].MinutesBefore != 15 {
 		t.Fatalf("default trigger = %#v", alarms[0])
 	}
-	if alarms[1].RelatedTo != "END" || alarms[1].MinutesBefore != 0 {
+	// An END-related duration trigger is readable: 15 minutes before the end.
+	if alarms[1].RelatedTo != "END" || alarms[1].MinutesBefore != 15 || alarms[1].Warning != "" {
 		t.Fatalf("END trigger = %#v", alarms[1])
 	}
 	if alarms[2].RelatedTo != "START" || alarms[2].MinutesBefore != 30 {

@@ -111,7 +111,7 @@
               "type": "integer"
             },
             "end": {
-              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. At most 366 days after start.",
+              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. At most 366 days after start.",
               "type": "string"
             },
             "include_all_day_busy": {
@@ -126,7 +126,7 @@
               "type": "integer"
             },
             "start": {
-              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "timezone": {
@@ -229,6 +229,12 @@
                   },
                   "action": {
                     "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "minutesAfter": {
+                    "type": "integer"
                   },
                   "minutesBefore": {
                     "type": "integer"
@@ -581,7 +587,7 @@
           "idempotentHint": true,
           "openWorldHint": true
         },
-        "description": "Searches events over a range. Recurrence expands by default; occurrences include recurrenceId and calendar for follow-up calls. Results are sorted, capped at 400 and 256 KiB, and may report truncation or partial calendar failures.",
+        "description": "Searches events over a range. Recurrence expands by default; occurrences carry recurrenceId and calendar for follow-up calls. Results are sorted, capped at 400 and 256 KiB, and may report truncation or partial calendar failures.",
         "inputSchema": {
           "properties": {
             "all_day": {
@@ -612,7 +618,7 @@
               "type": "string"
             },
             "end": {
-              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. At most 366 days after start.",
+              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. At most 366 days after start.",
               "type": "string"
             },
             "expand_recurrence": {
@@ -644,7 +650,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "status": {
@@ -824,7 +830,7 @@
               "type": "string"
             },
             "end": {
-              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "idempotency_key": {
@@ -883,7 +889,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "status": {

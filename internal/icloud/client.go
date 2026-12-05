@@ -560,7 +560,45 @@ func applyFieldUpdate(vevent *ical.Event, up *EventUpdate) error {
 			vevent.Props.SetText(ical.PropURL, *up.URL)
 		}
 	}
+	if up.Alarms != nil {
+		for _, child := range append([]*ical.Component(nil), vevent.Children...) {
+			if child != nil && child.Name == ical.CompAlarm {
+				vevent.Children = removeComponent(vevent.Children, child)
+			}
+		}
+		alarms, err := buildAlarmComponents(*up.Alarms)
+		if err != nil {
+			return err
+		}
+		vevent.Children = append(vevent.Children, alarms...)
+	}
+	if up.ClearStructuredLocation {
+		if err := applyStructuredLocation(vevent, nil, true); err != nil {
+			return err
+		}
+	} else if up.StructuredLocation != nil {
+		if err := applyStructuredLocation(vevent, up.StructuredLocation, up.Location != nil); err != nil {
+			return err
+		}
+	}
+	if up.TravelDuration != nil {
+		if err := applyTravelDuration(vevent, *up.TravelDuration); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// removeComponent returns children without target.
+func removeComponent(children []*ical.Component, target *ical.Component) []*ical.Component {
+	out := children[:0]
+	for _, child := range children {
+		if child == target {
+			continue
+		}
+		out = append(out, child)
+	}
+	return out
 }
 
 // occurrenceCopyProps are master properties safe to copy onto a new

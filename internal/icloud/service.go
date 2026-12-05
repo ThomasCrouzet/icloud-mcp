@@ -78,6 +78,10 @@ type Event struct {
 	Transp           string `json:"transparency,omitempty"`
 	URL              string `json:"url,omitempty"`
 	ETag             string `json:"etag,omitempty"` // concurrency token when known
+	// StructuredLocation is X-APPLE-STRUCTURED-LOCATION, the Apple map pin.
+	StructuredLocation *StructuredLocation `json:"structuredLocation,omitempty"`
+	// TravelDuration is X-APPLE-TRAVEL-DURATION as an iCalendar duration.
+	TravelDuration string `json:"travelDuration,omitempty"`
 
 	// RecurrenceID is the master occurrence this row replaces (RECURRENCE-ID).
 	// For an expanded (unmoved) occurrence it equals the original slot start.
@@ -129,17 +133,23 @@ type OccurrenceRef struct {
 	IsOverride   bool      `json:"isOverride"`
 }
 
-// AlarmInfo is a parsed VALARM for read paths.
+// AlarmInfo is a parsed VALARM for read paths. Exactly one of MinutesBefore,
+// MinutesAfter, or AbsoluteAt describes a trigger this server can act on;
+// Warning marks one it preserves but does not interpret.
 type AlarmInfo struct {
-	Action  string `json:"action,omitempty"`
-	Trigger string `json:"trigger,omitempty"`
+	Action string `json:"action,omitempty"`
+	// Description is the DISPLAY text.
+	Description string `json:"description,omitempty"`
+	Trigger     string `json:"trigger,omitempty"`
 	// TriggerType is "duration" or "date-time". Empty only for an unsupported
 	// trigger form that is preserved in Trigger with a warning.
 	TriggerType string `json:"triggerType,omitempty"`
 	// RelatedTo is START or END for a duration trigger.
 	RelatedTo string `json:"relatedTo,omitempty"`
-	// MinutesBefore is set only for a negative START-relative duration.
+	// MinutesBefore is set only for a negative duration trigger.
 	MinutesBefore int `json:"minutesBefore,omitempty"`
+	// MinutesAfter is set only for a positive duration trigger.
+	MinutesAfter int `json:"minutesAfter,omitempty"`
 	// AbsoluteAt is the RFC3339 UTC instant of an absolute DATE-TIME trigger.
 	AbsoluteAt string `json:"absoluteAt,omitempty"`
 	// Warning marks an unsupported or malformed trigger without dropping it.
@@ -169,7 +179,12 @@ type NewEvent struct {
 	Transparency string // OPAQUE|TRANSPARENT
 	URL          string
 	Alarms       []AlarmSpec
-	ExDates      []time.Time
+	// StructuredLocation writes the Apple map pin and keeps LOCATION in sync.
+	StructuredLocation *StructuredLocation
+	// TravelDuration writes X-APPLE-TRAVEL-DURATION with its advisory
+	// behaviour.
+	TravelDuration string
+	ExDates        []time.Time
 	// ClientUID, when set and valid, is used as the event UID (idempotent
 	// create). If the object already exists, CreateEvent returns conflict
 	// rather than overwriting.
@@ -210,6 +225,16 @@ type EventUpdate struct {
 	Status                 *string
 	Transparency           *string
 	URL                    *string
+	// Alarms replaces the alarm list when non-nil; an empty slice clears it.
+	Alarms *[]AlarmSpec
+	// StructuredLocation replaces the map pin when non-nil.
+	StructuredLocation *StructuredLocation
+	// ClearStructuredLocation removes the map pin. It cannot be combined with
+	// StructuredLocation.
+	ClearStructuredLocation bool
+	// TravelDuration replaces X-APPLE-TRAVEL-DURATION. A pointer to an empty
+	// string clears it.
+	TravelDuration *string
 
 	// Scope defaults to series. ScopeOccurrence requires RecurrenceID and
 	// never deletes or rewrites the whole series master RRULE away.

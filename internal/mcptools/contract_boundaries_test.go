@@ -162,7 +162,13 @@ func TestContractExactPublishedBoundaries(t *testing.T) {
 						before := f.counts()
 						res := f.call(t, name, args)
 						resource := property.path[0] == "calendar" && keyword == "maxLength"
-						semantic := resource || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
+						// travel_duration and an alarm trigger are bounded twice: the
+						// schema length and a business format. A value of exactly the
+						// maximum length cannot also be a valid duration, so the
+						// boundary is a precise business refusal, not schema drift.
+						formatBounded := property.path[0] == "travel_duration" && keyword == "maxLength" ||
+							len(property.path) > 2 && property.path[0] == "alarms" && property.path[2] == "trigger" && keyword == "maxLength"
+						semantic := resource || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength" || formatBounded
 						if semantic {
 							text := resultText(t, res)
 							payload := contractPayload(t, res)
