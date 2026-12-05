@@ -240,6 +240,17 @@ func mapIMAPError(err error, ctx context.Context, mutation bool, reconciliation 
 	if stage == "" {
 		return mapped
 	}
+	// A done context decides the code above. It must decide the reason too:
+	// the I/O error that ends the setup can come first, for example an EOF
+	// when the server closes at the same deadline.
+	if (stage == "connect" || stage == "tls") && ctx != nil {
+		switch ctxErr := ctx.Err(); {
+		case errors.Is(ctxErr, context.Canceled):
+			reason = "canceled"
+		case errors.Is(ctxErr, context.DeadlineExceeded):
+			reason = "deadline"
+		}
+	}
 	copy := *public
 	copy.diagnosticStage, copy.diagnosticReason = stage, reason
 	return &copy
