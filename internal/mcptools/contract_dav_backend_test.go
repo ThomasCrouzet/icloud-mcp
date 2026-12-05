@@ -167,7 +167,8 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 		// display name and count events.
 		if strings.HasPrefix(path, "/cal/") && strings.HasSuffix(path, "/") {
 			collection := path
-			rows := contractRow(collection, `<D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>`+b.collectionName(collection)+`</D:displayname><D:getetag>`+contractEscape(contractETag)+`</D:getetag><D:sync-token>`+contractSyncBaseline+`</D:sync-token>`)
+			rows := contractRow(collection, `<D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>`+b.collectionName(collection)+`</D:displayname><D:getetag>`+contractEscape(contractETag)+`</D:getetag><D:sync-token>`+contractSyncBaseline+`</D:sync-token>`+
+				`<CS:getctag>`+contractCollectionCTag+`</CS:getctag>`)
 			keys := make([]string, 0, len(b.objects))
 			for key := range b.objects {
 				keys = append(keys, key)
