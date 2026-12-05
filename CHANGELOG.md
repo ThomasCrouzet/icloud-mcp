@@ -6,6 +6,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-05
+
+This minor release makes the Reminders domain work from the release assets.
+The darwin/arm64 archive and `.mcpb` bundle now carry the Reminders helper app,
+signed with the project Developer ID, notarized, and stapled. A Homebrew cask
+installs the binary and the helper. A documentation site built from `docs/`
+is now online, and the README is shorter. Tools, arguments, defaults, and
+profiles do not change.
+
 ### Added
 - The darwin/arm64 release archive and `.mcpb` bundle now carry
   `IcloudMcpReminders.app`, signed with the project Developer ID and the
