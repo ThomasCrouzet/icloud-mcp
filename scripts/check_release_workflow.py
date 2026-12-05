@@ -30,6 +30,20 @@ Checks:
     A job that passes --require-cosign installs cosign in an earlier step, with
     a commit-pinned installer and the release version that the tests use. The
     Makefile check-registry and check-workflows targets keep their commands.
+    Helper: build-helper builds the Reminders helper on macOS without Apple
+    material and without an environment. sign-macos signs the helper bundle with
+    the hardened runtime and the calendars entitlement, notarizes it with the
+    binary, staples its ticket, and verifies it with the install and exec
+    assessments. The inline entitlements equal helper/reminders/
+    IcloudMcpReminders.entitlements. The packaging job binds the helper digest to
+    the signing job output, unpacks the helper with its modes, and requires it
+    in the darwin archive and bundle. The native smoke runs the helper check on
+    the darwin leg.
+    Cask: update-homebrew-tap runs after release, in the release environment,
+    reads only HOMEBREW_TAP_DEPLOY_KEY in one step env, pins the GitHub host key,
+    checks the archive checksum, refuses an unresolved placeholder, and removes
+    the key. Every action in ci.yml is pinned to a commit. The cask template
+    keeps the app and binary stanzas, the bare macos symbol, and the livecheck.
     Dependabot: a pull_request run uses the workflow file of the pull request,
     so a job that runs dependabot/fetch-metadata with a write token skips the
     updates of that action, and .github/dependabot.yml keeps that action out of
@@ -72,6 +86,37 @@ SECRET_NAME = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 PINNED_ARTIFACT = re.compile(r"^actions/(?:download|upload)-artifact@[0-9a-f]{40}$")
 BLOCK_SCALAR = ("|", "|-", "|+", ">", ">-", ">+")
 SIGN_JOB = "sign-macos"
+HELPER_JOB = "build-helper"
+# Joined at run time on purpose: a Go test forbids this word in every build file.
+DEV_TAG = "".join(["icloudmcp_dev", "_adhoc_helper"])
+TAP_JOB = "update-homebrew-tap"
+TAP_SECRET = "HOMEBREW_TAP_DEPLOY_KEY"
+TAP_SECRET_STEP = "Update the tap repository"
+HELPER_ARTIFACT = "release-helper-unsigned-"
+ENTITLEMENTS_FILE = Path("helper/reminders/IcloudMcpReminders.entitlements")
+CASK_TEMPLATE = Path(".github/homebrew/icloud-mcp.rb.template")
+ANY_PINNED_ACTION = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
+BUILD_CONDITION = (
+    "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
+    "(github.event_name == 'workflow_dispatch' && inputs.native)"
+)
+HELPER_NEEDS = ("ci", "secrets", "release-metadata", "reminders-helper")
+SIGN_STEP_ORDER = (
+    "Unpack the unsigned helper",
+    "Import the signing identity",
+    "Sign the darwin binary",
+    "Sign the Reminders helper",
+    "Notarize the darwin binary and the helper",
+    "Staple the helper ticket",
+    "Verify the signature and the notarization",
+    "Record the signed digest",
+    "Upload the signed darwin binary",
+    "Remove the signing material",
+)
+GITHUB_HOST_KEY = (
+    "github.com ssh-ed25519 "
+    "AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+)
 PACKAGING_JOB = "release-candidates"
 RELEASE_JOB = "release"
 RELEASE_CONDITION = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
@@ -88,6 +133,7 @@ PACKAGING_CONDITION = (
     "needs.secrets.result == 'success' && "
     "needs.release-metadata.result == 'success' && "
     "needs.release-build.result == 'success' && "
+    "needs.build-helper.result == 'success' && "
     "((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
     "(github.event_name == 'workflow_dispatch' && inputs.native)) }}"
 )
@@ -100,6 +146,7 @@ SMOKE_CONDITION = (
     "(github.event_name == 'workflow_dispatch' && inputs.native)) }}"
 )
 SIGNED_DIGEST_ENV = "${{ needs.sign-macos.outputs.signed_sha256 }}"
+HELPER_DIGEST_ENV = "${{ needs.sign-macos.outputs.helper_sha256 }}"
 UNSIGNED_FALLBACK_CONDITION = "needs.sign-macos.result == 'skipped'"
 REQUIRE_STEP_CONDITION = "github.event_name == 'push'"
 REQUIRE_STEP_BODY = (
@@ -151,7 +198,7 @@ FORBIDDEN_REPOSITORY_CODE = (
 )
 # spctl exits non-zero on a rejection, so its output is captured and the grep
 # below is the gate. Every other entry must sit on a blocking line.
-NON_BLOCKING_GATES = ("spctl -a -vvv -t install",)
+NON_BLOCKING_GATES = ("spctl -a -vvv -t install", "spctl -a -vvv -t exec")
 REQUIRED_SIGN_GATES = (
     "umask 077",
     "security create-keychain",
@@ -171,6 +218,21 @@ REQUIRED_SIGN_GATES = (
     "xcrun notarytool submit",
     "--wait --timeout 30m --output-format json",
     "xcrun notarytool log",
+    # The helper gates: bundle signature, identity, runtime, entitlement,
+    # architecture, ticket, and the exec assessment of the notarized app.
+    "codesign --verify --strict --deep",
+    "Identifier=io.github.thomascrouzet.icloud-mcp.reminders",
+    "The hardened runtime flag is absent on the helper.",
+    "Signature=adhoc",
+    "--entitlements",
+    "com.apple.security.personal-information.calendars",
+    'codesign -d --entitlements - --xml "$app"',
+    "Architecture mismatch for the helper",
+    "xcrun stapler staple",
+    "xcrun stapler validate",
+    "spctl -a -vvv -t exec",
+    '<<< "$helper_assessment"',
+    "certificate leaf[subject.OU]",
 )
 ALLOWED_STEP_CONDITIONS = {
     SIGN_JOB: {
@@ -181,8 +243,13 @@ ALLOWED_STEP_CONDITIONS = {
         "Download the signed darwin binary": "needs.sign-macos.result == 'success'",
         "Assemble the signed release binaries": "needs.sign-macos.result == 'success'",
         "Assemble the unsigned validation binaries": "needs.sign-macos.result == 'skipped'",
+        "Download the unsigned helper": "needs.sign-macos.result == 'skipped'",
     },
     RELEASE_JOB: {},
+    HELPER_JOB: {},
+    TAP_JOB: {
+        "Remove the deploy key": "always()",
+    },
 }
 
 
@@ -399,6 +466,16 @@ def check_secret_scope(label, workflow, errors):
                 )
             if name == SIGN_JOB:
                 continue
+            if name == TAP_JOB and step.get("name") == TAP_SECRET_STEP:
+                # Only this step may read the deploy key, and only in its env.
+                # The tap job check names the one secret that is allowed.
+                if (step.get("with") or {}) and any(
+                    references_secret(v) for v in (step.get("with") or {}).values()
+                ):
+                    errors.append(
+                        f"{label}: job {name!r} step {index} with references a secret"
+                    )
+                continue
             for key, value in (step.get("env") or {}).items():
                 if references_secret(value):
                     errors.append(
@@ -450,13 +527,18 @@ def check_signing_job(label, workflow, errors):
         errors.append(f"{label}: sign-macos must run on macos-15")
     if signing.get("permissions") != {"contents": "read"}:
         errors.append(f"{label}: sign-macos permissions must be contents: read only")
-    if "release-build" not in need_names(signing):
-        errors.append(f"{label}: sign-macos must need release-build")
+    for needed in ("release-build", HELPER_JOB):
+        if needed not in need_names(signing):
+            errors.append(f"{label}: sign-macos must need {needed}")
     if signing.get("env") is not None:
         errors.append(f"{label}: sign-macos must not declare a job-level env")
     outputs = signing.get("outputs") or {}
     if outputs.get("signed_sha256") != "${{ steps.record.outputs.sha256 }}":
         errors.append(f"{label}: sign-macos must output the signed digest from steps.record")
+    if outputs.get("helper_sha256") != "${{ steps.record.outputs.helper_sha256 }}":
+        errors.append(
+            f"{label}: sign-macos must output the helper digest from steps.record"
+        )
     if signing.get("if") != SIGN_CONDITION:
         errors.append(
             f"{label}: the sign-macos condition must be exactly {SIGN_CONDITION!r}"
@@ -491,16 +573,32 @@ def check_signing_job(label, workflow, errors):
     if not upload:
         errors.append(f"{label}: sign-macos does not upload release-signed-darwin-*")
 
+    helper_download = [
+        step
+        for step in steps(signing, label)
+        if step.get("uses", "").startswith("actions/download-artifact")
+        and step.get("with", {}).get("name", "").startswith(HELPER_ARTIFACT)
+    ]
+    if not helper_download:
+        errors.append(f"{label}: sign-macos does not download {HELPER_ARTIFACT}*")
+    check_sign_order(label, signing, errors)
+    check_helper_signing(label, signing, errors)
+
     naming = secret_names(signing, label)
     if naming != EXPECTED_SIGN_SECRETS:
         errors.append(f"{label}: sign-macos secrets are {naming}")
 
     text = run_text(signing, label)
     errors.extend(f"{label}: sign-macos {error}" for error in gate_line_violations(text))
-    if "stapler" in text:
-        errors.append(f"{label}: a bare Mach-O file cannot hold a stapled ticket")
-    if "-t exec" in text:
-        errors.append(f"{label}: spctl -t exec always rejects a bare executable")
+    # A bare Mach-O file cannot hold a ticket, and the exec assessment always
+    # rejects it. Both tools may name the helper app only.
+    for line in logical_lines(text):
+        if ("stapler" in line or "-t exec" in line) and "$app" not in line:
+            errors.append(
+                f"{label}: sign-macos runs {line!r} on something other than the "
+                "helper app, but a bare Mach-O file cannot hold a stapled ticket "
+                "and spctl -t exec always rejects it"
+            )
 
     submit_failure = segment(text, "if ! submit", "\nfi")
     if "exit 1" not in submit_failure or "notarytool log" not in submit_failure:
@@ -513,14 +611,25 @@ def check_signing_job(label, workflow, errors):
     import_body = (import_step or {}).get("run") or ""
     if 'rm -f "$RUNNER_TEMP/certificate.p12"' not in import_body:
         errors.append(f"{label}: the certificate file must be deleted after the import")
-    notary_step = step_by_name(signing, label, "Notarize the darwin binary")
+    notary_step = step_by_name(
+        signing, label, "Notarize the darwin binary and the helper"
+    )
     notary_body = (notary_step or {}).get("run") or ""
+    if 'ditto helper-work/IcloudMcpReminders.app "$stage/IcloudMcpReminders.app"' not in notary_body:
+        errors.append(f"{label}: the notarization archive must carry the signed helper")
     if 'rm -f "$RUNNER_TEMP/AuthKey.p8"' not in notary_body:
         errors.append(f"{label}: the App Store Connect key must be deleted after the submission")
     record_step = step_by_name(signing, label, "Record the signed digest")
     record_body = (record_step or {}).get("run") or ""
     if "signed.sha256" not in record_body or "$GITHUB_OUTPUT" not in record_body:
         errors.append(f"{label}: the signed digest step must write a file and a job output")
+    for required in (
+        "helper.sha256",
+        'echo "helper_sha256=',
+        "ditto -c -k --norsrc --keepParent helper-work/IcloudMcpReminders.app",
+    ):
+        if required not in record_body:
+            errors.append(f"{label}: the signed digest step lacks {required!r}")
 
     last = steps(signing, label)[-1]
     if last.get("name") != "Remove the signing material":
@@ -532,6 +641,7 @@ def check_signing_job(label, workflow, errors):
         "rm -f",
         'test ! -e "$keychain"',
         'test ! -e "$RUNNER_TEMP/AuthKey.p8"',
+        'test ! -e "$RUNNER_TEMP/helper.entitlements"',
     ):
         if required not in cleanup:
             errors.append(f"{label}: the sign-macos cleanup lacks {required!r}")
@@ -539,10 +649,231 @@ def check_signing_job(label, workflow, errors):
         errors.append(f"{label}: the sign-macos cleanup does not assert the keychain list")
 
 
+def check_sign_order(label, signing, errors):
+    """Check that the signing steps keep the order the Apple tools need."""
+    names = [step.get("name") for step in steps(signing, label)]
+    positions = []
+    for name in SIGN_STEP_ORDER:
+        if name not in names:
+            errors.append(f"{label}: sign-macos step {name!r} is absent")
+            return
+        positions.append(names.index(name))
+    for earlier, later in zip(SIGN_STEP_ORDER, SIGN_STEP_ORDER[1:]):
+        if names.index(earlier) > names.index(later):
+            errors.append(
+                f"{label}: sign-macos step {earlier!r} must run before {later!r}"
+            )
+    if names[-1] != SIGN_STEP_ORDER[-1]:
+        errors.append(f"{label}: the last sign-macos step must remove the signing material")
+
+
+def entitlement_lines(text):
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def check_helper_signing(label, signing, errors):
+    unpack = step_by_name(signing, label, "Unpack the unsigned helper")
+    body = (unpack or {}).get("run") or ""
+    for required in (
+        "shasum -a 256 -c helper-digest.txt",
+        "find \"$app\" -type l",
+        "ditto -x -k",
+        "The helper archive holds a file outside the app.",
+    ):
+        if required not in body:
+            errors.append(f"{label}: the helper unpack step lacks {required!r}")
+    sign = step_by_name(signing, label, "Sign the Reminders helper")
+    body = (sign or {}).get("run") or ""
+    command = " ".join(logical_lines(body))
+    for required in (
+        "codesign --force --options runtime --timestamp",
+        '--entitlements "$entitlements"',
+        '--sign "$APPLE_SIGNING_IDENTITY" "$app"',
+    ):
+        if required not in command:
+            errors.append(f"{label}: the helper signature lacks {required!r}")
+    if "--deep" in command:
+        errors.append(f"{label}: the helper signature must not use --deep")
+    heredoc = segment(body, "<<'ENTITLEMENTS'", "\nENTITLEMENTS")
+    if not heredoc:
+        errors.append(f"{label}: the helper entitlements must be written inline")
+    secret_env = (sign or {}).get("env") or {}
+    if "APPLE_SIGNING_IDENTITY" not in secret_env:
+        errors.append(f"{label}: the helper signature must read the identity from its env")
+
+
+def check_helper_entitlements(label, workflow, root, errors):
+    """The inline entitlements must equal the file that the repository holds."""
+    signing = jobs(workflow, label).get(SIGN_JOB)
+    if not isinstance(signing, dict):
+        return
+    sign = step_by_name(signing, label, "Sign the Reminders helper")
+    body = (sign or {}).get("run") or ""
+    start = body.find("<<'ENTITLEMENTS'")
+    stop = body.find("\nENTITLEMENTS", start + 1) if start >= 0 else -1
+    if start < 0 or stop < 0:
+        return
+    inline = body[body.find("\n", start) + 1 : stop]
+    try:
+        expected = (root / ENTITLEMENTS_FILE).read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"{ENTITLEMENTS_FILE}: cannot read the helper entitlements: {exc}")
+        return
+    if entitlement_lines(inline) != entitlement_lines(expected):
+        errors.append(
+            f"{label}: the inline helper entitlements differ from {ENTITLEMENTS_FILE}"
+        )
+
+
+def check_action_pinning(label, workflow, errors):
+    for name, job in jobs(workflow, label).items():
+        for index, step in enumerate(steps(job, label), start=1):
+            uses = step.get("uses")
+            if uses and not uses.startswith("./") and not ANY_PINNED_ACTION.match(uses):
+                errors.append(
+                    f"{label}: job {name!r} step {index} uses {uses}, "
+                    "which is not pinned to a 40 character commit"
+                )
+
+
+def check_helper_job(label, workflow, errors):
+    job = jobs(workflow, label).get(HELPER_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {HELPER_JOB!r} is absent")
+        return
+    if job.get("runs-on") != "macos-15":
+        errors.append(f"{label}: build-helper must run on macos-15")
+    if job.get("if") != BUILD_CONDITION:
+        errors.append(f"{label}: the build-helper condition must be exactly {BUILD_CONDITION!r}")
+    for needed in HELPER_NEEDS:
+        if needed not in need_names(job):
+            errors.append(f"{label}: build-helper must need {needed}")
+    if job.get("environment") is not None:
+        errors.append(f"{label}: build-helper must not declare an environment")
+    if job.get("permissions") not in (None, {"contents": "read"}):
+        errors.append(f"{label}: build-helper permissions must stay contents: read")
+    text = run_text(job, label)
+    if "scripts/build-reminders-helper.sh" not in text or 'HELPER_VERSION="${VERSION#v}"' not in text:
+        errors.append(
+            f"{label}: build-helper must build with scripts/build-reminders-helper.sh "
+            "and the release version"
+        )
+    if "CODESIGN_IDENTITY" in text or "APPLE_" in text:
+        errors.append(f"{label}: build-helper must not sign with a Developer ID identity")
+    if "--dev-client-cdhash" in text or DEV_TAG in text:
+        errors.append(f"{label}: build-helper must not build a development helper")
+    if "ditto -c -k --norsrc --keepParent" not in text:
+        errors.append(f"{label}: build-helper must archive the helper with ditto")
+    uploads = [
+        step
+        for step in steps(job, label)
+        if step.get("uses", "").startswith("actions/upload-artifact")
+        and step.get("with", {}).get("name", "").startswith(HELPER_ARTIFACT)
+    ]
+    if not uploads:
+        errors.append(f"{label}: build-helper does not upload {HELPER_ARTIFACT}*")
+
+
+def check_tap_job(label, workflow, errors):
+    job = jobs(workflow, label).get(TAP_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {TAP_JOB!r} is absent")
+        return
+    if job.get("environment") != "release":
+        errors.append(f"{label}: {TAP_JOB} environment must be release")
+    if job.get("if") != RELEASE_CONDITION:
+        errors.append(f"{label}: the {TAP_JOB} condition must be exactly {RELEASE_CONDITION!r}")
+    if need_names(job) != [RELEASE_JOB]:
+        errors.append(f"{label}: {TAP_JOB} must need only the release job")
+    if job.get("permissions") != {"contents": "read"}:
+        errors.append(f"{label}: {TAP_JOB} permissions must be contents: read only")
+    if job.get("env") is not None:
+        errors.append(f"{label}: {TAP_JOB} must not declare a job-level env")
+    if secret_names(job, label) != [TAP_SECRET]:
+        errors.append(f"{label}: {TAP_JOB} secrets are {secret_names(job, label)}")
+    holders = [
+        step.get("name")
+        for step in steps(job, label)
+        if any(
+            references_secret(value)
+            for value in list((step.get("env") or {}).values())
+            + list((step.get("with") or {}).values())
+        )
+    ]
+    if holders != [TAP_SECRET_STEP]:
+        errors.append(
+            f"{label}: only the step {TAP_SECRET_STEP!r} may read the deploy key, "
+            f"found {holders!r}"
+        )
+    for other_name, other in jobs(workflow, label).items():
+        if other_name in (TAP_JOB, SIGN_JOB):
+            continue
+        if TAP_SECRET in str(secret_names(other, label)):
+            errors.append(f"{label}: job {other_name!r} reads the tap deploy key")
+    if TAP_JOB in need_names(jobs(workflow, label).get(RELEASE_JOB) or {}):
+        errors.append(f"{label}: release must not wait for {TAP_JOB}")
+    checkout = [s for s in steps(job, label) if s.get("uses", "").startswith("actions/checkout")]
+    for step in checkout:
+        if (step.get("with") or {}).get("persist-credentials") != "false":
+            errors.append(f"{label}: the {TAP_JOB} checkout must not persist credentials")
+    text = run_text(job, label)
+    for required in (
+        "sha256sum --check --strict",
+        "@[A-Z0-9_]*@",
+        "StrictHostKeyChecking=yes",
+        GITHUB_HOST_KEY,
+        'test "$(git -C tap remote get-url origin)" = \'git@github.com:ThomasCrouzet/homebrew-tap.git\'',
+        'git -C tap push origin "HEAD:$branch"',
+        "core.hooksPath=/dev/null",
+        ".github/homebrew/icloud-mcp.rb.template",
+    ):
+        if required not in text:
+            errors.append(f"{label}: {TAP_JOB} lacks {required!r}")
+    if "StrictHostKeyChecking=no" in text or "ssh-keyscan" in text:
+        errors.append(f"{label}: {TAP_JOB} must pin the host key")
+    if "--force" in text or " -f " in text.replace("rm -f", ""):
+        errors.append(f"{label}: {TAP_JOB} must not force a push")
+    last = (steps(job, label) or [{}])[-1]
+    cleanup = last.get("run") or ""
+    if last.get("name") != "Remove the deploy key" or last.get("if") != "always()":
+        errors.append(f"{label}: the last {TAP_JOB} step must remove the key and run always")
+    for required in (
+        'rm -f "$RUNNER_TEMP/tap_deploy_key"',
+        'test ! -e "$RUNNER_TEMP/tap_deploy_key"',
+        'test ! -e "$RUNNER_TEMP/tap_known_hosts"',
+    ):
+        if required not in cleanup:
+            errors.append(f"{label}: the {TAP_JOB} cleanup lacks {required!r}")
+
+
+def check_cask_template(root, errors):
+    path = root / CASK_TEMPLATE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"{CASK_TEMPLATE}: cannot read the cask template: {exc}")
+        return
+    for required in (
+        'cask "icloud-mcp" do',
+        'version "@VERSION@"',
+        'sha256 "@SHA256@"',
+        "releases/download/v#{version}/icloud-mcp-v#{version}-darwin-arm64.tar.gz",
+        "depends_on macos: :sonoma",
+        "depends_on arch: :arm64",
+        'app "IcloudMcpReminders.app"',
+        'binary "icloud-mcp"',
+        "livecheck do",
+    ):
+        if required not in text:
+            errors.append(f"{CASK_TEMPLATE}: the cask lacks {required!r}")
+    if re.search(r"depends_on macos: [\"'>=]", text):
+        errors.append(f"{CASK_TEMPLATE}: depends_on macos must use a bare symbol")
+
+
 def check_pipeline(label, workflow, errors):
     all_jobs = jobs(workflow, label)
     for name, job in all_jobs.items():
-        if name == SIGN_JOB:
+        if name in (SIGN_JOB, TAP_JOB):
             continue
         if secret_names(job, label):
             errors.append(f"{label}: job {name!r} reads a secret")
@@ -567,7 +898,7 @@ def check_pipeline(label, workflow, errors):
         errors.append(f"{label}: job 'release-candidates' is absent")
         return
     packaging_needs = need_names(packaging)
-    for needed in ("release-build", SIGN_JOB):
+    for needed in ("release-build", HELPER_JOB, SIGN_JOB):
         if needed not in packaging_needs:
             errors.append(f"{label}: release-candidates must need {needed}")
     if packaging.get("runs-on") != "ubuntu-latest":
@@ -596,6 +927,13 @@ def check_pipeline(label, workflow, errors):
         'test "$(sha256sum build/icloud-mcp-darwin-arm64 | cut -d" " -f1)" != "$SIGNED_SHA256"',
         '--signed-digest "darwin/arm64=$SIGNED_SHA256"',
         "--signed-platform darwin/arm64",
+        "BINARIES=binaries DIST_DIR=dist HELPER=helper",
+        '--require-helper darwin/arm64',
+        "--require-helper)",
+        'test "$(cut -d" " -f1 signed/helper.sha256)" = "$HELPER_SHA256"',
+        'test "$(sha256sum signed/IcloudMcpReminders.app.zip | cut -d" " -f1)" = "$HELPER_SHA256"',
+        "helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app",
+        "helper_bundle.py unpack unsigned-helper/IcloudMcpReminders.app.zip helper",
     ):
         if required not in text:
             errors.append(f"{label}: release-candidates lacks {required!r}")
@@ -616,9 +954,20 @@ def check_pipeline(label, workflow, errors):
                 f"{label}: step {name!r} must bind SIGNED_SHA256 to "
                 f"{SIGNED_DIGEST_ENV}"
             )
+    assemble = step_by_name(packaging, label, "Assemble the signed release binaries")
+    if (assemble or {}).get("env", {}).get("HELPER_SHA256") != HELPER_DIGEST_ENV:
+        errors.append(
+            f"{label}: step 'Assemble the signed release binaries' must bind "
+            f"HELPER_SHA256 to {HELPER_DIGEST_ENV}"
+        )
 
     for index, step in enumerate(steps(packaging, label), start=1):
         body = step.get("run") or ""
+        if re.search(r"(?m)^\s*(?:export\s+)?HELPER_SHA256=", body):
+            errors.append(
+                f"{label}: release-candidates step {index} sets HELPER_SHA256 "
+                "from the artifact instead of the signing job output"
+            )
         if re.search(r"(?m)^\s*(?:export\s+)?SIGNED_SHA256=", body):
             errors.append(
                 f"{label}: release-candidates step {index} sets SIGNED_SHA256 "
@@ -663,7 +1012,7 @@ def check_pipeline(label, workflow, errors):
     for step in steps(packaging, label):
         if step.get("uses", "").startswith("actions/download-artifact"):
             names.append(step.get("with", {}).get("name", ""))
-    for prefix in ("release-binaries-", "release-signed-darwin-"):
+    for prefix in ("release-binaries-", "release-signed-darwin-", HELPER_ARTIFACT):
         if not any(name.startswith(prefix) for name in names):
             errors.append(f"{label}: release-candidates does not download {prefix}*")
 
@@ -673,6 +1022,18 @@ def check_pipeline(label, workflow, errors):
     else:
         if "release-candidates" not in need_names(smoke):
             errors.append(f"{label}: native-release-smoke must need release-candidates")
+        helper_smoke = step_by_name(smoke, label, "Test the helper in the darwin assets")
+        if helper_smoke is None:
+            errors.append(f"{label}: native-release-smoke lacks the helper check step")
+        else:
+            body = helper_smoke.get("run") or ""
+            if helper_smoke.get("if") != "matrix.asset_os == 'darwin'":
+                errors.append(
+                    f"{label}: the helper smoke step must run on the darwin leg only"
+                )
+            for required in ("scripts/native_helper_smoke.py", "--require-signed"):
+                if required not in body:
+                    errors.append(f"{label}: the helper smoke step lacks {required!r}")
         if smoke.get("if") != SMOKE_CONDITION:
             errors.append(
                 f"{label}: the native-release-smoke condition must be exactly "
@@ -894,6 +1255,11 @@ def main(argv=None):
             raise WorkflowError("ci.yml is absent")
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
+        check_helper_job("ci.yml", loaded["ci.yml"], errors)
+        check_tap_job("ci.yml", loaded["ci.yml"], errors)
+        check_action_pinning("ci.yml", loaded["ci.yml"], errors)
+        check_helper_entitlements("ci.yml", loaded["ci.yml"], root, errors)
+        check_cask_template(root, errors)
         if "publish-registry.yml" in loaded:
             check_registry_workflow("publish-registry.yml", loaded["publish-registry.yml"], errors)
         check_makefile(root, errors)
@@ -909,7 +1275,8 @@ def main(argv=None):
         return 1
     print(
         "release workflow checks passed: "
-        f"{len(loaded)} workflows, signing job isolated, gates blocking"
+        f"{len(loaded)} workflows, signing job isolated, gates blocking, "
+        "helper and cask guarded"
     )
     return 0
 

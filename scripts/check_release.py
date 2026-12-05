@@ -12,6 +12,11 @@ file, and the executable inside the bundle must equal the digest that the
 signing job reported. Publication adds --confirm-signed to record that verified
 hash in the runner copy of server.json.
 
+A darwin archive and bundle can carry the Reminders helper app. Name the
+platform with --require-helper to fail when either file lacks the app. Whenever
+an archive and its bundle both exist, their app trees must be equal in file
+names, bytes, and executable bits.
+
 The registry command applies the same rule to the Registry record: for a signed
 platform, the published fileSha256 must equal the entry in the published release
 checksums file, not the local placeholder in server.json. The checksums file is
@@ -40,6 +45,8 @@ import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
+
+import helper_bundle
 
 DEFAULT_REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"
 DEFAULT_NAME = "io.github.ThomasCrouzet/icloud-mcp"
@@ -484,6 +491,54 @@ def archive_executable_sha(path):
     raise MetadataError(f"release archive has no icloud-mcp executable: {path}")
 
 
+def archive_helper_digest(path):
+    """Return the tree digest of the helper app in a release archive, or None."""
+    files = {}
+    try:
+        with tarfile.open(path, "r:gz") as archive:
+            for member in archive.getmembers():
+                name = member.name[2:] if member.name.startswith("./") else member.name
+                if name.split("/", 1)[0] != helper_bundle.APP_NAME or member.isdir():
+                    continue
+                if not member.isfile():
+                    raise MetadataError(
+                        f"release archive helper entry is not a regular file: {name}"
+                    )
+                stream = archive.extractfile(member)
+                files[name] = (member.mode & 0o777, stream.read() if stream else b"")
+    except (OSError, tarfile.TarError) as exc:
+        raise MetadataError(f"cannot read release archive {path}: {exc}") from exc
+    return helper_digest(files, path)
+
+
+def bundle_helper_digest(path):
+    """Return the tree digest of the helper app in a bundle, or None."""
+    prefix = f"server/{helper_bundle.APP_NAME}/"
+    files = {}
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                if not info.filename.startswith(prefix) or info.is_dir():
+                    continue
+                files[info.filename[len("server/") :]] = (
+                    (info.external_attr >> 16) & 0o777,
+                    archive.read(info),
+                )
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise MetadataError(f"cannot read bundle {path}: {exc}") from exc
+    return helper_digest(files, path)
+
+
+def helper_digest(files, path):
+    if not files:
+        return None
+    try:
+        helper_bundle.check_names({name: mode for name, (mode, _) in files.items()})
+    except helper_bundle.HelperError as exc:
+        raise MetadataError(f"helper app in {path} is not valid: {exc}") from exc
+    return helper_bundle.tree_digest(files)
+
+
 def record_signed_hashes(root, server, server_path, changes):
     path = Path(server_path) if server_path else root / "server.json"
     path.write_text(json.dumps(server, indent=2, ensure_ascii=True) + "\n",
@@ -500,6 +555,7 @@ def validate_packages_dir(
     signed_platforms=(),
     signed_digests=None,
     confirm_signed=False,
+    require_helper=(),
 ):
     server, _ = validate_metadata(root, name=name, server_path=server_path)
     packages = server.get("packages")
@@ -513,6 +569,12 @@ def validate_packages_dir(
     for value in signed_names:
         if not TARGET_PATTERN.match(value):
             raise MetadataError(f"signed platform must be os/arch: {value}")
+    helper_platforms = set(require_helper or ())
+    for value in helper_platforms:
+        if not TARGET_PATTERN.match(value):
+            raise MetadataError(f"helper platform must be os/arch: {value}")
+        if not value.startswith("darwin/"):
+            raise MetadataError(f"only a darwin platform carries the helper: {value}")
     digests = dict(signed_digests or {})
     for value, digest in digests.items():
         if value not in signed_names:
@@ -569,7 +631,7 @@ def validate_packages_dir(
             raise MetadataError(f"bundle entry point is wrong: {path}")
         executable_sha = bundle_executable_sha(path, entry)
         archive = dist_dir / filename.replace(".mcpb", ".tar.gz")
-        if platform_name in signed_names or archive.exists():
+        if platform_name in signed_names or platform_name in helper_platforms or archive.exists():
             if not archive.is_file():
                 raise MetadataError(
                     f"missing release archive for a signed platform: {archive}"
@@ -583,6 +645,22 @@ def validate_packages_dir(
             if archive_executable_sha(archive) != executable_sha:
                 raise MetadataError(
                     f"archive and bundle executables differ for {platform_name}: "
+                    f"{filename}"
+                )
+            archive_helper = archive_helper_digest(archive)
+            bundle_helper = bundle_helper_digest(path)
+            if platform_name in helper_platforms:
+                if archive_helper is None:
+                    raise MetadataError(
+                        f"release archive has no {helper_bundle.APP_NAME}: {archive}"
+                    )
+                if bundle_helper is None:
+                    raise MetadataError(
+                        f"bundle has no {helper_bundle.APP_NAME}: {path}"
+                    )
+            if archive_helper != bundle_helper:
+                raise MetadataError(
+                    f"archive and bundle helper apps differ for {platform_name}: "
                     f"{filename}"
                 )
         if platform_name in digests:
@@ -687,6 +765,7 @@ def command_packages(args):
         signed_platforms=args.signed_platform,
         signed_digests=digests,
         confirm_signed=args.confirm_signed,
+        require_helper=args.require_helper,
     )
     print(
         "release packages: "
@@ -751,6 +830,13 @@ def build_parser():
         default=[],
         metavar="OS/ARCH=SHA256",
         help="sha256 of the signed executable that the packaged bytes must equal",
+    )
+    packages.add_argument(
+        "--require-helper",
+        action="append",
+        default=[],
+        metavar="OS/ARCH",
+        help="darwin platform whose archive and bundle must carry IcloudMcpReminders.app",
     )
     packages.add_argument(
         "--confirm-signed",

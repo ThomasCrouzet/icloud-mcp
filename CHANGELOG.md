@@ -6,6 +6,26 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- The darwin/arm64 release archive and `.mcpb` bundle now carry
+  `IcloudMcpReminders.app`, signed with the project Developer ID and the
+  hardened runtime, notarized, and stapled. The release pipeline checks the
+  signature, the ticket, the entitlement, and that the archive and the bundle
+  hold the same app.
+- Homebrew cask `icloud-mcp` in `ThomasCrouzet/homebrew-tap`. Install with
+  `brew install --cask thomascrouzet/tap/icloud-mcp`. It installs the binary
+  and puts the helper app in `/Applications`. A new `update-homebrew-tap` job
+  updates the cask after each release.
+- `scripts/helper_bundle.py` and `scripts/native_helper_smoke.py` check the
+  helper layout, modes, and signature without starting the helper.
+
+### Changed
+- Packaging scripts copy the helper app bytes and modes without change.
+  `scripts/mcpb.py` and `scripts/check_release.py` accept `--require-helper`.
+- `scripts/check_release_workflow.py` guards the new jobs, the environment,
+  the secret placement, action pinning, and the step order.
+- Docs no longer say that the release pipeline skips the helper.
+
 ### Documentation
 - A documentation site at https://thomascrouzet.github.io/icloud-mcp/. The site
   uses Starlight, builds from `docs/` with a tested sync step in `site/`, adds

@@ -71,6 +71,8 @@ check-workflows: ## Guard the release workflows and the release checks: secrets,
 	python3 scripts/check_release_workflow.py .
 	python3 -m unittest scripts/test_check_release_workflow.py
 	python3 -m unittest scripts/test_check_release.py
+	python3 -m unittest scripts/test_mcpb.py scripts/test_helper_bundle.py
+	python3 -m unittest scripts/test_package_release.py scripts/test_build_reminders_helper.py
 
 release: check-release-version check-release-clean ## Static linux/arm64 archive with a fixed Go 1.26.11 container.
 	@set -eu; \
@@ -144,14 +146,16 @@ release-all: check-release-version check-release-clean ## Cross-compile and pack
 # release-package archives binaries that another step already built, for example
 # the signed darwin binary from the release signing job. It keeps the archive
 # layout and checksums order of release-all. It does not require a clean tree,
-# because the binaries are downloaded build artifacts.
-release-package: check-release-version ## Package prebuilt BINARIES=DIR into archives and checksums.
+# because the binaries are downloaded build artifacts. HELPER=DIR names a
+# directory that holds IcloudMcpReminders.app. The darwin archive then carries
+# the app. release-all does not build the helper, so a local archive has none.
+release-package: check-release-version ## Package prebuilt BINARIES=DIR (and optional HELPER=DIR) into archives and checksums.
 	@test -n "$(BINARIES)" || { \
 		echo "Set BINARIES to a directory of prebuilt $(PROJECT)-<os>-<arch> binaries" >&2; \
 		exit 1; \
 	}
 	@mkdir -p "$(DIST_DIR)"
-	bash scripts/package_release.sh "$(VERSION)" "$(BINARIES)" "$(DIST_DIR)"
+	bash scripts/package_release.sh "$(VERSION)" "$(BINARIES)" "$(DIST_DIR)" "$(HELPER)"
 
 install: build ## Build a host-compatible binary and copy it to INSTALL_DIR.
 	mkdir -p $(INSTALL_DIR)
