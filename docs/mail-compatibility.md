@@ -372,8 +372,9 @@ STORE and reports the server status. See
 
 ### Flag colors
 
-Apple Mail stores a flag color in three keywords. The mapping below follows
-`draft-eggert-mailflagcolors-00`, an Internet-Draft written with Apple:
+Apple Mail stores a flag color in three keywords. The mapping below starts from
+`draft-eggert-mailflagcolors-00`, an Internet-Draft written with Apple, and
+corrects one entry of its Table 1:
 
 | Color | `$MailFlagBit0` | `$MailFlagBit1` | `$MailFlagBit2` |
 |-------|-----------------|-----------------|-----------------|
@@ -385,12 +386,27 @@ Apple Mail stores a flag color in three keywords. The mapping below follows
 | purple | present | absent | present |
 | gray | absent | present | present |
 
-The draft table gives the same bit pair to green and gray, which cannot name two
-colors. This table keeps the increasing binary order of the color list, so each
-of the six colors that are not red uses one distinct non-empty subset, and the
-`111` subset stays unused. The server stores keywords only and never validates a
-color, so a different client convention changes the displayed color and never a
-read result.
+Table 1 of the draft gives the same `011` bit pair to green and gray. One pair
+cannot name two colors, so Table 1 carries an error. The observed behavior of
+Apple Mail decides this table. Two public records agree with it.
+
+`src/paperless_mail/mail.py` in paperless-ngx holds the deciding record. The
+comment above `APPLE_MAIL_TAG_COLORS` lists the FLAGS that an Apple Mail server
+returned for each color: `$MailFlagBit0 $MailFlagBit1` for green,
+`$MailFlagBit0 $MailFlagBit2` for violet, `$MailFlagBit1 $MailFlagBit2` for
+grey, and `\Flagged` with no bit for red. The project calls violet and grey
+`purple` and `gray`.
+
+The MailKit unit-test fixture
+`UnitTests/Net/Imap/Resources/gmail/select-inbox.txt` keeps a recorded SELECT
+response. Its `PERMANENTFLAGS` list carries `$MailFlagBit0`, `$Junk`, `$NotJunk`,
+and `$NotPhishing`, so the server keeps these keywords and they are not a local
+convention.
+
+This table keeps the increasing binary order of the color list: each of the six
+colors that are not red uses one distinct non-empty subset, and the `111` subset
+stays unused. The server stores keywords only and never validates a color, so a
+different client convention changes the displayed color and never a read result.
 
 An add of a color also sets `\Flagged`, because Apple Mail shows no color on a
 message that is not flagged. A remove of a color clears the three keywords and
