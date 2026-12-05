@@ -503,6 +503,17 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 	}
 
 	calendarRequested, contactsRequested, mailRequested := requestedDomains(enableContacts, enableMail, permissions)
+	if credentialSource.Configured() {
+		// One secret, one origin: an explicit password and a credential source
+		// must never compete. Both refusals come before any secret is read, so
+		// a broken password value cannot hide a refused combination.
+		if strings.TrimSpace(lookup(passwordEnvVar)) != "" {
+			return nil, fmt.Errorf("%s cannot be combined with %s", credentialSourceEnvVar, passwordEnvVar)
+		}
+		if !calendarRequested && !contactsRequested {
+			return nil, fmt.Errorf("%s needs Calendar or Contacts, so that the Apple ID is the store account", credentialSourceEnvVar)
+		}
+	}
 	var email, password string
 	if calendarRequested || contactsRequested {
 		email, err = loadCredential(lookup, emailEnvVar)
@@ -517,14 +528,6 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		}
 	}
 	if credentialSource.Configured() {
-		// One secret, one origin: an explicit password and a credential source
-		// must never compete.
-		if strings.TrimSpace(lookup(passwordEnvVar)) != "" {
-			return nil, fmt.Errorf("%s cannot be combined with %s", credentialSourceEnvVar, passwordEnvVar)
-		}
-		if !calendarRequested && !contactsRequested {
-			return nil, fmt.Errorf("%s needs Calendar or Contacts, so that the Apple ID is the store account", credentialSourceEnvVar)
-		}
 		password, err = credentialSource.Resolve(email)
 		if err != nil {
 			return nil, err

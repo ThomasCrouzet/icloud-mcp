@@ -121,6 +121,33 @@ func TestLoadFromCredentialSourceCannotCombineWithPassword(t *testing.T) {
 	}
 }
 
+// TestLoadFromCombinationRefusalComesBeforeAnySecretRead keeps a broken
+// file:// password (or a missing password file) from reporting first: the
+// refused combination is the only reason the operator needs to act on.
+func TestLoadFromCombinationRefusalComesBeforeAnySecretRead(t *testing.T) {
+	directory := t.TempDir()
+	values := readOnlyIdentity("keychain")
+	values[passwordEnvVar] = "file://" + filepath.Join(directory, "absent-password")
+
+	_, err := LoadFrom(credentialEnv(values))
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("error = %v, want a combination refusal", err)
+	}
+	if strings.Contains(err.Error(), "not_found") || strings.Contains(err.Error(), directory) {
+		t.Fatalf("a secret was read before the refusal: %v", err)
+	}
+
+	values = readOnlyIdentity("file:" + filepath.Join(directory, "absent-credential"))
+	values[passwordEnvVar] = "app-specific-password"
+	_, err = LoadFrom(credentialEnv(values))
+	if err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+		t.Fatalf("error = %v, want a combination refusal", err)
+	}
+	if strings.Contains(err.Error(), "not_found") {
+		t.Fatalf("a secret was read before the refusal: %v", err)
+	}
+}
+
 func TestLoadFromCredentialSourceNeedsCalendarOrContacts(t *testing.T) {
 	values := map[string]string{
 		credentialSourceEnvVar: CredentialSourceSecretService,
