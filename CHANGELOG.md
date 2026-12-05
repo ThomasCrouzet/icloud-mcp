@@ -6,6 +6,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- CI downloads the Go modules, and the module graphs of golangci-lint and
+  govulncheck, in a separate step with at most three attempts. The lint and
+  test steps then find the module files in the module cache, so a proxy stream
+  error during a download is retried. The download keeps go.sum and checksum
+  database verification.
+- The Dependabot auto-merge workflow uses `pull_request`. GitHub blocks
+  `pull_request_target` on public repositories by default, and each run ended
+  in `startup_failure`. Pull requests from other authors now skip the job.
+  A `pull_request` run uses the workflow file of the pull request, so the job
+  skips Dependabot updates of `dependabot/fetch-metadata`, which runs with the
+  write token. Dependabot opens a separate pull request for that action, and
+  it needs a manual review.
+
 ### Fixed
 - `search_events` and `find_free_slots` return a `timeout` error result when
   the request context is done, also when the client cancels during the
@@ -24,18 +38,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Mail tool returns the error code of an IMAP greeting with BYE, NO, or BAD,
   for example `authentication` for `AUTHENTICATIONFAILED`, also when the server
   closes the connection directly after the greeting. Before, the go-imap
-  client could lose the greeting status in that case, and the tool returned
+  client could lose the status of a refused greeting, and the tool returned
   `protocol_error` at random.
   ([#262](https://github.com/ThomasCrouzet/icloud-mcp/issues/262))
-
-### Changed
-- CI downloads the Go modules, and the module graphs of golangci-lint and
-  govulncheck, in a separate step with at most three attempts. A Go module
-  proxy stream error no longer fails the lint or test step. The download keeps
-  go.sum and checksum database verification.
-- The Dependabot auto-merge workflow uses `pull_request`. GitHub blocks
-  `pull_request_target` on public repositories by default, and each run ended
-  in `startup_failure`. Pull requests from other authors now skip the job.
 
 ### Documentation
 
