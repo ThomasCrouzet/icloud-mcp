@@ -24,6 +24,8 @@ func TestDocumentedToolManifest(t *testing.T) {
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
 		MailMailboxesWrite: true, MailMailboxesDelete: true,
 		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+		DriveRead: true, DriveWrite: true, DriveDelete: true,
+		PhotosRead: true, PhotosWrite: true,
 	})
 	defaultPlan := NewCapabilityPlan(true, false, false, false, false)
 	readOnly := NewCapabilityPlan(true, false, false, false, false)
@@ -37,13 +39,13 @@ func TestDocumentedToolManifest(t *testing.T) {
 	if got := legacy.ToolCount(); got != 27 {
 		t.Fatalf("legacy all-on tool count = %d, want 27", got)
 	}
-	if got := all.ToolCount(); got != 42 {
-		t.Fatalf("all-on tool count = %d, want 42", got)
+	if got := all.ToolCount(); got != 58 {
+		t.Fatalf("all-on tool count = %d, want 58", got)
 	}
 
 	readmeCounts := []string{
 		"**8 tools with the default read-only profile**",
-		"**42 when explicit permissions and domain gates enable every capability**",
+		"**58 when explicit permissions and domain gates enable every capability**",
 	}
 	for _, claim := range readmeCounts {
 		if !strings.Contains(readme, claim) {
@@ -52,8 +54,8 @@ func TestDocumentedToolManifest(t *testing.T) {
 	}
 	architectureCounts := []string{
 		"Default registration has eight tools",
-		"enables all 42 tools",
-		"at most **42** tools",
+		"enables all 58 tools",
+		"at most **58** tools",
 		"The default surface has eight read-only tools",
 		"complete surface has exactly",
 	}

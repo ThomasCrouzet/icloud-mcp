@@ -39,5 +39,11 @@ func (p CapabilityPlan) enabledDomainNames() []string {
 	if p.RemindersEnabled() {
 		domains = append(domains, "Reminders")
 	}
+	if p.DriveEnabled() {
+		domains = append(domains, "iCloud Drive")
+	}
+	if p.PhotosEnabled() {
+		domains = append(domains, "Photos")
+	}
 	return domains
 }

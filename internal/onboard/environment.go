@@ -19,6 +19,8 @@ const (
 	envContacts           = "ICLOUD_MCP_ENABLE_CONTACTS"
 	envMail               = "ICLOUD_MCP_ENABLE_MAIL"
 	envReminders          = "ICLOUD_MCP_ENABLE_REMINDERS"
+	envDrive              = "ICLOUD_MCP_ENABLE_DRIVE"
+	envPhotos             = "ICLOUD_MCP_ENABLE_PHOTOS"
 	envMailAddress        = "ICLOUD_MAIL_ADDRESS"
 	envDraftsMailbox      = "ICLOUD_MCP_DRAFTS_MAILBOX"
 	envSMTPRecipients     = "ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS"
@@ -99,6 +101,12 @@ func (p Preset) Environment(options EnvironmentOptions) ([]Variable, error) {
 	}
 	if p.RemindersGate(goos) {
 		variables = append(variables, Variable{Name: envReminders, Value: "true"})
+	}
+	if p.DriveGate(goos) {
+		variables = append(variables, Variable{Name: envDrive, Value: "true"})
+	}
+	if p.PhotosGate(goos) {
+		variables = append(variables, Variable{Name: envPhotos, Value: "true"})
 	}
 	if mailAddress != "" {
 		variables = append(variables, Variable{Name: envMailAddress, Value: mailAddress})
@@ -193,6 +201,10 @@ func CustomPreset(tokens []string) (Preset, error) {
 			preset.Mail = true
 		case strings.HasPrefix(token, "reminders."):
 			preset.Reminders = true
+		case strings.HasPrefix(token, "drive."):
+			preset.Drive = true
+		case strings.HasPrefix(token, "photos."):
+			preset.Photos = true
 		}
 		if _, read := readOnlyTokens[token]; !read {
 			preset.ReadOnly = false
@@ -208,6 +220,8 @@ var readOnlyTokens = map[string]struct{}{
 	"mail.read":             {},
 	"mail.attachments.read": {},
 	"reminders.read":        {},
+	"drive.read":            {},
+	"photos.read":           {},
 }
 
 func containsToken(tokens []string, wanted string) bool {

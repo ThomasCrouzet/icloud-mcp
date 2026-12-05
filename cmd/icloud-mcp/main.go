@@ -24,10 +24,12 @@ import (
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/contacts"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/drive"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/health"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/mcptools"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
@@ -181,6 +183,25 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		}
 	}
 
+	// The Drive and Photos clients start no helper here either. The first tool
+	// call of each domain starts the same helper on demand.
+	var driveService mcptools.DriveService
+	if plan.DriveEnabled() {
+		client := newDriveService()
+		driveService = client
+		if closer, ok := client.(interface{ Close() }); ok {
+			defer closer.Close()
+		}
+	}
+	var photosService mcptools.PhotosService
+	if plan.PhotosEnabled() {
+		client := newPhotosService()
+		photosService = client
+		if closer, ok := client.(interface{ Close() }); ok {
+			defer closer.Close()
+		}
+	}
+
 	// 5. MCP server.
 	s := newMCPServer(red, plan)
 	healthEnabled := healthAddr != ""
@@ -189,6 +210,8 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		ContactsService:  contactsService,
 		MailService:      mailService,
 		RemindersService: remindersService,
+		DriveService:     driveService,
+		PhotosService:    photosService,
 		Audit:            audit,
 		Redactor:         red,
 		DefaultLocation:  cfg.DefaultLocation,
@@ -212,6 +235,12 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if plan.RemindersEnabled() {
 			domains["reminders"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
+		if plan.DriveEnabled() {
+			domains["drive"] = health.DomainStatus{Status: startupDomainStatus(true)}
+		}
+		if plan.PhotosEnabled() {
+			domains["photos"] = health.DomainStatus{Status: startupDomainStatus(true)}
+		}
 		h, err := health.Start(healthAddr, version, domains, func() any {
 			return collectRateLimits(guardedCalendar, contactsService, mailService)
 		})
@@ -232,6 +261,8 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		"mailEnabled", plan.MailEnabled(),
 		"mailMutationsEnabled", plan.MailMutationsEnabled() || plan.MailTrashEnabled(),
 		"mailSendEnabled", plan.MailSendEnabled(),
+		"driveEnabled", plan.DriveEnabled(),
+		"photosEnabled", plan.PhotosEnabled(),
 		"healthcheckActive", healthEnabled,
 		"toolCount", plan.ToolCount(),
 	)
@@ -344,6 +375,12 @@ var mutationToolNames = func() []string {
 	slices.Sort(all)
 	return slices.Compact(all)
 }()
+
+// newDriveService builds the production iCloud Drive client. Tests replace it.
+var newDriveService = func() mcptools.DriveService { return drive.NewDefaultClient() }
+
+// newPhotosService builds the production Photos client. Tests replace it.
+var newPhotosService = func() mcptools.PhotosService { return photos.NewDefaultClient() }
 
 // newRemindersService builds the production Reminders client. Tests replace
 // it with a client wired to a fake helper.

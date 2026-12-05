@@ -35,6 +35,8 @@ type icloudDomains struct {
 	Calendar bool `json:"calendar"`
 	Contacts bool `json:"contacts"`
 	Mail     bool `json:"mail"`
+	Drive    bool `json:"drive,omitempty"`
+	Photos   bool `json:"photos,omitempty"`
 }
 
 type icloudCapabilityGroups struct {
@@ -56,6 +58,11 @@ type icloudCapabilityGroups struct {
 	MailDrafts          bool `json:"mailDrafts,omitempty"`
 	MailMailboxesWrite  bool `json:"mailMailboxesWrite,omitempty"`
 	MailMailboxesDelete bool `json:"mailMailboxesDelete,omitempty"`
+	DriveRead           bool `json:"driveRead,omitempty"`
+	DriveWrite          bool `json:"driveWrite,omitempty"`
+	DriveDelete         bool `json:"driveDelete,omitempty"`
+	PhotosRead          bool `json:"photosRead,omitempty"`
+	PhotosWrite         bool `json:"photosWrite,omitempty"`
 }
 
 type icloudCapabilitiesResponse struct {
@@ -172,6 +179,8 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 				Calendar: plan.CalendarReadEnabled() || plan.CalendarWritesEnabled(),
 				Contacts: plan.ContactsEnabled(),
 				Mail:     plan.MailEnabled(),
+				Drive:    plan.DriveEnabled(),
+				Photos:   plan.PhotosEnabled(),
 			},
 			CapabilityGroups: icloudCapabilityGroups{
 				CalendarRead:        plan.CalendarReadEnabled(),
@@ -190,6 +199,11 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 				MailDrafts:          plan.MailDraftsEnabled(),
 				MailMailboxesWrite:  plan.MailMailboxesWriteEnabled(),
 				MailMailboxesDelete: plan.MailMailboxesDeleteEnabled(),
+				DriveRead:           plan.DriveReadEnabled(),
+				DriveWrite:          plan.DriveWriteEnabled(),
+				DriveDelete:         plan.DriveDeleteEnabled(),
+				PhotosRead:          plan.PhotosReadEnabled(),
+				PhotosWrite:         plan.PhotosWriteEnabled(),
 			},
 			Tools:     tools,
 			ToolCount: len(tools),
