@@ -6,7 +6,8 @@ process environment. It does not read `.env` files or host configuration files.
 
 ## Common setup
 
-1. Follow the [quick start](../README.md#quick-start).
+1. Run `icloud-mcp setup`. It checks the credential, stores the password, and
+   prints or writes the host block. See [setup.md](setup.md).
 2. Give the host the absolute path to `icloud-mcp`.
 3. Pass each required environment variable as a string.
 4. Use stdio as the transport.
@@ -24,11 +25,12 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **17** product environment variables:
+Exactly **18** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
 | `ICLOUD_EMAIL` | none | Required Calendar/Contacts identity. `file://` supported (regular file, <=4 KiB, mode 0600+). |
+| `ICLOUD_MCP_CREDENTIAL_SOURCE` | none | Where the server reads the app-specific password instead of `ICLOUD_PASSWORD`: `keychain` (macOS), `secret-service` (Linux), or `file:PATH`. Needs `ICLOUD_EMAIL` as the account. Never combined with `ICLOUD_PASSWORD`. See [setup.md](setup.md#credential-storage). |
 | `ICLOUD_PASSWORD` | none | Calendar/Contacts app-specific password, or Mail fallback when no separate Mail password is set. `file://` as above. |
 | `ICLOUD_MCP_READ_ONLY` | `false` | Global mutation kill switch. |
 | `ICLOUD_MCP_PERMISSIONS` | reads only | Optional comma-separated capability list. Name every effect. |
@@ -275,8 +277,15 @@ operation.
 
 ## Host configuration
 
-Host field names differ. Use the host's custom stdio server option. The
-following JSON object shows the required process configuration:
+Host field names differ. Use the host's custom stdio server option.
+`icloud-mcp config --host <name> --preset <preset>` prints the exact block for
+this binary, and `--write` merges it into the documented JSON file after a
+timestamped backup. It supports `claude-code`, `claude-desktop`, `hermes`,
+`codex`, `cursor`, `vscode`, `zed`, and `generic`. See
+[setup.md](setup.md#host-configuration-generator) for the file locations, the
+formats, and the reason a YAML or TOML file stays a paste.
+
+The following JSON object shows the required process configuration:
 
 ```json
 {
@@ -311,7 +320,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 17 product variables.
+for all 18 product variables.
 
 ## Logs and health
 
