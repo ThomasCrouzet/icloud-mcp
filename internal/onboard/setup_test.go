@@ -1,0 +1,285 @@
+package onboard
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeStore records the save call of one setup run.
+type fakeStore struct {
+	kind    string
+	source  string
+	fail    bool
+	saved   bool
+	secret  string
+	account string
+}
+
+func (f *fakeStore) Kind() string             { return f.kind }
+func (f *fakeStore) CredentialSource() string { return f.source }
+func (f *fakeStore) Location() string         { return "the fake " + f.kind + " store" }
+
+func (f *fakeStore) Save(account, secret string) error {
+	if f.fail {
+		return errFakeStoreRefused
+	}
+	f.saved, f.secret, f.account = true, secret, account
+	return nil
+}
+
+// errFakeStoreRefused reports a store write that did not happen.
+var errFakeStoreRefused = &fakeStoreError{}
+
+// fakeStoreError is a store failure without a secret in the message.
+type fakeStoreError struct{}
+
+func (*fakeStoreError) Error() string { return "the store refused the item" }
+
+// fixedClock is the backup timestamp of the setup tests.
+func fixedClock() time.Time { return time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC) }
+
+func readyProbe(email, password string) ProbeResult {
+	return ProbeResult{Status: "ready"}
+}
+
+// setupOptions returns the base options of the setup tests.
+func setupOptions(t *testing.T, in *os.File, out *bytes.Buffer) SetupOptions {
+	t.Helper()
+	return SetupOptions{
+		In:       in,
+		Out:      out,
+		Err:      out,
+		Email:    "",
+		Password: "",
+		Command:  "/usr/local/bin/icloud-mcp",
+		Home:     t.TempDir(),
+		Goos:     "darwin",
+		Probe:    readyProbe,
+		Doctor:   func([]Variable, string) int { return 0 },
+		Store:    &fakeStore{kind: CredentialStoreKeychain, source: "keychain"},
+		Now:      fixedClock,
+	}
+}
+
+func TestSetupInteractiveStoresThePasswordAndWritesTheHostFile(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\n2\nn\n")
+	options := setupOptions(t, input, &out)
+	options.HostName = ""
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	store := options.Store.(*fakeStore)
+	if !store.saved || store.secret != "app-specific-password" {
+		t.Fatalf("the password was not stored: %+v", store)
+	}
+	if store.account != "owner@example.invalid" {
+		t.Fatalf("the store account = %q", store.account)
+	}
+	if result.Host != "claude-desktop" {
+		t.Fatalf("host = %q", result.Host)
+	}
+	if result.Written != "" {
+		t.Fatalf("setup wrote a file after a refused confirmation: %q", result.Written)
+	}
+	if !strings.Contains(out.String(), "Credential check: ready") {
+		t.Fatal("the report omits the credential check")
+	}
+	if strings.Contains(out.String(), "app-specific-password") {
+		t.Fatal("the secret appeared in the report")
+	}
+}
+
+func TestSetupStopsBeforeSavingWhenTheCredentialFails(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.Probe = func(string, string) ProbeResult {
+		return ProbeResult{Status: "authentication_failed", Code: "authentication"}
+	}
+
+	if _, err := Run(options); err == nil {
+		t.Fatal("a failed credential check did not stop setup")
+	}
+	store := options.Store.(*fakeStore)
+	if store.saved {
+		t.Fatal("the password was stored after a failed credential check")
+	}
+	if !strings.Contains(out.String(), "Nothing was saved.") {
+		t.Fatalf("the report does not state the outcome: %q", out.String())
+	}
+}
+
+func TestSetupWritesTheHostFileWithABackup(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\n2\ny\n")
+	options := setupOptions(t, input, &out)
+	path := filepath.Join(options.Home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{\n  \"keep\": true\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.Written != path {
+		t.Fatalf("written = %q", result.Written)
+	}
+	wantBackup := path + BackupMarker + "20260304T050607Z.bak"
+	if result.Backup != wantBackup {
+		t.Fatalf("backup = %q, want %q", result.Backup, wantBackup)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "\"keep\": true") {
+		t.Fatalf("an unrelated key was dropped: %s", content)
+	}
+	if !strings.Contains(string(content), "icloud-mcp") {
+		t.Fatalf("the server entry is missing: %s", content)
+	}
+	if strings.Contains(string(content), "app-specific-password") {
+		t.Fatal("the host file carries the secret")
+	}
+}
+
+func TestSetupNonInteractiveReadsThePasswordFromStandardInput(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "app-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.NonInteractive = true
+	options.Email = "owner@example.invalid"
+	options.PresetName = "read-only"
+	options.HostName = "hermes"
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	store := options.Store.(*fakeStore)
+	if !store.saved || store.secret != "app-specific-password" {
+		t.Fatal("the non-interactive password was not stored")
+	}
+	if !strings.Contains(result.Block, "mcp_servers:") {
+		t.Fatalf("the block is not the Hermes form: %q", result.Block)
+	}
+	if strings.Contains(result.Block, "app-specific-password") {
+		t.Fatal("the block carries the secret")
+	}
+	if result.Written != "" {
+		t.Fatalf("non-interactive setup wrote a file without a flag: %q", result.Written)
+	}
+}
+
+func TestSetupFallsBackToThePasswordFile(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "app-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.NonInteractive = true
+	options.Email = "owner@example.invalid"
+	options.PresetName = "read-only"
+	options.Store = &fakeStore{kind: CredentialStoreKeychain, source: "keychain", fail: true}
+	options.StorePath = filepath.Join(t.TempDir(), "password")
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.Store.Kind() != CredentialStoreFile {
+		t.Fatalf("the fallback store is %q", result.Store.Kind())
+	}
+	if !strings.Contains(out.String(), "warning:") {
+		t.Fatal("the fallback was not reported")
+	}
+	content, err := os.ReadFile(options.StorePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "app-specific-password\n" {
+		t.Fatalf("the password file content = %q", content)
+	}
+}
+
+func TestSetupRefusesSendWithoutRecipients(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.NonInteractive = true
+	options.PresetName = "full"
+
+	if _, err := Run(options); err == nil {
+		t.Fatal("mail.send without recipients was accepted")
+	}
+}
+
+func TestSetupCustomPresetFromTheTerminal(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n4\ncalendar.read,calendar.write\n9\n")
+	options := setupOptions(t, input, &out)
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.Preset.Name != CustomPresetName {
+		t.Fatalf("preset = %q", result.Preset.Name)
+	}
+	if got := result.Preset.PermissionsValue("darwin"); got != "calendar.read,calendar.write" {
+		t.Fatalf("permissions = %q", got)
+	}
+}
+
+func TestSetupRefusesAnInvalidAppleID(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "not-an-address\n")
+	options := setupOptions(t, input, &out)
+
+	if _, err := Run(options); err == nil {
+		t.Fatal("an invalid Apple ID was accepted")
+	}
+	if options.Store.(*fakeStore).saved {
+		t.Fatal("setup stored a password for an invalid Apple ID")
+	}
+}
+
+func TestSetupRefusesAHostWithoutAFile(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "app-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.NonInteractive = true
+	options.Email = "owner@example.invalid"
+	options.PresetName = "read-only"
+	options.HostName = "generic"
+	options.Write = true
+
+	if _, err := Run(options); err == nil {
+		t.Fatal("a write request for a host without a file was accepted")
+	}
+}
+
+func TestSetupRefusesAYamlWrite(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "app-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.NonInteractive = true
+	options.Email = "owner@example.invalid"
+	options.PresetName = "read-only"
+	options.HostName = "hermes"
+	options.Write = true
+
+	_, err := Run(options)
+	if err == nil || !strings.Contains(err.Error(), "paste") {
+		t.Fatalf("error = %v, want a paste refusal", err)
+	}
+}
