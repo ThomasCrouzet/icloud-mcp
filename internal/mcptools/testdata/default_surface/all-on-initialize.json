@@ -4,6 +4,7 @@
   "result": {
     "protocolVersion": "2025-06-18",
     "capabilities": {
+      "prompts": {},
       "tools": {}
     },
     "serverInfo": {

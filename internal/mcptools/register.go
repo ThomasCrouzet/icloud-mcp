@@ -355,6 +355,27 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	return names
 }
 
+// RegisteredPrompts returns a sorted copy of the exact prompt manifest. A prompt
+// appears only when every tool it can name is effective, so a host never shows a
+// command that would call an absent tool.
+func (p CapabilityPlan) RegisteredPrompts() []string {
+	var names []string
+	if p.CalendarReadEnabled() || p.RemindersReadEnabled() || p.MailReadEnabled() {
+		names = append(names, promptDailyBrief)
+	}
+	if p.CalendarReadEnabled() {
+		names = append(names, promptPlanWeek, promptScheduleMeeting)
+	}
+	if p.MailReadEnabled() {
+		names = append(names, promptTriageInbox)
+	}
+	if p.RemindersWriteEnabled() {
+		names = append(names, promptCaptureTask)
+	}
+	sort.Strings(names)
+	return names
+}
+
 // ToolCount returns the number of tools in the finalized manifest.
 func (p CapabilityPlan) ToolCount() int { return len(p.RegisteredTools()) }
 
@@ -471,6 +492,13 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	s.AddTool(newICloudCapabilitiesTool(plan), icloudCapabilitiesHandler(deps, plan))
 	registered = append(registered, "icloud_capabilities")
+	// Prompts are text recipes: they follow the same plan as the tools, so a
+	// recipe never names a tool that this process did not register.
+	prompts := registerPrompts(s, plan)
+	sort.Strings(prompts)
+	if expected := plan.RegisteredPrompts(); !slices.Equal(prompts, expected) {
+		panic(fmt.Sprintf("mcptools: prompt manifest mismatch: got %v, want %v", prompts, expected))
+	}
 	// One wrapper covers the whole registered surface. It derives coverage from
 	// the tool annotations, so a tool added later cannot skip the confirmation.
 	// A second pass on the same server panics, so the wrapper cannot stack.
