@@ -159,7 +159,10 @@ Other flags: `--preset`, `--permissions`, `--credential-source`,
 `--write` merges the entry into the documented file:
 
 - The command copies an existing file to
-  `<file>.icloud-mcp-<UTC timestamp>.bak` with mode 0600 before it writes.
+  `<file>.icloud-mcp-<UTC timestamp>.bak` before it writes. The file keeps its
+  mode, and the backup gets the same mode. A new file is mode 0600.
+- The group and other write bits are always removed. A host file that another
+  user could change becomes owner-only for writing.
 - The merge replaces only the `icloud` entry. Every other key keeps its value.
 - A file that does not parse stops the command before the backup and before any
   write. A section that is not an object is refused.

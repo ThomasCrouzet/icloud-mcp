@@ -52,7 +52,9 @@ func MergeSection(data []byte, section, name string, entry any) ([]byte, error) 
 }
 
 // WriteHostFile writes content to path. An existing file is copied to a
-// timestamped backup first, and the new content replaces it atomically.
+// timestamped backup first, and the new content replaces it atomically. Both
+// files keep the mode of the previous file, without the group and other write
+// bits, so a host file that another user could change stays closed.
 func WriteHostFile(path string, content []byte, stamp string) (string, error) {
 	if path == "" {
 		return "", errors.New("the host file location is not documented")
@@ -72,28 +74,50 @@ func WriteHostFile(path string, content []byte, stamp string) (string, error) {
 	if stamp == "" {
 		return "", errors.New("a backup timestamp is required")
 	}
+	mode, err := hostFileMode(path)
+	if err != nil {
+		return "", err
+	}
 	backup := ""
 	previous, err := os.ReadFile(path) // #nosec G304 -- operator-selected host configuration path
 	switch {
 	case err == nil:
 		backup = path + BackupMarker + stamp + ".bak"
-		if writeErr := writeExclusive(backup, previous); writeErr != nil {
+		if writeErr := writeExclusive(backup, previous, mode); writeErr != nil {
 			return "", writeErr
 		}
 	case errors.Is(err, os.ErrNotExist):
 	default:
 		return "", fmt.Errorf("reading the host file failed (%s)", storeReason(err))
 	}
-	if err := replaceExclusive(path, content); err != nil {
+	if err := replaceExclusive(path, content, mode); err != nil {
 		return "", err
 	}
 	return backup, nil
 }
 
-// writeExclusive creates a new file with mode 0600 and the given content.
-func writeExclusive(path string, content []byte) error {
+// hostFileMode returns the mode of the previous host file without the group
+// and other write bits, and 0600 for a new file. A file that grants no owner
+// permission gains owner read and write, so the next run can read it.
+func hostFileMode(path string) (os.FileMode, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0o600, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("reading the host file mode failed (%s)", storeReason(err))
+	}
+	mode := info.Mode().Perm() &^ 0o022
+	if mode&0o600 != 0o600 {
+		mode |= 0o600
+	}
+	return mode, nil
+}
+
+// writeExclusive creates a new file with the given mode and content.
+func writeExclusive(path string, content []byte, mode os.FileMode) error {
 	_ = os.Remove(path)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- generated backup path
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) // #nosec G304 -- generated backup path
 	if err != nil {
 		return fmt.Errorf("creating the backup file failed (%s)", storeReason(err))
 	}
@@ -106,14 +130,20 @@ func writeExclusive(path string, content []byte) error {
 		_ = os.Remove(path)
 		return fmt.Errorf("closing the backup file failed (%s)", storeReason(err))
 	}
+	// The umask of the process must not decide the mode of a host file that
+	// the operator already owns.
+	if err := os.Chmod(path, mode); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("setting the backup file mode failed (%s)", storeReason(err))
+	}
 	return nil
 }
 
 // replaceExclusive writes content to a temporary file and renames it over
 // path, so a reader never sees a partial file.
-func replaceExclusive(path string, content []byte) error {
+func replaceExclusive(path string, content []byte, mode os.FileMode) error {
 	temporary := path + ".tmp"
-	if err := writeExclusive(temporary, content); err != nil {
+	if err := writeExclusive(temporary, content, mode); err != nil {
 		return err
 	}
 	if err := os.Rename(temporary, path); err != nil {

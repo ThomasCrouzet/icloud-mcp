@@ -109,6 +109,67 @@ func TestWriteHostFileKeepsATimestampedBackup(t *testing.T) {
 	}
 }
 
+func TestWriteHostFileKeepsTheOriginalMode(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "config.json")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := WriteHostFile(path, []byte("{\"mcpServers\":{}}\n"), "20260101T000000Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for label, name := range map[string]string{"host file": path, "backup": backup} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o644 {
+			t.Fatalf("%s mode = %v, want 0644", label, info.Mode().Perm())
+		}
+	}
+}
+
+func TestWriteHostFileDropsGroupAndOtherWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := WriteHostFile(path, []byte("{\"mcpServers\":{}}\n"), "20260101T000000Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for label, name := range map[string]string{"host file": path, "backup": backup} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o644 {
+			t.Fatalf("%s mode = %v, want the group and other write bits removed", label, info.Mode().Perm())
+		}
+	}
+}
+
+func TestNewHostFileStaysOwnerOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if _, err := WriteHostFile(path, []byte("{}\n"), "20260101T000000Z"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("new host file mode = %v, want 0600", info.Mode().Perm())
+	}
+}
+
 func TestWriteHostFileCreatesTheDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "config.json")
 	backup, err := WriteHostFile(path, []byte("{}\n"), "20260101T000000Z")
