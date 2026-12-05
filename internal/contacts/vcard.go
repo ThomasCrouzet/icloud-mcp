@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/emersion/go-vcard"
 )
@@ -368,6 +369,61 @@ func encodeCard(card vcard.Card, serverMax int64) ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
+const (
+	// foldOctets is the content octets of one line, as RFC 6350 section 3.2
+	// sets it: the octet limit excludes the CRLF terminator.
+	foldOctets = 75
+
+	// foldContinuationOctets is the content octets of a continuation line. Its
+	// leading space counts against the same limit.
+	foldContinuationOctets = foldOctets - 1
+)
+
+// foldCardLines folds every line longer than 75 octets, as RFC 6350 section 3.2
+// asks. Reading unfolds a fold back to the original value, so the card keeps
+// its meaning. A fold never splits a UTF-8 sequence, because a parser that
+// rejects a partial sequence rejects the whole card, and it never leaves a
+// backslash at the end of a line, because that backslash would escape the fold.
+func foldCardLines(encoded []byte) []byte {
+	lines := bytes.Split(encoded, []byte("\r\n"))
+	var out bytes.Buffer
+	for index, line := range lines {
+		if index > 0 {
+			out.WriteString("\r\n")
+		}
+		out.Write(foldLine(line))
+	}
+	return out.Bytes()
+}
+
+func foldLine(line []byte) []byte {
+	if len(line) <= foldOctets {
+		return line
+	}
+	var out bytes.Buffer
+	remaining := line
+	width := foldOctets
+	for len(remaining) > width {
+		cut := width
+		// A continuation may start only at a rune boundary.
+		for cut > 0 && !utf8.RuneStart(remaining[cut]) {
+			cut--
+		}
+		if cut > 0 && remaining[cut-1] == '\\' {
+			cut--
+		}
+		if cut == 0 {
+			break
+		}
+		out.Write(remaining[:cut])
+		out.WriteString("\r\n ")
+		remaining = remaining[cut:]
+		width = foldContinuationOctets
+	}
+	out.Write(remaining)
+	return out.Bytes()
+}
+
 // encodeNewCard encodes a created contact and rewrites N, ADR and ORG with
 // escape-aware structured values, because go-vcard does not escape embedded
 // semicolons in compound properties.
@@ -388,14 +444,15 @@ func encodeNewCard(input *CreateContactInput, uid string, serverMax int64) ([]by
 		}))
 	}
 	rewritten := rewriteStructuredLines(encoded, nameValue, escapeStructuredComponents([]string{input.Organization, input.Department}), addressValues)
+	folded := foldCardLines(rewritten)
 	limit := int64(maxCardBytes)
 	if serverMax > 0 && serverMax < limit {
 		limit = serverMax
 	}
-	if int64(len(rewritten)) > limit {
+	if int64(len(folded)) > limit {
 		return nil, newError(CodePayloadTooLarge, 0, "the encoded contact exceeds its resource limit")
 	}
-	return rewritten, nil
+	return folded, nil
 }
 
 // rewriteStructuredLines replaces the value of N, ORG and ADR lines while
@@ -599,14 +656,14 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 			emit(property.name)
 		}
 	}
+	encoded := foldCardLines(output.Bytes())
 	limit := int64(maxCardBytes)
 	if serverMax > 0 && serverMax < limit {
 		limit = serverMax
 	}
-	if int64(output.Len()) > limit {
+	if int64(len(encoded)) > limit {
 		return nil, newError(CodePayloadTooLarge, 0, "the encoded contact exceeds its resource limit")
 	}
-	encoded := output.Bytes()
 	if _, version, _, err := decodeRawCard(encoded); err != nil {
 		return nil, err
 	} else if version != "3.0" {

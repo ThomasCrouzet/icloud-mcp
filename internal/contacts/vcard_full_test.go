@@ -203,6 +203,9 @@ func TestCreateWritesLabelledGroupsAndFullFields(t *testing.T) {
 		t.Fatalf("CreateContact() error = %v", err)
 	}
 	body := fixture.recordsFor(http.MethodPut)[0].body
+	// The writer folds long lines at 75 octets, so the assertions read the
+	// unfolded text of the card.
+	flat := strings.ReplaceAll(body, "\r\n ", "")
 	for _, required := range []string{
 		"ORG:Synthetic Org;Engineering",
 		"X-ABSHOWAS:COMPANY",
@@ -219,7 +222,7 @@ func TestCreateWritesLabelledGroupsAndFullFields(t *testing.T) {
 		".IMPP;TYPE=work:xmpp:synthetic@example.invalid",
 		"PHOTO;ENCODING=b;TYPE=PNG:" + base64.StdEncoding.EncodeToString(photo),
 	} {
-		if !strings.Contains(body, required) {
+		if !strings.Contains(flat, required) {
 			t.Fatalf("created card is missing %q:\n%s", required, body)
 		}
 	}

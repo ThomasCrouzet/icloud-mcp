@@ -109,6 +109,11 @@ it returns or changes the contact.
   client bound is authoritative.
 - A vCard 3.0 update modifies the full decoded object, preserving PHOTO and
   unknown properties that fit the resource limit.
+- Every written line is folded at 75 octets, as RFC 6350 section 3.2 asks. A
+  fold never splits a UTF-8 sequence, so each line stays valid UTF-8, and it
+  never leaves a backslash at the end of a line, because that backslash would
+  escape the fold. Reading a folded value returns the original text. The
+  resource-size check counts the folded bytes, including the fold terminators.
 - vCard 4.0 objects are read-only. This rule prevents a silent downgrade through
   the 3.0 encoder.
 - Apple group cards are excluded from search by default. `include_groups` adds
