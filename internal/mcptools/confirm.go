@@ -3,10 +3,13 @@ package mcptools
 // This file holds the opt-in MCP elicitation gate. ICLOUD_MCP_CONFIRM_EFFECTS
 // makes the server ask the user before a covered effect runs. The gate wraps
 // handlers once, at registration time, and it derives coverage from the tool
-// annotations, so a tool added later cannot skip the question.
+// annotations, so a tool added later cannot skip the question. One decision
+// authorizes one attempt: a modern host receives a random request state that
+// the server retires when the answer arrives.
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -41,6 +44,11 @@ const (
 	// uncertain outcome stays until process exit.
 	confirmRetention  = 15 * time.Minute
 	maxConfirmRecords = 128
+
+	// confirmStateBytes sizes one random request state. 32 bytes make the state
+	// unguessable and independent of the call arguments.
+	confirmStateBytes = 32
+	maxConfirmStates  = 128
 
 	maxConfirmMessageBytes = 512
 	confirmFieldsBudget    = 260
@@ -81,11 +89,13 @@ var confirmCountFieldNames = []string{"to", "cc", "bcc", "attachments"}
 // their size, so a long body cannot flood the prompt.
 var confirmSizeFieldNames = []string{"body", "text", "notes", "description", "html"}
 
-// confirmStore remembers accepted confirmations for keyed calls. It is scoped
-// to one registration, like the update result cache.
+// confirmStore remembers accepted confirmations for keyed calls, and the
+// request states that one answer may use. It is scoped to one registration,
+// like the update result cache.
 type confirmStore struct {
 	mu      sync.Mutex
 	entries map[string]confirmRecord
+	states  map[string]confirmState
 	now     func() time.Time
 }
 
@@ -94,8 +104,19 @@ type confirmRecord struct {
 	expires     time.Time
 }
 
+// confirmState binds one issued request state to the arguments of the call that
+// asked for it. The entry is deleted when the answer uses it.
+type confirmState struct {
+	fingerprint string
+	expires     time.Time
+}
+
 func newConfirmStore() *confirmStore {
-	return &confirmStore{entries: make(map[string]confirmRecord), now: time.Now}
+	return &confirmStore{
+		entries: make(map[string]confirmRecord),
+		states:  make(map[string]confirmState),
+		now:     time.Now,
+	}
 }
 
 // accepted reports whether this exact call already holds an accepted
@@ -146,6 +167,62 @@ func (s *confirmStore) purgeLocked() {
 	}
 }
 
+// issueState mints one random request state for one answer. The state binds to
+// the argument fingerprint and expires with the confirmation bound, so an
+// unknown, an expired, or a reused state cannot authorize an effect. It returns
+// an empty string when the store is full or no random source is available, and
+// the caller then refuses the call.
+func (s *confirmStore) issueState(fingerprint string, ttl time.Duration) string {
+	if s == nil || fingerprint == "" {
+		return ""
+	}
+	if ttl <= 0 {
+		ttl = defaultConfirmTimeout
+	}
+	raw := make([]byte, confirmStateBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return ""
+	}
+	state := hex.EncodeToString(raw)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.purgeStatesLocked()
+	if len(s.states) >= maxConfirmStates {
+		return ""
+	}
+	s.states[state] = confirmState{fingerprint: fingerprint, expires: s.now().Add(ttl)}
+	return state
+}
+
+// consumeState reports whether state was issued for exactly these arguments,
+// and it retires the state in the same step. One answer therefore authorizes
+// one attempt: a replay of the same retry finds no state and is refused.
+func (s *confirmStore) consumeState(state, fingerprint string) bool {
+	if s == nil || state == "" || fingerprint == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.states[state]
+	if !ok {
+		return false
+	}
+	delete(s.states, state)
+	if !entry.expires.IsZero() && !entry.expires.After(s.now()) {
+		return false
+	}
+	return entry.fingerprint == fingerprint
+}
+
+func (s *confirmStore) purgeStatesLocked() {
+	now := s.now()
+	for state, entry := range s.states {
+		if !entry.expires.IsZero() && !entry.expires.After(now) {
+			delete(s.states, state)
+		}
+	}
+}
+
 // confirmPolicyEnabled reports whether a policy asks for any confirmation. The
 // empty value is the default and asks nothing, so a dependency that leaves the
 // field unset keeps the current behaviour.
@@ -188,12 +265,34 @@ func confirmDestructive(tool mcp.Tool) bool {
 	return tool.Annotations.DestructiveHint != nil && *tool.Annotations.DestructiveHint
 }
 
+// confirmWrappedServers records the servers that already carry the confirmation
+// wrapper. One server exists per process, so the record stays tiny, and it
+// keeps a second pass from stacking a second prompt on every covered handler.
+var confirmWrappedServers = struct {
+	mu   sync.Mutex
+	seen map[*server.MCPServer]struct{}
+}{seen: make(map[*server.MCPServer]struct{})}
+
+func claimConfirmWrapping(s *server.MCPServer) bool {
+	confirmWrappedServers.mu.Lock()
+	defer confirmWrappedServers.mu.Unlock()
+	if _, ok := confirmWrappedServers.seen[s]; ok {
+		return false
+	}
+	confirmWrappedServers.seen[s] = struct{}{}
+	return true
+}
+
 // wrapConfirmedEffects installs the confirmation wrapper on every registered
 // tool that the policy covers. It runs once, after the domains registered their
-// tools, so one place decides coverage for the whole surface.
+// tools, so one place decides coverage for the whole surface. It panics on a
+// second pass, because another wrapper would ask the user twice per call.
 func wrapConfirmedEffects(s *server.MCPServer, deps Deps) {
 	if s == nil || !confirmPolicyEnabled(deps.ConfirmEffects) {
 		return
+	}
+	if !claimConfirmWrapping(s) {
+		panic("mcptools: confirmation wrappers are already installed on this server")
 	}
 	timeout := deps.ConfirmTimeout
 	if timeout <= 0 {
@@ -234,13 +333,20 @@ func confirmHandler(s *server.MCPServer, deps Deps, name string, next server.Too
 		message := redact(deps.Redactor, buildConfirmMessage(name, req.GetArguments()))
 		params := confirmElicitationParams(message)
 		if server.IsModernRequest(ctx) {
-			if answer, ok := confirmAnswer(req, fingerprint); ok {
-				return finishConfirmed(ctx, req, deps, name, key, fingerprint, answer, next)
+			if req.Params.RequestState != "" || len(req.Params.InputResponses) > 0 {
+				return finishModernAnswer(ctx, req, deps, name, key, fingerprint, next)
 			}
 			// Protocol 2026-07-28 replaced server-initiated requests with multi
-			// round-trip requests. The result carries the request and an opaque
+			// round-trip requests. The result carries the request and a random
 			// state that binds the answer to these arguments.
-			return server.NewInputRequestBuilder(fingerprint).Elicit(confirmRequestID, params).ToolResult(), nil
+			state := deps.confirm.issueState(fingerprint, timeout)
+			if state == "" {
+				logConfirmDenied(deps.Audit, name, fingerprint)
+				return confirmErrorResult(deps.Redactor, codeConfirmationFailed,
+					"the server could not issue a confirmation state for this call",
+					"Retry the call and answer the new prompt. The server ran no effect."), nil
+			}
+			return server.NewInputRequestBuilder(state).Elicit(confirmRequestID, params).ToolResult(), nil
 		}
 		confirmCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
@@ -294,18 +400,18 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 	}
 }
 
-// confirmAnswer reads the answer a modern client returns on its retry. The
-// request state must match this call, so an answer cannot authorize different
-// arguments.
-func confirmAnswer(req mcp.CallToolRequest, fingerprint string) (*mcp.ElicitationResult, bool) {
-	answer := server.ElicitationResponse(req.Params.InputResponses, confirmRequestID)
-	if answer == nil {
-		return nil, false
+// finishModernAnswer applies the answer of a multi round-trip retry. The state
+// must be one this server issued for exactly these arguments, and it is retired
+// here, so a replay of the same retry is refused instead of running the effect
+// twice.
+func finishModernAnswer(ctx context.Context, req mcp.CallToolRequest, deps Deps, name, key, fingerprint string, next server.ToolHandlerFunc) (*mcp.CallToolResult, error) {
+	if !deps.confirm.consumeState(req.Params.RequestState, fingerprint) {
+		logConfirmDenied(deps.Audit, name, fingerprint)
+		return confirmErrorResult(deps.Redactor, codeConfirmationInvalid,
+			"the confirmation state is unknown, expired, or bound to different arguments",
+			"Retry the call and answer the prompt. The server ran no effect."), nil
 	}
-	if req.Params.RequestState != fingerprint {
-		return nil, true
-	}
-	return answer, true
+	return finishConfirmed(ctx, req, deps, name, key, fingerprint, server.ElicitationResponse(req.Params.InputResponses, confirmRequestID), next)
 }
 
 // clientSupportsElicitation reports whether the peer declared the elicitation

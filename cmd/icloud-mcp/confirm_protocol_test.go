@@ -271,6 +271,7 @@ func TestConfirmProtocolModernDecisions(t *testing.T) {
 	}{
 		{action: "accept", code: "", mutates: 1},
 		{action: "decline", code: "declined_by_user", mutates: 0},
+		{action: "cancel", code: "canceled_by_user", mutates: 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.action, func(t *testing.T) {
@@ -359,5 +360,98 @@ func TestConfirmProtocolModernStaleStateFailsClosed(t *testing.T) {
 	}
 	if got := peer.service.MutationCount(); got != 0 {
 		t.Fatalf("mutations = %d, want 0", got)
+	}
+}
+
+// TestConfirmProtocolModernRetryIsSingleUse proves one accepted answer
+// authorizes one attempt. A host that replays the identical retry finds the
+// state retired and receives confirmation_invalid instead of a second effect.
+func TestConfirmProtocolModernRetryIsSingleUse(t *testing.T) {
+	peer := newConfirmProtocolPeer(t, config.ConfirmDestructive, 2*time.Second)
+	meta := confirmModernMeta(confirmElicitationCapabilities())
+	first := responseResult(t, peer.request("tools/call", map[string]any{
+		"name": "update_event", "arguments": confirmProtocolArgs(), "_meta": meta,
+	}))
+	state, _ := first["requestState"].(string)
+	if state == "" {
+		t.Fatal("input_required result carries no requestState")
+	}
+	retry := map[string]any{
+		"name":           "update_event",
+		"arguments":      confirmProtocolArgs(),
+		"_meta":          meta,
+		"requestState":   state,
+		"inputResponses": map[string]any{"confirm_effect": map[string]any{"action": "accept"}},
+	}
+	if code := confirmResultCode(t, responseResult(t, peer.request("tools/call", retry))); code != "" {
+		t.Fatalf("accepted retry code = %q, want no error", code)
+	}
+	if got := peer.service.MutationCount(); got != 1 {
+		t.Fatalf("mutations = %d, want 1", got)
+	}
+	if code := confirmResultCode(t, responseResult(t, peer.request("tools/call", retry))); code != "confirmation_invalid" {
+		t.Fatalf("replayed retry code = %q, want confirmation_invalid", code)
+	}
+	if got := peer.service.MutationCount(); got != 1 {
+		t.Fatalf("a replayed answer ran the effect again: mutations = %d, want 1", got)
+	}
+}
+
+// TestConfirmProtocolModernUnknownStateFailsClosed proves a state the server
+// never issued cannot authorize an effect.
+func TestConfirmProtocolModernUnknownStateFailsClosed(t *testing.T) {
+	peer := newConfirmProtocolPeer(t, config.ConfirmDestructive, 2*time.Second)
+	meta := confirmModernMeta(confirmElicitationCapabilities())
+	response := peer.request("tools/call", map[string]any{
+		"name":           "update_event",
+		"arguments":      confirmProtocolArgs(),
+		"_meta":          meta,
+		"requestState":   "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+		"inputResponses": map[string]any{"confirm_effect": map[string]any{"action": "accept"}},
+	})
+	if code := confirmResultCode(t, responseResult(t, response)); code != "confirmation_invalid" {
+		t.Fatalf("code = %q, want confirmation_invalid", code)
+	}
+	if got := peer.service.MutationCount(); got != 0 {
+		t.Fatalf("mutations = %d, want 0", got)
+	}
+}
+
+// TestConfirmProtocolModernKeyedReplayAnswersFromCache covers the one exception
+// to the single-use rule: a keyed retry that the tool replay cache can answer
+// re-enters the tool without a second prompt and without a second effect.
+func TestConfirmProtocolModernKeyedReplayAnswersFromCache(t *testing.T) {
+	peer := newConfirmProtocolPeer(t, config.ConfirmDestructive, 2*time.Second)
+	meta := confirmModernMeta(confirmElicitationCapabilities())
+	args := confirmProtocolArgs()
+	args["idempotency_key"] = "confirm-key"
+	first := responseResult(t, peer.request("tools/call", map[string]any{
+		"name": "update_event", "arguments": args, "_meta": meta,
+	}))
+	state, _ := first["requestState"].(string)
+	if state == "" {
+		t.Fatalf("input_required result carries no requestState: %v", first)
+	}
+	retry := map[string]any{
+		"name":           "update_event",
+		"arguments":      args,
+		"_meta":          meta,
+		"requestState":   state,
+		"inputResponses": map[string]any{"confirm_effect": map[string]any{"action": "accept"}},
+	}
+	if code := confirmResultCode(t, responseResult(t, peer.request("tools/call", retry))); code != "" {
+		t.Fatalf("accepted retry code = %q, want no error", code)
+	}
+	if got := peer.service.MutationCount(); got != 1 {
+		t.Fatalf("mutations = %d, want 1", got)
+	}
+	if code := confirmResultCode(t, responseResult(t, peer.request("tools/call", retry))); code != "" {
+		t.Fatalf("keyed replay code = %q, want the cached result", code)
+	}
+	if got := peer.service.MutationCount(); got != 1 {
+		t.Fatalf("a keyed replay ran the effect again: mutations = %d, want 1", got)
+	}
+	if len(peer.prompts) != 0 {
+		t.Fatalf("a keyed replay asked the user: %v", peer.prompts)
 	}
 }

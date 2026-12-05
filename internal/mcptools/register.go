@@ -53,8 +53,9 @@ type Deps struct {
 	// multi round-trip requests. Zero uses defaultConfirmTimeout.
 	ConfirmTimeout time.Duration
 
-	// confirm holds accepted confirmations for keyed calls. It is initialized
-	// by RegisterUnified when nil.
+	// confirm holds accepted confirmations for keyed calls and the request
+	// states that one modern answer may use. It is initialized by
+	// RegisterUnified when nil.
 	confirm *confirmStore
 
 	// CalendarWriteExplicit and CalendarDeleteExplicit report an operator
@@ -411,6 +412,7 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	registered = append(registered, "icloud_capabilities")
 	// One wrapper covers the whole registered surface. It derives coverage from
 	// the tool annotations, so a tool added later cannot skip the confirmation.
+	// A second pass on the same server panics, so the wrapper cannot stack.
 	if deps.confirm == nil {
 		deps.confirm = newConfirmStore()
 	}

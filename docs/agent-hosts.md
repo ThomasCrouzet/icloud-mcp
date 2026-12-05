@@ -326,6 +326,11 @@ granted, and the confirmation only gates its effect.
 | `destructive` | every tool whose annotations declare `destructiveHint=true`, plus `send_message` and `reply_message` |
 | `all` | every tool that is not declared read-only |
 
+Under `destructive`, these mutations run without a prompt, because their
+annotations declare `destructiveHint=false`: `create_event`, `create_contact`,
+`create_reminder`, `set_message_flags`, `stage_attachment`, and `create_draft`.
+Select `all` to ask before each of them.
+
 The server asks once per covered call, using the MCP elicitation feature. The
 prompt carries a bounded summary built from the call arguments only: the tool
 name, the identifying fields, a recipient count, and a body size. It never
@@ -354,13 +359,17 @@ the capability from an earlier request.
 - A host on protocol `2026-07-28` or later receives one `input_required` result
   with an `elicitation/create` request and an opaque `requestState`. It answers
   the prompt, then retries the call with `inputResponses` and the same
-  `requestState`. The state binds the answer to those exact arguments, so an
-  answer for different arguments returns `confirmation_invalid`. The host owns
-  the wait for its user.
+  `requestState`. The server generates that state at random and binds it to
+  those exact arguments. One state authorizes one attempt: the server retires it
+  when the answer arrives, and an unknown, expired, reused, or differently bound
+  state returns `confirmation_invalid`. The state expires with the confirmation
+  bound. The host owns the wait for its user.
 - A host on an earlier protocol receives one server-initiated
   `elicitation/create` request. The server waits at most 20 seconds, below the
   25 second tool deadline. No answer returns `confirmation_timeout` and runs
-  nothing.
+  nothing. A late answer leaves only the rest of the tool deadline for the
+  effect itself, so a slow decision can end in `timeout` after the user
+  accepted.
 
 ### Replay and idempotency
 
@@ -372,8 +381,10 @@ second prompt. When the effect completed, the tool answers that retry from its
 replay cache.
 
 These cases ask again: a changed argument, a different key, an expired
-decision, and every call without `idempotency_key`. A decline or a cancel is
-never remembered.
+decision, a replayed multi round-trip answer, and every call without
+`idempotency_key`. A decline or a cancel is never remembered. A replayed answer
+cannot run the effect twice: the state is already retired, so the server returns
+`confirmation_invalid` and asks nothing.
 
 ### Operator notes
 

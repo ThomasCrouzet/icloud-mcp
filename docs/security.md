@@ -264,17 +264,21 @@ and capped. The complete message is capped at 512 bytes.
 
 On protocol `2026-07-28` and later the server returns one `input_required`
 result that carries an `elicitation/create` request and an opaque
-`requestState`. The state binds the answer to those exact arguments, so an
-answer that arrives with different arguments returns `confirmation_invalid`.
-The host owns the wait for its user. On an earlier protocol the server sends one
-server-initiated request and waits at most 20 seconds, below the 25 second tool
-deadline.
+`requestState`. The server generates that state at random and binds it to those
+exact arguments. One state authorizes one attempt: the server retires it when
+the answer arrives, so a replayed retry returns `confirmation_invalid` and runs
+nothing. An unknown, expired, or differently bound state fails the same way. The
+state expires with the confirmation bound. The host owns the wait for its user.
+On an earlier protocol the server sends one server-initiated request and waits
+at most 20 seconds, below the 25 second tool deadline. A late answer leaves only
+the rest of that deadline for the effect itself.
 
 An accepted decision is remembered for the tool and `idempotency_key` pair for
 15 minutes, and until process exit when the outcome is uncertain. A retry with
 the same key and unchanged arguments is not asked again; when the effect
 completed, the tool answers it from its replay cache. A changed argument, a different key, an expired decision,
-and a call without `idempotency_key` ask again. A decline or a cancel is never
+a replayed multi round-trip answer, and a call without `idempotency_key` ask
+again or fail with `confirmation_invalid`. A decline or a cancel is never
 remembered.
 
 Confirmation is not an authorization boundary. Permissions, resource scopes,

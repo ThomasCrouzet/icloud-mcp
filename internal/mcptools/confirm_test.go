@@ -511,3 +511,90 @@ func TestConfirmReadsNeverAsk(t *testing.T) {
 		t.Fatalf("reads asked the user %d times", handler.asked())
 	}
 }
+
+// TestConfirmStateIsUsedOnce pins the single-use rule of a request state: one
+// answer authorizes one attempt, and a replay of the same retry is refused.
+// The state is random, so a caller cannot derive it from the arguments.
+func TestConfirmStateIsUsedOnce(t *testing.T) {
+	store := newConfirmStore()
+	first := store.issueState("fingerprint", defaultConfirmTimeout)
+	second := store.issueState("fingerprint", defaultConfirmTimeout)
+	if len(first) != 64 || len(second) != 64 {
+		t.Fatalf("state lengths = %d and %d, want 64 hex characters", len(first), len(second))
+	}
+	if first == second {
+		t.Fatal("two states for the same arguments are identical")
+	}
+	if !store.consumeState(first, "fingerprint") {
+		t.Fatal("a state issued for these arguments was refused")
+	}
+	if store.consumeState(first, "fingerprint") {
+		t.Fatal("a consumed state authorized a second attempt")
+	}
+	if store.consumeState("unissued", "fingerprint") {
+		t.Fatal("an unissued state authorized an attempt")
+	}
+	if store.consumeState("", "fingerprint") {
+		t.Fatal("an empty state authorized an attempt")
+	}
+}
+
+// TestConfirmStateRejectsMismatchedAndExpired covers the binding rules: a state
+// for other arguments, an expired state, and a state that a mismatch retires.
+func TestConfirmStateRejectsMismatchedAndExpired(t *testing.T) {
+	store := newConfirmStore()
+	now := time.Unix(0, 0)
+	store.now = func() time.Time { return now }
+
+	mismatched := store.issueState("fingerprint", time.Minute)
+	if store.consumeState(mismatched, "other-fingerprint") {
+		t.Fatal("a state issued for other arguments authorized this call")
+	}
+	if store.consumeState(mismatched, "fingerprint") {
+		t.Fatal("a failed binding left the state usable")
+	}
+
+	expired := store.issueState("fingerprint", time.Minute)
+	now = now.Add(time.Minute + time.Second)
+	if store.consumeState(expired, "fingerprint") {
+		t.Fatal("an expired state authorized an attempt")
+	}
+
+	if state := store.issueState("fingerprint", 0); state == "" {
+		t.Fatal("a zero bound issued no state")
+	}
+}
+
+// TestConfirmStateStaysBounded proves the state map refuses new entries at its
+// bound instead of growing without limit.
+func TestConfirmStateStaysBounded(t *testing.T) {
+	store := newConfirmStore()
+	for index := 0; index < maxConfirmStates; index++ {
+		if store.issueState("fingerprint", time.Minute) == "" {
+			t.Fatalf("state %d of %d was refused", index+1, maxConfirmStates)
+		}
+	}
+	if store.issueState("fingerprint", time.Minute) != "" {
+		t.Fatal("the state map grew past its bound")
+	}
+}
+
+// TestConfirmLegacyAcceptanceIsSingleUse proves a legacy accept is not reused:
+// the same call asked twice asks the user twice.
+func TestConfirmLegacyAcceptanceIsSingleUse(t *testing.T) {
+	handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept}
+	f := newConfirmRuntime(t, confirmRuntimeOptions{
+		policy:          config.ConfirmDestructive,
+		timeout:         2 * time.Second,
+		handler:         handler,
+		protocolVersion: "2025-11-25",
+	})
+	args := f.arguments("delete_event", "")
+	if res := f.call(t, "delete_event", args); res.IsError {
+		t.Fatalf("accepted delete failed: %s", resultText(t, res))
+	}
+	_ = f.call(t, "delete_event", args)
+	if handler.asked() != 2 {
+		t.Fatalf("an accepted decision was reused: %d prompts, want 2", handler.asked())
+	}
+}
