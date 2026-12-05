@@ -79,7 +79,7 @@ defaults, and profiles do not change.
   field. The handlers check the
   context after argument, scope, and cursor validation, and before they list
   calendars or search events. An invalid calendar path now gives a validation
-  error instead of a cancellation.
+  error instead of a cancellation. (#256)
 - `list_mailboxes` and `get_message` return a `timeout` error result when the
   request context is done, and make no mail request when it is already done
   at the start. `list_mailboxes`, `get_message`, and `search_messages` also

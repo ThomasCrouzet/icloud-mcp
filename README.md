@@ -166,7 +166,7 @@ omission grants an effect.
 
 | Path | Use when | Installation evidence |
 |---|---|---|
-| **MCPB bundle** (recommended) | Your host installs MCPB files and you do not want Go | Bundle build, manifest validation, native startup, and signatures are verified. Installation is verified in Claude Desktop on macOS arm64 with synthetic credentials, up to `v1.3.3` ([host verification](docs/distribution/mcpb.md#host-verification)). Bundles up to 1.3.2 need 1.3.3 or later to start with blank optional settings. Other hosts are unverified. |
+| **MCPB bundle** (recommended) | Your host installs MCPB files and you do not want Go | Bundle build, manifest validation, native startup, and signatures are verified. Installation of `v1.3.1` to `v1.3.3` is verified in Claude Desktop on macOS arm64 with synthetic credentials; `v1.4.0` is not host-verified ([host verification](docs/distribution/mcpb.md#host-verification)). Bundles up to 1.3.2 need 1.3.3 or later to start with blank optional settings. Other hosts are unverified. |
 | **Release archive** | Linux amd64/arm64 or macOS arm64, with a manual host command | Native archive smoke is verified on the matching platform. Host configuration is manual. |
 | **`go install`** | You develop with Go 1.26.0 or newer | Build, tests, and protocol checks are verified locally and in CI. |
 
