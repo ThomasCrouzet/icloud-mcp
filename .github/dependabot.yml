@@ -39,3 +39,22 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # npm: documentation site dependencies (Astro and Starlight) in site/.
+  - package-ecosystem: "npm"
+    directory: "/site"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "documentation"
+    # Group minor and patch updates. Use a separate pull request for each
+    # major update.
+    groups:
+      docs-site-patches:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
