@@ -30,7 +30,7 @@ does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
-1. `config.Load` reads and validates the 17 environment variables. It resolves
+1. `config.Load` reads and validates the 19 environment variables. It resolves
    boot-only `file://` identity and password values.
 2. Each secret file must be a regular file of 4 KiB or less. Its mode must be
    0600 or stricter.
@@ -112,18 +112,21 @@ The following table groups the complete surface:
 | Capability group | Read/local tools | Mutation tools |
 |------------------|------------------|----------------|
 | Global | `icloud_capabilities` | none |
-| Calendar | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event` |
-| Contacts | `list_address_books`, `search_contacts`, `get_contact`, `list_contact_groups`, `get_contact_group`, `get_contact_changes` | `create_contact`, `update_contact`, `delete_contact`, `create_contact_group`, `update_contact_group`, `delete_contact_group` |
-| Mail read | `list_mailboxes`, `search_messages`, `get_message` | none |
+| Calendar | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event`, `create_calendar`, `update_calendar`, `delete_calendar` |
+| Contacts read | `list_address_books`, `search_contacts`, `get_contact`, `get_contact_changes`, `list_contact_groups`, `get_contact_group` | none |
+| Contacts write | none | `create_contact`, `update_contact`, `create_contact_group`, `update_contact_group` |
+| Contacts delete | none | `delete_contact`, `delete_contact_group` |
+| Mail read | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota` | none |
 | Mail mutation | none | `set_message_flags`, `move_message`, `trash_message` |
 | Mail send | none | `send_message`, `reply_message` |
 | Mail attachments | `get_attachment` | attachment references on `send_message` and `reply_message` |
 | Mail drafts | none | `stage_attachment`, `create_draft` |
+| Mail mailboxes | none | `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder` |
 
-Default registration has seven tools: six Calendar read tools and the global
-capability tool. An explicit operator profile enables all 33 tools. The legacy
-switches reach at most 24 tools, because no switch grants the attachment and
+Default registration has eight tools: seven Calendar read tools and the global
+capability tool. An explicit operator profile enables all 48 tools. The legacy
+switches reach at most 33 tools, because no switch grants the attachment and
 draft tokens. Disabled
 tools have no handler. Disabled optional domains have no client.
 
@@ -137,28 +140,29 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **33** tools. Disabled tools are absent from
+The server exposes at most **48** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
 |-------|--------|
 | Global | `icloud_capabilities` |
-| Calendar read | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
+| Calendar read | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
 | Calendar write | `create_event`, `update_event`, `delete_event` |
-| Contacts read | `list_address_books`, `search_contacts`, `get_contact`, `list_contact_groups`, `get_contact_group`, `get_contact_changes` |
-| Contacts write | `create_contact`, `update_contact`, `delete_contact` |
-| Contacts groups | `list_contact_groups`, `get_contact_group` | `create_contact_group`, `update_contact_group`, `delete_contact_group` |
-| Mail read | `list_mailboxes`, `search_messages`, `get_message` |
+| Contacts read | `list_address_books`, `search_contacts`, `get_contact`, `get_contact_changes`, `list_contact_groups`, `get_contact_group` |
+| Contacts write | `create_contact`, `update_contact`, `create_contact_group`, `update_contact_group` |
+| Contacts delete | `delete_contact`, `delete_contact_group` |
+| Mail read | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota` |
 | Mail mutation | `set_message_flags`, `move_message`, `trash_message` |
 | Mail send | `send_message`, `reply_message` |
 | Mail attachments | `get_attachment` |
 | Mail drafts | `stage_attachment`, `create_draft` |
+| Mail mailboxes | `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Reminders read | `list_reminder_lists`, `search_reminders`, `get_reminder` |
 | Reminders write | `create_reminder`, `update_reminder` |
 | Reminders delete | `delete_reminder` |
 
-The default surface has seven read-only tools. The complete surface has exactly
-33 tools with explicit permissions and domain gates.
+The default surface has eight read-only tools. The complete surface has exactly
+48 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 

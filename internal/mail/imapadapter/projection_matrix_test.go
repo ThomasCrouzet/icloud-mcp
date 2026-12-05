@@ -61,7 +61,7 @@ func TestProjectionPerReadMatchesTheBetaFETCHMatrix(t *testing.T) {
 func TestInvalidProjectionIsRejectedBeforeAnyCommand(t *testing.T) {
 	fixture := newPageFixture(t, pageOptions{})
 	before := fixture.server.fetches.Load()
-	for _, projection := range []Projection{0, 4, 255} {
+	for _, projection := range []Projection{0, 5, 255} {
 		if _, err := fixture.session.FetchMetadata(fixture.uids()[:1], projection); !isAdapterKind(err, ErrorProtocol) {
 			t.Fatalf("projection %d error = %v, want protocol", projection, err)
 		}

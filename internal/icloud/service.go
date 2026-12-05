@@ -21,12 +21,30 @@ const (
 	ScopeOccurrence MutationScope = "occurrence"
 )
 
-// Calendar represents an iCloud calendar.
+// Calendar represents an iCloud calendar. The exposed properties are the ones
+// the live probe recorded as supported on a calendar collection: displayname,
+// apple:calendar-color, apple:calendar-order, supported-calendar-component-set,
+// DAV:quota-available-bytes, and calendar-timezone. Properties the probe
+// returned 404 for (quota-used-bytes, calendar-description, default alarms,
+// max-resource-size, max-attachment-size, managed attachments, availability)
+// are not exposed.
 type Calendar struct {
-	Path        string `json:"path"`
-	Name        string `json:"name"`
+	Path string `json:"path"`
+	Name string `json:"name"`
+	// Description is always empty on iCloud: calendar-description returned 404
+	// on the home set and on a calendar. It stays in the schema for
+	// compatibility and is never writable.
 	Description string `json:"description,omitempty"`
 	Color       string `json:"color,omitempty"` // e.g. "#FF2968FF" (apple:calendar-color)
+	// Order is apple:calendar-order. Zero means the server omitted it.
+	Order int `json:"order,omitempty"`
+	// QuotaAvailableBytes is DAV:quota-available-bytes for the collection.
+	// Zero means the server omitted it.
+	QuotaAvailableBytes int64 `json:"quotaAvailableBytes,omitempty"`
+	// Timezone is the TZID of the collection calendar-timezone.
+	Timezone string `json:"timezone,omitempty"`
+	// Components lists supported-calendar-component-set members.
+	Components []string `json:"components,omitempty"`
 }
 
 // Event represents a calendar event (or an expanded occurrence of a
@@ -60,6 +78,10 @@ type Event struct {
 	Transp           string `json:"transparency,omitempty"`
 	URL              string `json:"url,omitempty"`
 	ETag             string `json:"etag,omitempty"` // concurrency token when known
+	// StructuredLocation is X-APPLE-STRUCTURED-LOCATION, the Apple map pin.
+	StructuredLocation *StructuredLocation `json:"structuredLocation,omitempty"`
+	// TravelDuration is X-APPLE-TRAVEL-DURATION as an iCalendar duration.
+	TravelDuration string `json:"travelDuration,omitempty"`
 
 	// RecurrenceID is the master occurrence this row replaces (RECURRENCE-ID).
 	// For an expanded (unmoved) occurrence it equals the original slot start.
@@ -111,17 +133,23 @@ type OccurrenceRef struct {
 	IsOverride   bool      `json:"isOverride"`
 }
 
-// AlarmInfo is a parsed VALARM for read paths.
+// AlarmInfo is a parsed VALARM for read paths. Exactly one of MinutesBefore,
+// MinutesAfter, or AbsoluteAt describes a trigger this server can act on;
+// Warning marks one it preserves but does not interpret.
 type AlarmInfo struct {
-	Action  string `json:"action,omitempty"`
-	Trigger string `json:"trigger,omitempty"`
+	Action string `json:"action,omitempty"`
+	// Description is the DISPLAY text.
+	Description string `json:"description,omitempty"`
+	Trigger     string `json:"trigger,omitempty"`
 	// TriggerType is "duration" or "date-time". Empty only for an unsupported
 	// trigger form that is preserved in Trigger with a warning.
 	TriggerType string `json:"triggerType,omitempty"`
 	// RelatedTo is START or END for a duration trigger.
 	RelatedTo string `json:"relatedTo,omitempty"`
-	// MinutesBefore is set only for a negative START-relative duration.
+	// MinutesBefore is set only for a negative duration trigger.
 	MinutesBefore int `json:"minutesBefore,omitempty"`
+	// MinutesAfter is set only for a positive duration trigger.
+	MinutesAfter int `json:"minutesAfter,omitempty"`
 	// AbsoluteAt is the RFC3339 UTC instant of an absolute DATE-TIME trigger.
 	AbsoluteAt string `json:"absoluteAt,omitempty"`
 	// Warning marks an unsupported or malformed trigger without dropping it.
@@ -151,7 +179,12 @@ type NewEvent struct {
 	Transparency string // OPAQUE|TRANSPARENT
 	URL          string
 	Alarms       []AlarmSpec
-	ExDates      []time.Time
+	// StructuredLocation writes the Apple map pin and keeps LOCATION in sync.
+	StructuredLocation *StructuredLocation
+	// TravelDuration writes X-APPLE-TRAVEL-DURATION with its advisory
+	// behaviour.
+	TravelDuration string
+	ExDates        []time.Time
 	// ClientUID, when set and valid, is used as the event UID (idempotent
 	// create). If the object already exists, CreateEvent returns conflict
 	// rather than overwriting.
@@ -192,6 +225,16 @@ type EventUpdate struct {
 	Status                 *string
 	Transparency           *string
 	URL                    *string
+	// Alarms replaces the alarm list when non-nil; an empty slice clears it.
+	Alarms *[]AlarmSpec
+	// StructuredLocation replaces the map pin when non-nil.
+	StructuredLocation *StructuredLocation
+	// ClearStructuredLocation removes the map pin. It cannot be combined with
+	// StructuredLocation.
+	ClearStructuredLocation bool
+	// TravelDuration replaces X-APPLE-TRAVEL-DURATION. A pointer to an empty
+	// string clears it.
+	TravelDuration *string
 
 	// Scope defaults to series. ScopeOccurrence requires RecurrenceID and
 	// never deletes or rewrites the whole series master RRULE away.
@@ -251,4 +294,15 @@ type Service interface {
 	// DeleteEvent deletes (or dry-runs) an event by UID. opts may be nil
 	// (series delete, no If-Match, not dry-run).
 	DeleteEvent(ctx context.Context, calendarPath, uid string, opts *DeleteOptions) (DeleteResult, error)
+	// GetCalendarChanges returns the events that changed in one calendar since
+	// the sealed value in opts. No option returns a baseline token and no
+	// items; opts.Continuation reads the next page of a truncated change set.
+	GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error)
+	// CreateCalendar creates a VEVENT calendar collection and returns its path.
+	CreateCalendar(ctx context.Context, nc *NewCalendar) (path string, err error)
+	// UpdateCalendar changes displayname, color, or order of one collection.
+	UpdateCalendar(ctx context.Context, path string, cu *CalendarUpdate) error
+	// DeleteCalendar deletes one calendar collection after a display-name and
+	// event-count preflight.
+	DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error)
 }

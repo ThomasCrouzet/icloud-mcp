@@ -33,7 +33,7 @@ func contractBoundValue(property contractProperty, keyword string, number json.N
 			out[i] = original[0]
 		}
 		if property.path[0] == "flags" {
-			all := []any{"seen", "flagged", "answered"}
+			all := []any{"seen", "flagged", "answered", "forwarded", "junk", "not_junk"}
 			copy(out, all)
 		}
 		if property.path[0] == "to" || property.path[0] == "cc" || property.path[0] == "bcc" {
@@ -179,17 +179,31 @@ func TestContractExactPublishedBoundaries(t *testing.T) {
 						}
 						before := f.counts()
 						res := f.call(t, name, args)
-						resource := property.path[0] == "calendar" && keyword == "maxLength"
-						// A photo payload bound is checked by the Contacts service,
-						// because only a decoded image can prove its size and type.
+						// get_calendar_changes addresses the collection itself, so
+						// a collection path of exactly the maximum length stays a
+						// valid request path: no object suffix pushes it over the
+						// limit. The call must therefore succeed.
+						resource := property.path[0] == "calendar" && keyword == "maxLength" && name != "get_calendar_changes"
+						// travel_duration and an alarm trigger are bounded twice: the
+						// schema length and a business format. A value of exactly the
+						// maximum length cannot also be a valid duration, so the
+						// boundary is a precise business refusal, not schema drift.
+						formatBounded := property.path[0] == "travel_duration" && keyword == "maxLength" ||
+							len(property.path) > 2 && property.path[0] == "alarms" && property.path[2] == "trigger" && keyword == "maxLength"
+						// A sync token is bounded twice: the schema length and
+						// the seal. A token of exactly the maximum length
+						// cannot be authenticated, so the boundary is a precise
+						// sync_token_invalid refusal, not schema drift.
+						tokenBounded := (property.path[0] == "sync_token" || property.path[0] == "continuation") && keyword == "maxLength"
+						// A photo payload bound is checked by the Contacts
+						// service, because only a decoded image can prove its
+						// size and type.
 						photoPayload := property.path[0] == "photo"
-						// A group lookup cannot follow the rewritten fixture UID,
-						// so a maximal group UID must be a precise business refusal.
+						// A group lookup cannot follow the rewritten fixture
+						// UID, so a maximal group UID must be a precise
+						// business refusal.
 						groupUID := strings.HasSuffix(name, "_group") && property.path[0] == "uid"
-						// A sealed sync token is opaque, so only the service can
-						// prove that a maximal token is not one it issued.
-						syncToken := property.path[0] == "sync_token" && keyword == "maxLength"
-						semantic := resource || photoPayload || groupUID || syncToken || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
+						semantic := resource || photoPayload || groupUID || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength" || formatBounded || tokenBounded
 						if semantic {
 							text := resultText(t, res)
 							payload := contractPayload(t, res)

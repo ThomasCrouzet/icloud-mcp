@@ -36,9 +36,8 @@ const (
 func datetimeParamDescription(label string, defaultLoc *time.Location) string {
 	tz := defaultLocationName(defaultLoc)
 	return fmt.Sprintf(
-		"%s. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as %s "+
-			"(ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user "+
-			"explicitly means another timezone; then use RFC3339 with its offset.",
+		"%s. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as %s with DST. "+
+			"Append Z or an offset only when the user means another timezone.",
 		label, tz,
 	)
 }

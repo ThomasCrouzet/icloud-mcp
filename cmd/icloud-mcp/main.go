@@ -77,8 +77,17 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	if flag.NArg() > 0 && flag.Arg(0) == "reminders" {
-		os.Exit(runRemindersCommand(flag.Args()[1:], os.Stdout, os.Stderr))
+	// Subcommands run before the configuration load: setup creates the
+	// configuration that a later boot reads.
+	if flag.NArg() > 0 {
+		switch flag.Arg(0) {
+		case "reminders":
+			os.Exit(runRemindersCommand(flag.Args()[1:], os.Stdout, os.Stderr))
+		case "setup":
+			os.Exit(runSetupCommand(flag.Args()[1:], os.Stdin, os.Stdout, os.Stderr))
+		case "config":
+			os.Exit(runConfigCommand(flag.Args()[1:], os.Stdout, os.Stderr))
+		}
 	}
 
 	auditFormat, err := security.ParseAuditFormat(*auditFormatFlag)
@@ -184,6 +193,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		Version:          version,
 		HealthEnabled:    healthEnabled,
 		ResourceScopes:   cfg.ResourceScopes,
+		ConfirmEffects:   cfg.ConfirmEffects,
 
 		CalendarWriteExplicit:    cfg.Permissions.ExplicitCalendarWrite(),
 		CalendarDeleteExplicit:   cfg.Permissions.ExplicitCalendarDelete(),
@@ -214,6 +224,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 	}
 	slog.Info("server started",
 		"readOnly", cfg.ReadOnly,
+		"confirmEffects", string(cfg.ConfirmEffects),
 		"calendarEnabled", plan.CalendarReadEnabled() || plan.CalendarWritesEnabled(),
 		"contactsEnabled", plan.ContactsEnabled(),
 		"mailEnabled", plan.MailEnabled(),
@@ -479,5 +490,7 @@ func mailServiceConfig(cfg *config.Config) (maildomain.Config, error) {
 		DraftsScope:          draftsScope,
 		DraftsReadScope:      draftsReadScope,
 		DraftsMailbox:        strings.Clone(cfg.DraftsMailbox),
+		EnableMailboxWrite:   capabilities.MailMailboxesWrite,
+		EnableMailboxDelete:  capabilities.MailMailboxesDelete,
 	}, nil
 }

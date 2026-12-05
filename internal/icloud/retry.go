@@ -109,7 +109,14 @@ func (r *retryClassifier) Do(req *http.Request) (*http.Response, error) {
 }
 
 func isCalendarMutationMethod(method string) bool {
-	return method == http.MethodPut || method == http.MethodDelete
+	// MKCALENDAR and PROPPATCH create or rewrite a collection. Like PUT and
+	// DELETE they are never replayed, and an ambiguous outcome stays
+	// outcome_unknown.
+	switch method {
+	case http.MethodPut, http.MethodDelete, "MKCALENDAR", "PROPPATCH":
+		return true
+	}
+	return false
 }
 
 // rewindRequestBody restores req.Body from GetBody before each read attempt.

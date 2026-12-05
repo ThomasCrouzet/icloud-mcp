@@ -26,13 +26,14 @@ PRODUCT_ENV = {
     "ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS": "fixture-recipient@example.com",
 }
 CALENDAR_READS = {
-    "list_calendars", "search_events", "get_event", "find_free_slots",
-    "validate_event", "calendar_capabilities", "icloud_capabilities",
+    "list_calendars", "search_events", "get_event", "get_calendar_changes",
+    "find_free_slots", "validate_event", "calendar_capabilities",
+    "icloud_capabilities",
 }
 CALENDAR_WRITES = {"create_event", "update_event", "delete_event"}
 CONTACT_READS = {"list_address_books", "search_contacts", "get_contact"}
 CONTACT_WRITES = {"create_contact", "update_contact", "delete_contact"}
-MAIL_READS = {"list_mailboxes", "search_messages", "get_message"}
+MAIL_READS = {"list_mailboxes", "search_messages", "get_message", "get_thread", "get_mail_quota"}
 MAIL_WRITES = {"set_message_flags", "move_message", "trash_message", "send_message", "reply_message"}
 
 

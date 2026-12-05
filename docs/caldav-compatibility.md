@@ -15,6 +15,8 @@ policies. See [CardDAV compatibility](carddav-compatibility.md) and
 | Writes | Conditional PUT/DELETE with a strong `If-Match`; create uses `If-None-Match: *` |
 | Recurrence | RRULE, EXDATE, and RECURRENCE-ID with TZID; at most 2,000 occurrences |
 | Limits | 366-day range; 400 results; 60 reads and 20 writes per minute |
+| Collections | MKCALENDAR, PROPPATCH, and DELETE supported; a collection without VEVENT is hidden |
+| Sync | RFC 6578 sync-collection with a token sealed by the server, one per collection |
 
 ## Discovery
 
@@ -132,6 +134,188 @@ mismatch or a resource outside its calendar fails closed. A confirmed series
 delete invalidates the entry. An ambiguous delete does not. The cache stores no
 ETag and grants no mutation permission: every write still reads and validates
 the complete object. Identical UIDs in different calendars stay isolated.
+
+## Calendar collections
+
+`create_calendar`, `update_calendar`, and `delete_calendar` use MKCALENDAR,
+PROPPATCH, and DELETE on the collection itself.
+
+- MKCALENDAR returns 201. The request carries the display name, the component
+  set with `<C:comp name="VEVENT"/>`, and the Apple color and order, and a
+  read-back PROPFIND returns them as written.
+- PROPPATCH returns 207 with one status per property, 200 for each accepted
+  property. The client reads each property status, not only the 207.
+- DELETE of a collection returns 204. A Depth-0 PROPFIND after the delete
+  returns 404.
+- iCloud ignores a color name: the stored value does not change and the
+  response still looks successful. `create_calendar` and `update_calendar`
+  therefore accept only `#RRGGBB` or `#RRGGBBAA` and store `#RRGGBBAA`.
+- `calendar-description` returns 404 on the home set and on a calendar. No tool
+  accepts or returns a description, and the `description` field of a
+  `list_calendars` result stays empty.
+- `schedule-calendar-transp` returns 404 on the home set and 200 on a created
+  calendar. The answers disagree, so the property stays unexposed.
+- MKCALENDAR also accepts a VTODO component set, so a task collection can
+  exist. `create_calendar` requests VEVENT only and `list_calendars` hides a
+  collection without VEVENT. See
+  [decision 0006](decisions/0006-caldav-vtodo.md).
+
+`delete_calendar` needs the exact current display name and refuses a calendar
+that still holds events unless `delete_events` is true. It counts events with a
+Depth-1 PROPFIND, so the count is a preflight, not a transaction.
+
+One Depth-0 PROPFIND reads `CS:getctag` before the count, and a second reads it
+again immediately before the DELETE. An unchanged CTag proves that no member
+changed between the two reads, so the count the caller accepted is still
+current. A different value returns `conflict` with `details.reason` =
+`calendar_changed` and no DELETE: an event created between the count and the
+delete is therefore not destroyed silently. The first read must come before the
+count, because a CTag read after the count already contains the change the
+count missed. A calendar without a CTag returns `protocol_error`, because the
+server cannot confirm that the count is current.
+
+`delete_calendar` also refuses to delete the last calendar that supports events:
+it counts the other event calendars with the same Depth-1 home-set PROPFIND that
+`list_calendars` uses and returns `conflict` with `details.reason` =
+`last_calendar` when none would remain. The account has no server-designated
+default calendar, so nothing on the server marks which calendar to keep. A
+collection whose component set omits `VEVENT` is not protected, and a collection
+whose component set is unknown counts as an event calendar. A dry run reports
+the same refusal.
+
+One window remains. A change that lands after the second CTag read and before
+the DELETE is deleted with the collection. iCloud returns no ETag for a calendar
+collection, and the recorded collection DELETE carried no `If-Match`, so a
+conditional DELETE cannot close it. The window is one request round trip.
+
+### Collection properties
+
+| Property | Home set | Calendar collection | Decision |
+|----------|----------|---------------------|----------|
+| `DAV:quota-available-bytes` | 200 | 200 | Exposed as `quotaAvailableBytes`. |
+| `DAV:quota-used-bytes` | 404 | 404 | Not exposed. |
+| `DAV:calendar-description` | 404 | 404 | Not exposed and never writable. |
+| `DAV:calendar-timezone` | 200 | 200 | Exposed as the collection TZID only. |
+| `C:supported-calendar-component-set` | 200 | 200 | Exposed as `components`. |
+| `IC:calendar-color`, `IC:calendar-order` | 200 | 200 | Exposed; the color is hex only. |
+| `CS:getctag`, `DAV:sync-token` | 200 | 200 | Sync uses the token. The CTag guards a `delete_calendar` preflight and is never returned. |
+| `C:default-alarm-vevent-datetime`, `C:default-alarm-vevent-date` | 200, with a stored VALARM | 404 | Not exposed: a default alarm belongs to the home set, not to a calendar. |
+| `C:default-alarm-vtodo-datetime`, `C:default-alarm-vtodo-date` | 404 | 404 on a VEVENT calendar, 200 on a VTODO collection | Not exposed. |
+| `C:max-resource-size`, `C:max-attachment-size` | 404 | 404 | Not exposed. |
+| `C:managed-attachments-server-URL`, `CS:calendar-attachment-set` | 404 | 404 | Managed attachments: no-go. |
+| `C:calendar-availability` | 404 | 404 | Availability: no-go, see [decision 0005](decisions/0005-invitation-replies.md). |
+| `C:schedule-calendar-transp` | 404 | 200 | Not exposed. |
+
+## Event extended fields
+
+The probe sent one event with every field, read it back, and compared each
+property.
+
+| Field | Result |
+|-------|--------|
+| Two VALARMs, one `-PT15M` relative and one absolute UTC `TRIGGER;VALUE=DATE-TIME` | Both stored with both triggers unchanged |
+| `X-APPLE-STRUCTURED-LOCATION`, with `X-ADDRESS`, `X-APPLE-RADIUS`, and `X-TITLE` | Preserved verbatim |
+| `LOCATION` | Preserved |
+| `TRANSP` | Preserved |
+| `URL` | Preserved |
+| `X-APPLE-TRAVEL-ADVISORY-BEHAVIOR` and `X-APPLE-TRAVEL-DURATION` | Preserved |
+| `CATEGORIES` | Preserved |
+
+- The client writes only `ACTION:DISPLAY` alarms, at most five per event, and
+  one RFC 5545 trigger per alarm: a relative offset such as `-PT15M` or an
+  absolute UTC time.
+- The structured location is written as one `geo:` URI with six decimals and a
+  radius, and the plain `LOCATION` keeps the same title.
+- Travel time is written as `X-APPLE-TRAVEL-DURATION` with
+  `VALUE=DURATION`, bounded to 24 hours.
+- A field the builder refuses fails the whole call with `validation` before any
+  request, and the existing value stays. The server never writes an object with
+  fewer properties than the caller asked for.
+
+### Structured location parameters
+
+`X-TITLE` and `X-ADDRESS` are parameter values, not TEXT values. A parameter
+value ends at a semicolon, a colon, or a comma unless it is a quoted-string, so
+the writer handles them as follows.
+
+- A value that contains `;`, `:`, or `,` is written as a quoted-string. A value
+  without one stays bare, which is the shape the probe recorded for
+  `X-ADDRESS=icloud-mcp-test`.
+- A caret and a newline use RFC 6868: `^` becomes `^^` and a line feed becomes
+  `^n`. Nothing else is escaped, so a separator is never replaced by a caret
+  sequence.
+- A double quote and every control character are refused with `validation`,
+  because a quoted-string cannot carry them and this writer has no escape for a
+  double quote. A line feed stays allowed because RFC 6868 covers it.
+- The reader decodes `^^`, `^n`, and `^'` as RFC 6868 defines them, so a pin
+  another client wrote still reports. Only the write side refuses a double
+  quote.
+
+No live probe has recorded how Calendar.app writes a separator inside
+`X-TITLE` or `X-ADDRESS`: the recorded values contain no separator. The quoted
+form above is correct per RFC 5545 and RFC 6868, and it is NOT live verified
+against Apple clients. The next live probe should write one pin whose title
+contains `;`, `,`, and `:`, then read the stored property back.
+- The server rewrites every stored object: it reorders properties, folds long
+  lines, and replaces the VTIMEZONE with its own historical definition. No
+  read compares bytes, and every write sends the complete object from a fresh
+  GET.
+
+## Incremental sync
+
+- A Depth-0 PROPFIND on a collection returns `DAV:sync-token`.
+- A `sync-collection` REPORT at `sync-level` 1 returns 207 with the changed
+  members, the collection href itself, and one new sync token.
+- A deleted member appears as a response element with status 404 and no data.
+  The client takes the UID from the resource name, which this server always
+  writes as `<uid>.ics`. A deleted resource with another name counts as an
+  unidentified deletion and asks for a new baseline.
+- `DAV:limit` with `nresults` was ignored: the server returned 207 with the
+  complete set and never 507. `get_calendar_changes` therefore bounds one page
+  at 200 items itself and pages the rest with a continuation.
+- An unknown or expired token returns 403 with `<D:valid-sync-token/>`. The
+  CardDAV server returns 412 with the same element. Both map to
+  `sync_token_invalid`, and the check runs before any request. The element is
+  read from the parsed `DAV:error` body, never from a substring of the body, so
+  a message that only mentions its name keeps the HTTP classification.
+- The raw server token never leaves the process. `get_calendar_changes` returns
+  an opaque token sealed with a process key and bound to one collection, so a
+  restart or a token from another collection fails closed. The caller takes a
+  new baseline.
+- A truncated page carries `continuation` and no `syncToken`, so the caller
+  cannot skip the omitted changes. The caller sends `continuation` alone, with
+  the same calendar, and repeats until a page returns `syncToken`.
+  `continuation` is opaque and bound to one collection, like a token, and it
+  also expires when the process restarts.
+
+### Paging a large change set
+
+A continuation page repeats the REPORT from the token the first page started
+from, sorts the whole change set by resource name, and delivers only the items
+that order after the last delivered one. Every page is bounded at 200 items.
+
+- The last page returns the token of the FIRST report, never the token of a
+  later one. Every change committed after that token is reported by the next
+  sync, so no change is lost.
+- The set of changes in the reported window only grows while a caller pages.
+  An item that appears on two pages, or on a page and in the next sync, is
+  harmless: every item is the current state of one resource.
+- A change created between two pages with a resource name before the cursor is
+  not delivered by a later page. The next sync from the first token reports it.
+- A REPORT that iCloud refuses with `<D:valid-sync-token/>` during a paged read
+  returns `sync_token_invalid`, and the caller takes a new baseline.
+- The sealed envelope carries a format version and a kind byte, so a plain
+  token never opens as a continuation and a continuation never opens as a
+  token.
+
+## Tasks (VTODO)
+
+CalDAV serves tasks: MKCALENDAR accepts a VTODO component set, and a task with
+a due time, an `RRULE`, and a `VALARM` round-trips unchanged. No CalDAV task
+tool exists. No current Apple Reminders client reads those collections, so a
+task written through CalDAV would be invisible in the application the user
+opens, and the darwin-only helper stays the supported path. See
+[decision 0006](decisions/0006-caldav-vtodo.md).
 
 ## Recurrence
 
@@ -308,6 +492,22 @@ approval. A deletion `dry_run` reports `isGroupScheduled` and a fixed
 
 This guard does not assert live Apple notification behavior. It prevents an
 unreviewed mutation of an object that could produce one.
+
+### Invitations, free-busy, and availability
+
+- The principal advertises `schedule-inbox-URL`, `schedule-outbox-URL`, and a
+  six-entry `calendar-user-address-set`. No tool uses them.
+- An organizer object gets no `Schedule-Tag` on PUT or GET, so a strong ETag is
+  the only concurrency token.
+- A `METHOD:REQUEST` `VFREEBUSY` POST to the schedule outbox returns 403 with
+  an empty body, so there is no server-side free-busy. `find_free_slots` stays a
+  local computation over `search_events` results.
+- The schedule inbox returns an empty `calendar-availability` and advertises no
+  `VAVAILABILITY` component set, so availability periods are unsupported.
+- Accepting or declining an invitation is deferred: the reply needs an
+  invitation from a second controlled account, which the probe did not have.
+  See [decision 0005](decisions/0005-invitation-replies.md) for the recorded
+  facts, the intended ETag-only design, and the re-entry conditions.
 
 ## Parser and result limits
 

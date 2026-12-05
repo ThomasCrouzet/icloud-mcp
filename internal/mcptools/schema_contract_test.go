@@ -27,6 +27,7 @@ func TestCalendarToolSchemasStayWithinPromptBudget(t *testing.T) {
 		newListCalendarsTool(),
 		newSearchEventsTool(time.UTC),
 		newGetEventTool(),
+		newGetCalendarChangesTool(),
 		newFindFreeSlotsTool(time.UTC),
 		newValidateEventTool(time.UTC),
 		newCalendarCapabilitiesTool(),
@@ -41,7 +42,11 @@ func TestCalendarToolSchemasStayWithinPromptBudget(t *testing.T) {
 	// Output schemas add structured-result contracts to the existing input
 	// schemas. The measured increase is documented in CHANGELOG.md; keep the
 	// budget bounded rather than removing the structured contract.
-	const maxSchemaBytes = 24_000
+	//
+	// The budget moved from 24_000 to 26_000 when get_calendar_changes joined
+	// the default surface: one more read tool, 1594 bytes with its own output
+	// schema, for a measured total that stays below the new bound.
+	const maxSchemaBytes = 26_000
 	if len(encoded) > maxSchemaBytes {
 		t.Fatalf("calendar tool schemas use %d bytes, budget is %d", len(encoded), maxSchemaBytes)
 	}

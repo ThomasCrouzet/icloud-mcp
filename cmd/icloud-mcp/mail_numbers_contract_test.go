@@ -127,8 +127,9 @@ func TestContractMailNumbersTransports(t *testing.T) {
 					input = tool.Schema
 				}
 			}
-			// Hash from the independently preserved accepted-main raw schema.
-			if hash := fmt.Sprintf("%x", sha256.Sum256(input)); hash != "254b39f46c7865dba72516cbfb61bf05cf4500c10ceab0bf440d51334554659a" {
+			// Hash from the independently preserved accepted-main raw schema,
+			// updated for the #296 color and keyword arguments.
+			if hash := fmt.Sprintf("%x", sha256.Sum256(input)); hash != "a8a54eda84dbff287c098147dea7b7e50bb4f48932c97303cac6ccac25c8f06b" {
 				t.Fatalf("published schema changed: %s %s", hash, input)
 			}
 			for i, tc := range []struct{ name, token, want string }{

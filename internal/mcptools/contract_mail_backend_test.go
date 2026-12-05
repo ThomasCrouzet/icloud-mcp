@@ -244,7 +244,7 @@ func (b *contractMailBackend) serveIMAP(conn net.Conn) error {
 	if b.rejectIMAP {
 		return write("* BYE [AUTHENTICATIONFAILED] rejected\r\n")
 	}
-	caps := "IMAP4rev1 MOVE UIDPLUS SPECIAL-USE"
+	caps := "IMAP4rev1 MOVE UIDPLUS SPECIAL-USE QUOTA"
 	if b.condstore {
 		caps += " CONDSTORE"
 	}
@@ -290,7 +290,7 @@ func (b *contractMailBackend) serveIMAP(conn net.Conn) error {
 			if destination == "" {
 				destination = "Archive"
 			}
-			response = "* LIST () \"/\" \"" + source + "\"\r\n* LIST () \"/\" \"" + destination + "\"\r\n* LIST (\\Trash) \"/\" \"Trash\"\r\n* LIST (\\Sent) \"/\" \"Sent\"\r\n" + response
+			response = "* LIST () \"/\" \"" + source + "\"\r\n* LIST () \"/\" \"" + destination + "\"\r\n* LIST () \"/\" \"Projects\"\r\n* LIST (\\Trash) \"/\" \"Trash\"\r\n* LIST (\\Sent) \"/\" \"Sent\"\r\n" + response
 		case f[1] == "SELECT" || f[1] == "EXAMINE":
 			validity := b.validity
 			if validity == 0 {
@@ -304,6 +304,20 @@ func (b *contractMailBackend) serveIMAP(conn net.Conn) error {
 			if b.condstore {
 				response = fmt.Sprintf("* OK [HIGHESTMODSEQ %d] highest\r\n", b.modseq) + response
 			}
+		case f[1] == "GETQUOTAROOT":
+			response = "* QUOTAROOT \"INBOX\" \"fixture-root\"\r\n* QUOTA \"fixture-root\" (STORAGE 1321 2147483648)\r\n" + response
+		case f[1] == "STATUS":
+			b.mu.Lock()
+			count := b.messageCount
+			b.mu.Unlock()
+			if count == 1 {
+				count = 0
+			}
+			response = fmt.Sprintf("* STATUS %s (MESSAGES %d)\r\n", f[2], count) + response
+		case f[1] == "CREATE" || f[1] == "RENAME" || f[1] == "DELETE":
+			b.mu.Lock()
+			b.commands = append(b.commands, "mailbox-lifecycle")
+			b.mu.Unlock()
 		case strings.Contains(line, "UID SEARCH"):
 			count := b.messageCount
 			if count == 0 {

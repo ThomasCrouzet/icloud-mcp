@@ -111,7 +111,7 @@
               "type": "integer"
             },
             "end": {
-              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. At most 366 days after start.",
+              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. At most 366 days after start.",
               "type": "string"
             },
             "include_all_day_busy": {
@@ -126,7 +126,7 @@
               "type": "integer"
             },
             "start": {
-              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "timezone": {
@@ -196,6 +196,128 @@
           "idempotentHint": true,
           "openWorldHint": true
         },
+        "description": "Lists the events that changed in one calendar since sync_token, with deleted UIDs. Omit sync_token to take a baseline token: the first read returns no items. A page holds at most 200 items. When changes remain, the page carries continuation instead of syncToken: send it back with the same calendar to read the next page, and repeat until a page returns syncToken.",
+        "inputSchema": {
+          "properties": {
+            "calendar": {
+              "description": "Calendar path from list_calendars; max 1024 UTF-8 bytes",
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "continuation": {
+              "description": "continuation from a truncated page. Send it alone to read the next page of the same change set; do not combine it with sync_token.",
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "sync_token": {
+              "description": "syncToken from an earlier call, either baseline or changes. Omit it for a baseline. A token expires when the server restarts: call again without it. Do not combine it with continuation.",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          },
+          "required": [
+            "calendar"
+          ],
+          "type": "object"
+        },
+        "name": "get_calendar_changes",
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "baseline": {
+              "type": "boolean"
+            },
+            "calendar": {
+              "type": "string"
+            },
+            "changes": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "allDay": {
+                    "type": "boolean"
+                  },
+                  "end": {
+                    "type": "string"
+                  },
+                  "etag": {
+                    "type": "string"
+                  },
+                  "isFloating": {
+                    "type": "boolean"
+                  },
+                  "start": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "uid": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "uid"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "continuation": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer"
+            },
+            "deletedUids": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "syncToken": {
+              "type": "string"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "unidentifiedDeletions": {
+              "type": "integer"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "calendar",
+            "count",
+            "changes"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "annotations": {
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
         "description": "Gets one event by calendar path and exact UID, including recurrence overrides and etag. Results are bounded to 256 KiB; timed values use RFC3339 with an explicit offset.",
         "inputSchema": {
           "properties": {
@@ -229,6 +351,12 @@
                   },
                   "action": {
                     "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "minutesAfter": {
+                    "type": "integer"
                   },
                   "minutesBefore": {
                     "type": "integer"
@@ -415,6 +543,12 @@
                 "mailDrafts": {
                   "type": "boolean"
                 },
+                "mailMailboxesDelete": {
+                  "type": "boolean"
+                },
+                "mailMailboxesWrite": {
+                  "type": "boolean"
+                },
                 "mailMutation": {
                   "type": "boolean"
                 },
@@ -524,13 +658,31 @@
                   "color": {
                     "type": "string"
                   },
+                  "components": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "null",
+                      "array"
+                    ]
+                  },
                   "description": {
                     "type": "string"
                   },
                   "name": {
                     "type": "string"
                   },
+                  "order": {
+                    "type": "integer"
+                  },
                   "path": {
+                    "type": "string"
+                  },
+                  "quotaAvailableBytes": {
+                    "type": "integer"
+                  },
+                  "timezone": {
                     "type": "string"
                   }
                 },
@@ -563,7 +715,7 @@
           "idempotentHint": true,
           "openWorldHint": true
         },
-        "description": "Searches events over a range. Recurrence expands by default; occurrences include recurrenceId and calendar for follow-up calls. Results are sorted, capped at 400 and 256 KiB, and may report truncation or partial calendar failures.",
+        "description": "Searches events over a range. Recurrence expands by default; occurrences carry recurrenceId and calendar for follow-up calls. Results are sorted, capped at 400 and 256 KiB, and may report truncation or partial calendar failures.",
         "inputSchema": {
           "properties": {
             "all_day": {
@@ -594,7 +746,7 @@
               "type": "string"
             },
             "end": {
-              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset. At most 366 days after start.",
+              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. At most 366 days after start.",
               "type": "string"
             },
             "expand_recurrence": {
@@ -626,7 +778,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "status": {
@@ -806,7 +958,7 @@
               "type": "string"
             },
             "end": {
-              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "idempotency_key": {
@@ -865,7 +1017,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00); it is read as UTC (ICLOUD_MCP_DEFAULT_TZ), DST-aware. Do not append Z or calculate an offset unless the user explicitly means another timezone; then use RFC3339 with its offset.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
               "type": "string"
             },
             "status": {

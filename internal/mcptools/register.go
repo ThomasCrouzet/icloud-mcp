@@ -44,6 +44,20 @@ type Deps struct {
 	HealthEnabled  bool
 	ResourceScopes config.ResourceScopes
 
+	// ConfirmEffects asks the user for an MCP elicitation decision before a
+	// covered effect runs (ICLOUD_MCP_CONFIRM_EFFECTS). The zero value asks no
+	// confirmation.
+	ConfirmEffects config.ConfirmPolicy
+
+	// ConfirmTimeout bounds the wait for that decision on a host that predates
+	// multi round-trip requests. Zero uses defaultConfirmTimeout.
+	ConfirmTimeout time.Duration
+
+	// confirm holds accepted confirmations for keyed calls and the request
+	// states that one modern answer may use. It is initialized by
+	// RegisterUnified when nil.
+	confirm *confirmStore
+
 	// CalendarWriteExplicit and CalendarDeleteExplicit report an operator
 	// capability grant from ICLOUD_MCP_PERMISSIONS. They gate the
 	// group-scheduled approval path; a legacy switch is not sufficient.
@@ -67,6 +81,12 @@ type CapabilityPlan struct {
 	calendarWrite  bool
 	calendarDelete bool
 
+	// calendarCollections and calendarCollectionsDelete are explicit
+	// permission tokens. No legacy switch and no other Calendar token grants
+	// them.
+	calendarCollections       bool
+	calendarCollectionsDelete bool
+
 	contactsRead   bool
 	contactsWrite  bool
 	contactsDelete bool
@@ -81,6 +101,9 @@ type CapabilityPlan struct {
 	mailAttachmentsRead bool
 	mailAttachmentsSend bool
 	mailDrafts          bool
+
+	mailMailboxesWrite  bool
+	mailMailboxesDelete bool
 
 	remindersRead   bool
 	remindersWrite  bool
@@ -114,9 +137,11 @@ func NewCapabilityPlan(readOnly, contactsEnabled, mailEnabled, mailMutations, ma
 func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) CapabilityPlan {
 	if readOnly {
 		set.CalendarWrite, set.CalendarDelete = false, false
+		set.CalendarCollections, set.CalendarCollectionsDelete = false, false
 		set.ContactsWrite, set.ContactsDelete = false, false
 		set.MailMutate, set.MailTrash, set.MailSend = false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
+		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
 	}
 	return CapabilityPlan{
@@ -124,19 +149,25 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		calendarRead:   set.CalendarRead,
 		calendarWrite:  set.CalendarWrite,
 		calendarDelete: set.CalendarDelete,
-		contactsRead:   set.ContactsRead,
-		contactsWrite:  set.ContactsWrite,
-		contactsDelete: set.ContactsDelete,
-		mailRead:       set.MailRead,
-		mailMutate:     set.MailMutate,
-		mailTrash:      set.MailTrash,
-		mailSend:       set.MailSend,
-		mailReply:      set.MailRead && set.MailSend,
-		mailArchive:    set.MailArchive,
+
+		calendarCollections:       set.CalendarCollections,
+		calendarCollectionsDelete: set.CalendarCollectionsDelete,
+		contactsRead:              set.ContactsRead,
+		contactsWrite:             set.ContactsWrite,
+		contactsDelete:            set.ContactsDelete,
+		mailRead:                  set.MailRead,
+		mailMutate:                set.MailMutate,
+		mailTrash:                 set.MailTrash,
+		mailSend:                  set.MailSend,
+		mailReply:                 set.MailRead && set.MailSend,
+		mailArchive:               set.MailArchive,
 
 		mailAttachmentsRead: set.MailRead && set.MailAttachmentsRead,
 		mailAttachmentsSend: set.MailRead && set.MailSend && set.MailAttachmentsSend,
 		mailDrafts:          set.MailRead && set.MailDrafts,
+
+		mailMailboxesWrite:  set.MailRead && set.MailMailboxesWrite,
+		mailMailboxesDelete: set.MailRead && set.MailMailboxesDelete,
 
 		remindersRead:   set.RemindersRead,
 		remindersWrite:  set.RemindersWrite,
@@ -159,7 +190,18 @@ func (p CapabilityPlan) CalendarDeleteEnabled() bool { return p.calendarDelete }
 
 // CalendarWritesEnabled reports whether any Calendar mutation is effective.
 func (p CapabilityPlan) CalendarWritesEnabled() bool {
-	return p.calendarWrite || p.calendarDelete
+	return p.calendarWrite || p.calendarDelete ||
+		p.calendarCollections || p.calendarCollectionsDelete
+}
+
+// CalendarCollectionsEnabled reports whether create_calendar and update_calendar
+// are effective. It needs the calendar.collections token.
+func (p CapabilityPlan) CalendarCollectionsEnabled() bool { return p.calendarCollections }
+
+// CalendarCollectionsDeleteEnabled reports whether delete_calendar is
+// effective. It needs the calendar.collections.delete token.
+func (p CapabilityPlan) CalendarCollectionsDeleteEnabled() bool {
+	return p.calendarCollectionsDelete
 }
 
 // ContactsReadEnabled reports whether Contacts read tools are effective.
@@ -221,6 +263,14 @@ func (p CapabilityPlan) MailAttachmentsSendEnabled() bool { return p.mailAttachm
 // effective. Both are absent under global read-only.
 func (p CapabilityPlan) MailDraftsEnabled() bool { return p.mailDrafts }
 
+// MailMailboxesWriteEnabled reports whether create_mailbox and rename_mailbox
+// are effective. Both need an explicit mail.mailboxes.write grant.
+func (p CapabilityPlan) MailMailboxesWriteEnabled() bool { return p.mailMailboxesWrite }
+
+// MailMailboxesDeleteEnabled reports whether delete_mailbox is effective. It
+// needs an explicit mail.mailboxes.delete grant.
+func (p CapabilityPlan) MailMailboxesDeleteEnabled() bool { return p.mailMailboxesDelete }
+
 // RemindersReadEnabled reports whether Reminders read tools are effective.
 func (p CapabilityPlan) RemindersReadEnabled() bool { return p.remindersRead }
 
@@ -248,6 +298,12 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	}
 	if p.calendarDelete {
 		names = append(names, "delete_event")
+	}
+	if p.calendarCollections {
+		names = append(names, calendarCollectionToolNames()...)
+	}
+	if p.calendarCollectionsDelete {
+		names = append(names, calendarCollectionDeleteToolNames()...)
 	}
 	if p.contactsRead {
 		names = append(names, contactsReadToolNames()...)
@@ -279,6 +335,12 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	if p.mailDrafts {
 		names = append(names, "stage_attachment", "create_draft")
 	}
+	if p.mailMailboxesWrite {
+		names = append(names, "create_mailbox", "rename_mailbox")
+	}
+	if p.mailMailboxesDelete {
+		names = append(names, "delete_mailbox")
+	}
 	if p.remindersRead {
 		names = append(names, remindersReadToolNames()...)
 	}
@@ -298,13 +360,23 @@ func (p CapabilityPlan) ToolCount() int { return len(p.RegisteredTools()) }
 
 func calendarReadToolNames() []string {
 	return []string{
-		"list_calendars", "search_events", "get_event", "find_free_slots",
-		"validate_event", "calendar_capabilities",
+		"list_calendars", "search_events", "get_event", "get_calendar_changes",
+		"find_free_slots", "validate_event", "calendar_capabilities",
 	}
 }
 
 func calendarWriteToolNames() []string {
 	return []string{"create_event", "update_event", "delete_event"}
+}
+
+// calendarCollectionToolNames lists the calendar.collections tools.
+func calendarCollectionToolNames() []string {
+	return []string{"create_calendar", "update_calendar"}
+}
+
+// calendarCollectionDeleteToolNames lists the calendar.collections.delete tool.
+func calendarCollectionDeleteToolNames() []string {
+	return []string{"delete_calendar"}
 }
 
 func contactsReadToolNames() []string {
@@ -319,7 +391,7 @@ func remindersReadToolNames() []string {
 }
 
 func mailReadToolNames() []string {
-	return []string{"list_mailboxes", "search_messages", "get_message"}
+	return []string{"list_mailboxes", "search_messages", "get_message", "get_thread", "get_mail_quota"}
 }
 
 // defaultLocationName returns the display name for tool descriptions and error
@@ -380,7 +452,7 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	deps.ReadOnly = plan.ReadOnly()
 	var registered []string
 	if plan.CalendarReadEnabled() || plan.CalendarWritesEnabled() {
-		registered = registerCalendar(s, deps, plan.CalendarReadEnabled(), plan.CalendarCreateUpdateEnabled(), plan.CalendarDeleteEnabled())
+		registered = registerCalendar(s, deps, plan.CalendarReadEnabled(), plan.CalendarCreateUpdateEnabled(), plan.CalendarDeleteEnabled(), plan.CalendarCollectionsEnabled(), plan.CalendarCollectionsDeleteEnabled())
 	}
 	if plan.ContactsEnabled() {
 		registered = append(registered, RegisterContacts(s, ContactsDeps{
@@ -399,6 +471,13 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	s.AddTool(newICloudCapabilitiesTool(plan), icloudCapabilitiesHandler(deps, plan))
 	registered = append(registered, "icloud_capabilities")
+	// One wrapper covers the whole registered surface. It derives coverage from
+	// the tool annotations, so a tool added later cannot skip the confirmation.
+	// A second pass on the same server panics, so the wrapper cannot stack.
+	if deps.confirm == nil {
+		deps.confirm = newConfirmStore()
+	}
+	wrapConfirmedEffects(s, deps)
 	sort.Strings(registered)
 
 	expected := plan.RegisteredTools()
@@ -429,12 +508,13 @@ func isNilDependency(dependency any) bool {
 	}
 }
 
-func registerCalendar(s *server.MCPServer, deps Deps, allowRead, allowWrite, allowDelete bool) []string {
+func registerCalendar(s *server.MCPServer, deps Deps, allowRead, allowWrite, allowDelete, allowCollections, allowCollectionsDelete bool) []string {
 	var names []string
 	if allowRead {
 		s.AddTool(newListCalendarsTool(), listCalendarsHandler(deps))
 		s.AddTool(newSearchEventsTool(deps.DefaultLocation), searchEventsHandler(deps))
 		s.AddTool(newGetEventTool(), getEventHandler(deps))
+		s.AddTool(newGetCalendarChangesTool(), getCalendarChangesHandler(deps))
 		s.AddTool(newFindFreeSlotsTool(deps.DefaultLocation), findFreeSlotsHandler(deps))
 		s.AddTool(newValidateEventTool(deps.DefaultLocation), validateEventHandler(deps))
 		s.AddTool(newCalendarCapabilitiesTool(), calendarCapabilitiesHandler(deps))
@@ -448,6 +528,15 @@ func registerCalendar(s *server.MCPServer, deps Deps, allowRead, allowWrite, all
 	if allowDelete {
 		s.AddTool(newDeleteEventTool(deps.DefaultLocation), deleteEventHandler(deps))
 		names = append(names, "delete_event")
+	}
+	if allowCollections {
+		s.AddTool(newCreateCalendarTool(), createCalendarHandler(deps))
+		s.AddTool(newUpdateCalendarTool(), updateCalendarHandler(deps))
+		names = append(names, calendarCollectionToolNames()...)
+	}
+	if allowCollectionsDelete {
+		s.AddTool(newDeleteCalendarTool(), deleteCalendarHandler(deps))
+		names = append(names, calendarCollectionDeleteToolNames()...)
 	}
 	return names
 }

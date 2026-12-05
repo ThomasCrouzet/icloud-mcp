@@ -34,10 +34,16 @@ fixed dial -> verified implicit TLS -> greeting -> LOGIN -> capability snapshot
            -> LIST or SELECT -> bounded commands -> logout/close
 ```
 
+The IMAP user must be the iCloud Mail address of the account, not a separate
+Apple Account identifier. Set `ICLOUD_MAIL_ADDRESS` to that full address.
+
 The first LOGIN username is the local part of `ICLOUD_MAIL_ADDRESS`. The adapter
 tries the full address once after an explicit authentication rejection. It does
 not use this fallback after a network, timeout, or generic protocol error.
-Errors do not identify the attempted identity.
+Errors do not identify the attempted identity. The 2026-12-05 probe logged in
+with the configured account address and recorded no rejected attempt, so the
+setup flow must ask for the Mail address and must not ask for another Apple
+Account name. See [probe 0005](research/0005-icloud-imap-probe-20261205.md).
 
 A greeting with BYE, NO, or BAD stops the attempt before LOGIN. The response
 code of that greeting sets the error code: for example, `AUTHENTICATIONFAILED`
@@ -69,6 +75,94 @@ and each mutation require it. After SELECT, a mismatch returns
 `concurrent_modification`. This check occurs before the client gets or changes
 the message. UID zero and UIDVALIDITY zero are invalid.
 
+## Mailbox lifecycle
+
+Three tools change the mailbox list: `create_mailbox`, `rename_mailbox`, and
+`delete_mailbox`. Each one is a mutation, and no path retries it.
+
+| Tool | Permission | Resource scope action |
+|------|------------|-----------------------|
+| `create_mailbox` | `mail.mailboxes.write` | `mail.mailboxes.write`, on the new name |
+| `rename_mailbox` | `mail.mailboxes.write` | `mail.mailboxes.write`, on both names |
+| `delete_mailbox` | `mail.mailboxes.delete` | `mail.mailboxes.delete`, on the name |
+
+Both tokens need `mail.read` and `ICLOUD_MCP_ENABLE_MAIL=true`. A global
+read-only process registers none of the three tools.
+`ICLOUD_MCP_ENABLE_MAIL_WRITE` neither grants them nor is it required. A mailbox
+scope falls back to the mutate scope, then to the read scope, and the delete
+scope also falls back to the mailbox write scope. An existing Mail policy
+therefore keeps a working mailbox policy without a new scope entry.
+
+iCloud advertises no SPECIAL-USE role, so the client protects a system mailbox
+by name. It never creates, renames, or deletes one. The list is fail-closed. It
+holds the English names that the server reports and the localized names that
+Apple Mail displays, compared without case and without accents:
+
+| Mailbox | Protected names |
+|---------|-----------------|
+| Inbox | `INBOX` |
+| Sent | `Sent`, `Sent Messages`, `Sent Items`, `Messages envoyes`, `Gesendet`, `Enviados`, `Inviati` |
+| Drafts | `Drafts`, `Brouillons`, `Entwurfe`, `Borradores`, `Bozze` |
+| Deleted | `Deleted Messages`, `Trash`, `Bin`, `Messages supprimes`, `Papierkorb`, `Eliminados`, `Cestino` |
+| Junk | `Junk`, `Junk E-mail`, `Spam`, `Bulk Mail`, `Indesirables`, `Unerwunscht`, `Correo no deseado`, `Posta indesiderata` |
+| Archive | `Archive`, `Archives`, `Archiv`, `Archivo`, `Archivio` |
+
+`Flagged` is protected too, because RFC 6154 section 2 gives it a role. Two
+sources define the whole list: the default folders that iCloud creates, with the
+names Apple Mail displays for them, and the role names of RFC 6154. A name with
+no source in either group stays a candidate. A name below a protected name, with
+the `/` delimiter, inherits the protection, so `INBOX/Archive` is also refused.
+Every other name still needs its scope, and a delete still needs an empty
+mailbox. This name list is a safety net, not a role. It never makes a mailbox a
+Sent or Trash target, because the client still requires the SPECIAL-USE
+attribute for those tools.
+
+`create_mailbox` sends LIST, then one CREATE. It refuses a protected name,
+because that name already belongs to a real mailbox, and a present name returns
+`conflict`. The result reports the hierarchy delimiter that LIST returned.
+
+`rename_mailbox` sends LIST, then one RENAME. It refuses a protected name on
+either side, requires the source to be selectable, and requires the destination
+to be absent. The messages move with the mailbox.
+
+Both tools validate a new name against the hierarchy delimiter that LIST
+returned. A leading, a trailing, or a doubled delimiter leaves an empty path
+segment, so the tool returns `validation_error` and sends no command. A
+`rename_mailbox` call also refuses a `new_name` that starts with `name` plus the
+delimiter, because that move would place a mailbox below itself. A server that
+reports no delimiter has no hierarchy, and a name that carries the delimiter
+character stays legal.
+
+`delete_mailbox` sends LIST, then a child LIST, then `STATUS MESSAGES`, then one
+DELETE. It requires `confirm_name` equal to the exact `name`, and a message count
+of zero. A mailbox with one or more messages returns `conflict`, so the tool never
+removes a message. The child LIST sends `LIST "" "name<delimiter>%"`. A mailbox
+with one or more child mailboxes returns `conflict` too, because RFC 3501 section
+6.3.4 makes such a delete an error and a server can leave a residue. The result
+reports `deleted`.
+
+A transport ambiguity after the command returns `outcome_unknown`, with
+reconciliation guidance that names no mailbox. The audit record carries the
+domain, the `mailbox` resource type, and a resource token, never the name.
+
+## Quota
+
+`get_mail_quota` needs `mail.read`. It needs no mailbox scope, because it reports
+the account. It runs `GETQUOTAROOT INBOX` and reads the `STORAGE` resource of the
+single root that iCloud returns.
+
+RFC 2087 section 4 defines `STORAGE` in 1024-octet units, so the client
+multiplies each value by 1024:
+
+| Field | Content |
+|-------|---------|
+| `usedBytes` | Current usage in bytes |
+| `limitBytes` | Limit in bytes |
+
+A missing `QUOTA` capability, a missing resource, a negative value, an
+overflowing value, or a limit below the usage returns `protocol_error`. The call
+reads no message content and changes no quota.
+
 ## Search and pagination
 
 `search_messages` accepts one mailbox and optional search criteria. The criteria
@@ -96,13 +190,14 @@ An absent cursor and `scanLimitReached: false` mean the scan reached UID 1.
 `scanLimitReached` means that the search did not read older UID space.
 `truncated` means that the count or 256 KiB output limit removed summaries.
 
-Reads use one of three FETCH projections. Each read asks for the smallest one
+Reads use one of four FETCH projections. Each read asks for the smallest one
 it can use, so a MIME tree never blocks a read that does not need it.
 
 | Projection | Used by | FETCH items |
 |------------|---------|-------------|
 | Summary | `search_messages` | UID, flags, envelope, internal date, RFC822 size, and MODSEQ when available |
 | Reply headers | `reply_message` | Summary items plus the header section for Message-ID, In-Reply-To, References, and Reply-To |
+| Thread headers | `get_thread` | Summary items plus the header section for Message-ID, In-Reply-To, and References, parsed without a hard failure |
 | Full message | `get_message` | Reply-header items plus extended BODYSTRUCTURE |
 
 No projection requests a snippet or a whole body section.
@@ -115,6 +210,52 @@ Read tools select mailboxes read-only and use PEEK. They must not set Seen.
 four curated headers. It selects inline `text/plain` leaves without attachment
 or filename semantics. Then, bounded partial PEEK requests get the MIME header
 and body. It never gets an unbounded `BODY.PEEK[]`.
+
+## Threads
+
+iCloud advertises no `THREAD` capability, and both `THREAD REFERENCES` and
+`THREAD ORDEREDSUBJECT` return BAD. `get_thread` therefore builds the
+conversation locally with the RFC 5256 references algorithm:
+
+- The thread container is the first `References` identifier of the message.
+- A message belongs to the thread when its `References` or `In-Reply-To` chain
+  names the container or a member that the client already placed.
+- The client finds candidates with bounded `SEARCH HEADER` commands, then
+  rechecks every candidate against its parsed headers. A folded header, a
+  substring, or a comment cannot add a message that names no member.
+
+The call reads metadata only, under EXAMINE, with PEEK. It never fetches a body
+section.
+
+`get_thread` reads the source mailbox and, at most, one more mailbox: the single
+selectable SPECIAL-USE `\Sent` mailbox, when the `mail.read` resource scope
+allows it. iCloud marks no mailbox with `\Sent`, so an iCloud call reads the
+source mailbox only, and a sent reply stays out of the thread. The tool never
+infers a Sent mailbox from a display name.
+
+A fixed budget bounds one call:
+
+| Resource | Limit |
+|----------|-------|
+| Mailboxes | 2 |
+| Expanded message identifiers | 6 |
+| Header searches | 12 |
+| UID width of one header search | 5,000 |
+| Header search windows | 4 |
+| Messages in the result | 50 |
+| Ancestor identifiers resolved for one member | 2 |
+
+The result holds bounded metadata only. It sorts by internal date, then mailbox,
+then UID, and it marks the requested message with `source`. A missing, broken,
+or cyclic chain cannot loop the expansion, because a candidate enters the thread
+once and a cycle only repeats a member that the client already holds. The result
+sets `truncated` when the message count or the 256 KiB limit cut the list, and
+`searchLimited` when the UID window budget stopped a search before UID 1. A
+parent outside the budget stays reported as absent from the thread.
+
+`search_messages` returns no thread grouping. One grouped page would need the
+whole search and fetch budget of every page, and each page already reports the
+headers that a caller needs to group locally.
 
 ## BODYSTRUCTURE limits
 
@@ -221,9 +362,72 @@ The modeled layer applies these additional limits:
 
 ## Flag mutation
 
-`set_message_flags` accepts exactly one add or remove operation. It also accepts
-one to three unique values from Seen, Flagged, and Answered. It cannot replace
-FLAGS, set Deleted or Recent, or create arbitrary keywords.
+`set_message_flags` accepts exactly one add or remove operation. One call carries
+one to three unique `flags`, or one `color`, or both. It cannot replace FLAGS,
+set Deleted or Recent, or create an arbitrary keyword.
+
+| Flag | IMAP form |
+|------|-----------|
+| Seen | `\Seen` |
+| Flagged | `\Flagged` |
+| Answered | `\Answered` |
+| Forwarded | `$Forwarded` |
+| Junk | `$Junk` |
+| NotJunk | `$NotJunk` |
+
+One request sends at most ten keywords. That bound covers the five flags that are
+not color bits and the three color bits.
+
+`$Junk` does not appear in the `PERMANENTFLAGS` list that the server returns.
+The list ends with `\*`, so a keyword is permitted. A refused keyword fails the
+STORE and reports the server status. See
+[probe 0005](research/0005-icloud-imap-probe-20261205.md).
+
+### Flag colors
+
+Apple Mail stores a flag color in three keywords. The mapping below starts from
+`draft-eggert-mailflagcolors-00`, an Internet-Draft written with Apple, and
+corrects one entry of its Table 1:
+
+| Color | `$MailFlagBit0` | `$MailFlagBit1` | `$MailFlagBit2` |
+|-------|-----------------|-----------------|-----------------|
+| red | absent | absent | absent |
+| orange | present | absent | absent |
+| yellow | absent | present | absent |
+| green | present | present | absent |
+| blue | absent | absent | present |
+| purple | present | absent | present |
+| gray | absent | present | present |
+
+Table 1 of the draft gives the same `011` bit pair to green and gray. One pair
+cannot name two colors, so Table 1 carries an error. The observed behavior of
+Apple Mail decides this table. Two public records agree with it.
+
+`src/paperless_mail/mail.py` in paperless-ngx holds the deciding record. The
+comment above `APPLE_MAIL_TAG_COLORS` lists the FLAGS that an Apple Mail server
+returned for each color: `$MailFlagBit0 $MailFlagBit1` for green,
+`$MailFlagBit0 $MailFlagBit2` for violet, `$MailFlagBit1 $MailFlagBit2` for
+grey, and `\Flagged` with no bit for red. The project calls violet and grey
+`purple` and `gray`.
+
+The MailKit unit-test fixture
+`UnitTests/Net/Imap/Resources/gmail/select-inbox.txt` keeps a recorded SELECT
+response. Its `PERMANENTFLAGS` list carries `$MailFlagBit0`, `$Junk`, `$NotJunk`,
+and `$NotPhishing`, so the server keeps these keywords and they are not a local
+convention.
+
+This table keeps the increasing binary order of the color list: each of the six
+colors that are not red uses one distinct non-empty subset, and the `111` subset
+stays unused. The server stores keywords only and never validates a color, so a
+different client convention changes the displayed color and never a read result.
+
+An add of a color also sets `\Flagged`, because Apple Mail shows no color on a
+message that is not flagged. A remove of a color clears the three keywords and
+leaves `\Flagged` alone; remove `Flagged` to unflag a message.
+
+`search_messages`, `get_message`, and `get_thread` report `color` when the flags
+carry one. They omit it for an unflagged message and for a bit pattern outside
+the table.
 
 The session selects the mailbox for read and write. It checks UIDVALIDITY and
 the existence of the message. Without CONDSTORE, the adapter sends one
@@ -289,6 +493,13 @@ This check ignores attribute case. Use `trash_message` for intentional deletion.
 - It waits for definitive completion before the next step. It never retries or
   compensates automatically.
 
+iCloud accepts `UID MOVE` and returns `COPYUID` although `CAPABILITY` does not
+advertise `MOVE`. The client keeps the advertised-capability rule, because
+RFC 9051 section 6.1.1 forbids an extension that the server did not advertise,
+so an iCloud move uses the UIDPLUS path. If iCloud advertises `MOVE`, the native
+path activates with no code change. See
+[decision 0007](decisions/0007-imap-threads-and-idle.md).
+
 A transport ambiguity during native MOVE or COPY returns `outcome_unknown`. A
 definitive failure after COPY or Deleted returns a bounded `partial_failure`.
 An ambiguous later step returns `outcome_unknown`. Reconciliation identifies
@@ -353,6 +564,36 @@ Submission outcomes are:
 
 The client never retries SMTP. After `outcome_unknown`, inspect Sent and the
 recipients before another send.
+
+### Provider limits
+
+Apple publishes its own sending limits at `support.apple.com/102198`. The client
+defaults stay below every one of them:
+
+| Provider limit | Apple value | Client limit |
+|----------------|-------------|--------------|
+| One message | 20 MB | 256 KiB, or 3.5 MiB with attachments |
+| Recipients in one message | 500 | 50 |
+| Messages per day | 1,000 | none; the send rate is 20 per minute |
+| Recipients per day | 1,000 | none |
+
+A provider refusal returns `rejected` or a structured error before DATA, and the
+client never retries. The MCP server does not track a daily count, because it
+keeps no state on disk. A host that sends near the daily limit must count its own
+calls.
+
+### Custom-domain aliases
+
+An iCloud+ custom domain can send from an alias address. The client has no live
+evidence of the envelope and sender rules of such an address, so it accepts no
+caller-selected From. It sends from `ICLOUD_MAIL_FROM` when set, else
+`ICLOUD_MAIL_ADDRESS`, and iCloud SMTP decides whether the account may send from
+that address.
+
+Re-entry condition: one evidence run against a real account with a custom domain
+alias that records the envelope sender, the From header, and the SPF or DKIM
+result of a delivered message. Until that run exists, alias sending stays out of
+the tool surface.
 
 ### Replies
 

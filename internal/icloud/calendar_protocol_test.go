@@ -73,7 +73,11 @@ func TestCalendarMutationNilResponseIsOutcomeUnknown(t *testing.T) {
 func TestProductionRetryWrapperLeavesDefinitiveMutationStatusToOperation(t *testing.T) {
 	newCalendar := func() *ical.Calendar {
 		start := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
-		return buildEventCalendar("uid-1", &NewEvent{Title: "Event", StartTime: start, EndTime: start.Add(time.Hour)})
+		calendar, err := buildEventCalendar("uid-1", &NewEvent{Title: "Event", StartTime: start, EndTime: start.Add(time.Hour)})
+		if err != nil {
+			panic(err)
+		}
+		return calendar
 	}
 
 	t.Run("create 412 is conflict", func(t *testing.T) {
@@ -660,7 +664,8 @@ func TestParseAlarmsPreservesTriggerSemantics(t *testing.T) {
 	if alarms[0].RelatedTo != "START" || alarms[0].MinutesBefore != 15 {
 		t.Fatalf("default trigger = %#v", alarms[0])
 	}
-	if alarms[1].RelatedTo != "END" || alarms[1].MinutesBefore != 0 {
+	// An END-related duration trigger is readable: 15 minutes before the end.
+	if alarms[1].RelatedTo != "END" || alarms[1].MinutesBefore != 15 || alarms[1].Warning != "" {
 		t.Fatalf("END trigger = %#v", alarms[1])
 	}
 	if alarms[2].RelatedTo != "START" || alarms[2].MinutesBefore != 30 {

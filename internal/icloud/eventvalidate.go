@@ -31,31 +31,41 @@ type StructuredRecurrence struct {
 	Exceptions []string `json:"exceptions,omitempty"` // EXDATE list as datetime strings
 }
 
-// AlarmSpec describes a VALARM DISPLAY trigger.
+// AlarmSpec describes a VALARM DISPLAY trigger. Only ACTION:DISPLAY is
+// written: an EMAIL or AUDIO alarm can reach a remote resource.
 type AlarmSpec struct {
-	// MinutesBefore > 0: trigger -PT{n}M. When Disable is true, no alarm.
-	MinutesBefore int  `json:"minutes_before,omitempty"`
-	Disable       bool `json:"disable,omitempty"`
+	// Trigger is the RFC 5545 TRIGGER value. A signed duration such as -PT15M
+	// fires before RelatedTo and PT30M after it. An absolute UTC DATE-TIME such
+	// as 20270310T070000Z fires at that instant.
+	Trigger string `json:"trigger,omitempty"`
+	// RelatedTo is START (default) or END for a duration trigger.
+	RelatedTo string `json:"related_to,omitempty"`
+	// Description is the DISPLAY text; "Reminder" when empty.
+	Description string `json:"description,omitempty"`
+	// Disable keeps the legacy "no alarm" form and writes nothing.
+	Disable bool `json:"disable,omitempty"`
 }
 
 // EventInput is the shared create/validate shape (network-free validation).
 type EventInput struct {
-	Title          string
-	Location       string
-	Notes          string
-	StartTime      time.Time
-	EndTime        time.Time
-	AllDay         bool
-	Timezone       string
-	Status         string
-	Transparency   string
-	URL            string
-	Recurrence     string // raw RRULE without prefix
-	Structured     *StructuredRecurrence
-	Alarms         []AlarmSpec
-	AlarmMinutes   int // legacy single-alarm field
-	ClientUID      string
-	IdempotencyKey string
+	Title              string
+	Location           string
+	Notes              string
+	StartTime          time.Time
+	EndTime            time.Time
+	AllDay             bool
+	Timezone           string
+	Status             string
+	Transparency       string
+	URL                string
+	Recurrence         string // raw RRULE without prefix
+	Structured         *StructuredRecurrence
+	Alarms             []AlarmSpec
+	StructuredLocation *StructuredLocation
+	TravelDuration     string
+	AlarmMinutes       int // legacy single-alarm field
+	ClientUID          string
+	IdempotencyKey     string
 }
 
 // ValidationResult contains the output from ValidateEventInput.
@@ -201,6 +211,20 @@ func ValidateEventInputContext(ctx context.Context, in *EventInput, defaultLoc *
 			errs = append(errs, fmt.Sprintf("alarm minutes_before must be between 0 and %d", maxAlarmMinutes))
 		}
 	}
+
+	if err := ValidateAlarmSpecs(in.Alarms); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if in.StructuredLocation != nil {
+		if err := ValidateStructuredLocation(in.StructuredLocation); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	if in.TravelDuration != "" {
+		if _, err := normalizeTravelDuration(in.TravelDuration); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
 	if w := AmbiguousDSTWarning(in.StartTime, defaultLoc); w != "" {
 		warns = append(warns, w)
 	}
@@ -239,6 +263,10 @@ func ValidateEventInputContext(ctx context.Context, in *EventInput, defaultLoc *
 
 const maxAlarmMinutes = 40320 // 4 weeks
 
+// collectAlarms builds the minutes-before preview of the normalized result. It
+// reports the legacy minute fields and every before-the-start relative trigger.
+// An after-the-start or absolute trigger has no minutes-before value and is
+// visible through get_event instead.
 func collectAlarms(in *EventInput) []int {
 	var out []int
 	if in.AlarmMinutes > 0 {
@@ -248,9 +276,15 @@ func collectAlarms(in *EventInput) []int {
 		if a.Disable {
 			continue
 		}
-		if a.MinutesBefore > 0 {
-			out = append(out, a.MinutesBefore)
+		form, value, err := parseTriggerSpec(a.Trigger)
+		if err != nil || form != triggerRelative {
+			continue
 		}
+		duration, derr := parseICalDuration(value)
+		if derr != nil || duration >= 0 {
+			continue
+		}
+		out = append(out, int(-duration/time.Minute))
 	}
 	return out
 }
@@ -301,6 +335,24 @@ func ValidateEventUpdateFields(up *EventUpdate) error {
 	}
 	if up.URL != nil && *up.URL != "" {
 		if err := validateEventURL(*up.URL); err != nil {
+			return err
+		}
+	}
+	if up.Alarms != nil {
+		if err := ValidateAlarmSpecs(*up.Alarms); err != nil {
+			return err
+		}
+	}
+	if up.StructuredLocation != nil && up.ClearStructuredLocation {
+		return fmt.Errorf("structured_location cannot be set and cleared at once")
+	}
+	if up.StructuredLocation != nil {
+		if err := ValidateStructuredLocation(up.StructuredLocation); err != nil {
+			return err
+		}
+	}
+	if up.TravelDuration != nil && *up.TravelDuration != "" {
+		if _, err := normalizeTravelDuration(*up.TravelDuration); err != nil {
 			return err
 		}
 	}

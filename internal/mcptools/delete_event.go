@@ -23,7 +23,7 @@ func newDeleteEventTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithString("recurrence_id", mcp.Description("Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow "+datetimeParamDescription("start", defaultLoc))),
 		mcp.WithString("etag", mcp.Description("If-Match ETag from get_event or search_events; not *. A dry run compares it with the current strong ETag, including for an occurrence that is already excluded.")),
 		mcp.WithBoolean("dry_run", mcp.DefaultBool(false), mcp.Description("Validate without PUT or DELETE")),
-		mcp.WithBoolean("acknowledge_scheduling", mcp.Description("Required for a non-dry-run delete of an event with organizer or attendee metadata. Requires an explicit operator ICLOUD_MCP_PERMISSIONS grant and the current strong etag.")),
+		mcp.WithBoolean("acknowledge_scheduling", mcp.Description("Required for a non-dry-run delete of an event with organizer or attendee metadata. Needs an explicit operator grant and the current strong etag.")),
 	)
 }
 

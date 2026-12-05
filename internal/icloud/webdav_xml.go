@@ -46,10 +46,17 @@ type msProp struct {
 	DisplayName          string          `xml:"displayname"`
 	CalendarDescription  string          `xml:"urn:ietf:params:xml:ns:caldav calendar-description"`
 	CalendarColor        string          `xml:"http://apple.com/ns/ical/ calendar-color"`
+	CalendarOrder        string          `xml:"http://apple.com/ns/ical/ calendar-order"`
+	CalendarTimezone     string          `xml:"urn:ietf:params:xml:ns:caldav calendar-timezone"`
+	QuotaAvailableBytes  string          `xml:"quota-available-bytes"`
+	SyncToken            string          `xml:"sync-token"`
 	ResourceType         *msResourceType `xml:"resourcetype"`
 	SupportedComps       *msSupportedSet `xml:"urn:ietf:params:xml:ns:caldav supported-calendar-component-set"`
 	CalendarData         string          `xml:"urn:ietf:params:xml:ns:caldav calendar-data"`
 	GetETags             []string        `xml:"getetag"`
+	// CTag stays unqualified on purpose: encoding/xml matches an unqualified
+	// tag in any namespace, which is the convention of this file.
+	CTag string `xml:"getctag"`
 }
 
 type msHref struct {
@@ -266,6 +273,21 @@ func mergedOKProp(r msResponse) *msProp {
 		}
 		if ps.Prop.CalendarColor != "" {
 			merged.CalendarColor = ps.Prop.CalendarColor
+		}
+		if ps.Prop.CalendarOrder != "" {
+			merged.CalendarOrder = ps.Prop.CalendarOrder
+		}
+		if ps.Prop.CalendarTimezone != "" {
+			merged.CalendarTimezone = ps.Prop.CalendarTimezone
+		}
+		if ps.Prop.QuotaAvailableBytes != "" {
+			merged.QuotaAvailableBytes = ps.Prop.QuotaAvailableBytes
+		}
+		if ps.Prop.SyncToken != "" {
+			merged.SyncToken = ps.Prop.SyncToken
+		}
+		if ps.Prop.CTag != "" {
+			merged.CTag = ps.Prop.CTag
 		}
 		if ps.Prop.ResourceType != nil {
 			merged.ResourceType = ps.Prop.ResourceType

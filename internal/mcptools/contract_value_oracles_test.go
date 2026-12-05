@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/contacts"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
@@ -72,6 +76,64 @@ func (f *contractRuntime) verifyValues(t *testing.T, name string, path []string,
 					if got.Alarms[i].MinutesBefore != n {
 						t.Fatalf("alarm offset lost: %+v", got.Alarms)
 					}
+				}
+			}
+			if wanted, ok := args["alarms"].([]any); ok {
+				if len(got.Alarms) != len(wanted) {
+					t.Fatalf("alarms replaced with %d entries, want %d: %+v", len(got.Alarms), len(wanted), got.Alarms)
+				}
+				for index, raw := range wanted {
+					fields, _ := raw.(map[string]any)
+					alarm := got.Alarms[index]
+					if value, ok := fields["trigger"].(string); ok {
+						switch {
+						case strings.HasSuffix(value, "Z"):
+							instant, err := time.Parse("20060102T150405Z", value)
+							if err != nil || alarm.AbsoluteAt != instant.UTC().Format(time.RFC3339) {
+								t.Fatalf("alarm %d absolute trigger lost: %+v", index, alarm)
+							}
+						case strings.HasPrefix(value, "-"):
+							minutes, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(value, "-PT"), "M"))
+							if err != nil || alarm.MinutesBefore != minutes {
+								t.Fatalf("alarm %d before trigger lost: %+v", index, alarm)
+							}
+						default:
+							minutes, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(value, "PT"), "M"))
+							if err != nil || alarm.MinutesAfter != minutes {
+								t.Fatalf("alarm %d after trigger lost: %+v", index, alarm)
+							}
+						}
+					}
+					if value, ok := fields["related_to"].(string); ok && alarm.RelatedTo != value {
+						t.Fatalf("alarm %d related_to lost: %+v", index, alarm)
+					}
+					if value, ok := fields["description"].(string); ok && alarm.Description != value {
+						t.Fatalf("alarm %d description lost: %+v", index, alarm)
+					}
+					if alarm.Action != "DISPLAY" || alarm.Warning != "" {
+						t.Fatalf("alarm %d is not a readable DISPLAY alarm: %+v", index, alarm)
+					}
+				}
+			}
+			if wanted, ok := args["structured_location"].(map[string]any); ok {
+				pin, _ := normalized["structuredLocation"].(map[string]any)
+				if pin == nil {
+					t.Fatalf("map pin was lost: %v", normalized["structuredLocation"])
+				}
+				for _, field := range []string{"title", "address"} {
+					if value, ok := wanted[field].(string); ok && pin[field] != value {
+						t.Fatalf("pin %s lost: %v", field, pin)
+					}
+				}
+				for _, field := range []string{"latitude", "longitude", "radius"} {
+					if value, ok := wanted[field]; ok && contractNumber(pin[field]) != contractNumber(value) {
+						t.Fatalf("pin %s lost: %v != %v", field, pin[field], value)
+					}
+				}
+			}
+			if wanted, ok := args["travel_duration"].(string); ok && wanted != "" {
+				if normalized["travelDuration"] != wanted {
+					t.Fatalf("travel duration lost: %v != %v", normalized["travelDuration"], wanted)
 				}
 			}
 			if key == "recurrence_exceptions" {
@@ -264,8 +326,31 @@ func (f *contractRuntime) verifyValues(t *testing.T, name string, path []string,
 			t.Fatalf("delta operation dropped: %s", commands)
 		}
 		for _, flag := range args["flags"].([]any) {
-			if !strings.Contains(strings.ToLower(commands), "\\"+flag.(string)) {
+			token := "\\" + flag.(string)
+			// The keyword flags keep their Apple spelling on the wire.
+			switch flag.(string) {
+			case "forwarded":
+				token = "$forwarded"
+			case "junk":
+				token = "$junk"
+			case "not_junk":
+				token = "$notjunk"
+			}
+			if !strings.Contains(strings.ToLower(commands), token) {
 				t.Fatalf("flag dropped: %s", commands)
+			}
+		}
+		if color, ok := args["color"].(string); ok {
+			keywords, known := maildomain.ColorKeywords(maildomain.MessageColor(color))
+			if !known {
+				t.Fatalf("color fixture is not a known color: %s", color)
+			}
+			// Red is the flagged state with no bit keyword, so an empty set is
+			// the expected wire form of that color.
+			for _, keyword := range keywords {
+				if !strings.Contains(strings.ToLower(commands), strings.ToLower(keyword)) {
+					t.Fatalf("color keyword dropped: %s", commands)
+				}
 			}
 		}
 	case "move_message", "trash_message":
@@ -421,5 +506,25 @@ func (f *contractRuntime) verifyIdempotency(t *testing.T, name string, args map[
 	f.mail.mu.Unlock()
 	if f.calendar.mutations != beforeCalendar || f.contacts.mutations != beforeContacts || beforeData != afterData {
 		t.Fatal("idempotency key permitted duplicate mutation")
+	}
+}
+
+// contractNumber converts a JSON number fixture or a decoded payload value to a
+// float64 for comparison.
+func contractNumber(value any) float64 {
+	switch typed := value.(type) {
+	case float64:
+		return typed
+	case float32:
+		return float64(typed)
+	case int:
+		return float64(typed)
+	case int64:
+		return float64(typed)
+	case json.Number:
+		parsed, _ := typed.Float64()
+		return parsed
+	default:
+		return math.NaN()
 	}
 }

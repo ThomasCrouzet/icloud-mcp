@@ -6,7 +6,8 @@ process environment. It does not read `.env` files or host configuration files.
 
 ## Common setup
 
-1. Follow the [quick start](../README.md#quick-start).
+1. Run `icloud-mcp setup`. It checks the credential, stores the password, and
+   prints or writes the host block. See [setup.md](setup.md).
 2. Give the host the absolute path to `icloud-mcp`.
 3. Pass each required environment variable as a string.
 4. Use stdio as the transport.
@@ -24,14 +25,16 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **17** product environment variables:
+Exactly **19** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
 | `ICLOUD_EMAIL` | none | Required Calendar/Contacts identity. `file://` supported (regular file, <=4 KiB, mode 0600+). |
+| `ICLOUD_MCP_CREDENTIAL_SOURCE` | none | Where the server reads the app-specific password instead of `ICLOUD_PASSWORD`: `keychain` (macOS), `secret-service` (Linux), or `file:PATH`. Needs `ICLOUD_EMAIL` as the account. Never combined with `ICLOUD_PASSWORD`. See [setup.md](setup.md#credential-storage). |
 | `ICLOUD_PASSWORD` | none | Calendar/Contacts app-specific password, or Mail fallback when no separate Mail password is set. `file://` as above. |
 | `ICLOUD_MCP_READ_ONLY` | `false` | Global mutation kill switch. |
 | `ICLOUD_MCP_PERMISSIONS` | reads only | Optional comma-separated capability list. Name every effect. |
+| `ICLOUD_MCP_CONFIRM_EFFECTS` | `off` | Opt-in user confirmation for effects. `off`, `destructive`, or `all`. See [effect confirmation](#effect-confirmation). |
 | `ICLOUD_MCP_RESOURCE_SCOPES` | all resources | Optional action resource allowlists for Calendar paths, Contacts address books, Mail mailboxes, and Reminders lists. |
 | `ICLOUD_MCP_LOG_LEVEL` | `info` | Stderr level. See the accepted forms below. |
 | `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA zone for offset-less Calendar inputs and recurring-write fallback. |
@@ -61,28 +64,43 @@ with them, but it prevents registration of any effect.
 `ICLOUD_MCP_RESOURCE_SCOPES` uses `action=value[,value]` entries separated by
 `;`. Actions are `calendar.read`, `calendar.write`, `calendar.delete`,
 `contacts.read`, `contacts.write`, `contacts.delete`, `mail.read`,
-`mail.mutate`, `mail.archive`, `reminders.read`, `reminders.write`, and
-`reminders.delete`. A single value `*` means unrestricted.
+`mail.mutate`, `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
+`reminders.read`, `reminders.write`, and `reminders.delete`. A single value `*`
+means unrestricted.
 Calendar values are paths. Contacts values are opaque identifiers or exact
 display names. Mail values are exact mailbox names. Reminders values are list
 identifiers, at most 50 for each action. A delete scope falls back to the write
 scope, then to the read scope. A write, delete, or mutate
-scope falls back to the domain read scope when unset. Ambiguous or stale
+scope falls back to the domain read scope when unset. The Mail mailbox write
+scope falls back to `mail.mutate`, then to `mail.read`. The Mail mailbox delete
+scope falls back to the mailbox write scope first. Ambiguous or stale
 Contacts names fail closed. Unknown, duplicate, empty, or malformed entries fail
 before network access.
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read`, `calendar.write`,
-`calendar.delete`, `calendar.schedule`, `contacts.read`, `contacts.write`,
+`calendar.delete`, `calendar.schedule`, `calendar.collections`,
+`calendar.collections.delete`, `contacts.read`, `contacts.write`,
 `contacts.delete`,
 `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
 `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
+`mail.mailboxes.write`, `mail.mailboxes.delete`,
 `reminders.read`, `reminders.write`, and `reminders.delete`.
+`calendar.collections` adds `create_calendar` and `update_calendar`, and
+`calendar.collections.delete` adds `delete_calendar`. Neither token is implied
+by `calendar.write` or `calendar.delete`: a write permission names existing
+calendars, and creating a calendar is outside such a name.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
-needs `mail.send`. Unknown, duplicate, or empty tokens cause a boot error. A Contacts, Mail, or
+needs `mail.send`. Both mailbox tokens need `mail.read` and the Mail domain
+switch; `ICLOUD_MCP_ENABLE_MAIL_WRITE` neither grants them nor is it required.
+Unknown, duplicate, or empty tokens cause a boot error. A Contacts, Mail, or
 Reminders token needs its domain switch. A list with only `reminders.*` tokens
 needs no Apple ID email or password. An unset or empty value grants reads only for the
 enabled domains. Name every effect. The Mail write and send flags do not add
 one. Global read-only still removes every mutation and send tool.
+`calendar.collections` cannot be combined with a `calendar.write` resource
+scope. That scope lists existing calendars, so it cannot authorize a new one,
+and `create_calendar` refuses before any request.
+
 `calendar.schedule` is a separate operator grant for group-scheduled mutations.
 It requires `calendar.write` or `calendar.delete` and still needs the per-call
 `acknowledge_scheduling` acknowledgement and a fresh strong ETag. A model with
@@ -111,6 +129,8 @@ These complete JSON files use Claude Desktop's `mcpServers` stdio shape.
 Merge exactly one `icloud` entry into your host configuration.
 Replace the absolute command and secret paths. Do not put passwords in JSON.
 Each secret file must be regular, at most 4 KiB, and mode 0600 or stricter.
+The file must belong to you or to root. The server resolves a symbolic link to
+the secret file, so a projected secret mount applies.
 The binary does not expand `~` or shell variables in paths.
 
 ### Recommended read-only first run
@@ -275,8 +295,15 @@ operation.
 
 ## Host configuration
 
-Host field names differ. Use the host's custom stdio server option. The
-following JSON object shows the required process configuration:
+Host field names differ. Use the host's custom stdio server option.
+`icloud-mcp config --host <name> --preset <preset>` prints the exact block for
+this binary, and `--write` merges it into the documented JSON file after a
+timestamped backup. It supports `claude-code`, `claude-desktop`, `hermes`,
+`codex`, `cursor`, `vscode`, `zed`, and `generic`. See
+[setup.md](setup.md#host-configuration-generator) for the file locations, the
+formats, and the reason a YAML or TOML file stays a paste.
+
+The following JSON object shows the required process configuration:
 
 ```json
 {
@@ -311,7 +338,89 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 17 product variables.
+for all 19 product variables.
+
+## Effect confirmation
+
+`ICLOUD_MCP_CONFIRM_EFFECTS` makes the server ask the user before a covered
+effect. It is off by default and it adds no capability: a covered tool stays
+granted, and the confirmation only gates its effect.
+
+| Value | Covered tools |
+|-------|---------------|
+| `off` | none |
+| `destructive` | every tool whose annotations declare `destructiveHint=true`, plus `send_message` and `reply_message` |
+| `all` | every tool that is not declared read-only |
+
+Under `destructive`, these mutations run without a prompt, because their
+annotations declare `destructiveHint=false`: `create_event`, `create_contact`,
+`create_reminder`, `set_message_flags`, `stage_attachment`, and `create_draft`.
+Select `all` to ask before each of them.
+
+The server asks once per covered call, using the MCP elicitation feature. The
+prompt carries a bounded summary built from the call arguments only: the tool
+name, the identifying fields, a recipient count, and a body size. It never
+quotes Calendar, Contacts, or Mail text that the server read from iCloud, so
+remote data cannot address the person who answers. Allowed values are quoted on
+one line and capped at 512 bytes.
+
+The decision has three outcomes:
+
+- Accept runs the effect, and the tool returns its normal result.
+- Decline returns `declined_by_user` and runs nothing.
+- Cancel returns `canceled_by_user` and runs nothing.
+
+A user who declines or cancels leaves no accepted confirmation. The next call
+asks again.
+
+### Host support
+
+The server checks the elicitation capability on every request. It never infers
+the capability from an earlier request.
+
+- A host that declares no elicitation capability receives
+  `confirmation_unsupported`. The message tells the operator to disable the
+  setting or to use a host with elicitation. The server never skips the
+  question, and it never runs a covered effect unconfirmed.
+- A host on protocol `2026-07-28` or later receives one `input_required` result
+  with an `elicitation/create` request and an opaque `requestState`. It answers
+  the prompt, then retries the call with `inputResponses` and the same
+  `requestState`. The server generates that state at random and binds it to
+  those exact arguments. One state authorizes one attempt: the server retires it
+  when the answer arrives, and an unknown, expired, reused, or differently bound
+  state returns `confirmation_invalid`. The state expires with the confirmation
+  bound. The host owns the wait for its user.
+- A host on an earlier protocol receives one server-initiated
+  `elicitation/create` request. The server waits at most 20 seconds, below the
+  25 second tool deadline. No answer returns `confirmation_timeout` and runs
+  nothing. A late answer leaves only the rest of the tool deadline for the
+  effect itself, so a slow decision can end in `timeout` after the user
+  accepted.
+
+### Replay and idempotency
+
+A keyed call is not asked twice for the same effect. After an accept, the
+server keeps that decision for the tool and `idempotency_key` pair for 15
+minutes, and it keeps it until process exit when the outcome is uncertain. A
+retry with the same key and unchanged arguments re-enters the tool without a
+second prompt. When the effect completed, the tool answers that retry from its
+replay cache.
+
+These cases ask again: a changed argument, a different key, an expired
+decision, a replayed multi round-trip answer, and every call without
+`idempotency_key`. A decline or a cancel is never remembered. A replayed answer
+cannot run the effect twice: the state is already retired, so the server returns
+`confirmation_invalid` and asks nothing.
+
+### Operator notes
+
+- A covered call writes one audit record with `domain=confirmation`,
+  `resourceType=effect`, and `status=denied` when the server runs no effect. The
+  record names no argument.
+- A dry run of a covered tool still asks. The server does not inspect
+  tool-specific arguments to decide what a call will change.
+- Confirmation is not an authorization boundary. Permissions, ETags, and
+  recipient allowlists still apply to an accepted call.
 
 ## Logs and health
 
@@ -366,6 +475,8 @@ identify each tool set.
 MCP annotations are untrusted hints, not an authorization boundary. The server
 still enforces permissions, ETag preconditions, and allowlists on every call.
 
+- With `ICLOUD_MCP_CONFIRM_EFFECTS` set, the server requests the confirmation
+  itself, before the effect. See [effect confirmation](#effect-confirmation).
 - Treat `destructiveHint=true` as a request for explicit confirmation. This
   includes `update_event`, `update_contact`, `update_contact_group`,
   `update_reminder`, every delete, move, trash, and send tool, because a call can
