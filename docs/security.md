@@ -167,8 +167,9 @@ through it. Permissions, resource scopes, and the read-only switch bind only
 the MCP caller of one server process; they do not stop a local process of the
 user that starts its own server with other settings.
 
-The release pipeline does not ship or sign the helper yet. Development builds
-pin each side to one local binary by cdhash: a server built with the
+The release pipeline builds the helper, signs it with the project Developer ID
+and the hardened runtime, notarizes it, and staples the ticket. The server
+accepts only that signature. Development builds pin each side to one local binary by cdhash: a server built with the
 `icloudmcp_dev_adhoc_helper` tag accepts only the helper cdhash in
 `ICLOUD_MCP_DEV_HELPER_CDHASH` and starts no helper without it, and a helper
 built with `--dev-client-cdhash` accepts only that client cdhash. Never ship

@@ -11,22 +11,32 @@ reports reason `not_darwin`, and the tools return `unavailable`.
 
 ## Setup
 
-1. Build the helper on the Mac:
+1. Get the signed helper. Each darwin release asset carries
+   `IcloudMcpReminders.app`, signed with the project Developer ID, notarized,
+   and stapled. Use one of these ways:
 
-   ```bash
-   scripts/build-reminders-helper.sh
-   ```
+   - Homebrew installs the binary and puts the app in `/Applications`:
 
-   The script prints the path of `IcloudMcpReminders.app`. Without
-   `CODESIGN_IDENTITY` it signs ad hoc, which is for development only (see
-   [Development builds](#development-builds)). The release pipeline does not
-   ship the helper yet.
+     ```bash
+     brew install --cask thomascrouzet/tap/icloud-mcp
+     ```
 
-2. Put the app next to the `icloud-mcp` binary, in `/Applications`, or in
-   `~/Applications`. To use another location, set
-   `ICLOUD_MCP_REMINDERS_HELPER` to the absolute path of the `.app`. The client
-   reads this setting on macOS only; it is not one of the product variables in
-   `.env.example`.
+   - The `icloud-mcp-<version>-darwin-arm64.tar.gz` archive holds `icloud-mcp`
+     and `IcloudMcpReminders.app` side by side.
+   - The `icloud-mcp-<version>-darwin-arm64.mcpb` bundle holds the app in
+     `server/IcloudMcpReminders.app`, next to `server/icloud-mcp`.
+
+   To build the helper yourself, see [Development builds](#development-builds).
+   A self-built helper is ad hoc signed unless you set `CODESIGN_IDENTITY`, and
+   the release client does not accept it.
+
+2. Check that the app is where the server looks for it. The server tries these
+   places in order: the path in `ICLOUD_MCP_REMINDERS_HELPER` (an absolute
+   path), the folder of the `icloud-mcp` binary, `/Applications`, and
+   `~/Applications`. The Homebrew cask and the archive need no setting. Copy
+   the app from an archive to `/Applications` if the binary is somewhere else.
+   The client reads `ICLOUD_MCP_REMINDERS_HELPER` on macOS only; it is not one
+   of the product variables in `.env.example`.
 
 3. Grant access once, in the user session, at the Mac:
 
@@ -54,9 +64,9 @@ reports reason `not_darwin`, and the tools return `unavailable`.
    `ICLOUD_MCP_PERMISSIONS`, the legacy defaults keep Calendar on, so the
    Calendar credentials stay required.
 
-The grant is tied to the helper code signature. A rebuilt helper with a new ad
-hoc signature is a new app for macOS: run `icloud-mcp reminders authorize`
-again. To remove access, use System Settings, Privacy and Security, Reminders.
+The grant is tied to the helper code signature. A new release keeps the same
+Developer ID signature identity, and a rebuilt ad hoc helper is a new app for
+macOS: run `icloud-mcp reminders authorize` again after you change the helper. To remove access, use System Settings, Privacy and Security, Reminders.
 
 ## Requirements and limits
 

@@ -491,7 +491,10 @@ builds, fuzz smoke, gitleaks, and release publication.
 
 The `reminders-helper` job runs `swift test` for `helper/reminders` and builds
 an ad hoc signed helper bundle with `scripts/build-reminders-helper.sh` on
-`macos-15`. Go tests of `internal/reminders` use a fake helper on a real Unix
+`macos-15`. On a tag, `build-helper` builds the release helper, `sign-macos`
+signs, notarizes, and staples it, and `native-release-smoke` runs
+`scripts/native_helper_smoke.py` on the extracted archive and bundle. That
+script never starts the helper. Go tests of `internal/reminders` use a fake helper on a real Unix
 socket (`internal/reminders/reminderstest`). A live Reminders test needs a
 person at the Mac to grant access and is never run in CI.
 
