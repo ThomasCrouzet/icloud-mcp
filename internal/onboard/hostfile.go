@@ -148,7 +148,7 @@ func writeHostBlock(generated Generated, path string, now func() time.Time) (str
 		"args":    []string{},
 		"env":     generated.Entry.envMap(),
 	}
-	if generated.Host.Format == FormatJSONVSCode {
+	if generated.Host.Format == FormatJSONCopilot {
 		entry["type"] = "stdio"
 	}
 	content, err := MergeSection(current, section, generated.Entry.Name, entry)
@@ -169,8 +169,8 @@ func jsonSection(format HostFormat) string {
 	switch format {
 	case FormatJSONMCP:
 		return "mcpServers"
-	case FormatJSONVSCode:
-		return "servers"
+	case FormatJSONCopilot:
+		return "mcpServers"
 	case FormatJSONZed:
 		return "context_servers"
 	default:

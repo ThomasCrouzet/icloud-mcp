@@ -3,6 +3,7 @@ package onboard
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -17,9 +18,9 @@ const (
 	// FormatJSONMCP is the "mcpServers" object that Claude Code, Claude
 	// Desktop, Cursor, and most other stdio hosts read.
 	FormatJSONMCP HostFormat = iota
-	// FormatJSONVSCode is the "servers" object of a VS Code workspace file,
-	// which needs an explicit "type".
-	FormatJSONVSCode
+	// FormatJSONCopilot is the portable "mcpServers" object that the VS Code
+	// Copilot harness reads. Its stdio entry names the transport in "type".
+	FormatJSONCopilot
 	// FormatJSONZed is the "context_servers" object of the Zed settings file.
 	FormatJSONZed
 	// FormatYAMLHermes is the "mcp_servers" mapping of the Hermes Agent
@@ -70,9 +71,9 @@ var clientFormats = []Host{
 	{
 		Name:     "vscode",
 		Title:    "VS Code",
-		Format:   FormatJSONVSCode,
-		FilePath: projectFile(filepath.Join(".vscode", "mcp.json")),
-		Note:     "Workspace file. The entry needs type stdio, which this block sets.",
+		Format:   FormatJSONCopilot,
+		FilePath: copilotConfigPath,
+		Note:     "Copilot user configuration. The deprecated Local harness reads .vscode/mcp.json instead, and it is removed in February 2027.",
 	},
 	{
 		Name:     "zed",
@@ -150,6 +151,18 @@ func homeFile(elements ...string) func(string, string) string {
 	}
 }
 
+// copilotConfigPath returns the Copilot user configuration file of VS Code.
+// COPILOT_HOME replaces the default directory, as the host documentation says.
+func copilotConfigPath(home, _ string) string {
+	if directory := strings.TrimSpace(os.Getenv("COPILOT_HOME")); directory != "" {
+		return filepath.Join(directory, "mcp-config.json")
+	}
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".copilot", "mcp-config.json")
+}
+
 // claudeDesktopPath returns the Claude Desktop configuration file.
 func claudeDesktopPath(home, goos string) string {
 	if home == "" {
@@ -221,10 +234,10 @@ func (h Host) Render(entry Entry) (string, error) {
 			return "claude mcp add --transport stdio " + entry.Name + " " + entry.envFlags() + " -- " + shellQuote(entry.Command) + "\n\n" + body, nil
 		}
 		return body, nil
-	case FormatJSONVSCode:
-		vscode := h.jsonEntry(entry)
-		vscode.Type = "stdio"
-		return renderJSON(map[string]any{"servers": map[string]any{entry.Name: vscode}})
+	case FormatJSONCopilot:
+		copilot := h.jsonEntry(entry)
+		copilot.Type = "stdio"
+		return renderJSON(map[string]any{"mcpServers": map[string]any{entry.Name: copilot}})
 	case FormatJSONZed:
 		return renderJSON(map[string]any{"context_servers": map[string]any{entry.Name: h.jsonEntry(entry)}})
 	case FormatYAMLHermes:

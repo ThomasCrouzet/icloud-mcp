@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,6 +87,50 @@ func TestConfigCommandWriteMergesAndBacksUp(t *testing.T) {
 	}
 	if len(backups) != 1 {
 		t.Fatalf("backups = %v, want one", backups)
+	}
+}
+
+// TestConfigCommandWritesTheCopilotUserFile follows the documented VS Code
+// destination: the Copilot configuration under COPILOT_HOME.
+func TestConfigCommandWritesTheCopilotUserFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("COPILOT_HOME", filepath.Join(home, "copilot"))
+	var stdout, stderr bytes.Buffer
+	code := runConfigCommand([]string{
+		"--host", "vscode", "--preset", "read-only", "--email", "owner@example.invalid",
+		"--command", "/usr/local/bin/icloud-mcp", "--write",
+	}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr.String())
+	}
+	path := filepath.Join(home, "copilot", "mcp-config.json")
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		McpServers map[string]struct {
+			Type    string            `json:"type"`
+			Command string            `json:"command"`
+			Env     map[string]string `json:"env"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(content, &document); err != nil {
+		t.Fatalf("the written file does not parse: %v", err)
+	}
+	entry, ok := document.McpServers["icloud"]
+	if !ok {
+		t.Fatal("the written file has no icloud entry")
+	}
+	if entry.Type != "stdio" {
+		t.Fatalf("type = %q, want stdio", entry.Type)
+	}
+	if entry.Command != "/usr/local/bin/icloud-mcp" {
+		t.Fatalf("command = %q", entry.Command)
+	}
+	if entry.Env["ICLOUD_EMAIL"] != "owner@example.invalid" {
+		t.Fatal("the environment of the entry is missing")
 	}
 }
 

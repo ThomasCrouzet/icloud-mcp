@@ -105,6 +105,7 @@ func TestRenderRejectsARelativeCommand(t *testing.T) {
 
 func TestDocumentedPathsAreAbsoluteOrRelativeByScope(t *testing.T) {
 	home := "/home/owner"
+	t.Setenv("COPILOT_HOME", "")
 	for _, name := range HostNames() {
 		host, ok := HostByName(name)
 		if !ok {
@@ -116,7 +117,7 @@ func TestDocumentedPathsAreAbsoluteOrRelativeByScope(t *testing.T) {
 			if path != "" {
 				t.Fatalf("%s must not document a file: %q", name, path)
 			}
-		case "hermes", "codex", "zed":
+		case "hermes", "codex", "zed", "vscode":
 			if !strings.HasPrefix(path, home+"/") {
 				t.Fatalf("%s path = %q, want a path below the home directory", name, path)
 			}
@@ -131,5 +132,39 @@ func TestDocumentedPathsAreAbsoluteOrRelativeByScope(t *testing.T) {
 	}
 	if got := claudeDesktopPath(home, "windows"); !strings.Contains(got, "AppData") {
 		t.Fatalf("windows claude desktop path = %q", got)
+	}
+}
+
+// TestCopilotPathHonorsCopilotHome follows the documented location of the
+// VS Code Copilot configuration: COPILOT_HOME, else ~/.copilot.
+func TestCopilotPathHonorsCopilotHome(t *testing.T) {
+	t.Setenv("COPILOT_HOME", "/opt/copilot")
+	if got := copilotConfigPath("/home/owner", "darwin"); got != "/opt/copilot/mcp-config.json" {
+		t.Fatalf("path with COPILOT_HOME = %q", got)
+	}
+	t.Setenv("COPILOT_HOME", "")
+	if got := copilotConfigPath("/home/owner", "darwin"); got != "/home/owner/.copilot/mcp-config.json" {
+		t.Fatalf("default path = %q", got)
+	}
+}
+
+// TestVSCodeBlockUsesThePortableCopilotFormat keeps the VS Code block in the
+// mcpServers shape that the Copilot harness reads, with an explicit transport.
+func TestVSCodeBlockUsesThePortableCopilotFormat(t *testing.T) {
+	host, ok := HostByName("vscode")
+	if !ok {
+		t.Fatal("the vscode host is missing")
+	}
+	block, err := host.Render(goldenEntry(t).Entry)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	for _, want := range []string{`"mcpServers"`, `"type": "stdio"`} {
+		if !strings.Contains(block, want) {
+			t.Fatalf("the vscode block omits %s: %s", want, block)
+		}
+	}
+	if strings.Contains(block, `"servers"`) {
+		t.Fatalf("the vscode block uses the deprecated Local harness shape: %s", block)
 	}
 }

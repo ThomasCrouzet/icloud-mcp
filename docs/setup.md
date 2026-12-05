@@ -132,9 +132,13 @@ server, so an unusable configuration is never printed.
 | Hermes Agent | `hermes` | `~/.hermes/config.yaml` | `mcp_servers` YAML |
 | Codex CLI | `codex` | `~/.codex/config.toml` | `[mcp_servers.icloud]` TOML |
 | Cursor | `cursor` | `.cursor/mcp.json` at the project root | `mcpServers` JSON |
-| VS Code | `vscode` | `.vscode/mcp.json` at the project root | `servers` JSON with `type: stdio` |
+| VS Code | `vscode` | `~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` when it is set | `mcpServers` JSON with `type: stdio` |
 | Zed | `zed` | `~/.config/zed/settings.json` | `context_servers` JSON |
 | Any other stdio host | `generic` | none | `mcpServers` JSON |
+
+The VS Code entry follows the Copilot harness, which reads a top-level
+`mcpServers` object. The `servers` shape in `.vscode/mcp.json` belongs to the
+deprecated Local harness, which is removed in February 2027.
 
 The formats follow the public documentation of each host:
 
@@ -143,7 +147,7 @@ The formats follow the public documentation of each host:
 - Hermes Agent: [MCP configuration reference](https://hermes-agent.nousresearch.com/docs/reference/mcp-config-reference)
 - Codex CLI: `[mcp_servers.<name>]` tables in `~/.codex/config.toml`
 - Cursor: [cursor.com/docs/context/mcp](https://cursor.com/docs/context/mcp)
-- VS Code: [MCP configuration reference](https://code.visualstudio.com/docs/copilot/reference/mcp-configuration)
+- VS Code: [MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 - Zed: [zed.dev/docs/ai/mcp](https://zed.dev/docs/ai/mcp)
 
 Other flags: `--preset`, `--permissions`, `--credential-source`,
