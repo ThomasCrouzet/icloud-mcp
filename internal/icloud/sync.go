@@ -1,9 +1,11 @@
 package icloud
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -252,7 +254,7 @@ func (c *Client) calendarSyncReport(ctx context.Context, calendarPath, serverTok
 		if readErr != nil {
 			return CalendarSyncResult{}, readErr
 		}
-		if strings.Contains(string(data), "valid-sync-token") {
+		if hasDAVErrorElement(data, "valid-sync-token") {
 			return CalendarSyncResult{}, syncTokenInvalid("iCloud rejected the sync_token as expired or unknown")
 		}
 		return CalendarSyncResult{}, classifyStatus(resp.StatusCode)
@@ -434,6 +436,54 @@ func syncDeletedUID(escapedPath string) (string, bool) {
 		return "", false
 	}
 	return decoded, true
+}
+
+// hasDAVErrorElement reports whether the body is a DAV:error document with the
+// named precondition element. A substring scan would accept a message that only
+// mentions the element, so the body is parsed and the root must be DAV:error.
+func hasDAVErrorElement(data []byte, name string) bool {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	root, ok := firstXMLElement(decoder)
+	if !ok || root.Local != "error" {
+		return false
+	}
+	if root.Space != davXMLNamespace && root.Space != "" {
+		return false
+	}
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			return false
+		}
+		if err != nil {
+			return false
+		}
+		start, isStart := token.(xml.StartElement)
+		if !isStart {
+			continue
+		}
+		if start.Name.Local != name {
+			continue
+		}
+		// The element the probe recorded inherits the default DAV: namespace.
+		// An unqualified name in a DAV:error document is the same element.
+		if start.Name.Space == davXMLNamespace || start.Name.Space == "" {
+			return true
+		}
+	}
+}
+
+// firstXMLElement returns the first start element of a document.
+func firstXMLElement(decoder *xml.Decoder) (xml.Name, bool) {
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return xml.Name{}, false
+		}
+		if start, ok := token.(xml.StartElement); ok {
+			return start.Name, true
+		}
+	}
 }
 
 // xmlEscape escapes text for the sync request body.

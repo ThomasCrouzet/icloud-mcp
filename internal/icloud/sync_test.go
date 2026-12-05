@@ -288,6 +288,64 @@ func TestGetCalendarChangesMapsInvalidV1TokenPreconditionOnAContinuation(t *test
 	}
 }
 
+// TestGetCalendarChangesParsesTheSyncPrecondition proves the precondition is
+// detected as an XML element, not as a substring. Only a DAV:error document
+// with a valid-sync-token element maps to sync_token_invalid; a body that only
+// mentions the name keeps its HTTP classification, which fails closed.
+func TestGetCalendarChangesParsesTheSyncPrecondition(t *testing.T) {
+	cases := map[string]struct {
+		body     string
+		wantCode Code
+	}{
+		"recorded default namespace": {
+			body:     `<?xml version='1.0' encoding='UTF-8'?>` + "\n" + `<error xmlns='DAV:'>` + "\n" + `<valid-sync-token/>` + "\n" + `</error>`,
+			wantCode: CodeSyncTokenInvalid,
+		},
+		"prefixed element": {
+			body:     `<D:error xmlns:D="DAV:"><D:valid-sync-token/></D:error>`,
+			wantCode: CodeSyncTokenInvalid,
+		},
+		"unqualified root": {
+			body:     `<error><valid-sync-token/></error>`,
+			wantCode: CodeSyncTokenInvalid,
+		},
+		"text mentions the name": {
+			body:     `<error xmlns="DAV:"><responsedescription>valid-sync-token is required</responsedescription></error>`,
+			wantCode: CodeForbidden,
+		},
+		"other root element": {
+			body:     `<note><valid-sync-token/></note>`,
+			wantCode: CodeForbidden,
+		},
+		"other precondition": {
+			body:     `<error xmlns="DAV:"><need-privileges/></error>`,
+			wantCode: CodeForbidden,
+		},
+		// A truncated document that already declares the element is a match:
+		// the element is real, and the recovery rule is the same.
+		"unclosed document": {
+			body:     `<error xmlns="DAV:"><valid-sync-token/>`,
+			wantCode: CodeSyncTokenInvalid,
+		},
+		"plain text": {
+			body:     `valid-sync-token`,
+			wantCode: CodeForbidden,
+		},
+	}
+	for name, test := range cases {
+		t.Run(name, func(t *testing.T) {
+			doer := &syncDoer{replies: []collectionsReply{{
+				status: http.StatusForbidden,
+				body:   test.body,
+			}}}
+			client := initializedSecurityClient(doer)
+			_, err := client.GetCalendarChanges(context.Background(), "/home/cal-1/",
+				&CalendarSyncOptions{SyncToken: sealedServerToken(t, "/home/cal-1/", syncServerToken)})
+			requireICloudCode(t, err, test.wantCode)
+		})
+	}
+}
+
 func TestGetCalendarChangesKeepsOtherStatuses(t *testing.T) {
 	doer := &syncDoer{replies: []collectionsReply{{status: http.StatusForbidden, body: ""}}}
 	client := initializedSecurityClient(doer)

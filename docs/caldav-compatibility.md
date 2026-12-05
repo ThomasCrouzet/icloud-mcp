@@ -272,7 +272,9 @@ contains `;`, `,`, and `:`, then read the stored property back.
   at 200 items itself and pages the rest with a continuation.
 - An unknown or expired token returns 403 with `<D:valid-sync-token/>`. The
   CardDAV server returns 412 with the same element. Both map to
-  `sync_token_invalid`, and the check runs before any request.
+  `sync_token_invalid`, and the check runs before any request. The element is
+  read from the parsed `DAV:error` body, never from a substring of the body, so
+  a message that only mentions its name keeps the HTTP classification.
 - The raw server token never leaves the process. `get_calendar_changes` returns
   an opaque token sealed with a process key and bound to one collection, so a
   restart or a token from another collection fails closed. The caller takes a
