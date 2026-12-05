@@ -23,19 +23,21 @@ const contactsTestBook = "book-AAAAAAAAAAAAAAAAAAAAAA"
 type fakeContactsService struct {
 	mu sync.Mutex
 
-	books        []contacts.AddressBook
-	searchResult contacts.SearchResult
-	contact      *contacts.Contact
-	createResult contacts.CreateResult
-	updateResult contacts.UpdateResult
-	deleteResult contacts.DeleteResult
+	books         []contacts.AddressBook
+	searchResult  contacts.SearchResult
+	contact       *contacts.Contact
+	createResult  contacts.CreateResult
+	updateResult  contacts.UpdateResult
+	deleteResult  contacts.DeleteResult
+	changesResult contacts.ContactChanges
 
-	listErr   error
-	searchErr error
-	getErr    error
-	createErr error
-	updateErr error
-	deleteErr error
+	listErr    error
+	searchErr  error
+	getErr     error
+	createErr  error
+	updateErr  error
+	deleteErr  error
+	changesErr error
 
 	listCalls   int
 	searchCalls int
@@ -47,9 +49,14 @@ type fakeContactsService struct {
 	lastSearch contacts.SearchOptions
 	lastBook   string
 	lastUID    string
+	photo      *contacts.PhotoImage
+
 	lastCreate *contacts.CreateContactInput
 	lastUpdate *contacts.UpdateContactInput
 	lastDelete *contacts.DeleteContactInput
+
+	changesCalls int
+	lastChanges  *contacts.GetContactChangesInput
 }
 
 func (f *fakeContactsService) ListAddressBooks(context.Context) ([]contacts.AddressBook, error) {
@@ -80,6 +87,21 @@ func (f *fakeContactsService) GetContact(_ context.Context, addressBook, uid str
 	}
 	copy := *f.contact
 	return &copy, f.getErr
+}
+
+func (f *fakeContactsService) GetContactWithPhoto(_ context.Context, addressBook, uid string) (*contacts.Contact, *contacts.PhotoImage, error) {
+	f.mu.Lock()
+	f.getCalls++
+	f.lastBook = addressBook
+	f.lastUID = uid
+	photo := f.photo
+	contactErr := f.getErr
+	f.mu.Unlock()
+	if f.contact == nil {
+		return nil, nil, contactErr
+	}
+	copy := *f.contact
+	return &copy, photo, contactErr
 }
 
 func (f *fakeContactsService) CreateContact(_ context.Context, input *contacts.CreateContactInput) (contacts.CreateResult, error) {
@@ -113,14 +135,50 @@ func (f *fakeContactsService) DeleteContact(_ context.Context, input *contacts.D
 	return f.deleteResult, f.deleteErr
 }
 
+func (f *fakeContactsService) ListContactGroups(context.Context, string) (contacts.ContactGroupList, error) {
+	return contacts.ContactGroupList{}, nil
+}
+
+func (f *fakeContactsService) GetContactGroup(context.Context, string, string) (*contacts.ContactGroup, error) {
+	return nil, nil
+}
+
+func (f *fakeContactsService) CreateContactGroup(context.Context, *contacts.CreateContactGroupInput) (contacts.CreateContactGroupResult, error) {
+	return contacts.CreateContactGroupResult{}, nil
+}
+
+func (f *fakeContactsService) UpdateContactGroup(context.Context, *contacts.UpdateContactGroupInput) (contacts.UpdateContactGroupResult, error) {
+	return contacts.UpdateContactGroupResult{}, nil
+}
+
+func (f *fakeContactsService) DeleteContactGroup(context.Context, *contacts.DeleteContactGroupInput) (contacts.DeleteContactGroupResult, error) {
+	return contacts.DeleteContactGroupResult{}, nil
+}
+
+func (f *fakeContactsService) GetContactChanges(_ context.Context, input *contacts.GetContactChangesInput) (contacts.ContactChanges, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changesCalls++
+	if input != nil {
+		cloned := *input
+		f.lastChanges = &cloned
+	}
+	result := f.changesResult
+	result.Changes = append([]contacts.ContactChange(nil), f.changesResult.Changes...)
+	return result, f.changesErr
+}
+
 func (f *fakeContactsService) snapshot() fakeContactsService {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return fakeContactsService{
+		photo:     f.photo,
 		listCalls: f.listCalls, searchCalls: f.searchCalls, getCalls: f.getCalls,
 		createCalls: f.createCalls, updateCalls: f.updateCalls, deleteCalls: f.deleteCalls,
 		lastSearch: f.lastSearch, lastBook: f.lastBook, lastUID: f.lastUID,
 		lastCreate: f.lastCreate, lastUpdate: f.lastUpdate, lastDelete: f.lastDelete,
+		changesResult: f.changesResult, changesErr: f.changesErr,
+		changesCalls: f.changesCalls, lastChanges: f.lastChanges,
 	}
 }
 
@@ -152,15 +210,15 @@ func contactsErrorPayloadFromResult(t *testing.T, result *mcp.CallToolResult) to
 }
 
 func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
-	readNames := []string{"list_address_books", "search_contacts", "get_contact"}
-	writeNames := []string{"create_contact", "update_contact", "delete_contact"}
+	readNames := []string{"list_address_books", "search_contacts", "get_contact", "list_contact_groups", "get_contact_group", "get_contact_changes"}
+	writeNames := []string{"create_contact", "update_contact", "delete_contact", "create_contact_group", "update_contact_group", "delete_contact_group"}
 	for _, test := range []struct {
 		name        string
 		allowWrites bool
 		wantCount   int
 	}{
-		{name: "read only", allowWrites: false, wantCount: 3},
-		{name: "read write", allowWrites: true, wantCount: 6},
+		{name: "read only", allowWrites: false, wantCount: 6},
+		{name: "read write", allowWrites: true, wantCount: 12},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			mcpServer := server.NewMCPServer("contacts-test", "0", server.WithToolCapabilities(false))
@@ -192,6 +250,12 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		"create_contact":     newCreateContactTool(),
 		"update_contact":     newUpdateContactTool(),
 		"delete_contact":     newDeleteContactTool(),
+
+		"list_contact_groups":  newListContactGroupsTool(),
+		"get_contact_group":    newGetContactGroupTool(),
+		"create_contact_group": newCreateContactGroupTool(),
+		"update_contact_group": newUpdateContactGroupTool(),
+		"delete_contact_group": newDeleteContactGroupTool(),
 	}
 	wantRequired := map[string][]string{
 		"list_address_books": {},
@@ -200,6 +264,14 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		"create_contact":     {"address_book"},
 		"update_contact":     {"address_book", "uid"},
 		"delete_contact":     {"address_book", "uid"},
+
+		"list_contact_groups":  {},
+		"get_contact_group":    {"address_book", "uid"},
+		"create_contact_group": {"address_book", "name"},
+		"update_contact_group": {"address_book", "uid"},
+		"delete_contact_group": {"address_book", "uid"},
+
+		"get_contact_changes": {"address_book"},
 	}
 	wantIdempotent := map[string]bool{
 		"list_address_books": true,
@@ -208,6 +280,14 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		"create_contact":     false,
 		"update_contact":     false,
 		"delete_contact":     true,
+
+		"list_contact_groups":  true,
+		"get_contact_group":    true,
+		"create_contact_group": false,
+		"update_contact_group": false,
+		"delete_contact_group": true,
+
+		"get_contact_changes": true,
 	}
 	for name, tool := range tools {
 		if !strings.Contains(strings.ToLower(tool.Description), "untrusted") {
@@ -223,7 +303,8 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		if tool.Annotations.ReadOnlyHint == nil || *tool.Annotations.ReadOnlyHint != readOnly {
 			t.Errorf("%s readOnlyHint is incorrect", name)
 		}
-		wantDestructive := name == "delete_contact" || name == "update_contact"
+		wantDestructive := name == "delete_contact" || name == "update_contact" ||
+			name == "delete_contact_group" || name == "update_contact_group"
 		if tool.Annotations.DestructiveHint == nil || *tool.Annotations.DestructiveHint != wantDestructive {
 			t.Errorf("%s destructiveHint is incorrect", name)
 		}

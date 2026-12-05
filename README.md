@@ -255,7 +255,7 @@ Read the [threat model and reporting policy](SECURITY.md) and the
 <a id="mcp-tools"></a>
 
 The server registers **8 tools with the default read-only profile**, including
-`icloud_capabilities`. It registers **42 when explicit permissions and domain gates enable every capability**.
+`icloud_capabilities`. It registers **48 when explicit permissions and domain gates enable every capability**.
 Disabled tools do not appear in the tool list.
 
 | Domain | Access | Tools |

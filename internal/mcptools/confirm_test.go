@@ -140,11 +140,12 @@ var (
 	confirmWantedCovered = []string{
 		"delete_event", "update_event",
 		"delete_contact", "update_contact",
+		"delete_contact_group", "update_contact_group",
 		"move_message", "trash_message", "send_message", "reply_message",
 		"update_reminder", "delete_reminder",
 	}
 	confirmWantedUncovered = []string{
-		"create_event", "create_contact", "set_message_flags",
+		"create_event", "create_contact", "create_contact_group", "set_message_flags",
 		"stage_attachment", "create_draft", "create_reminder",
 	}
 )

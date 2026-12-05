@@ -17,6 +17,7 @@ const (
 	CodeNotFound               Code = "not_found"
 	CodeConflict               Code = "conflict"
 	CodeConcurrentModification Code = "concurrent_modification"
+	CodeSyncTokenInvalid       Code = "sync_token_invalid"
 	CodeRateLimited            Code = "rate_limited"
 	CodeTimeout                Code = "timeout"
 	CodeUnavailable            Code = "unavailable"

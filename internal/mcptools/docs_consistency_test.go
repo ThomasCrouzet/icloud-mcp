@@ -34,16 +34,16 @@ func TestDocumentedToolManifest(t *testing.T) {
 	if got := readOnly.ToolCount(); got != 8 {
 		t.Fatalf("read-only tool count = %d, want 8", got)
 	}
-	if got := legacy.ToolCount(); got != 27 {
-		t.Fatalf("legacy all-on tool count = %d, want 27", got)
+	if got := legacy.ToolCount(); got != 33 {
+		t.Fatalf("legacy all-on tool count = %d, want 33", got)
 	}
-	if got := all.ToolCount(); got != 42 {
-		t.Fatalf("all-on tool count = %d, want 42", got)
+	if got := all.ToolCount(); got != 48 {
+		t.Fatalf("all-on tool count = %d, want 48", got)
 	}
 
 	readmeCounts := []string{
 		"**8 tools with the default read-only profile**",
-		"**42 when explicit permissions and domain gates enable every capability**",
+		"**48 when explicit permissions and domain gates enable every capability**",
 	}
 	for _, claim := range readmeCounts {
 		if !strings.Contains(readme, claim) {
@@ -52,8 +52,8 @@ func TestDocumentedToolManifest(t *testing.T) {
 	}
 	architectureCounts := []string{
 		"Default registration has eight tools",
-		"enables all 42 tools",
-		"at most **42** tools",
+		"enables all 48 tools",
+		"at most **48** tools",
 		"The default surface has eight read-only tools",
 		"complete surface has exactly",
 	}

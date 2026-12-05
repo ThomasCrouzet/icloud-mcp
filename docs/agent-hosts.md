@@ -456,6 +456,14 @@ identify each tool set.
   `idempotency_key` alias as the resource UID.
 - For `update_event` and `update_contact`, use `idempotency_key` with a strong
   `etag`.
+- For a Contact group, read `list_contact_groups` or `get_contact_group` first,
+  then send a strong `etag` to `update_contact_group` or `delete_contact_group`.
+  A group write changes only the group card, never a member contact.
+- Keep the `syncToken` from `get_contact_changes` and send it back unchanged. It
+  is process-local: after a restart, call the tool without `sync_token` to take a
+  new baseline. Never edit or store it for another address book.
+- A deleted entry in `get_contact_changes` carries only `resource` and no `uid`,
+  because CardDAV reports no data for it. Match it against your own snapshot.
 - Known update results stay for 15 minutes. Uncertain results stay until process
   exit. See the [update contract](architecture.md#update-idempotency).
 - Match the structured `code` field. See [error-codes.md](error-codes.md).
@@ -471,16 +479,16 @@ still enforces permissions, ETag preconditions, and allowlists on every call.
 - With `ICLOUD_MCP_CONFIRM_EFFECTS` set, the server requests the confirmation
   itself, before the effect. See [effect confirmation](#effect-confirmation).
 - Treat `destructiveHint=true` as a request for explicit confirmation. This
-  includes `update_event`, `update_contact`, `update_reminder`, every delete,
-  move, trash, and send tool, because a call can clear, replace, remove, or
-  permanently deliver data.
+  includes `update_event`, `update_contact`, `update_contact_group`,
+  `update_reminder`, every delete, move, trash, and send tool, because a call can
+  clear, replace, remove, or permanently deliver data.
 - `destructiveHint=false` marks additive creates and the reversible flag delta.
 - `idempotentHint=false` means a repeated call can have an additional effect.
   Calendar and Contact updates change `SEQUENCE`, `DTSTAMP`, ETag, or
   synchronization state. A repeated conditional write can also fail with
   `concurrent_modification`.
-- `delete_event` and `delete_contact` are idempotent in outcome: the resource
-  stays absent. A repeated call can still return `not_found` or an ETag
+- `delete_event`, `delete_contact`, and `delete_contact_group` are idempotent in
+  outcome: the resource stays absent. A repeated call can still return `not_found` or an ETag
   precondition error.
 - `send_message` and `reply_message` are never automatically retried, and their
   `idempotency_key` is process-local and time-bounded.
