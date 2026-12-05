@@ -141,8 +141,8 @@ func importedPackages(source *ast.File) map[string]string {
   return packages
 }
 
-// remindersExecFiles may start the fixed macOS tools /usr/bin/open and
-// /usr/bin/codesign for the Reminders helper. No other file may import os/exec.
+// remindersExecFiles may start the fixed macOS tools /usr/bin/open,
+// /usr/bin/codesign, and /usr/bin/getconf for the Reminders helper. No other file may import os/exec.
 var remindersExecFiles = map[string]bool{
   "internal/reminders/launcher_darwin.go": true,
   "internal/reminders/peer_darwin.go":     true,

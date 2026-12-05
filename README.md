@@ -576,7 +576,7 @@ are in [go.mod](go.mod); required notices are in
 | `github.com/teambition/rrule-go` | Bounded recurrence expansion with timezone preservation |
 | `golang.org/x/time` | Independent domain rate limiters |
 | `golang.org/x/text` | RFC 5051-compatible Unicode collation for local Contacts matching; already present transitively |
-| `golang.org/x/sys` | macOS socket peer credentials and process lookup for the Reminders helper check; already present transitively |
+| `golang.org/x/sys` | macOS socket peer credentials and process lookup for the Reminders helper check; new in the build, linked into the macOS binary only |
 | `github.com/emersion/go-vcard` | vCard 3.0/4.0 reads and 3.0 writes |
 | `github.com/emersion/go-imap/v2` | IMAP through the narrow `internal/mail/imapadapter` boundary |
 | `github.com/emersion/go-message` | MIME parsing and bounded plain-text handling |

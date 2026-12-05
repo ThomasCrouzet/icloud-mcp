@@ -490,7 +490,7 @@ dependency, add its justification here.
 | `github.com/emersion/go-smtp` | `v0.26.0` | SMTP + STARTTLS |
 | `github.com/emersion/go-sasl` | `v0.0.0-20241020182733-b788ff22d5a6` | SASL PLAIN after STARTTLS |
 | `golang.org/x/text` | `v0.44.0` | RFC 5051-compatible Unicode collation for local Contacts matching |
-| `golang.org/x/sys` | `v0.50.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the Reminders helper check. Already present transitively. |
+| `golang.org/x/sys` | `v0.50.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the Reminders helper check. New in the build, linked into the macOS binary only. |
 | `github.com/santhosh-tekuri/jsonschema/v6` | `v6.0.3` | Names the failed arguments of an input schema refusal. Tests check published schemas and actual outputs. The MCP SDK already links it. |
 
 ## Hand-rolled DAV boundaries

@@ -149,7 +149,10 @@ exceptions apply, in `internal/reminders` only:
   `SecCodeCopyGuestWithAttributes` and `kSecGuestAttributeAudit`, and calls
   `SecCodeCheckValidity` with the requirement `identifier
   "io.github.thomascrouzet.icloud-mcp" and anchor apple generic and certificate
-  leaf[subject.OU] = "7LJSG2GM3X"`. The audit token names one process
+  leaf[subject.OU] = "7LJSG2GM3X" and certificate
+  1[field.1.2.840.113635.100.6.2.6] exists and certificate
+  leaf[field.1.2.840.113635.100.6.1.13] exists`: the identifier and a
+  Developer ID Application certificate of team `7LJSG2GM3X`. The audit token names one process
   instance, so the helper keeps no cache. A client that fails either check gets
   no reply, for every operation, `request_access` included. Then the helper
   refuses a wrong token. One request per connection, at most 64 KiB in and
