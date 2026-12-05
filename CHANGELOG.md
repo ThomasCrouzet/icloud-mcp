@@ -8,9 +8,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - CI downloads the Go modules, and the module graphs of golangci-lint and
-  govulncheck, in a separate step with at most three attempts. The lint and
-  test steps then find the module files in the module cache, so a proxy stream
-  error during a download is retried. The download keeps go.sum and checksum
+  govulncheck, in a separate step with at most three attempts. This step
+  retries a proxy stream error. The lint and test steps then find the module
+  files in the module cache. The download keeps go.sum and checksum
   database verification.
 - The Dependabot auto-merge workflow uses `pull_request`. GitHub blocks
   `pull_request_target` on public repositories by default, and each run ended

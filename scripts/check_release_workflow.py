@@ -52,6 +52,18 @@ WORKFLOW_DIR = Path(".github/workflows")
 DEPENDABOT_CONFIG = Path(".github/dependabot.yml")
 FETCH_METADATA = "dependabot/fetch-metadata"
 FETCH_METADATA_SKIP = "!contains(github.event.pull_request.head.ref, 'dependabot/fetch-metadata')"
+# The write-token job runs only under this exact condition. A guard that parses
+# expressions can be fooled by literals, interpolation, or inverted groups, so
+# any change to the condition must update this constant on purpose.
+AUTO_MERGE_CONDITION = " && ".join(
+    (
+        "github.event.pull_request.user.login == 'dependabot[bot]'",
+        "github.event.pull_request.head.repo.full_name == github.repository",
+        "startsWith(github.event.pull_request.head.ref, 'dependabot/')",
+        FETCH_METADATA_SKIP,
+        "github.event.pull_request.draft == false",
+    )
+)
 # needs.secrets.result names a job, not a secret, so it must not match.
 SECRET_REFERENCE = re.compile(
     r"toJSON\s*\(\s*secrets\s*\)|(?<!needs\.)secrets\s*[.\[]"
@@ -213,6 +225,8 @@ def parse_mapping(lines, index, indent):
             raise WorkflowError(f"expected key: value: {content}")
         key = key.strip()
         rest = rest.strip()
+        if key in result:
+            raise WorkflowError(f"duplicate key: {key}")
         index += 1
         if rest in BLOCK_SCALAR:
             result[key], index = block_scalar(lines, index, indent, rest.startswith("|"))
@@ -737,27 +751,41 @@ def check_registry_workflow(label, workflow, errors):
         )
 
 
+def unquote(value):
+    """Return a YAML scalar without surrounding quotes."""
+    return str(value or "").strip().strip("\"'").strip()
+
+
+def yaml_scalar(value):
+    """Return a YAML scalar without surrounding quotes, in lower case."""
+    return unquote(value).lower()
+
+
 def check_fetch_metadata_skip(root, label, workflow, errors):
     """Keep Dependabot updates of fetch-metadata out of the write-token job."""
+    config_checked = False
     for name, job in jobs(workflow, label).items():
-        if not any(
-            str(step.get("uses") or "").startswith(FETCH_METADATA + "@")
-            for step in steps(job, label)
-        ):
+        # Look for the action anywhere in the job body, not only in a parsed
+        # uses value: quoted keys and flow mappings parse into other keys.
+        body = {key: value for key, value in job.items() if key != "if"}
+        if FETCH_METADATA not in repr(body).lower():
             continue
         condition = " ".join(str(job.get("if") or "").split())
-        if "||" in condition or FETCH_METADATA_SKIP not in condition.split(" && "):
+        if condition != AUTO_MERGE_CONDITION:
             errors.append(
-                f"{label}: job {name} must skip {FETCH_METADATA} updates with "
-                f"{FETCH_METADATA_SKIP!r} as one && term"
+                f"{label}: job {name} must run only if {AUTO_MERGE_CONDITION!r}, "
+                f"which skips {FETCH_METADATA} updates"
             )
+        if config_checked:
+            continue
+        config_checked = True
         config = load(root / DEPENDABOT_CONFIG)
         updates = config.get("updates") or []
         for update in updates:
-            if not isinstance(update, dict) or update.get("package-ecosystem") != '"github-actions"':
+            if not isinstance(update, dict) or yaml_scalar(update.get("package-ecosystem")) != "github-actions":
                 continue
             for group_name, group in (update.get("groups") or {}).items():
-                excluded = [item.strip('"') for item in (group or {}).get("exclude-patterns") or []]
+                excluded = [unquote(item) for item in (group or {}).get("exclude-patterns") or []]
                 if FETCH_METADATA not in excluded:
                     errors.append(
                         f"{DEPENDABOT_CONFIG}: group {group_name} must exclude {FETCH_METADATA}"
