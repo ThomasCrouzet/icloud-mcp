@@ -50,6 +50,7 @@ type msProp struct {
 	CalendarTimezone     string          `xml:"urn:ietf:params:xml:ns:caldav calendar-timezone"`
 	QuotaAvailableBytes  string          `xml:"quota-available-bytes"`
 	SyncToken            string          `xml:"sync-token"`
+	CTag                 string          `xml:"http://calendarserver.org/ns/ getctag"`
 	ResourceType         *msResourceType `xml:"resourcetype"`
 	SupportedComps       *msSupportedSet `xml:"urn:ietf:params:xml:ns:caldav supported-calendar-component-set"`
 	CalendarData         string          `xml:"urn:ietf:params:xml:ns:caldav calendar-data"`
@@ -282,6 +283,9 @@ func mergedOKProp(r msResponse) *msProp {
 		}
 		if ps.Prop.SyncToken != "" {
 			merged.SyncToken = ps.Prop.SyncToken
+		}
+		if ps.Prop.CTag != "" {
+			merged.CTag = ps.Prop.CTag
 		}
 		if ps.Prop.ResourceType != nil {
 			merged.ResourceType = ps.Prop.ResourceType

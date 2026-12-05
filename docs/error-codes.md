@@ -24,7 +24,7 @@ Contacts, Mail, and Reminders use the same public codes.
 | `authentication` | no | Refresh app-specific password; do not retry. |
 | `authorization` | no | Check permission or quota. Do not retry without a change. A group-scheduled event mutation also uses this code until the operator grant, acknowledgement, and current strong ETag are present. |
 | `not_found` | no | The resource is gone. List resources again if necessary. |
-| `conflict` | no | The create UID exists or the resource state conflicts. Key conflicts and a full cache also use this code. See the recovery rules below. |
+| `conflict` | no | The create UID exists or the resource state conflicts. Key conflicts, a full cache, and a calendar that changed during a `delete_calendar` preflight also use this code. See the recovery rules below. |
 | `concurrent_modification` | no | Re-read with `get_*`, then patch with fresh `etag`. |
 | `rate_limited` | yes | For reads, wait `retry_after_seconds` (default 5) before retry. For keyed updates, use the recovery rules below. |
 | `timeout` | no (tool deadline) | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts`, `search_messages`, `search_events`, `find_free_slots`, `list_mailboxes`, and `get_message` also return this code when the client cancels the request; they return no data and keep no cursor. If the request context is already done when the tool starts, they make no request to iCloud. Argument, scope, and cursor errors keep priority over it. |

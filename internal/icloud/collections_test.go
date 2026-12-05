@@ -20,6 +20,11 @@ type collectionsDoer struct {
 	reply   string
 	replies []collectionsReply
 	index   int
+	// calls counts the requests and depths/bodies record each one, so a test
+	// can prove the read order of a destructive operation.
+	calls  int
+	depths []string
+	bodies []string
 }
 
 type collectionsReply struct {
@@ -28,6 +33,7 @@ type collectionsReply struct {
 }
 
 func (d *collectionsDoer) Do(req *http.Request) (*http.Response, error) {
+	d.calls++
 	d.method = req.Method
 	d.path = req.URL.Path
 	d.depth = req.Header.Get("Depth")
@@ -36,6 +42,8 @@ func (d *collectionsDoer) Do(req *http.Request) (*http.Response, error) {
 		data, _ = io.ReadAll(req.Body)
 	}
 	d.body = string(data)
+	d.depths = append(d.depths, d.depth)
+	d.bodies = append(d.bodies, d.body)
 	status, body := d.status, d.reply
 	if d.index < len(d.replies) {
 		status, body = d.replies[d.index].status, d.replies[d.index].body
@@ -52,7 +60,7 @@ func (d *collectionsDoer) Do(req *http.Request) (*http.Response, error) {
 }
 
 func collectionMultistatus(rows string) string {
-	return `<?xml version="1.0" encoding="UTF-8"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:IC="http://apple.com/ns/ical/">` + rows + `</D:multistatus>`
+	return `<?xml version="1.0" encoding="UTF-8"?><D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:IC="http://apple.com/ns/ical/" xmlns:CS="http://calendarserver.org/ns/">` + rows + `</D:multistatus>`
 }
 
 func collectionRow(href, props string) string {
@@ -61,16 +69,29 @@ func collectionRow(href, props string) string {
 
 // preflightBody is the recorded shape of a Depth-1 PROPFIND on one collection:
 // the collection itself plus one member resource.
+// preflightBody is the recorded shape of a Depth-1 PROPFIND on one collection:
+// the collection itself, with the CTag the probe recorded, plus one member
+// resource.
 const preflightBody = `<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
 	`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
 	`<D:displayname>Work</D:displayname><D:getetag>"c1"</D:getetag>` +
+	`<CS:getctag>ctag-1</CS:getctag>` +
 	`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>` +
 	`<D:response><D:href>/home/cal-1/uid-1.ics</D:href><D:propstat><D:prop>` +
 	`<D:getetag>"e1"</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
 
 const emptyPreflightBody = `<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
 	`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
-	`<D:displayname>Work</D:displayname></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+	`<D:displayname>Work</D:displayname><CS:getctag>ctag-1</CS:getctag>` +
+	`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+
+// ctagBody is the recorded shape of a Depth-0 PROPFIND that reads only the
+// collection CTag.
+func ctagBody(ctag string) string {
+	return collectionMultistatus(`<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
+		`<CS:getctag>` + ctag + `</CS:getctag>` +
+		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`)
+}
 
 func TestNormalizeCalendarColor(t *testing.T) {
 	for _, test := range []struct {
@@ -285,6 +306,7 @@ func TestDeleteCalendarRefusesNonEmptyCalendar(t *testing.T) {
 func TestDeleteCalendarWithDeleteEventsUsesDepthInfinity(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(preflightBody)},
+		{status: 207, body: ctagBody("ctag-1")},
 		{status: http.StatusNoContent},
 	}}
 	client := initializedSecurityClient(doer)
@@ -308,6 +330,7 @@ func TestDeleteCalendarWithDeleteEventsUsesDepthInfinity(t *testing.T) {
 func TestDeleteCalendarOfEmptyCalendarNeedsNoFlag(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
+		{status: 207, body: ctagBody("ctag-1")},
 		{status: http.StatusNoContent},
 	}}
 	client := initializedSecurityClient(doer)
@@ -322,6 +345,7 @@ func TestDeleteCalendarOfEmptyCalendarNeedsNoFlag(t *testing.T) {
 func TestDeleteCalendarDryRunEmitsNoDeletion(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(preflightBody)},
+		{status: 207, body: ctagBody("ctag-1")},
 	}}
 	client := initializedSecurityClient(doer)
 	result, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{
@@ -335,6 +359,78 @@ func TestDeleteCalendarDryRunEmitsNoDeletion(t *testing.T) {
 	}
 	if result.Deleted || !result.WouldMutate || result.EventCount != 1 {
 		t.Fatalf("result = %#v", result)
+	}
+}
+
+// TestDeleteCalendarRefusesAChangedCalendar proves the CTag re-check: an event
+// created between the preflight and the DELETE stops the delete with the
+// conflict code and no DELETE request.
+func TestDeleteCalendarRefusesAChangedCalendar(t *testing.T) {
+	doer := &collectionsDoer{replies: []collectionsReply{
+		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
+		{status: 207, body: ctagBody("ctag-2")},
+		{status: http.StatusNoContent},
+	}}
+	client := initializedSecurityClient(doer)
+	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
+	requireICloudCode(t, err, CodeConflict)
+	typed := AsICloudError(err)
+	if typed.Details["reason"] != "calendar_changed" || typed.Details["reconciliation"] == "" {
+		t.Fatalf("details do not explain the change: %#v", typed.Details)
+	}
+	if doer.method == http.MethodDelete {
+		t.Fatal("a changed calendar was deleted anyway")
+	}
+	if doer.calls != 2 {
+		t.Fatalf("the delete read the collection %d times, want 2", doer.calls)
+	}
+}
+
+// TestDeleteCalendarRechecksTheCTagAfterTheCount proves the order: the second
+// CTag read comes after the member count and before the DELETE.
+func TestDeleteCalendarRechecksTheCTagAfterTheCount(t *testing.T) {
+	doer := &collectionsDoer{replies: []collectionsReply{
+		{status: 207, body: collectionMultistatus(preflightBody)},
+		{status: 207, body: ctagBody("ctag-1")},
+		{status: http.StatusNoContent},
+	}}
+	client := initializedSecurityClient(doer)
+	if _, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{
+		ConfirmName: "Work", DeleteEvents: true,
+	}); err != nil {
+		t.Fatalf("DeleteCalendar: %v", err)
+	}
+	if len(doer.depths) != 3 || doer.depths[0] != "1" || doer.depths[1] != "0" {
+		t.Fatalf("request depths = %v, want one Depth-1 preflight then one Depth-0 CTag read", doer.depths)
+	}
+	if !strings.Contains(doer.bodies[1], "getctag") || strings.Contains(doer.bodies[1], "displayname") {
+		t.Fatalf("the confirmation request does not read only the CTag: %s", doer.bodies[1])
+	}
+	if doer.method != http.MethodDelete {
+		t.Fatalf("last request = %q, want DELETE", doer.method)
+	}
+}
+
+// TestDeleteCalendarRefusesWithoutACTag proves the fail-closed path: without
+// the collection CTag this server cannot confirm that the count is current.
+func TestDeleteCalendarRefusesWithoutACTag(t *testing.T) {
+	noCTag := `<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
+		`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
+		`<D:displayname>Work</D:displayname>` +
+		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+	doer := &collectionsDoer{replies: []collectionsReply{
+		{status: 207, body: collectionMultistatus(noCTag)},
+		{status: 207, body: ctagBody("ctag-1")},
+		{status: http.StatusNoContent},
+	}}
+	client := initializedSecurityClient(doer)
+	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
+	requireICloudCode(t, err, CodeProtocolError)
+	if AsICloudError(err).Details["reconciliation"] == "" {
+		t.Fatal("no reconciliation guidance for a missing CTag")
+	}
+	if doer.method == http.MethodDelete {
+		t.Fatal("a calendar without a CTag was deleted")
 	}
 }
 

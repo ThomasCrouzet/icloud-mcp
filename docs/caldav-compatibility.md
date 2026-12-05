@@ -161,10 +161,20 @@ PROPPATCH, and DELETE on the collection itself.
   [decision 0006](decisions/0006-caldav-vtodo.md).
 
 `delete_calendar` needs the exact current display name and refuses a calendar
-that still holds events unless `delete_events` is true. It counts events with
-the same Depth-1 PROPFIND that `list_calendars` uses, so the count is a
-preflight, not a transaction: an event created between the count and the DELETE
-is deleted with the collection.
+that still holds events unless `delete_events` is true. It counts events with a
+Depth-1 PROPFIND, so the count is a preflight, not a transaction.
+
+The preflight also reads `CS:getctag`, and one Depth-0 PROPFIND reads it again
+immediately before the DELETE. A different value returns `conflict` with
+`details.reason` = `calendar_changed` and no DELETE: an event created between
+the count and the delete is therefore not destroyed silently. A calendar
+without a CTag returns `protocol_error`, because the server cannot confirm that
+the count is current.
+
+One window remains. A change that lands after the second CTag read and before
+the DELETE is deleted with the collection. iCloud returns no ETag for a calendar
+collection, and the recorded collection DELETE carried no `If-Match`, so a
+conditional DELETE cannot close it. The window is one request round trip.
 
 ### Collection properties
 
@@ -176,7 +186,7 @@ is deleted with the collection.
 | `DAV:calendar-timezone` | 200 | 200 | Exposed as the collection TZID only. |
 | `C:supported-calendar-component-set` | 200 | 200 | Exposed as `components`. |
 | `IC:calendar-color`, `IC:calendar-order` | 200 | 200 | Exposed; the color is hex only. |
-| `CS:getctag`, `DAV:sync-token` | 200 | 200 | Sync uses the token; `getctag` stays private. |
+| `CS:getctag`, `DAV:sync-token` | 200 | 200 | Sync uses the token. The CTag guards a `delete_calendar` preflight and is never returned. |
 | `C:default-alarm-vevent-datetime`, `C:default-alarm-vevent-date` | 200, with a stored VALARM | 404 | Not exposed: a default alarm belongs to the home set, not to a calendar. |
 | `C:default-alarm-vtodo-datetime`, `C:default-alarm-vtodo-date` | 404 | 404 on a VEVENT calendar, 200 on a VTODO collection | Not exposed. |
 | `C:max-resource-size`, `C:max-attachment-size` | 404 | 404 | Not exposed. |

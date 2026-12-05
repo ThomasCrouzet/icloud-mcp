@@ -269,8 +269,18 @@ func ValidateCalendarUpdate(cu *CalendarUpdate) error {
 }
 
 // DeleteCalendar deletes one calendar collection. It refuses a calendar that
-// still holds events unless DeleteEvents is set, and it refuses any calendar
-// whose current display name differs from ConfirmName.
+// still holds events unless DeleteEvents is set, it refuses any calendar whose
+// current display name differs from ConfirmName, and it refuses to delete the
+// last calendar that supports events.
+//
+// The member count comes from a preflight, not a transaction. The collection
+// CTag read by that preflight is re-read with a second Depth-0 PROPFIND
+// immediately before the DELETE; a different value means the calendar changed
+// and the delete is refused. iCloud returns no ETag for a calendar collection,
+// and the recorded DELETE carried no If-Match, so a conditional DELETE is not
+// available. One window remains: a change that lands after the second CTag
+// read. It is a single request round trip, and no client can close it without
+// server support for a conditional collection DELETE.
 func (c *Client) DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error) {
 	if opts == nil {
 		return DeleteCalendarResult{}, NewValidationError("delete options cannot be nil")
@@ -294,22 +304,25 @@ func (c *Client) DeleteCalendar(ctx context.Context, path string, opts *DeleteCa
 		return DeleteCalendarResult{}, err
 	}
 
-	name, members, err := c.calendarCollectionPreflight(ctx, path)
+	preflight, err := c.calendarCollectionPreflight(ctx, path)
 	if err != nil {
 		return DeleteCalendarResult{}, err
 	}
-	if name != opts.ConfirmName {
+	if preflight.name != opts.ConfirmName {
 		return DeleteCalendarResult{}, NewValidationError("confirm_name does not match the current calendar display name")
 	}
-	result := DeleteCalendarResult{Name: name, Path: path, EventCount: members}
-	if members > 0 && !opts.DeleteEvents {
+	result := DeleteCalendarResult{Name: preflight.name, Path: path, EventCount: preflight.members}
+	if preflight.members > 0 && !opts.DeleteEvents {
 		conflict := NewError(CodeConflict, http.StatusConflict,
 			"calendar still contains events; not deleting it", nil)
 		conflict.Details = map[string]string{
-			"eventCount":     strconv.Itoa(members),
+			"eventCount":     strconv.Itoa(preflight.members),
 			"reconciliation": "Pass delete_events=true to delete the calendar and its events, or delete the events first.",
 		}
 		return DeleteCalendarResult{}, conflict
+	}
+	if err := c.confirmCalendarUnchanged(ctx, path, preflight.ctag); err != nil {
+		return DeleteCalendarResult{}, err
 	}
 	if opts.DryRun {
 		result.DryRun = true
@@ -338,54 +351,125 @@ func (c *Client) DeleteCalendar(ctx context.Context, path string, opts *DeleteCa
 	return result, nil
 }
 
-// calendarCollectionPreflight reads the display name and counts members with
-// one Depth-1 PROPFIND, which never fetches an event body.
-func (c *Client) calendarCollectionPreflight(ctx context.Context, path string) (string, int, error) {
+// collectionPreflight is the read-only state a calendar delete checks before it
+// dispatches.
+type collectionPreflight struct {
+	name    string
+	members int
+	// ctag is the collection CTag the probe recorded as supported. An empty
+	// value means iCloud did not report it.
+	ctag string
+}
+
+// calendarCollectionPreflight reads the display name, the component set, the
+// CTag, and the member count with one Depth-1 PROPFIND, which never fetches an
+// event body.
+func (c *Client) calendarCollectionPreflight(ctx context.Context, path string) (collectionPreflight, error) {
 	target, err := resolvePathOnBase(c.shardBase, path)
 	if err != nil {
-		return "", 0, NewError(CodeProtocolError, 0, "Calendar collection path is invalid", nil)
+		return collectionPreflight{}, NewError(CodeProtocolError, 0, "Calendar collection path is invalid", nil)
 	}
 	result, err := c.propfind(ctx, target, "1", propfindCollectionPreflightBody, c.homeSetPath)
 	if err != nil {
-		return "", 0, err
+		return collectionPreflight{}, err
 	}
 	wanted := strings.TrimSuffix(path, "/")
-	name := ""
+	preflight := collectionPreflight{}
 	found := false
-	members := 0
 	for _, response := range result.multistatus.Responses {
 		if discoveryResponseIncomplete(response) {
-			return "", 0, NewError(CodePartialFailure, 0, "Calendar collection read returned an incomplete result", nil)
+			return collectionPreflight{}, NewError(CodePartialFailure, 0, "Calendar collection read returned an incomplete result", nil)
 		}
 		prop := mergedOKProp(response)
 		if prop == nil {
-			return "", 0, NewError(CodePartialFailure, 0, "Calendar collection read returned an incomplete result", nil)
+			return collectionPreflight{}, NewError(CodePartialFailure, 0, "Calendar collection read returned an incomplete result", nil)
 		}
 		resolved, rerr := c.resolveDAVHref(result.url, response.Href, c.homeSetPath)
 		if rerr != nil {
-			return "", 0, rerr
+			return collectionPreflight{}, rerr
 		}
 		href := strings.TrimSuffix(resolved.EscapedPath(), "/")
 		if href == wanted {
 			found = true
-			name = prop.DisplayName
+			preflight.name = prop.DisplayName
+			preflight.ctag = strings.TrimSpace(prop.CTag)
 			if prop.ResourceType == nil || prop.ResourceType.Calendar == nil {
-				return "", 0, NewValidationError("path does not name a calendar collection")
+				return collectionPreflight{}, NewValidationError("path does not name a calendar collection")
 			}
 			continue
 		}
 		if !strings.HasPrefix(href, wanted+"/") {
-			return "", 0, NewError(CodeProtocolError, 0, "Calendar collection listing returned an unexpected resource", nil)
+			return collectionPreflight{}, NewError(CodeProtocolError, 0, "Calendar collection listing returned an unexpected resource", nil)
 		}
-		members++
-		if members > maxCollectionMembers {
-			return "", 0, NewError(CodePayloadTooLarge, 0, "Calendar collection exceeded its member limit", nil)
+		preflight.members++
+		if preflight.members > maxCollectionMembers {
+			return collectionPreflight{}, NewError(CodePayloadTooLarge, 0, "Calendar collection exceeded its member limit", nil)
 		}
 	}
 	if !found {
-		return "", 0, NewError(CodeProtocolError, 0, "Calendar collection listing omitted the collection itself", nil)
+		return collectionPreflight{}, NewError(CodeProtocolError, 0, "Calendar collection listing omitted the collection itself", nil)
 	}
-	return name, members, nil
+	return preflight, nil
+}
+
+// calendarCTag reads the collection CTag with one Depth-0 PROPFIND.
+func (c *Client) calendarCTag(ctx context.Context, path string) (string, error) {
+	target, err := resolvePathOnBase(c.shardBase, path)
+	if err != nil {
+		return "", NewError(CodeProtocolError, 0, "Calendar collection path is invalid", nil)
+	}
+	result, err := c.propfind(ctx, target, "0", propfindCollectionCTagBody, c.homeSetPath)
+	if err != nil {
+		return "", err
+	}
+	wanted := strings.TrimSuffix(path, "/")
+	for _, response := range result.multistatus.Responses {
+		if discoveryResponseIncomplete(response) {
+			return "", NewError(CodePartialFailure, 0, "Calendar collection read returned an incomplete result", nil)
+		}
+		prop := mergedOKProp(response)
+		if prop == nil {
+			return "", NewError(CodePartialFailure, 0, "Calendar collection read returned an incomplete result", nil)
+		}
+		resolved, rerr := c.resolveDAVHref(result.url, response.Href, c.homeSetPath)
+		if rerr != nil {
+			return "", rerr
+		}
+		if strings.TrimSuffix(resolved.EscapedPath(), "/") != wanted {
+			continue
+		}
+		return strings.TrimSpace(prop.CTag), nil
+	}
+	return "", nil
+}
+
+// confirmCalendarUnchanged re-reads the collection CTag immediately before the
+// DELETE. A changed value means the event count the caller accepted is stale,
+// so the delete stops with the conflict code and no request reach the
+// collection.
+func (c *Client) confirmCalendarUnchanged(ctx context.Context, path, ctag string) error {
+	current, err := c.calendarCTag(ctx, path)
+	if err != nil {
+		return err
+	}
+	if ctag == "" || current == "" {
+		refused := NewError(CodeProtocolError, 0,
+			"iCloud returned no collection CTag, so this server cannot confirm that the calendar did not change", nil)
+		refused.Details = map[string]string{
+			"reconciliation": "Delete the events first, then call delete_calendar again on the empty calendar.",
+		}
+		return refused
+	}
+	if current != ctag {
+		conflict := NewError(CodeConflict, http.StatusConflict,
+			"calendar changed since the preflight; not deleting it", nil)
+		conflict.Details = map[string]string{
+			"reason":         "calendar_changed",
+			"reconciliation": "Call delete_calendar again to repeat the preflight against the current calendar.",
+		}
+		return conflict
+	}
+	return nil
 }
 
 // refuseHomeSetTarget stops a mutation that would delete or rewrite the whole
@@ -410,11 +494,19 @@ func newCollectionSegment() (string, error) {
 }
 
 const propfindCollectionPreflightBody = `<?xml version="1.0" encoding="UTF-8"?>
-<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+<D:propfind xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/">
   <D:prop>
     <D:resourcetype/>
     <D:displayname/>
     <D:getetag/>
+    <CS:getctag/>
+  </D:prop>
+</D:propfind>`
+
+const propfindCollectionCTagBody = `<?xml version="1.0" encoding="UTF-8"?>
+<D:propfind xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/">
+  <D:prop>
+    <CS:getctag/>
   </D:prop>
 </D:propfind>`
 

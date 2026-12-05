@@ -23,6 +23,7 @@ const contractETag = `"v1"`
 // baseline one is read with a Depth-0 PROPFIND, the next one comes back on a
 // sync-collection REPORT.
 const contractSyncBaseline = "contract-sync-1"
+const contractCollectionCTag = "contract-ctag-1"
 const contractSyncNext = "contract-sync-2"
 
 // contractSyncToken seals the baseline token the way the Calendar client does,
@@ -95,7 +96,7 @@ func contractEscape(s string) string {
 	return b.String()
 }
 func contractMulti(rows string) string {
-	return `<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:A="urn:ietf:params:xml:ns:carddav">` + rows + `</D:multistatus>`
+	return `<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:A="urn:ietf:params:xml:ns:carddav" xmlns:CS="http://calendarserver.org/ns/">` + rows + `</D:multistatus>`
 }
 func contractRow(href, props string) string {
 	return `<D:response><D:href>` + contractEscape(href) + `</D:href><D:propstat><D:prop>` + props + `</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
