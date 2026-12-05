@@ -119,6 +119,45 @@ Reminders errors use the public codes above and add `details.reason`. A
 | `protocol_error` | `helper_version_mismatch` | The helper speaks another protocol version, for example the old `IcloudMcpReminders.app`. Install `IcloudMcpHelper.app` from the same release as the binary. |
 | `outcome_unknown` | `unconfirmed` | A create, update, or delete lost its reply after dispatch: a client timeout, a helper `timeout` reply (the helper cannot stop EventKit work that ran out of time), a closed connection, or a reply that is too large or not valid. The write can have happened. Not retryable. The client never repeats it. Read the reminder, or search for a created one, before a retry. |
 
+## iCloud Drive
+
+Drive errors use the public codes above and add `details.reason`. A `conflict`
+also has `details.current_last_modified`. See [iCloud Drive](drive.md) for the
+tool limits and [macOS helper](macos-helper.md) for setup.
+
+| Code | Reason | Meaning and next action |
+|------|--------|-------------------------|
+| `authorization` | `root_unavailable` | The helper cannot list the iCloud Drive folder. Grant iCloud Drive access to `IcloudMcpHelper` in System Settings, Privacy and Security, Files and Folders. |
+| `authorization` | `tcc_denied` | macOS refused the folder. Same fix. |
+| `authorization` | `out_of_scope` | The path is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The server refused the call before the helper. |
+| `authorization` | `not_allowed` | The helper got `request_access` for Drive. macOS grants this access in System Settings, not by a prompt. |
+| `unavailable` | `not_downloaded` | The file is in iCloud only. Run `download_drive_item`, then read it again. |
+| `unavailable` | `not_text` | The file is binary, not UTF-8, or corrupt. |
+| `conflict` | `already_exists` | The item exists, and a replace needs the `modified` token from `get_drive_item`. |
+| `conflict` | `stale` | The item changed since it was read. Read it again and retry with its new `modified`. |
+| `not_found` | `missing` | The item or its parent folder does not exist. |
+| `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
+| `payload_too_large` | `field_too_large` | The file is above 4 MiB, or the text above 256 KiB. |
+| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch. Read the item again before a retry. |
+
+## Photos
+
+Photos errors use the public codes above and add `details.reason`. See
+[Photos](photos.md) for the tool limits and
+[decision 0009](decisions/0009-photos-write-deferral.md) for the deferred write
+surface.
+
+| Code | Reason | Meaning and next action |
+|------|--------|-------------------------|
+| `authorization` | `tcc_not_determined` | Run `icloud-mcp helper authorize photos` at the Mac. |
+| `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
+| `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
+| `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or the tool cannot prove the album of one asset. |
+| `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
+| `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
+| `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
+| `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch. Read the album or photo again before a retry. |
+
 ## Mail doctor diagnostics (unreleased)
 
 Mail doctor adds optional `stage` and `reason` fields without changing public

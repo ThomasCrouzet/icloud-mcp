@@ -1,0 +1,148 @@
+# iCloud Drive
+
+iCloud Drive tools read and change the files of the iCloud Drive folder of the
+logged-in user. They run on macOS 14 or later, in the user session, through the
+signed [macOS helper](macos-helper.md). The helper reads the folder directly
+with Foundation, and it owns the macOS grant. The server never contacts iCloud
+and never reads a file outside the iCloud Drive folder.
+
+On Linux and Windows the domain stays unavailable: `icloud_capabilities`
+reports no Drive domain, and its tools are absent from `tools/list`.
+
+## Setup
+
+1. Install the signed helper, as [macOS helper](macos-helper.md) describes.
+2. Grant access once, in the user session, at the Mac:
+   `icloud-mcp helper authorize drive`. macOS grants iCloud Drive access in
+   System Settings, not by a prompt, so the command prints the instructions
+   and returns.
+   Open System Settings, Privacy and Security, Files and Folders, and enable
+   iCloud Drive for `IcloudMcpHelper`.
+3. Set `ICLOUD_MCP_ENABLE_DRIVE=true`, or name the Drive tokens in
+   `ICLOUD_MCP_PERMISSIONS`. The gate alone grants reads only.
+4. Optional: restrict the folders with `ICLOUD_MCP_RESOURCE_SCOPES`.
+
+`icloud-mcp helper status` prints the Drive status without asking for access.
+The `authorization` value is `full_access` when the helper can list the folder,
+and `denied` otherwise.
+
+## Tools
+
+| Tool | Token | Effect |
+|------|-------|--------|
+| `list_drive_items` | `drive.read` | One folder, sorted by name, with `next_after` for the next page |
+| `get_drive_item` | `drive.read` | Metadata of one item, including the `modified` token |
+| `read_drive_file` | `drive.read` | UTF-8 text of one file, at most 262,144 bytes |
+| `download_drive_item` | `drive.read` | Asks macOS to make an iCloud-only item local. It does not wait |
+| `create_drive_folder` | `drive.write` | Creates one folder |
+| `write_drive_file` | `drive.write` | Creates a file, or replaces one only with its `modified` token |
+| `move_drive_item` | `drive.write` | Moves or renames one item. The target must not exist |
+| `evict_drive_item` | `drive.write` | Removes the local copy to free space. The item stays in iCloud |
+| `delete_drive_item` | `drive.delete` | Moves one item to the Trash after an exact name confirmation |
+
+Global read-only removes every write and delete tool. A write or delete token
+needs `drive.read`: the server cannot name an item without it.
+
+## Paths
+
+A path is absolute inside the iCloud Drive root, for example
+`/Reports/q3.txt`. `/` is the root. A relative path is accepted and becomes
+absolute. The server and the helper apply the same rules:
+
+- Empty segments collapse, so `//a//b` is `/a/b`.
+- `.` and `..` are refused, and a path above 64 components or 1,024 bytes is
+  refused.
+- Each component is Unicode NFC and at most 255 bytes.
+- A path that goes through a symbolic link is refused. A symbolic link itself
+  is reported with kind `symlink`, and the helper never follows it.
+- A control character is refused.
+
+The server checks these rules before any helper call, and the helper checks
+them again.
+
+## Limits
+
+| Limit | Value |
+|-------|-------|
+| Rows of one listing | 100 by default, 200 maximum |
+| Text of one read | 65,536 bytes by default, 262,144 maximum |
+| File size that one read opens | 4 MiB; a larger file returns `payload_too_large` |
+| Text of one write | 262,144 bytes |
+| Value of one item | 1 MiB per helper reply |
+
+`read_drive_file` never downloads an item. A file that is in iCloud only
+returns `unavailable` with reason `not_downloaded`: call `download_drive_item`
+first, then read again. A binary file returns reason `not_text`.
+
+## Conflict and write rules
+
+`get_drive_item` returns `modified`, a UTC timestamp with milliseconds. A
+replace needs that value in `if_modified`:
+
+- The file exists and `if_modified` is absent: `conflict` with reason
+  `already_exists`.
+- The file changed since the read: `conflict` with reason `stale` and
+  `details.current_last_modified`.
+- The file is absent and `if_modified` is present: `not_found`.
+
+A create, write, move, delete, or evict is never replayed. A reply that is lost
+after dispatch returns `outcome_unknown`, and the caller reads the item again
+before a retry.
+
+`delete_drive_item` needs `confirm_name`, the exact last path segment. A
+different value returns `validation` and reaches no file. The helper moves the
+item to the Trash with `trashItem`. When a write would replace content, the
+call declares `destructiveHint`.
+
+## Scopes
+
+`ICLOUD_MCP_RESOURCE_SCOPES` restricts Drive to folders:
+
+```bash
+ICLOUD_MCP_RESOURCE_SCOPES='drive.read=/Reports,/Shared;drive.write=/Reports;drive.delete=/Reports'
+```
+
+A value is an absolute path inside the root. `*` means no restriction. The
+server refuses a path outside every allowed folder with `authorization` and
+reason `out_of_scope` before the helper runs. `drive.write` and
+`drive.delete` fall back to `drive.read` when they are not set. A restricted
+read scope refuses a listing of the root without a path.
+
+## Error codes
+
+Drive uses the public codes and adds `details.reason`. See
+[error codes](error-codes.md). The frequent ones are:
+
+| Code | Reason | Next action |
+|------|--------|-------------|
+| `authorization` | `root_unavailable` | The helper cannot list iCloud Drive. Grant it in System Settings, Privacy and Security, Files and Folders. |
+| `authorization` | `tcc_denied` | macOS refused the folder. Same fix. |
+| `authorization` | `out_of_scope` | The path is outside `ICLOUD_MCP_RESOURCE_SCOPES`. |
+| `unavailable` | `not_downloaded` | The file is in iCloud only. Run `download_drive_item`. |
+| `unavailable` | `not_text` | The file is binary or not UTF-8. |
+| `conflict` | `already_exists`, `stale` | Read the item again. Retry a replace only with its new `modified`. |
+| `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
+| `payload_too_large` | `field_too_large` | The file is above 4 MiB, or the text is above 256 KiB. |
+
+## Known limits
+
+- The helper serves only the iCloud Drive folder. It cannot read an arbitrary
+  folder, and no tool takes a security-scoped bookmark.
+- Public share links are not available: `url(forPublishingUbiquitousItemAt:)`
+  works only inside the app own ubiquity container, not for iCloud Drive.
+- The Trash destination of an iCloud Drive item is not documented by Apple. It
+  is the local Trash or Recently Deleted in iCloud Drive. The item stays
+  recoverable in both cases. A live probe is still needed and is listed in the
+  campaign evidence.
+- Unresolved versions of a conflicted item are not exposed. The live behavior
+  of `NSFileVersion` for iCloud Drive files outside an app container is not
+  proven yet.
+- `list_drive_items` sorts by name only. It has no modification-date order.
+
+## Evidence
+
+The path rules, the store calls, and the router have Swift tests that run on
+macOS without iCloud Drive, with a temporary folder. The wire client, the
+bounds, and the error mapping have Go tests. A live check needs a real grant
+for `IcloudMcpHelper.app` and a test folder named `icloud-mcp-test-*`; it is
+recorded in the campaign evidence, not in this page.
