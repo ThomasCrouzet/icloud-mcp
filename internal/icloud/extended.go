@@ -56,6 +56,27 @@ func ValidateStructuredLocation(spec *StructuredLocation) error {
 	if spec == nil {
 		return NewValidationError("structured_location cannot be nil")
 	}
+	if err := validateStructuredLocationGeometry(spec); err != nil {
+		return err
+	}
+	if err := ValidateWriteTextField("structured_location.title", spec.Title, MaxLocationLen); err != nil {
+		return err
+	}
+	if err := ValidateWriteTextField("structured_location.address", spec.Address, MaxLocationLen); err != nil {
+		return err
+	}
+	// X-TITLE and X-ADDRESS are parameter values, not TEXT values: a
+	// quoted-string cannot carry a double quote or a control character. A
+	// newline stays allowed because RFC 6868 encodes it as ^n.
+	if err := validateStructuredParamText("structured_location.title", spec.Title); err != nil {
+		return err
+	}
+	return validateStructuredParamText("structured_location.address", spec.Address)
+}
+
+// validateStructuredLocationGeometry bounds the coordinates and the radius.
+// The text fields have their own rules for a write and for a read.
+func validateStructuredLocationGeometry(spec *StructuredLocation) error {
 	if math.IsNaN(spec.Latitude) || math.IsInf(spec.Latitude, 0) || spec.Latitude < -90 || spec.Latitude > 90 {
 		return NewValidationError("structured_location.latitude must be between -90 and 90")
 	}
@@ -65,11 +86,22 @@ func ValidateStructuredLocation(spec *StructuredLocation) error {
 	if math.IsNaN(spec.Radius) || math.IsInf(spec.Radius, 0) || spec.Radius < 0 || spec.Radius > maxLocationRadius {
 		return NewValidationError(fmt.Sprintf("structured_location.radius must be between 0 and %d metres", maxLocationRadius))
 	}
-	if err := ValidateWriteTextField("structured_location.title", spec.Title, MaxLocationLen); err != nil {
-		return err
-	}
-	if err := ValidateWriteTextField("structured_location.address", spec.Address, MaxLocationLen); err != nil {
-		return err
+	return nil
+}
+
+// validateStructuredParamText rejects a value a parameter quoted-string cannot
+// carry. A double quote has no escape in this server's writer, so the caller is
+// asked to change the value instead of receiving a mangled pin.
+func validateStructuredParamText(name, value string) error {
+	for _, r := range value {
+		switch {
+		case r == '"':
+			return NewValidationError(name + " must not contain a double quote")
+		case r == '\n':
+			continue
+		case r < 0x20 || r == 0x7f:
+			return NewValidationError(name + " contains a forbidden control character")
+		}
 	}
 	return nil
 }
@@ -130,8 +162,17 @@ func parseStructuredLocationProp(prop *ical.Prop) (*StructuredLocation, error) {
 			spec.Radius = radius
 		}
 	}
-	if err := ValidateStructuredLocation(spec); err != nil {
+	// A read applies the geometry and length rules only: another client may
+	// have written a double quote in X-TITLE, and the pin still has to be
+	// reportable. The write validation is stricter.
+	if err := validateStructuredLocationGeometry(spec); err != nil {
 		return nil, fmt.Errorf("structured location is out of range")
+	}
+	if err := ValidateTextField("structured_location.title", spec.Title, MaxLocationLen); err != nil {
+		return nil, fmt.Errorf("structured location title is out of range")
+	}
+	if err := ValidateTextField("structured_location.address", spec.Address, MaxLocationLen); err != nil {
+		return nil, fmt.Errorf("structured location address is out of range")
 	}
 	return spec, nil
 }
@@ -147,14 +188,22 @@ func formatRadius(value float64) string {
 	return strconv.FormatFloat(math.Round(value*10)/10, 'f', -1, 64)
 }
 
-// escapeParamText removes the parameter separators a caller could inject. The
-// encoder does not escape parameter values, so this happens here.
+// escapeParamText applies RFC 6868 to a parameter value this server writes: a
+// caret becomes ^^ and a newline becomes ^n. Nothing else is escaped here.
+//
+// The separators ; : , are legal inside a quoted-string, and go-ical writes a
+// quoted-string as soon as a value contains one of them. A double quote and a
+// control character never reach this function, because the validator refuses
+// them first. No live probe has recorded how Calendar.app writes a separator in
+// X-TITLE or X-ADDRESS, so docs/caldav-compatibility.md states that the quoted
+// form is not live verified.
 func escapeParamText(value string) string {
-	replacer := strings.NewReplacer("^", "^^", "\n", "^n", ";", "^'", ":", "^:", ",", "^,")
+	replacer := strings.NewReplacer("^", "^^", "\n", "^n")
 	return replacer.Replace(value)
 }
 
-// unescapeParamText reverses escapeParamText.
+// unescapeParamText decodes RFC 6868 for a value another client wrote. A caret
+// followed by an undefined character stays as written.
 func unescapeParamText(value string) string {
 	if !strings.Contains(value, "^") {
 		return value
@@ -165,10 +214,16 @@ func unescapeParamText(value string) string {
 			out.WriteByte(value[i])
 			continue
 		}
-		i++
-		switch value[i] {
+		switch value[i+1] {
+		case '^':
+			out.WriteByte('^')
+			i++
 		case 'n', 'N':
 			out.WriteByte('\n')
+			i++
+		case '\'':
+			out.WriteByte('"')
+			i++
 		default:
 			out.WriteByte(value[i])
 		}

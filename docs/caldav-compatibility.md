@@ -228,6 +228,31 @@ property.
 - A field the builder refuses fails the whole call with `validation` before any
   request, and the existing value stays. The server never writes an object with
   fewer properties than the caller asked for.
+
+### Structured location parameters
+
+`X-TITLE` and `X-ADDRESS` are parameter values, not TEXT values. A parameter
+value ends at a semicolon, a colon, or a comma unless it is a quoted-string, so
+the writer handles them as follows.
+
+- A value that contains `;`, `:`, or `,` is written as a quoted-string. A value
+  without one stays bare, which is the shape the probe recorded for
+  `X-ADDRESS=icloud-mcp-test`.
+- A caret and a newline use RFC 6868: `^` becomes `^^` and a line feed becomes
+  `^n`. Nothing else is escaped, so a separator is never replaced by a caret
+  sequence.
+- A double quote and every control character are refused with `validation`,
+  because a quoted-string cannot carry them and this writer has no escape for a
+  double quote. A line feed stays allowed because RFC 6868 covers it.
+- The reader decodes `^^`, `^n`, and `^'` as RFC 6868 defines them, so a pin
+  another client wrote still reports. Only the write side refuses a double
+  quote.
+
+No live probe has recorded how Calendar.app writes a separator inside
+`X-TITLE` or `X-ADDRESS`: the recorded values contain no separator. The quoted
+form above is correct per RFC 5545 and RFC 6868, and it is NOT live verified
+against Apple clients. The next live probe should write one pin whose title
+contains `;`, `,`, and `:`, then read the stored property back.
 - The server rewrites every stored object: it reorders properties, folds long
   lines, and replaces the VTIMEZONE with its own historical definition. No
   read compares bytes, and every write sends the complete object from a fresh
