@@ -110,7 +110,10 @@ func TestBuildEventCalendarWritesMeasuredAlarmForms(t *testing.T) {
 			{Trigger: absolute.Format("20060102T150405Z")},
 		},
 	}
-	cal := buildEventCalendar("uid-alarms", ne)
+	cal, buildErr := buildEventCalendar("uid-alarms", ne)
+	if buildErr != nil {
+		t.Fatalf("buildEventCalendar: %v", buildErr)
+	}
 	var encoded bytes.Buffer
 	if err := ical.NewEncoder(&encoded).Encode(cal); err != nil {
 		t.Fatalf("encode: %v", err)
@@ -316,7 +319,10 @@ func TestBuildEventCalendarWritesStructuredLocationAndTravel(t *testing.T) {
 		StructuredLocation: &StructuredLocation{Title: "Office", Address: "1 Road", Latitude: 48.85837, Longitude: 2.294481, Radius: 100},
 		TravelDuration:     "PT30M",
 	}
-	cal := buildEventCalendar("uid-location", ne)
+	cal, buildErr := buildEventCalendar("uid-location", ne)
+	if buildErr != nil {
+		t.Fatalf("buildEventCalendar: %v", buildErr)
+	}
 	var encoded bytes.Buffer
 	if err := ical.NewEncoder(&encoded).Encode(cal); err != nil {
 		t.Fatalf("encode: %v", err)

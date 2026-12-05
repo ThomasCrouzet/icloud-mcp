@@ -354,17 +354,20 @@ func applyStructuredLocation(vevent *ical.Event, spec *StructuredLocation, keepL
 	return nil
 }
 
-// applyTravelDuration writes or clears the travel properties.
+// applyTravelDuration writes or clears the travel properties. A refused value
+// leaves the existing properties in place: the build runs before any removal.
 func applyTravelDuration(vevent *ical.Event, value string) error {
-	vevent.Props.Del(propTravelDuration)
-	vevent.Props.Del(propTravelAdvisory)
 	if strings.TrimSpace(value) == "" {
+		vevent.Props.Del(propTravelDuration)
+		vevent.Props.Del(propTravelAdvisory)
 		return nil
 	}
 	props, err := travelDurationProps(value)
 	if err != nil {
 		return err
 	}
+	vevent.Props.Del(propTravelDuration)
+	vevent.Props.Del(propTravelAdvisory)
 	for _, prop := range props {
 		vevent.Props.Set(prop)
 	}

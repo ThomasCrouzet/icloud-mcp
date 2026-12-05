@@ -225,6 +225,9 @@ property.
   radius, and the plain `LOCATION` keeps the same title.
 - Travel time is written as `X-APPLE-TRAVEL-DURATION` with
   `VALUE=DURATION`, bounded to 24 hours.
+- A field the builder refuses fails the whole call with `validation` before any
+  request, and the existing value stays. The server never writes an object with
+  fewer properties than the caller asked for.
 - The server rewrites every stored object: it reorders properties, folds long
   lines, and replaces the VTIMEZONE with its own historical definition. No
   read compares bytes, and every write sends the complete object from a fresh

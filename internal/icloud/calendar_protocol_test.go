@@ -73,7 +73,11 @@ func TestCalendarMutationNilResponseIsOutcomeUnknown(t *testing.T) {
 func TestProductionRetryWrapperLeavesDefinitiveMutationStatusToOperation(t *testing.T) {
 	newCalendar := func() *ical.Calendar {
 		start := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
-		return buildEventCalendar("uid-1", &NewEvent{Title: "Event", StartTime: start, EndTime: start.Add(time.Hour)})
+		calendar, err := buildEventCalendar("uid-1", &NewEvent{Title: "Event", StartTime: start, EndTime: start.Add(time.Hour)})
+		if err != nil {
+			panic(err)
+		}
+		return calendar
 	}
 
 	t.Run("create 412 is conflict", func(t *testing.T) {

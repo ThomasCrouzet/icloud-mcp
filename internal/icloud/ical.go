@@ -49,7 +49,11 @@ func newUID() (string, error) {
 // UTC (Z). Timed recurring events (or any timed event with an explicit
 // Timezone) use TZID + a generated VTIMEZONE so wall-clock RRULEs stay
 // correct across DST transitions.
-func buildEventCalendar(uid string, ne *NewEvent) *ical.Calendar {
+//
+// A builder error is returned, never dropped: a caller that asks for a field
+// either gets it or gets a refusal, so a request never becomes a silently
+// smaller object.
+func buildEventCalendar(uid string, ne *NewEvent) (*ical.Calendar, error) {
 	cal := ical.NewCalendar()
 	cal.Props.SetText(ical.PropVersion, "2.0")
 	cal.Props.SetText(ical.PropProductID, "-//icloud-mcp//EN")
@@ -123,27 +127,22 @@ func buildEventCalendar(uid string, ne *NewEvent) *ical.Calendar {
 
 	alarms, err := buildAlarmComponents(collectAlarmSpecs(ne))
 	if err != nil {
-		// Validation runs before this builder; an error here can only come from
-		// an absolute trigger the caller written without validation. Write no
-		// alarm rather than a malformed one.
-		alarms = nil
+		return nil, err
 	}
 	ev.Children = append(ev.Children, alarms...)
 	if ne.StructuredLocation != nil {
 		if err := applyStructuredLocation(ev, ne.StructuredLocation, ne.Location != ""); err != nil {
-			// A malformed pin never becomes a malformed object.
-			ev.Props.Del(propStructuredLocation)
+			return nil, err
 		}
 	}
 	if ne.TravelDuration != "" {
 		if err := applyTravelDuration(ev, ne.TravelDuration); err != nil {
-			ev.Props.Del(propTravelDuration)
-			ev.Props.Del(propTravelAdvisory)
+			return nil, err
 		}
 	}
 
 	cal.Children = append(cal.Children, ev.Component)
-	return cal
+	return cal, nil
 }
 
 // resolveWriteLocation picks the IANA location used for timed create writes.
