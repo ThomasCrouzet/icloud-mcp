@@ -6,6 +6,7 @@ export const sidebar = [
     items: [
       { slug: 'agent-hosts' },
       { slug: 'prompts' },
+      { slug: 'agent-skill' },
       { slug: 'demo/read-only-transcript' },
     ],
   },
