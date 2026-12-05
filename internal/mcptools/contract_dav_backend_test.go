@@ -11,11 +11,39 @@ import (
 	"sync"
 
 	"github.com/emersion/go-vcard"
+
+	"github.com/ThomasCrouzet/icloud-mcp/internal/synctoken"
 )
 
 const contractCalendar = "/cal/allowed/"
 const contractBookPath = "/books/main/"
 const contractETag = `"v1"`
+
+// The synthetic backend reports these WebDAV sync tokens (RFC 6578). The
+// baseline one is read with a Depth-0 PROPFIND, the next one comes back on a
+// sync-collection REPORT.
+const contractSyncBaseline = "contract-sync-1"
+const contractSyncNext = "contract-sync-2"
+
+// contractSyncToken seals the baseline token the way the Calendar client does,
+// so a fixture can present a token this process accepts.
+// contractOtherCalendarToken seals the baseline token for another calendar, so
+// a fixture can prove the client refuses a token that is not its own.
+func contractOtherCalendarToken() string {
+	token, err := synctoken.Seal("/cal/other", contractSyncBaseline)
+	if err != nil {
+		panic(err)
+	}
+	return token
+}
+
+func contractSyncToken() string {
+	token, err := synctoken.Seal(strings.TrimSuffix(contractCalendar, "/"), contractSyncBaseline)
+	if err != nil {
+		panic(err)
+	}
+	return token
+}
 
 type contractDAVBackend struct {
 	mu               sync.Mutex
@@ -123,7 +151,7 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 		// display name and count events.
 		if strings.HasPrefix(path, "/cal/") && strings.HasSuffix(path, "/") {
 			collection := path
-			rows := contractRow(collection, `<D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>`+b.collectionName(collection)+`</D:displayname><D:getetag>`+contractEscape(contractETag)+`</D:getetag>`)
+			rows := contractRow(collection, `<D:resourcetype><D:collection/><C:calendar/></D:resourcetype><D:displayname>`+b.collectionName(collection)+`</D:displayname><D:getetag>`+contractEscape(contractETag)+`</D:getetag><D:sync-token>`+contractSyncBaseline+`</D:sync-token>`)
 			keys := make([]string, 0, len(b.objects))
 			for key := range b.objects {
 				keys = append(keys, key)
@@ -137,6 +165,32 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 			return response(207, contractMulti(rows)), nil
 		}
 	case "REPORT":
+		if strings.Contains(body, "sync-collection") {
+			if path != b.collection && path+"/" != b.collection {
+				return response(404, ""), nil
+			}
+			// RFC 6578 shape: the changed members, then one new token. A sync
+			// token the client did not keep would come back as 403 with
+			// <D:valid-sync-token/>, which the client maps to
+			// sync_token_invalid.
+			if !strings.Contains(body, contractSyncBaseline) {
+				return response(403, `<D:error xmlns:D="DAV:"><D:valid-sync-token/></D:error>`), nil
+			}
+			keys := make([]string, 0, len(b.objects))
+			for key := range b.objects {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			var rows strings.Builder
+			for _, key := range keys {
+				if !strings.HasPrefix(key, path) {
+					continue
+				}
+				rows.WriteString(contractRow(key, `<D:getetag>`+contractEscape(contractETag)+`</D:getetag><C:calendar-data>`+contractEscape(b.objects[key])+`</C:calendar-data>`))
+			}
+			rows.WriteString(`<D:sync-token>` + contractSyncNext + `</D:sync-token>`)
+			return response(207, contractMulti(rows.String())), nil
+		}
 		collection := b.collection
 		property := "C:calendar-data"
 		if b.card {

@@ -75,6 +75,14 @@ type MockService struct {
 	LastSearchTo   time.Time
 	LastSearchOpts *SearchOptions
 
+	// Calendar sync fixtures (get_calendar_changes).
+	SyncResult        CalendarSyncResult
+	SyncErr           error
+	SyncBaselineToken string // returned by a baseline call
+	LastSyncPath      string
+	LastSyncToken     string
+	SyncCallCount     int
+
 	// SearchPaths records each calendar path SearchEvents was called with
 	// (order preserved), for multi-calendar fairness assertions.
 	SearchPaths []string
@@ -161,6 +169,26 @@ func (m *MockService) GetEvent(ctx context.Context, calendarPath, uid string) (*
 		}
 	}
 	return nil, NewError(CodeNotFound, 404, "event not found", nil)
+}
+
+// GetCalendarChanges returns m.SyncResult (or m.SyncErr). A baseline call,
+// with an empty syncToken, returns m.SyncBaselineToken and no items so a test
+// can chain a second call.
+func (m *MockService) GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error) {
+	m.mu.Lock()
+	m.SyncCallCount++
+	m.LastSyncPath = calendarPath
+	m.LastSyncToken = syncToken
+	result := m.SyncResult
+	m.mu.Unlock()
+	if m.SyncErr != nil {
+		return CalendarSyncResult{}, m.SyncErr
+	}
+	if syncToken == "" {
+		return CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: m.SyncBaselineToken}, nil
+	}
+	result.Calendar = calendarPath
+	return result, nil
 }
 
 // CreateEvent returns m.CreatedUID (or "mock-uid" by default, or m.CreateErr).

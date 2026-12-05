@@ -325,8 +325,8 @@ func (p CapabilityPlan) ToolCount() int { return len(p.RegisteredTools()) }
 
 func calendarReadToolNames() []string {
 	return []string{
-		"list_calendars", "search_events", "get_event", "find_free_slots",
-		"validate_event", "calendar_capabilities",
+		"list_calendars", "search_events", "get_event", "get_calendar_changes",
+		"find_free_slots", "validate_event", "calendar_capabilities",
 	}
 }
 
@@ -469,6 +469,7 @@ func registerCalendar(s *server.MCPServer, deps Deps, allowRead, allowWrite, all
 		s.AddTool(newListCalendarsTool(), listCalendarsHandler(deps))
 		s.AddTool(newSearchEventsTool(deps.DefaultLocation), searchEventsHandler(deps))
 		s.AddTool(newGetEventTool(), getEventHandler(deps))
+		s.AddTool(newGetCalendarChangesTool(), getCalendarChangesHandler(deps))
 		s.AddTool(newFindFreeSlotsTool(deps.DefaultLocation), findFreeSlotsHandler(deps))
 		s.AddTool(newValidateEventTool(deps.DefaultLocation), validateEventHandler(deps))
 		s.AddTool(newCalendarCapabilitiesTool(), calendarCapabilitiesHandler(deps))

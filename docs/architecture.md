@@ -112,7 +112,7 @@ The following table groups the complete surface:
 | Capability group | Read/local tools | Mutation tools |
 |------------------|------------------|----------------|
 | Global | `icloud_capabilities` | none |
-| Calendar | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event` |
+| Calendar | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event`, `create_calendar`, `update_calendar`, `delete_calendar` |
 | Contacts | `list_address_books`, `search_contacts`, `get_contact` | `create_contact`, `update_contact`, `delete_contact` |
 | Mail read | `list_mailboxes`, `search_messages`, `get_message` | none |
 | Mail mutation | none | `set_message_flags`, `move_message`, `trash_message` |
@@ -143,7 +143,7 @@ The server exposes at most **33** tools. Disabled tools are absent from
 | Group | Tools |
 |-------|--------|
 | Global | `icloud_capabilities` |
-| Calendar read | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
+| Calendar read | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
 | Calendar write | `create_event`, `update_event`, `delete_event` |
 | Contacts read | `list_address_books`, `search_contacts`, `get_contact` |
 | Contacts write | `create_contact`, `update_contact`, `delete_contact` |

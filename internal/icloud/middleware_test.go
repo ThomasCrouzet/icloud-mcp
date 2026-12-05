@@ -29,6 +29,9 @@ type countingService struct {
 	deleteCalls int
 	deleteFailN int
 
+	syncCalls int
+	syncFailN int
+
 	collectionCalls int
 	collectionErr   error
 }
@@ -63,6 +66,18 @@ func (s *countingService) SearchEvents(ctx context.Context, calendarPath string,
 
 func (s *countingService) GetEvent(ctx context.Context, calendarPath, uid string) (*EventDetail, error) {
 	return &EventDetail{Event: Event{UID: uid}}, nil
+}
+
+func (s *countingService) GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error) {
+	s.mu.Lock()
+	s.syncCalls++
+	syncCalls := s.syncCalls
+	failN := s.syncFailN
+	s.mu.Unlock()
+	if syncCalls <= failN {
+		return CalendarSyncResult{}, fmt.Errorf("simulated sync failure %d", syncCalls)
+	}
+	return CalendarSyncResult{Calendar: calendarPath, Baseline: syncToken == ""}, nil
 }
 
 func (s *countingService) CreateEvent(ctx context.Context, calendarPath string, ev *NewEvent) (string, error) {
@@ -385,6 +400,9 @@ func (s *classifiedService) SearchEvents(ctx context.Context, calendarPath strin
 func (s *classifiedService) GetEvent(ctx context.Context, calendarPath, uid string) (*EventDetail, error) {
 	return nil, nil
 }
+func (s *classifiedService) GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error) {
+	return CalendarSyncResult{}, nil
+}
 func (s *classifiedService) CreateEvent(ctx context.Context, calendarPath string, ev *NewEvent) (string, error) {
 	return "", nil
 }
@@ -409,6 +427,25 @@ func nearly(a, b, eps float64) bool {
 		return a-b < eps
 	}
 	return b-a < eps
+}
+
+// TestGuardedService_GetCalendarChanges_RetriesTransientThenSucceeds: a
+// sync-collection REPORT reads state, so the decorator retries it like the
+// other reads.
+func TestGuardedService_GetCalendarChanges_RetriesTransientThenSucceeds(t *testing.T) {
+	inner := &countingService{syncFailN: 2}
+	g := NewGuardedService(inner, 2, time.Millisecond)
+
+	result, err := g.GetCalendarChanges(context.Background(), "/cal/", "")
+	if err != nil {
+		t.Fatalf("GetCalendarChanges: %v", err)
+	}
+	if !result.Baseline || result.Calendar != "/cal/" {
+		t.Fatalf("result = %#v", result)
+	}
+	if inner.syncCalls != 3 {
+		t.Errorf("syncCalls = %d, want 3 (2 failures + success)", inner.syncCalls)
+	}
 }
 
 // TestGuardedService_SearchEvents_RetriesTransientThenSucceeds drives the

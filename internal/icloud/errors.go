@@ -52,6 +52,10 @@ const (
 	// CodePayloadTooLarge: a bounded remote resource or serialized result
 	// exceeded its security limit.
 	CodePayloadTooLarge Code = "payload_too_large"
+	// CodeSyncTokenInvalid: the sync token is malformed, was not sealed by
+	// this process, belongs to another collection, or iCloud rejected it as
+	// expired or unknown. The caller takes a new baseline.
+	CodeSyncTokenInvalid Code = "sync_token_invalid"
 	// CodeOutcomeUnknown: a mutation was dispatched but its final outcome
 	// cannot be determined safely. Callers must reconcile before retrying.
 	CodeOutcomeUnknown Code = "outcome_unknown"

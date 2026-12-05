@@ -226,6 +226,25 @@ func (g *GuardedService) GetEvent(ctx context.Context, calendarPath, uid string)
 	return result, err
 }
 
+// GetCalendarChanges: read, retried. A sync-collection REPORT reads state and
+// never mutates it.
+func (g *GuardedService) GetCalendarChanges(ctx context.Context, calendarPath, syncToken string) (CalendarSyncResult, error) {
+	if err := g.waitRead(ctx); err != nil {
+		return CalendarSyncResult{}, err
+	}
+	if err := acquireCalendar(ctx, g.readSem); err != nil {
+		return CalendarSyncResult{}, err
+	}
+	defer func() { <-g.readSem }()
+	var result CalendarSyncResult
+	err := g.retry(ctx, "GetCalendarChanges", func() error {
+		var e error
+		result, e = g.inner.GetCalendarChanges(ctx, calendarPath, syncToken)
+		return e
+	})
+	return result, err
+}
+
 // CreateEvent: write, NEVER retried (non-idempotent).
 func (g *GuardedService) CreateEvent(ctx context.Context, calendarPath string, ev *NewEvent) (string, error) {
 	if err := g.waitWrite(ctx); err != nil {

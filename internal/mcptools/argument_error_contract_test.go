@@ -90,6 +90,12 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"uid separator", "uid", set("get_event", map[string]any{"uid": "a/b"})},
 			{"relative calendar", "calendar", set("get_event", map[string]any{"calendar": "cal/allowed/"})},
 		},
+		// A sync token this process did not seal is refused with
+		// sync_token_invalid, not validation, so it is proven in
+		// calendar_changes_test.go instead of here.
+		"get_calendar_changes": {
+			{"relative calendar", "calendar", set("get_calendar_changes", map[string]any{"calendar": "cal/allowed/"})},
+		},
 		"search_events": {
 			{"relative calendar", "calendar", set("search_events", map[string]any{"calendar": "cal/allowed/"})},
 			{"relative calendars item", "calendar", set("search_events", map[string]any{"calendars": contractCalendar + ",cal/other/"})},

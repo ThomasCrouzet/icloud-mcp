@@ -111,14 +111,15 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 	contact := map[string]any{"display_name": "New synthetic", "name": map[string]any{"familyName": "Family", "givenName": "Given", "additionalName": "Middle", "honorificPrefix": "Dr", "honorificSuffix": "Jr"}, "organization": "Synthetic Org", "title": "Engineer", "nickname": "Nick", "birthday": "2000-01-02", "notes": "Synthetic notes", "emails": []any{map[string]any{"type": "work", "value": "reply@example.invalid"}}, "phones": []any{map[string]any{"type": "work", "value": "+331234"}}, "addresses": []any{map[string]any{"type": "work", "postOfficeBox": "PO", "extendedAddress": "Unit", "streetAddress": "Street", "locality": "City", "region": "Region", "postalCode": "12345", "country": "Country"}}, "urls": []any{map[string]any{"type": "work", "value": "https://example.invalid/contact"}}, "client_uid": "created", "idempotency_key": "created"}
 	return map[string]contractBusinessFixture{
 		"icloud_capabilities": {map[string]any{}, nil}, "calendar_capabilities": {map[string]any{}, nil}, "list_calendars": {map[string]any{}, nil}, "list_address_books": {map[string]any{}, nil}, "list_mailboxes": {map[string]any{}, nil},
-		"create_event":    {event, contractMerge(fields, map[string]any{"alarms": alarmsFixture, "structured_location": pin, "travel_duration": "PT45M"})},
-		"validate_event":  {map[string]any{"title": "New synthetic", "start": event["start"], "end": event["end"]}, fields},
-		"get_event":       {map[string]any{"calendar": contractCalendar, "uid": "event"}, nil},
-		"update_event":    {map[string]any{"calendar": contractCalendar, "uid": "event", "title": "Changed"}, map[string]any{"alarms": alarmsFixture, "structured_location": pin, "clear_structured_location": false, "travel_duration": "PT45M", "location": "Changed room", "notes": "Changed notes", "start": "2026-07-01T09:00:00Z", "end": "2026-07-01T12:00:00Z", "status": "TENTATIVE", "transparency": "TRANSPARENT", "url": "https://example.invalid/changed", "etag": contractETag, "idempotency_key": "update-key", "scope": "occurrence", "recurrence_id": "2026-07-02T10:00:00Z", "acknowledge_scheduling": true}},
-		"delete_event":    {map[string]any{"calendar": contractCalendar, "uid": "event"}, map[string]any{"dry_run": true, "etag": contractETag, "scope": "occurrence", "recurrence_id": "2026-07-02T10:00:00Z", "acknowledge_scheduling": true}},
-		"search_events":   {when, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "uid": "event", "query": "Synthetic", "limit": 1, "offset": 1, "all_day": false, "status": "CONFIRMED", "busy_only": true, "include_cancelled": true, "compact": true, "expand_recurrence": false, "cursor": "start"}},
-		"find_free_slots": {map[string]any{"start": when["start"], "end": when["end"], "duration_minutes": 60}, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "timezone": "Europe/Paris", "working_hours_start": "09:00", "working_hours_end": "17:00", "days_of_week": "wed,thu", "buffer_before_minutes": 15, "buffer_after_minutes": 15, "include_all_day_busy": false, "limit": 2}},
-		"get_contact":     {book, nil}, "create_contact": {map[string]any{"address_book": "$book", "display_name": "New synthetic"}, contact},
+		"create_event":         {event, contractMerge(fields, map[string]any{"alarms": alarmsFixture, "structured_location": pin, "travel_duration": "PT45M"})},
+		"validate_event":       {map[string]any{"title": "New synthetic", "start": event["start"], "end": event["end"]}, fields},
+		"get_event":            {map[string]any{"calendar": contractCalendar, "uid": "event"}, nil},
+		"get_calendar_changes": {map[string]any{"calendar": contractCalendar}, map[string]any{"sync_token": contractSyncToken()}},
+		"update_event":         {map[string]any{"calendar": contractCalendar, "uid": "event", "title": "Changed"}, map[string]any{"alarms": alarmsFixture, "structured_location": pin, "clear_structured_location": false, "travel_duration": "PT45M", "location": "Changed room", "notes": "Changed notes", "start": "2026-07-01T09:00:00Z", "end": "2026-07-01T12:00:00Z", "status": "TENTATIVE", "transparency": "TRANSPARENT", "url": "https://example.invalid/changed", "etag": contractETag, "idempotency_key": "update-key", "scope": "occurrence", "recurrence_id": "2026-07-02T10:00:00Z", "acknowledge_scheduling": true}},
+		"delete_event":         {map[string]any{"calendar": contractCalendar, "uid": "event"}, map[string]any{"dry_run": true, "etag": contractETag, "scope": "occurrence", "recurrence_id": "2026-07-02T10:00:00Z", "acknowledge_scheduling": true}},
+		"search_events":        {when, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "uid": "event", "query": "Synthetic", "limit": 1, "offset": 1, "all_day": false, "status": "CONFIRMED", "busy_only": true, "include_cancelled": true, "compact": true, "expand_recurrence": false, "cursor": "start"}},
+		"find_free_slots":      {map[string]any{"start": when["start"], "end": when["end"], "duration_minutes": 60}, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "timezone": "Europe/Paris", "working_hours_start": "09:00", "working_hours_end": "17:00", "days_of_week": "wed,thu", "buffer_before_minutes": 15, "buffer_after_minutes": 15, "include_all_day_busy": false, "limit": 2}},
+		"get_contact":          {book, nil}, "create_contact": {map[string]any{"address_book": "$book", "display_name": "New synthetic"}, contact},
 		"update_contact":    {map[string]any{"address_book": "$book", "uid": "contact", "display_name": "Changed"}, contractMerge(contractOmit(contact, "client_uid"), map[string]any{"etag": contractETag, "idempotency_key": "update-key"})},
 		"delete_contact":    {book, map[string]any{"etag": contractETag, "dry_run": true}},
 		"search_contacts":   {map[string]any{}, map[string]any{"address_book": "$book", "query": "Synthetic", "email": "reply", "phone": "1234", "include_groups": true, "limit": 1, "cursor": "start"}},
@@ -265,6 +266,18 @@ func (f *contractRuntime) verify(t *testing.T, name string, args map[string]any,
 	case "get_event":
 		if payload["uid"] != "event" || payload["title"] != "Synthetic event" {
 			t.Fatalf("actual event lost: %v", payload)
+		}
+	case "get_calendar_changes":
+		// A baseline call returns a token and no items. A call with a token
+		// returns the changed members the synthetic backend reports.
+		if args["sync_token"] == nil {
+			if payload["baseline"] != true || payload["syncToken"] == nil || payload["count"] != float64(0) {
+				t.Fatalf("no usable baseline: %v", payload)
+			}
+			return
+		}
+		if payload["baseline"] == true || payload["count"] == float64(0) {
+			t.Fatalf("incremental sync returned no change: %v", payload)
 		}
 	case "get_contact":
 		if payload["uid"] != "contact" || payload["displayName"] != "Synthetic Person" {
