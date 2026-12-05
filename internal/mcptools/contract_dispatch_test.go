@@ -150,7 +150,7 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		"create_contact_group": {map[string]any{"address_book": "$book", "name": "Synthetic Group", "member_uids": []any{"contact"}}, map[string]any{"client_uid": "created-group"}},
 		"update_contact_group": {map[string]any{"address_book": "$book", "uid": "group", "name": "Renamed Group"}, map[string]any{"etag": contractETag, "add_members": []any{"contact"}, "remove_members": []any{"contact"}}},
 		"delete_contact_group": {map[string]any{"address_book": "$book", "uid": "group"}, map[string]any{"etag": contractETag, "dry_run": false}},
-		"get_contact_changes":  {map[string]any{"address_book": "$book"}, map[string]any{"sync_token": contractSealedSyncToken}},
+		"get_contact_changes":  {map[string]any{"address_book": "$book"}, map[string]any{"sync_token": contractSealedSyncToken, "continuation": contractSealedCursor}},
 		"get_message":          {identity(), map[string]any{"max_body_bytes": 4, "allow_html_fallback": true}},
 		"search_messages":      {map[string]any{"mailbox": "INBOX"}, map[string]any{"query": "Synthetic", "from": "reply", "to": "fixture", "subject": "Synthetic", "since": "2026-07-01", "before": "2026-07-03", "unseen_only": true, "flagged_only": true, "before_uid": 3, "uid_validity": 9, "limit": 1}},
 		"set_message_flags":    {contractMerge(identity(), map[string]any{"operation": "add", "flags": []any{"seen"}, "color": "blue"}), map[string]any{"expected_modseq": 42}},

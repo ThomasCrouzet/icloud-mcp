@@ -153,9 +153,11 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
 
 - `get_contact_changes` without `sync_token` sends a `Depth: 0` PROPFIND for
   `DAV:sync-token`, then returns a baseline token and no change.
-- A sealed token is an AES-GCM envelope bound to the address-book identifier and
-  to the running process. A restart invalidates every token, and a token from
-  another book or another process is refused with `sync_token_invalid`.
+- A sealed token is an HMAC-SHA256 envelope bound to the address-book identifier
+  and to the running process. A restart invalidates every token, and a token
+  from another book or another process is refused with `sync_token_invalid`.
+  The Calendar domain uses the same envelope, so one shared implementation
+  seals both.
 - A change read sends a sync-collection REPORT with `sync-level` 1, the server
   token, and `getetag` plus `address-data`. The server answers 207 with a new
   root `sync-token`.
@@ -167,8 +169,18 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
   deleted. A resource beyond that count is counted in `unresolved`.
 - A server `valid-sync-token` precondition, returned as 403 or 412, becomes
   `sync_token_invalid`. The caller takes a new baseline.
-- A list that reaches the 1,000-response bound sets `truncated` and returns no
-  next token, so the caller keeps its previous token and sees the changes later.
+- A page holds at most 200 changes in resource-name order. A page that leaves
+  changes behind sets `truncated`, returns `continuation` instead of a token,
+  and warns the caller. The continuation repeats the report from the token the
+  read started from and skips the resources already delivered, so no change is
+  lost or repeated. The last page returns the sealed token of the first report.
+- A continuation is a second kind of sealed value. It carries the first server
+  token, the token the first report returned, and the last delivered resource
+  name. It is bound to the same address book as a token, a token never opens as
+  a continuation, and a continuation never opens as a token.
+- A change set above 4,000 responses in one report fails closed with
+  `payload_too_large`, because a page cannot bound itself before it reads the
+  whole set. A report also stays inside the 32 MiB response budget.
 
 ## Search behavior
 

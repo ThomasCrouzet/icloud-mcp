@@ -108,6 +108,19 @@ func syncFixtureBook(t *testing.T) (*Client, *syncFixture, AddressBook) {
 	return client, fixture, discoveredBook(t, client)
 }
 
+// syncChangeNamed returns the change of one resource name, because a page is
+// ordered by resource name and not by the order of the report.
+func syncChangeNamed(t *testing.T, changes []ContactChange, resource string) ContactChange {
+	t.Helper()
+	for _, change := range changes {
+		if change.Resource == resource {
+			return change
+		}
+	}
+	t.Fatalf("change for %q is absent: %#v", resource, changes)
+	return ContactChange{}
+}
+
 func TestGetContactChangesBaselineSealsServerToken(t *testing.T) {
 	client, fixture, book := syncFixtureBook(t)
 	changes, err := client.GetContactChanges(context.Background(), &GetContactChangesInput{AddressBook: book.Identifier})
@@ -156,12 +169,12 @@ func TestGetContactChangesReportsUpdateAndDelete(t *testing.T) {
 	if len(changes.Changes) != 2 {
 		t.Fatalf("change count = %d, want 2: %#v", len(changes.Changes), changes)
 	}
-	updated := changes.Changes[0]
+	// A page is ordered by resource name, so locate the entries by name.
+	updated, deleted := syncChangeNamed(t, changes.Changes, "one.vcf"), syncChangeNamed(t, changes.Changes, "gone.vcf")
 	if updated.UID != "contact-one" || updated.ETag != `"e1"` || updated.DisplayName != "Contact One" ||
 		updated.Deleted || updated.Resource != "one.vcf" {
 		t.Fatalf("updated change = %#v", updated)
 	}
-	deleted := changes.Changes[1]
 	if !deleted.Deleted || deleted.UID != "" || deleted.Resource != "gone.vcf" {
 		t.Fatalf("deleted change = %#v", deleted)
 	}

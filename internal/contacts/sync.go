@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -17,14 +18,37 @@ import (
 )
 
 const (
-	// maxSyncChanges bounds the responses accepted from one sync report.
-	maxSyncChanges = 1000
+	// MaxSyncChanges bounds one page of incremental change results. CardDAV
+	// ignores DAV:limit, so the client bounds the page itself and pages the
+	// rest with a continuation.
+	MaxSyncChanges = 200
+
+	// maxSyncResponses bounds the parsed responses of one sync report. The
+	// client must read the whole change set before it can page it without
+	// skipping an item, so this bound holds more than one page.
+	maxSyncResponses = 4000
+
 	// maxSyncHydrations bounds the GET requests used to name changed resources
 	// when the server omits address-data.
 	maxSyncHydrations = 25
+
 	// maxServerSyncTokenBytes bounds one server sync token.
 	maxServerSyncTokenBytes = 512
+
+	// MaxSyncTokenLen bounds a sealed token accepted from a caller.
+	MaxSyncTokenLen = 1024
+
+	// MaxSyncContinuationLen bounds a sealed continuation accepted from a
+	// caller. A continuation carries two server tokens and one resource name,
+	// so it is larger than a token.
+	MaxSyncContinuationLen = 16384
 )
+
+// syncRecovery is the fixed recovery rule for an invalid sync token.
+const syncRecovery = "Call get_contact_changes without sync_token to take a new baseline, then do one full search_contacts read."
+
+// syncPageAdvice tells the caller how to read the rest of a truncated page.
+const syncPageAdvice = "The change set is larger than one page. Call get_contact_changes again with this continuation and the same address_book to read the next page; do not send sync_token with a continuation."
 
 const syncTokenPropfind = `<?xml version="1.0" encoding="UTF-8"?>
 <D:propfind xmlns:D="DAV:"><D:prop><D:sync-token/></D:prop></D:propfind>`
@@ -175,35 +199,100 @@ func (c *Client) syncCard(ctx context.Context, book bookRecord, target *url.URL)
 	return card, etag, false, nil
 }
 
+// contactSyncEntry is one changed resource of a sync page, kept in href order
+// so two calls agree on what "the next item" means.
+type contactSyncEntry struct {
+	href    string
+	target  *url.URL
+	deleted bool
+	data    string
+	change  ContactChange
+}
+
+// contactTokenInvalid reports a sealed value this process did not issue, or one
+// it issued for another address book.
+func contactTokenInvalid(message string) *Error {
+	err := newError(CodeSyncTokenInvalid, http.StatusForbidden, message)
+	err.Reconciliation = syncRecovery
+	return err
+}
+
 // GetContactChanges returns the changes of one address book since a sealed sync
-// token, or a baseline token when the caller sends none. A token is bound to
-// the address book and to this process.
+// token or continuation. With neither it returns a baseline token and no
+// change.
+//
+// A page holds at most MaxSyncChanges changes in resource-name order. When more
+// remain, the page carries a continuation instead of a token. Each continuation
+// call repeats the report from the token the read started from and delivers the
+// resources that order after the last delivered one. The change set of one
+// window can only grow while a caller pages, so no change is skipped:
+//   - every change committed after the first report is caught by the next sync
+//     from the token that report carried;
+//   - a resource delivered on two pages, or on a page and in the next sync, is
+//     harmless because each entry is the current state of one resource.
+//
+// The token and the continuation are bound to the address book and to this
+// process.
 func (c *Client) GetContactChanges(ctx context.Context, input *GetContactChangesInput) (ContactChanges, error) {
 	if input == nil {
 		return ContactChanges{}, validationError("contact change input is required")
+	}
+	if strings.TrimSpace(input.SyncToken) != "" && strings.TrimSpace(input.Continuation) != "" {
+		return ContactChanges{}, validationError("sync_token and continuation cannot be combined: send the continuation alone to read the next page")
+	}
+	if len(input.SyncToken) > MaxSyncTokenLen {
+		return ContactChanges{}, contactTokenInvalid("the sync_token is too long")
+	}
+	if len(input.Continuation) > MaxSyncContinuationLen {
+		return ContactChanges{}, contactTokenInvalid("the continuation is too long")
 	}
 	book, err := c.book(ctx, input.AddressBook)
 	if err != nil {
 		return ContactChanges{}, err
 	}
-	result := ContactChanges{AddressBook: book.public.Identifier, Changes: []ContactChange{}}
-	if strings.TrimSpace(input.SyncToken) == "" {
-		serverToken, err := c.bookSyncToken(ctx, book)
+	identity := book.public.Identifier
+	serverToken := ""
+	after := ""
+	sealToken := ""
+	// Open the sealed value before the sync report: a value this process did
+	// not seal, or sealed for another address book, is refused locally.
+	if input.Continuation != "" {
+		cursor, err := synctoken.OpenCursor(identity, input.Continuation)
+		if err != nil {
+			return ContactChanges{}, contactTokenInvalid("the continuation is not valid for this address book")
+		}
+		serverToken = cursor.From
+		after = cursor.After
+		// The page reports from the first token, so a later page hands the
+		// caller the token of the first response: everything after it is
+		// caught by the next sync.
+		sealToken = cursor.To
+	} else if input.SyncToken != "" {
+		opened, err := synctoken.Open(identity, input.SyncToken)
+		if err != nil {
+			return ContactChanges{}, contactTokenInvalid("the sync_token is not valid for this address book")
+		}
+		serverToken = opened
+	}
+	if serverToken == "" {
+		token, err := c.bookSyncToken(ctx, book)
 		if err != nil {
 			return ContactChanges{}, err
 		}
-		sealed, err := synctoken.Seal(book.public.Identifier, serverToken)
+		sealed, err := synctoken.Seal(identity, token)
 		if err != nil {
 			return ContactChanges{}, newError(CodeInternalError, 0, "failed to seal the Contacts sync token")
 		}
-		result.SyncToken = sealed
-		return result, nil
+		return ContactChanges{AddressBook: identity, Changes: []ContactChange{}, SyncToken: sealed}, nil
 	}
-	serverToken, err := synctoken.Open(book.public.Identifier, input.SyncToken)
-	if err != nil {
-		return ContactChanges{}, newError(CodeSyncTokenInvalid, 0, "the sync token is invalid for this address book or expired with the process; request a new baseline")
-	}
+	return c.contactSyncReport(ctx, book, serverToken, after, sealToken)
+}
 
+// contactSyncReport runs one sync-collection REPORT from serverToken, keeps the
+// resources that order after the last delivered one, and bounds the page.
+// sealToken, when set, is the token to return once the page is complete; it
+// comes from the first report of a paged read, never from a later page.
+func (c *Client) contactSyncReport(ctx context.Context, book bookRecord, serverToken, after, sealToken string) (ContactChanges, error) {
 	header := make(http.Header)
 	header.Set("Content-Type", `application/xml; charset="utf-8"`)
 	header.Set("Depth", "1")
@@ -214,16 +303,22 @@ func (c *Client) GetContactChanges(ctx context.Context, input *GetContactChanges
 	if response.Status != http.StatusMultiStatus {
 		return ContactChanges{}, classifyDAVError(response, false)
 	}
-	rows, overflow, err := decodeMultiStatus(response.Body, maxSyncChanges)
+	rows, overflow, err := decodeMultiStatus(response.Body, maxSyncResponses)
 	if err != nil {
 		return ContactChanges{}, err
+	}
+	if overflow {
+		// A page must know the whole change set before it bounds itself, so a
+		// report above the parse bound cannot be paged without loss.
+		return ContactChanges{}, newError(CodePayloadTooLarge, response.Status,
+			"the change set exceeds the parse bound; take a new baseline and do one full search_contacts read")
 	}
 	nextServerToken, err := multistatusSyncToken(response.Body)
 	if err != nil {
 		return ContactChanges{}, err
 	}
 
-	hydrations := 0
+	entries := make([]contactSyncEntry, 0, len(rows))
 	for _, row := range rows {
 		if strings.TrimSpace(row.Href) == "" {
 			return ContactChanges{}, newError(CodeProtocolError, 0, "Contacts sync report returned a resource without an href")
@@ -235,61 +330,105 @@ func (c *Client) GetContactChanges(ctx context.Context, input *GetContactChanges
 		if !urlWithin(target, book.url, false) {
 			return ContactChanges{}, newError(CodeProtocolError, 0, "Contacts sync report returned a resource outside its address book")
 		}
-		change := ContactChange{Resource: syncResourceName(target)}
 		deleted, err := syncRowDeleted(row)
 		if err != nil {
 			return ContactChanges{}, err
 		}
-		if deleted {
-			change.Deleted = true
-			result.Changes = append(result.Changes, change)
+		entry := contactSyncEntry{
+			href:    target.EscapedPath(),
+			target:  target,
+			deleted: deleted,
+			change:  ContactChange{Resource: syncResourceName(target), Deleted: deleted},
+		}
+		if !deleted {
+			etag, etagErr := strongETagFromResponse(row)
+			if etagErr != nil {
+				return ContactChanges{}, newError(CodeProtocolError, 0, "Contacts sync report returned an invalid ETag")
+			}
+			entry.change.ETag = etag
+			if prop := successfulProp(row); prop != nil && prop.AddressData.Present && strings.TrimSpace(prop.AddressData.Value) != "" {
+				entry.data = prop.AddressData.Value
+			}
+		}
+		entries = append(entries, entry)
+	}
+	// The server does not guarantee an order, so both the first page and a
+	// continuation page sort by resource name before they apply the cursor.
+	sort.Slice(entries, func(i, j int) bool { return entries[i].href < entries[j].href })
+
+	// The token to hand the caller is the one the first report of this read
+	// returned. A later page must never replace it.
+	finalToken := nextServerToken
+	if sealToken != "" {
+		finalToken = sealToken
+	}
+
+	result := ContactChanges{AddressBook: book.public.Identifier, Changes: []ContactChange{}}
+	hydrations := 0
+	lastHref := ""
+	truncated := false
+	for _, entry := range entries {
+		if entry.href <= after {
 			continue
 		}
-		etag, etagErr := strongETagFromResponse(row)
-		if etagErr != nil {
-			return ContactChanges{}, newError(CodeProtocolError, 0, "Contacts sync report returned an invalid ETag")
+		if len(result.Changes) == MaxSyncChanges {
+			truncated = true
+			break
 		}
-		change.ETag = etag
-		if prop := successfulProp(row); prop != nil && prop.AddressData.Present && strings.TrimSpace(prop.AddressData.Value) != "" {
-			card, _, _, decodeErr := decodeRawCard([]byte(prop.AddressData.Value))
-			if decodeErr != nil {
-				return ContactChanges{}, decodeErr
+		change := entry.change
+		if !entry.deleted {
+			switch {
+			case entry.data != "":
+				card, _, _, decodeErr := decodeRawCard([]byte(entry.data))
+				if decodeErr != nil {
+					return ContactChanges{}, decodeErr
+				}
+				change.UID = card.Value(vcard.FieldUID)
+				change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
+			case hydrations < maxSyncHydrations:
+				hydrations++
+				card, cardETag, gone, getErr := c.syncCard(ctx, book, entry.target)
+				if getErr != nil {
+					return ContactChanges{}, getErr
+				}
+				if gone {
+					change = ContactChange{Resource: change.Resource, Deleted: true}
+					break
+				}
+				change.UID = card.Value(vcard.FieldUID)
+				change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
+				if change.ETag == "" {
+					change.ETag = cardETag
+				}
+			default:
+				result.Unresolved++
 			}
-			change.UID = card.Value(vcard.FieldUID)
-			change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
-		} else if hydrations < maxSyncHydrations {
-			hydrations++
-			card, cardETag, gone, getErr := c.syncCard(ctx, book, target)
-			if getErr != nil {
-				return ContactChanges{}, getErr
-			}
-			if gone {
-				change.Deleted = true
-				result.Changes = append(result.Changes, change)
-				continue
-			}
-			change.UID = card.Value(vcard.FieldUID)
-			change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
-			if change.ETag == "" {
-				change.ETag = cardETag
-			}
-		} else {
-			result.Unresolved++
 		}
 		result.Changes = append(result.Changes, change)
+		lastHref = entry.href
 	}
-	result.Truncated = overflow
-	if overflow {
-		// A truncated list must not advance the caller: a new token would hide
-		// the changes it never saw.
-		result.SyncToken = ""
-	} else {
-		sealed, err := synctoken.Seal(book.public.Identifier, nextServerToken)
-		if err != nil {
-			return ContactChanges{}, newError(CodeInternalError, 0, "failed to seal the Contacts sync token")
+	if truncated {
+		cursor, sealErr := synctoken.SealCursor(book.public.Identifier, synctoken.Cursor{
+			From:  serverToken,
+			To:    finalToken,
+			After: lastHref,
+		})
+		if sealErr != nil {
+			return ContactChanges{}, newError(CodeInternalError, 0, "failed to seal the Contacts sync continuation")
 		}
-		result.SyncToken = sealed
+		result.Truncated = true
+		result.Continuation = cursor
+		result.Warnings = append(result.Warnings, syncPageAdvice)
+		if !resultFits(result) {
+			return ContactChanges{}, newError(CodePayloadTooLarge, 0, "contact changes exceed the result limit")
+		}
+		return result, nil
 	}
+	sealed, sealErr := synctoken.Seal(book.public.Identifier, finalToken)
+	if sealErr != nil {
+		return ContactChanges{}, newError(CodeInternalError, 0, "failed to seal the Contacts sync token")
+	}
+	result.SyncToken = sealed
 	if !resultFits(result) {
 		return ContactChanges{}, newError(CodePayloadTooLarge, 0, "contact changes exceed the result limit")
 	}

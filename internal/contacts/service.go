@@ -357,10 +357,12 @@ type DeleteContactGroupResult struct {
 
 // Service is the Contacts API consumed by MCP integration and test doubles.
 // GetContactChangesInput asks for the changes of one book since a sealed sync
-// token. An empty SyncToken asks for a baseline token instead of changes.
+// token, or the next page of a truncated change set. Set at most one of
+// SyncToken and Continuation; neither asks for a baseline token.
 type GetContactChangesInput struct {
-	AddressBook string `json:"address_book"`
-	SyncToken   string `json:"sync_token,omitempty"`
+	AddressBook  string `json:"address_book"`
+	SyncToken    string `json:"sync_token,omitempty"`
+	Continuation string `json:"continuation,omitempty"`
 }
 
 // ContactChange is one resource reported by a CardDAV sync-collection report.
@@ -373,14 +375,19 @@ type ContactChange struct {
 	Resource    string `json:"resource"`
 }
 
-// ContactChanges is the bounded result of GetContactChanges. SyncToken is empty
-// when the change list was truncated, so the caller keeps its previous token.
+// ContactChanges is the bounded result of GetContactChanges. A truncated page
+// carries Continuation instead of SyncToken: the token would let the caller skip
+// the changes the page did not deliver.
 type ContactChanges struct {
 	AddressBook string          `json:"addressBook"`
 	SyncToken   string          `json:"syncToken"`
 	Changes     []ContactChange `json:"changes"`
 	Unresolved  int             `json:"unresolved,omitempty"`
 	Truncated   bool            `json:"truncated,omitempty"`
+	// Continuation continues a truncated change read. It is opaque and bound
+	// to this address book.
+	Continuation string   `json:"continuation,omitempty"`
+	Warnings     []string `json:"warnings,omitempty"`
 }
 
 type Service interface {
