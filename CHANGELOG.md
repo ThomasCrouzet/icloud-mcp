@@ -57,6 +57,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   it needs a manual review.
 
 ### Fixed
+- A Mail setup failure at the `connect` or `tls` stage reports the reason
+  `deadline` or `canceled` when the request context is done. Before, an EOF
+  from a server that closed at the same deadline could give the reason `eof`
+  with the code `timeout`.
 - `search_events` and `find_free_slots` return a `timeout` error result when
   the request context is done, also when the client cancels during the
   search. Before, a cancelled call could return a result with no `code`
