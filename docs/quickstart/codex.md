@@ -55,6 +55,11 @@ ICLOUD_MCP_PERMISSIONS = "calendar.read,contacts.read"
 ICLOUD_MCP_READ_ONLY = "true"
 ```
 
+The block is the macOS form. It sets `ICLOUD_MCP_CREDENTIAL_SOURCE` to
+`keychain`, and the login keychain holds the password. On Linux,
+`icloud-mcp config` sets the same value to `secret-service`, because the Secret
+Service holds the password there. Keep the value that your own command prints.
+
 Codex CLI reads a TOML file, so `--write` refuses this host and the block stays a paste. Copy it into `~/.codex/config.toml` yourself.
 
 Add `--permissions calendar.read` to keep Calendar reads only. That block
@@ -79,7 +84,7 @@ calendar tomorrow?", or run the `daily_brief` prompt.
 | What you see | What to do |
 |---|---|
 | The host lists no tool | The host did not start the server. Use the absolute path in `command`, then start the host again. `icloud-mcp -version` must print a version. |
-| `configuration error` at boot | A value is missing or wrong. Fix it, then restart. In YAML, keep every boolean quoted: `"true"`. |
+| `configuration error` at boot | A value is missing or wrong. Fix it, then restart. TOML needs every env value quoted: `"true"`. |
 | `authentication` | The app-specific password is wrong or revoked. Create a new one and store it again with `icloud-mcp setup`. |
 | `authorization` | A permission token or a domain gate is missing. Add the token to `ICLOUD_MCP_PERMISSIONS` and restart. |
 | Mail fails while Calendar works | Your network can block IMAP or SMTP. See [Mail network troubleshooting](../mail-network-troubleshooting.md). |

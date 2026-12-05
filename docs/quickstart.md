@@ -128,7 +128,7 @@ profile files.
 |---|---|
 | The host shows no `icloud` server | The host did not read the file. Check the exact file for your host, then start the host again. |
 | The server appears, but no tool is listed | The host started a wrong binary, or the process exited at boot. Run `icloud-mcp -version`, then check the `command` path. |
-| `configuration error: ICLOUD_...` in the host log | A value is missing, empty, or invalid. Booleans accept only `0`, `false`, `1`, `true`, as strings. |
+| `configuration error: ICLOUD_...` in the host log | A value is missing, empty, or invalid. A boolean accepts only `0`, `false`, `1`, `true`. In a JSON file the env value is a string. In YAML and TOML, quote it: `"true"`. |
 | `authentication` on the first call | The app-specific password is wrong or revoked. Create a new one and run `icloud-mcp setup` again. |
 | `authorization` on a call | The token or the domain gate is missing. A domain switch alone never grants an effect. |
 | `confirmation_unsupported` | `ICLOUD_MCP_CONFIRM_EFFECTS` is on, and the host has no elicitation. Set it to `off`, or use a host with elicitation. |
