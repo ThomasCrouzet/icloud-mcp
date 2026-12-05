@@ -9,6 +9,7 @@ temporary workflow directory and requires the guard to fail.
 """
 
 import contextlib
+import io
 import re
 import sys
 import tempfile
@@ -36,13 +37,15 @@ def signing_job(workflow):
 
 
 @contextlib.contextmanager
-def mutated_tree(mutated, name, makefile=None, dependabot_config=None):
+def mutated_tree(mutated, name, makefile=None, dependabot_config=None, extra_files=None):
     """Write every workflow plus the Makefile into a temporary tree.
 
     ``mutated`` replaces the workflow called ``name``. With ``name`` None the
     workflows stay as they are and ``makefile`` replaces the real Makefile.
     ``dependabot_config`` replaces the real .github/dependabot.yml.
+    ``extra_files`` maps the entitlements and the cask template paths to text.
     """
+    extra_files = extra_files or {}
     with tempfile.TemporaryDirectory() as temporary:
         target = Path(temporary) / ".github" / "workflows"
         target.mkdir(parents=True)
@@ -58,6 +61,12 @@ def mutated_tree(mutated, name, makefile=None, dependabot_config=None):
         if makefile is None:
             makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         (Path(temporary) / "Makefile").write_text(makefile, encoding="utf-8")
+        for relative in (guard.ENTITLEMENTS_FILE, guard.CASK_TEMPLATE):
+            source = extra_files.get(relative)
+            if source is None:
+                source = (ROOT / relative).read_text(encoding="utf-8")
+            (Path(temporary) / relative).parent.mkdir(parents=True, exist_ok=True)
+            (Path(temporary) / relative).write_text(source, encoding="utf-8")
         yield temporary
 
 
@@ -339,7 +348,7 @@ class SigningJobTests(unittest.TestCase):
     def test_missing_gate_is_rejected(self):
         workflow = load_real()
         job = signing_job(workflow)
-        job["steps"] = [step for step in job["steps"] if step.get("name") != "Notarize the darwin binary"]
+        job["steps"] = [step for step in job["steps"] if step.get("name") != "Notarize the darwin binary and the helper"]
         errors = self.check(workflow)
         self.assertTrue(any("notarytool" in error for error in errors), errors)
 
@@ -348,7 +357,7 @@ class SigningJobTests(unittest.TestCase):
         job = signing_job(workflow)
         job["steps"].insert(-1, {"name": "Staple", "run": "xcrun stapler staple icloud-mcp-darwin-arm64"})
         errors = self.check(workflow)
-        self.assertTrue(any("stapled" in error for error in errors), errors)
+        self.assertTrue(any("cannot hold a stapled ticket" in error for error in errors), errors)
 
     def test_unpinned_action_is_rejected(self):
         workflow = load_real()
@@ -424,8 +433,8 @@ class MutationTests(unittest.TestCase):
         self.assertEqual(
             self.run_mutation(
                 "ci.yml",
-                "      - name: Notarize the darwin binary\n",
-                "      - name: Notarize the darwin binary\n        continue-on-error: true\n",
+                "      - name: Notarize the darwin binary and the helper\n",
+                "      - name: Notarize the darwin binary and the helper\n        continue-on-error: true\n",
             ),
             1,
         )
@@ -749,6 +758,395 @@ class MutationTests(unittest.TestCase):
                 "      - name: Sign the darwin binary\n        if: false\n",
             ),
             1,
+        )
+
+
+class HelperMutationTests(unittest.TestCase):
+    """Each new control fails the guard with a message that names the control.
+
+    A case rewrites one text in a temporary tree, runs the same entry point as
+    make check-workflows, and requires the named fragment in the output.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ci = CI.read_text(encoding="utf-8")
+        cls.entitlements = (ROOT / guard.ENTITLEMENTS_FILE).read_text(encoding="utf-8")
+        cls.template = (ROOT / guard.CASK_TEMPLATE).read_text(encoding="utf-8")
+
+    def run_guard(self, old, new, extra=None):
+        mutated = self.ci
+        if old is not None:
+            self.assertIn(old, self.ci, "the mutation target is gone")
+            mutated = self.ci.replace(old, new, 1)
+            self.assertNotEqual(mutated, self.ci)
+        stderr = io.StringIO()
+        with mutated_tree(mutated, "ci.yml", extra_files=extra) as root:
+            with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                status = guard.main([root])
+        return status, stderr.getvalue()
+
+    def assertRejected(self, old, new, fragment, extra=None):
+        status, output = self.run_guard(old, new, extra)
+        self.assertEqual(status, 1, output)
+        self.assertIn(fragment, output)
+
+    def test_real_tree_passes(self):
+        status, output = self.run_guard(None, None)
+        self.assertEqual(status, 0, output)
+
+    # build-helper
+    def test_build_helper_with_an_environment(self):
+        self.assertRejected(
+            "    needs: [ci, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    timeout-minutes: 25\n",
+            "    needs: [ci, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    environment: release\n    timeout-minutes: 25\n",
+            "build-helper must not declare an environment",
+        )
+
+    def test_build_helper_that_signs_with_an_identity(self):
+        self.assertRejected(
+            '          HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-reminders-helper.sh\n',
+            '          CODESIGN_IDENTITY=x HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-reminders-helper.sh\n',
+            "build-helper must not sign with a Developer ID identity",
+        )
+
+    def test_build_helper_that_drops_a_need(self):
+        self.assertRejected(
+            "    needs: [ci, secrets, release-metadata, reminders-helper]\n",
+            "    needs: [ci, secrets, release-metadata]\n",
+            "build-helper must need reminders-helper",
+        )
+
+    def test_build_helper_condition_widened(self):
+        old = "    name: build the unsigned Reminders helper\n    if: (github.event_name == 'push'"
+        self.assertRejected(
+            old,
+            "    name: build the unsigned Reminders helper\n    if: always() || (github.event_name == 'push'",
+            "the build-helper condition must be exactly",
+        )
+
+    # signing job
+    def test_sign_job_without_the_helper_need(self):
+        self.assertRejected(
+            "    needs: [release-build, build-helper]\n",
+            "    needs: [release-build]\n",
+            "sign-macos must need build-helper",
+        )
+
+    def test_helper_signature_without_the_entitlements_flag(self):
+        self.assertRejected(
+            '            --entitlements "$entitlements" \\\n',
+            "",
+            "the helper signature lacks '--entitlements \"$entitlements\"'",
+        )
+
+    def test_inline_entitlements_that_differ_from_the_file(self):
+        self.assertRejected(
+            None,
+            None,
+            "the inline helper entitlements differ from",
+            extra={guard.ENTITLEMENTS_FILE: self.entitlements.replace("calendars", "contacts")},
+        )
+
+    def test_helper_signature_that_uses_deep(self):
+        self.assertRejected(
+            "          codesign --force --options runtime --timestamp \\\n            --entitlements",
+            "          codesign --force --deep --options runtime --timestamp \\\n            --entitlements",
+            "the helper signature must not use --deep",
+        )
+
+    def test_helper_sign_step_missing(self):
+        mutated = self.ci.replace(
+            "      - name: Sign the Reminders helper\n", "      - name: Sign the Reminders helper LATER\n", 1
+        )
+        status, output = self.run_with(mutated)
+        self.assertEqual(status, 1, output)
+        self.assertIn("sign-macos step 'Sign the Reminders helper' is absent", output)
+
+    def test_helper_signed_after_notarization(self):
+        start = self.ci.index("      - name: Sign the Reminders helper\n")
+        end = self.ci.index("      - name: Notarize the darwin binary and the helper\n")
+        sign = self.ci[start:end]
+        without = self.ci[:start] + self.ci[end:]
+        staple = without.index("      - name: Staple the helper ticket\n")
+        mutated = without[:staple] + sign + without[staple:]
+        status, output = self.run_with(mutated)
+        self.assertEqual(status, 1, output)
+        self.assertIn(
+            "sign-macos step 'Sign the Reminders helper' must run before "
+            "'Notarize the darwin binary and the helper'",
+            output,
+        )
+
+    def run_with(self, mutated):
+        stderr = io.StringIO()
+        with mutated_tree(mutated, "ci.yml") as root:
+            with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                return guard.main([root]), stderr.getvalue()
+
+    def test_stapling_before_notarization(self):
+        block_start = self.ci.index("      - name: Staple the helper ticket\n")
+        block_end = self.ci.index("      - name: Verify the signature and the notarization\n")
+        staple = self.ci[block_start:block_end]
+        without = self.ci[:block_start] + self.ci[block_end:]
+        notary = without.index("      - name: Notarize the darwin binary and the helper\n")
+        mutated = without[:notary] + staple + without[notary:]
+        status, output = self.run_with(mutated)
+        self.assertEqual(status, 1, output)
+        self.assertIn(
+            "step 'Notarize the darwin binary and the helper' must run before 'Staple the helper ticket'",
+            output,
+        )
+
+    def test_helper_exec_assessment_that_cannot_fail(self):
+        self.assertRejected(
+            "          grep -q 'source=Notarized Developer ID' <<< \"$helper_assessment\"\n",
+            "          grep -q 'source=Notarized Developer ID' <<< \"$helper_assessment\" || true\n",
+            "the gate '<<< \"$helper_assessment\"' is not blocking",
+        )
+
+    def test_helper_stapler_validate_that_cannot_fail(self):
+        self.assertRejected(
+            '          xcrun stapler validate "$app"\n          helper_assessment',
+            '          xcrun stapler validate "$app" || true\n          helper_assessment',
+            "the gate 'xcrun stapler validate' is not blocking",
+        )
+
+    def test_helper_entitlement_gate_removed(self):
+        self.assertRejected(
+            "          codesign -d --entitlements - --xml \"$app\" 2>/dev/null \\\n            | grep -q 'com.apple.security.personal-information.calendars'\n          archs=",
+            "          archs=",
+            "the gate 'codesign -d --entitlements - --xml \"$app\"' is absent",
+        )
+
+    def test_helper_hardened_runtime_gate_removed(self):
+        old = "            echo 'The hardened runtime flag is absent on the helper.' >&2\n"
+        self.assertRejected(
+            old,
+            "            echo 'no runtime' >&2\n",
+            "the gate 'The hardened runtime flag is absent on the helper.' is absent",
+        )
+
+    def test_helper_digest_output_dropped(self):
+        self.assertRejected(
+            "      helper_sha256: ${{ steps.record.outputs.helper_sha256 }}\n",
+            "",
+            "sign-macos must output the helper digest from steps.record",
+        )
+
+    def test_notarization_without_the_helper(self):
+        self.assertRejected(
+            '          ditto helper-work/IcloudMcpReminders.app "$stage/IcloudMcpReminders.app"\n',
+            "",
+            "the notarization archive must carry the signed helper",
+        )
+
+    def test_unpack_without_the_link_check(self):
+        self.assertRejected(
+            '          if find "$app" -type l | grep -q .; then\n',
+            '          if find "$app" -type f -name nothing | grep -q .; then\n',
+            "the helper unpack step lacks 'find \"$app\" -type l'",
+        )
+
+    def test_secret_left_in_the_helper_build_job(self):
+        self.assertRejected(
+            "      - name: Build the helper bundle\n        env:\n          VERSION: ${{ steps.version.outputs.value }}\n",
+            "      - name: Build the helper bundle\n        env:\n          VERSION: ${{ steps.version.outputs.value }}\n          LEAK: ${{ secrets.APPLE_CERTIFICATE }}\n",
+            "job 'build-helper' step 3 env 'LEAK' references a secret",
+        )
+
+    # packaging
+    def test_packaging_without_the_helper_digest_binding(self):
+        self.assertRejected(
+            "          HELPER_SHA256: ${{ needs.sign-macos.outputs.helper_sha256 }}\n",
+            "          HELPER_SHA256: ${{ needs.sign-macos.outputs.signed_sha256 }}\n",
+            "must bind HELPER_SHA256 to ${{ needs.sign-macos.outputs.helper_sha256 }}",
+        )
+
+    def test_packaging_that_does_not_pass_the_helper_to_make(self):
+        self.assertRejected(
+            "BINARIES=binaries DIST_DIR=dist HELPER=helper\n",
+            "BINARIES=binaries DIST_DIR=dist\n",
+            "release-candidates lacks 'BINARIES=binaries DIST_DIR=dist HELPER=helper'",
+        )
+
+    def test_packaging_that_does_not_require_the_helper_in_the_bundle(self):
+        self.assertRejected(
+            "helper_flag=(--require-helper)",
+            "helper_flag=()",
+            "release-candidates lacks '--require-helper)'",
+        )
+
+    def test_packaging_without_the_ticket_requirement(self):
+        self.assertRejected(
+            "helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app",
+            "helper_bundle.py check helper/IcloudMcpReminders.app",
+            "release-candidates lacks 'helper_bundle.py check --require-ticket",
+        )
+
+    def test_packaging_without_the_helper_in_the_packages_check(self):
+        self.assertRejected(
+            "--server server.json --require-helper darwin/arm64)",
+            "--server server.json)",
+            "release-candidates lacks '--require-helper darwin/arm64'",
+        )
+
+    def test_packaging_condition_without_the_helper_job(self):
+        self.assertRejected(
+            " && needs.build-helper.result == 'success'",
+            "",
+            "the release-candidates condition must be exactly",
+        )
+
+    def test_helper_digest_set_from_the_artifact(self):
+        self.assertRejected(
+            '          test -n "$HELPER_SHA256"\n',
+            '          HELPER_SHA256=$(cut -d" " -f1 signed/helper.sha256)\n',
+            "sets HELPER_SHA256 from the artifact",
+        )
+
+    # smoke
+    def test_smoke_without_the_helper_step(self):
+        self.assertRejected(
+            "      - name: Test the helper in the darwin assets\n",
+            "      - name: Test the helper elsewhere\n",
+            "native-release-smoke lacks the helper check step",
+        )
+
+    def test_smoke_helper_step_on_every_leg(self):
+        self.assertRejected(
+            "        if: matrix.asset_os == 'darwin'\n        shell: bash\n        env:\n          VERSION: ${{ steps.version.outputs.value }}\n          SIGNED_RUN",
+            "        shell: bash\n        env:\n          VERSION: ${{ steps.version.outputs.value }}\n          SIGNED_RUN",
+            "the helper smoke step must run on the darwin leg only",
+        )
+
+    # tap job
+    def test_tap_job_without_the_release_environment(self):
+        self.assertRejected(
+            "    needs: [release]\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    environment: release\n",
+            "    needs: [release]\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n",
+            "update-homebrew-tap environment must be release",
+        )
+
+    def test_tap_key_read_in_another_step(self):
+        self.assertRejected(
+            "      - name: Render the cask\n        env:\n          SOURCE_TAG: ${{ github.ref_name }}\n",
+            "      - name: Render the cask\n        env:\n          SOURCE_TAG: ${{ github.ref_name }}\n          KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}\n",
+            "only the step 'Update the tap repository' may read the deploy key",
+        )
+
+    def test_tap_key_read_in_the_release_job(self):
+        self.assertRejected(
+            "      - name: Dispatch Registry publication\n        # A release created with GITHUB_TOKEN does not emit a second workflow\n        # run. Dispatch the publication workflow explicitly after the release\n        # assets exist. The workflow verifies hashes and signatures again.\n        env:\n          GH_TOKEN: ${{ github.token }}\n",
+            "      - name: Dispatch Registry publication\n        env:\n          GH_TOKEN: ${{ github.token }}\n          KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}\n",
+            "job 'release' reads a secret",
+        )
+
+    def test_tap_job_with_another_secret(self):
+        self.assertRejected(
+            "TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}",
+            "TAP_DEPLOY_KEY: ${{ secrets.APPLE_CERTIFICATE }}",
+            "update-homebrew-tap secrets are ['APPLE_CERTIFICATE']",
+        )
+
+    def test_tap_host_key_not_checked(self):
+        self.assertRejected(
+            "-o StrictHostKeyChecking=yes",
+            "-o StrictHostKeyChecking=no",
+            "update-homebrew-tap must pin the host key",
+        )
+
+    def test_tap_job_that_runs_before_the_release(self):
+        self.assertRejected(
+            "    needs: [release]\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n",
+            "    needs: [release-candidates]\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n",
+            "update-homebrew-tap must need only the release job",
+        )
+
+    def test_tap_job_on_a_branch_run(self):
+        old = "    name: update the Homebrew cask\n    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')\n"
+        self.assertRejected(
+            old,
+            "    name: update the Homebrew cask\n    if: github.event_name == 'push'\n",
+            "the update-homebrew-tap condition must be exactly",
+        )
+
+    def test_tap_cleanup_that_skips_failures(self):
+        self.assertRejected(
+            "      - name: Remove the deploy key\n        if: always()\n",
+            "      - name: Remove the deploy key\n",
+            "the last update-homebrew-tap step must remove the key and run always",
+        )
+
+    def test_tap_render_without_the_placeholder_check(self):
+        self.assertRejected(
+            "if grep -q '@[A-Z0-9_]*@' tap-out/Casks/icloud-mcp.rb; then",
+            "if false; then",
+            "update-homebrew-tap lacks '@[A-Z0-9_]*@'",
+        )
+
+    def test_tap_download_without_the_checksum_check(self):
+        self.assertRejected(
+            "(cd downloaded && sha256sum --check --strict archive.sha256)\n",
+            "(cd downloaded && true)\n",
+            "update-homebrew-tap lacks 'sha256sum --check --strict'",
+        )
+
+    def test_tap_checkout_that_keeps_credentials(self):
+        self.assertRejected(
+            "          persist-credentials: false\n          sparse-checkout: .github/homebrew\n",
+            "          sparse-checkout: .github/homebrew\n",
+            "the update-homebrew-tap checkout must not persist credentials",
+        )
+
+    # action pinning
+    def test_unpinned_action_in_the_new_jobs(self):
+        old = "      - name: Upload the unsigned helper\n        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n"
+        self.assertRejected(
+            old,
+            "      - name: Upload the unsigned helper\n        uses: actions/upload-artifact@v7\n",
+            "job 'build-helper' step 4 uses actions/upload-artifact@v7, which is not pinned",
+        )
+
+    def test_unpinned_action_in_the_tap_job(self):
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        self.assertRejected(
+            old,
+            "      - name: Checkout the cask template\n        uses: actions/checkout@v7\n",
+            "job 'update-homebrew-tap' step 1 uses actions/checkout@v7, which is not pinned",
+        )
+
+    # cask template
+    def test_cask_template_without_the_app_stanza(self):
+        self.assertRejected(
+            None,
+            None,
+            'the cask lacks \'app "IcloudMcpReminders.app"\'',
+            extra={guard.CASK_TEMPLATE: self.template.replace('app "IcloudMcpReminders.app"\n', "")},
+        )
+
+    def test_cask_template_without_the_binary_stanza(self):
+        self.assertRejected(
+            None,
+            None,
+            'the cask lacks \'binary "icloud-mcp"\'',
+            extra={guard.CASK_TEMPLATE: self.template.replace('binary "icloud-mcp"\n', "")},
+        )
+
+    def test_cask_template_with_a_quoted_macos_requirement(self):
+        self.assertRejected(
+            None,
+            None,
+            "depends_on macos must use a bare symbol",
+            extra={guard.CASK_TEMPLATE: self.template.replace("macos: :sonoma", 'macos: ">= :sonoma"')},
+        )
+
+    def test_cask_template_without_the_placeholder(self):
+        self.assertRejected(
+            None,
+            None,
+            "the cask lacks 'sha256 \"@SHA256@\"'",
+            extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256@", "0" * 64)},
         )
 
 

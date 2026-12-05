@@ -259,6 +259,8 @@ jobs:
           echo "$details" | grep -q 'flags=0x10002(adhoc,runtime)'
           plutil -lint "$app/Contents/Info.plist"
           lipo -archs "$app/Contents/MacOS/icloud-mcp-reminders" | grep -qx 'arm64'
+          codesign -d --entitlements - --xml "$app" 2>/dev/null \
+            | grep -q 'com.apple.security.personal-information.calendars'
 
   release-metadata:
     name: release metadata
@@ -365,11 +367,67 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Build the Reminders helper with the Swift toolchain. This job holds no
+  # Apple material. The helper leaves it with the ad hoc signature of the build
+  # script, as one ditto archive that keeps the file modes. The signing job
+  # replaces that signature.
+  build-helper:
+    name: build the unsigned Reminders helper
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
+    needs: [ci, secrets, release-metadata, reminders-helper]
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            version="${{ github.ref_name }}"
+          else
+            version="v$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')"
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the helper bundle
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = 'arm64'
+          out="$RUNNER_TEMP/helper-build"
+          rm -rf "$out"
+          HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-reminders-helper.sh
+          test -d "$out/IcloudMcpReminders.app"
+          python3 scripts/helper_bundle.py check "$out/IcloudMcpReminders.app"
+          mkdir -p helper-unsigned
+          ditto -c -k --norsrc --keepParent "$out/IcloudMcpReminders.app" \
+            helper-unsigned/IcloudMcpReminders.app.zip
+          cd helper-unsigned
+          shasum -a 256 IcloudMcpReminders.app.zip > helper-digest.txt
+          shasum -a 256 -c helper-digest.txt
+
+      - name: Upload the unsigned helper
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-helper-unsigned-${{ steps.version.outputs.value }}
+          path: helper-unsigned/
+          if-no-files-found: error
+          retention-days: 7
+
   # The only job with the Apple signing material: the certificate, its password,
   # and the App Store Connect key. GitHub-hosted macOS only. It runs no checkout,
   # no Go command, no make target, no cache action, no script from this
   # repository, and no binary built from this repository, so a compromised build
-  # cannot read the key. The unsigned binaries arrive as an artifact.
+  # cannot read the key. The unsigned binaries and the unsigned helper arrive as
+  # artifacts. The helper entitlements are written inline below: a file from the
+  # build must not choose the entitlements of a Developer ID signature. The
+  # workflow guard compares them with helper/reminders/IcloudMcpReminders.entitlements.
   #
   # A tag run pauses here until a required reviewer approves the release
   # environment. A manual dispatch signs only on main; on another branch the
@@ -377,7 +435,7 @@ jobs:
   sign-macos:
     name: sign and notarize darwin arm64
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native && github.ref == 'refs/heads/main')
-    needs: [release-build]
+    needs: [release-build, build-helper]
     runs-on: macos-15
     timeout-minutes: 45
     environment: release
@@ -385,6 +443,7 @@ jobs:
       contents: read
     outputs:
       signed_sha256: ${{ steps.record.outputs.sha256 }}
+      helper_sha256: ${{ steps.record.outputs.helper_sha256 }}
     steps:
       - name: Verify the runner and the Apple tools
         run: |
@@ -415,6 +474,44 @@ jobs:
             echo "Missing binary: icloud-mcp-darwin-arm64" >&2
             exit 1
           }
+
+      - name: Download the unsigned helper
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-helper-unsigned-${{ needs.build-helper.outputs.version }}
+          path: helper-unsigned
+
+      - name: Unpack the unsigned helper
+        # The archive comes from the build job. Check its digest, its layout, and
+        # its content before the signing identity touches it. A link or a file
+        # outside the app would be signed or notarized by accident.
+        shell: bash
+        run: |
+          set -euo pipefail
+          ( cd helper-unsigned && shasum -a 256 -c helper-digest.txt )
+          listing="$RUNNER_TEMP/helper.listing"
+          unzip -Z1 helper-unsigned/IcloudMcpReminders.app.zip > "$listing"
+          if grep -Ev '^IcloudMcpReminders\.app/' "$listing"; then
+            echo 'The helper archive holds a file outside the app.' >&2
+            exit 1
+          fi
+          if grep -E '(^|/)\.\.(/|$)|^/' "$listing"; then
+            echo 'The helper archive holds an unsafe path.' >&2
+            exit 1
+          fi
+          mkdir -p helper-work
+          ditto -x -k helper-unsigned/IcloudMcpReminders.app.zip helper-work
+          app=helper-work/IcloudMcpReminders.app
+          test -d "$app"
+          if find "$app" -type l | grep -q .; then
+            echo 'The helper bundle holds a symbolic link.' >&2
+            exit 1
+          fi
+          test -x "$app/Contents/MacOS/icloud-mcp-reminders"
+          test "$(find "$app/Contents/MacOS" -type f | wc -l | tr -d ' ')" = '1'
+          plutil -lint "$app/Contents/Info.plist"
+          lipo -archs "$app/Contents/MacOS/icloud-mcp-reminders" | grep -qx 'arm64'
+          rm -f "$listing"
 
       - name: Import the signing identity
         # The keychain exists only in RUNNER_TEMP. Every file is owner-only, the
@@ -464,10 +561,42 @@ jobs:
             --identifier io.github.thomascrouzet.icloud-mcp \
             --sign "$APPLE_SIGNING_IDENTITY" "$binary"
 
-      - name: Notarize the darwin binary
-        # A bare Mach-O file cannot hold a stapled ticket. The signed binary goes
-        # into one archive and one submission. Gatekeeper fetches the ticket from
-        # Apple when the binary first runs.
+      - name: Sign the Reminders helper
+        # The helper is an app bundle with one executable. The signature goes on
+        # the bundle, so it covers the program and the resources. The hardened
+        # runtime and the entitlements are the two options that EventKit needs.
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          app=helper-work/IcloudMcpReminders.app
+          test -d "$app" || {
+            echo "Missing helper: $app" >&2
+            exit 1
+          }
+          entitlements="$RUNNER_TEMP/helper.entitlements"
+          cat > "$entitlements" <<'ENTITLEMENTS'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+          	<key>com.apple.security.personal-information.calendars</key>
+          	<true/>
+          </dict>
+          </plist>
+          ENTITLEMENTS
+          plutil -lint "$entitlements"
+          codesign --force --options runtime --timestamp \
+            --entitlements "$entitlements" \
+            --sign "$APPLE_SIGNING_IDENTITY" "$app"
+          rm -f "$entitlements"
+
+      - name: Notarize the darwin binary and the helper
+        # A bare Mach-O file cannot hold a stapled ticket. The signed binary and
+        # the signed helper go into one archive and one submission. Gatekeeper
+        # fetches the ticket of the binary from Apple when it first runs. The
+        # helper is an app, so the next step staples its ticket.
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -480,6 +609,7 @@ jobs:
           rm -rf "$stage"
           mkdir -p "$stage"
           cp unsigned/icloud-mcp-darwin-arm64 "$stage/"
+          ditto helper-work/IcloudMcpReminders.app "$stage/IcloudMcpReminders.app"
           ditto -c -k "$stage" "$archive"
           test -s "$archive"
           printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
@@ -508,6 +638,15 @@ jobs:
           # repeats this removal on every failure path.
           rm -f "$RUNNER_TEMP/AuthKey.p8"
           test ! -e "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Staple the helper ticket
+        # The ticket lets Gatekeeper accept the helper without a network call.
+        run: |
+          set -euo pipefail
+          app=helper-work/IcloudMcpReminders.app
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          test -f "$app/Contents/CodeResources"
 
       - name: Verify the signature and the notarization
         # Every gate is blocking. A skipped gate publishes a binary that
@@ -544,6 +683,43 @@ jobs:
           printf '%s\n' "$assessment"
           grep -q 'source=Notarized Developer ID' <<< "$assessment"
 
+          # The helper is an app. It must satisfy the release requirement of
+          # the launcher, carry the hardened runtime and the entitlement, hold
+          # a stapled ticket, and pass the exec assessment as a notarized app.
+          cd ..
+          app=helper-work/IcloudMcpReminders.app
+          helper_signature="$RUNNER_TEMP/helper.signature"
+          codesign --verify --strict --deep --verbose=2 "$app"
+          if ! codesign -dv --verbose=4 "$app" 2> "$helper_signature"; then
+            cat "$helper_signature" >&2
+            exit 1
+          fi
+          cat "$helper_signature"
+          grep -qx 'Identifier=io.github.thomascrouzet.icloud-mcp.reminders' "$helper_signature"
+          grep -qx "TeamIdentifier=$APPLE_TEAM_ID" "$helper_signature"
+          if ! grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,]*runtime' "$helper_signature"; then
+            echo 'The hardened runtime flag is absent on the helper.' >&2
+            exit 1
+          fi
+          if grep -q 'Signature=adhoc' "$helper_signature"; then
+            echo 'The helper still carries an ad hoc signature.' >&2
+            exit 1
+          fi
+          codesign --verify --strict --deep \
+            -R="identifier \"io.github.thomascrouzet.icloud-mcp.reminders\" and anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" \
+            "$app"
+          codesign -d --entitlements - --xml "$app" 2>/dev/null \
+            | grep -q 'com.apple.security.personal-information.calendars'
+          archs=$(lipo -archs "$app/Contents/MacOS/icloud-mcp-reminders")
+          if [ "$archs" != 'arm64' ]; then
+            echo "Architecture mismatch for the helper: $archs" >&2
+            exit 1
+          fi
+          xcrun stapler validate "$app"
+          helper_assessment=$(spctl -a -vvv -t exec "$app" 2>&1 || true)
+          printf '%s\n' "$helper_assessment"
+          grep -q 'source=Notarized Developer ID' <<< "$helper_assessment"
+
       - name: Record the signed digest
         # The job output is what the packaging job trusts. The file travels in
         # the artifact as a record that a reviewer can compare.
@@ -552,10 +728,16 @@ jobs:
           set -euo pipefail
           mkdir -p signed
           cp unsigned/icloud-mcp-darwin-arm64 signed/
+          # The ditto archive keeps the file modes and the stapled ticket. The
+          # artifact transfer wraps it in a second archive that drops the modes.
+          ditto -c -k --norsrc --keepParent helper-work/IcloudMcpReminders.app \
+            signed/IcloudMcpReminders.app.zip
           cd signed
           sha256sum icloud-mcp-darwin-arm64 > signed.sha256
-          cat signed.sha256
+          sha256sum IcloudMcpReminders.app.zip > helper.sha256
+          cat signed.sha256 helper.sha256
           echo "sha256=$(cut -d' ' -f1 signed.sha256)" >> "$GITHUB_OUTPUT"
+          echo "helper_sha256=$(cut -d' ' -f1 helper.sha256)" >> "$GITHUB_OUTPUT"
 
       - name: Upload the signed darwin binary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -578,11 +760,13 @@ jobs:
           security delete-keychain "$keychain" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/AuthKey.p8" \
             "$RUNNER_TEMP/notary.json" "$RUNNER_TEMP/keychains.before" \
-            "$RUNNER_TEMP"/*.signature "$RUNNER_TEMP/icloud-mcp-darwin-arm64.zip"
+            "$RUNNER_TEMP"/*.signature "$RUNNER_TEMP/icloud-mcp-darwin-arm64.zip" \
+            "$RUNNER_TEMP/helper.entitlements" "$RUNNER_TEMP/helper.listing"
           rm -rf "$RUNNER_TEMP/notarize"
           test ! -e "$keychain"
           test ! -e "$RUNNER_TEMP/certificate.p12"
           test ! -e "$RUNNER_TEMP/AuthKey.p8"
+          test ! -e "$RUNNER_TEMP/helper.entitlements"
           if security list-keychains -d user | grep -Fq -- "$keychain"; then
             echo 'The signing keychain is still in the search list.' >&2
             exit 1
@@ -595,8 +779,8 @@ jobs:
   # native validation available without the Apple material.
   release-candidates:
     name: package release candidates
-    if: ${{ !cancelled() && needs.ci.result == 'success' && needs.secrets.result == 'success' && needs.release-metadata.result == 'success' && needs.release-build.result == 'success' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)) }}
-    needs: [ci, secrets, release-metadata, release-build, sign-macos]
+    if: ${{ !cancelled() && needs.ci.result == 'success' && needs.secrets.result == 'success' && needs.release-metadata.result == 'success' && needs.release-build.result == 'success' && needs.build-helper.result == 'success' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)) }}
+    needs: [ci, secrets, release-metadata, release-build, build-helper, sign-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -636,14 +820,23 @@ jobs:
           name: release-signed-darwin-${{ steps.version.outputs.value }}
           path: signed
 
+      - name: Download the unsigned helper
+        if: needs.sign-macos.result == 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-helper-unsigned-${{ steps.version.outputs.value }}
+          path: unsigned-helper
+
       - name: Assemble the signed release binaries
         if: needs.sign-macos.result == 'success'
         shell: bash
         env:
           SIGNED_SHA256: ${{ needs.sign-macos.outputs.signed_sha256 }}
+          HELPER_SHA256: ${{ needs.sign-macos.outputs.helper_sha256 }}
         run: |
           set -euo pipefail
           test -n "$SIGNED_SHA256"
+          test -n "$HELPER_SHA256"
           ( cd build && sha256sum -c build-digests.txt )
           test -s signed/signed.sha256
           ( cd signed && sha256sum -c signed.sha256 )
@@ -659,6 +852,15 @@ jobs:
           # of the code signature, so the signed bytes stay unchanged.
           chmod 755 binaries/icloud-mcp-linux-amd64 binaries/icloud-mcp-linux-arm64 \
             binaries/icloud-mcp-darwin-arm64
+          # The helper archive follows the same rule: the record, the job
+          # output, and the received bytes must agree. The unpack keeps the
+          # modes and requires the stapled ticket.
+          test -s signed/helper.sha256
+          ( cd signed && sha256sum -c helper.sha256 )
+          test "$(cut -d" " -f1 signed/helper.sha256)" = "$HELPER_SHA256"
+          test "$(sha256sum signed/IcloudMcpReminders.app.zip | cut -d" " -f1)" = "$HELPER_SHA256"
+          python3 scripts/helper_bundle.py unpack signed/IcloudMcpReminders.app.zip helper
+          python3 scripts/helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app
 
       - name: Assemble the unsigned validation binaries
         if: needs.sign-macos.result == 'skipped'
@@ -672,11 +874,14 @@ jobs:
             build/icloud-mcp-darwin-arm64 binaries/
           chmod 755 binaries/icloud-mcp-linux-amd64 binaries/icloud-mcp-linux-arm64 \
             binaries/icloud-mcp-darwin-arm64
+          ( cd unsigned-helper && sha256sum -c helper-digest.txt )
+          python3 scripts/helper_bundle.py unpack unsigned-helper/IcloudMcpReminders.app.zip helper
+          python3 scripts/helper_bundle.py check helper/IcloudMcpReminders.app
 
       - name: Package the archives from the signed binaries
         env:
           VERSION: ${{ steps.version.outputs.value }}
-        run: make release-package VERSION="$VERSION" BINARIES=binaries DIST_DIR=dist
+        run: make release-package VERSION="$VERSION" BINARIES=binaries DIST_DIR=dist HELPER=helper
 
       - name: Build and verify MCPB bundles
         env:
@@ -690,13 +895,18 @@ jobs:
             arch="${target#*/}"
             archive="dist/icloud-mcp-${tag}-${os}-${arch}.tar.gz"
             bundle="dist/icloud-mcp-${tag}-${os}-${arch}.mcpb"
+            helper_flag=()
+            if [ "$os" = "darwin" ]; then
+              helper_flag=(--require-helper)
+            fi
             python3 scripts/mcpb.py build \
               --source "$archive" --target "$target" --version "$tag" \
-              --output "$bundle"
+              --output "$bundle" "${helper_flag[@]}"
             if [ "$target" = "linux/amd64" ]; then
               python3 scripts/mcpb.py verify "$bundle" --server server.json
             else
-              python3 scripts/mcpb.py verify "$bundle" --server server.json --no-exec
+              python3 scripts/mcpb.py verify "$bundle" --server server.json --no-exec \
+                "${helper_flag[@]}"
             fi
             python3 -m zipfile -t "$bundle" >/dev/null
           done
@@ -704,7 +914,7 @@ jobs:
           # The darwin bundle hash cannot exist before the signature. On a tag
           # run it is checked against the release checksums, and the packed
           # executable against the digest that the signing job reported.
-          packages_args=(--dir dist --server server.json)
+          packages_args=(--dir dist --server server.json --require-helper darwin/arm64)
           if [ "${{ github.event_name }}" = 'push' ]; then
             packages_args+=(--signed-platform darwin/arm64)
             packages_args+=(--signed-digest "darwin/arm64=$SIGNED_SHA256")
@@ -826,6 +1036,28 @@ jobs:
           echo "native_after_tag=$VERSION source_sha=$GITHUB_SHA"
           cat "$after"
           cp "$after" "$RUNNER_TEMP/native-digests-${ASSET_OS}-${ASSET_ARCH}.txt"
+
+      - name: Test the helper in the darwin assets
+        # The check extracts the helper from the exact tar.gz and the exact
+        # mcpb, with the file modes, and runs the signature tools on both
+        # copies. It never starts the helper and never asks for a privacy
+        # grant. A tag run and a run on main hold the signed helper. Another
+        # branch holds the ad hoc helper, so only the signature is valid there.
+        if: matrix.asset_os == 'darwin'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+          SIGNED_RUN: ${{ github.event_name == 'push' || github.ref == 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$SIGNED_RUN" = 'true' ]; then
+            args=(--require-signed)
+          fi
+          python3 scripts/native_helper_smoke.py \
+            --archive "dist/icloud-mcp-${VERSION}-darwin-arm64.tar.gz" \
+            --bundle "dist/icloud-mcp-${VERSION}-darwin-arm64.mcpb" \
+            "${args[@]}"
 
       - name: Record native-tested digests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -956,6 +1188,112 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --ref main \
             -f tag="$GITHUB_REF_NAME"
+
+  # Update the cask in ThomasCrouzet/homebrew-tap from the published release.
+  # The job renders the cask from the tested candidate bytes, which are the
+  # published bytes, and checks the checksum against the release before the
+  # push. It holds one write deploy key for the tap repository and executes
+  # nothing from that repository. The key and the pinned host key live in
+  # RUNNER_TEMP, and the last step removes both.
+  update-homebrew-tap:
+    name: update the Homebrew cask
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the cask template
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/homebrew
+
+      - name: Download the published archive and the checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p downloaded
+          gh release download "$SOURCE_TAG" \
+            --pattern "icloud-mcp-${SOURCE_TAG}-darwin-arm64.tar.gz" \
+            --pattern "icloud-mcp-${SOURCE_TAG}-checksums.txt" \
+            --dir downloaded
+          grep "  icloud-mcp-${SOURCE_TAG}-darwin-arm64\.tar\.gz\$" \
+            "downloaded/icloud-mcp-${SOURCE_TAG}-checksums.txt" > downloaded/archive.sha256
+          test "$(wc -l < downloaded/archive.sha256)" = '1'
+          (cd downloaded && sha256sum --check --strict archive.sha256)
+
+      - name: Render the cask
+        env:
+          SOURCE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${SOURCE_TAG#v}"
+          case "$version" in
+            '' | *[!0-9.]*) echo "Invalid release version: $version" >&2; exit 1 ;;
+          esac
+          sha=$(cut -d' ' -f1 downloaded/archive.sha256)
+          case "$sha" in
+            '' | *[!0-9a-f]*) echo "Invalid checksum: $sha" >&2; exit 1 ;;
+          esac
+          test "${#sha}" = '64'
+          mkdir -p tap-out/Casks
+          sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$sha/g" \
+            .github/homebrew/icloud-mcp.rb.template > tap-out/Casks/icloud-mcp.rb
+          grep -q "version \"$version\"" tap-out/Casks/icloud-mcp.rb
+          grep -q "sha256 \"$sha\"" tap-out/Casks/icloud-mcp.rb
+          # A placeholder that survives the render would ship a broken cask.
+          if grep -q '@[A-Z0-9_]*@' tap-out/Casks/icloud-mcp.rb; then
+            echo 'An unresolved placeholder remains in the cask.' >&2
+            exit 1
+          fi
+          cat tap-out/Casks/icloud-mcp.rb
+
+      - name: Update the tap repository
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          SOURCE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/tap_deploy_key"
+          known_hosts="$RUNNER_TEMP/tap_known_hosts"
+          version="${SOURCE_TAG#v}"
+          printf '%s\n' "$TAP_DEPLOY_KEY" > "$key"
+          # The Ed25519 host key of github.com from the GitHub SSH key
+          # fingerprints page. StrictHostKeyChecking=yes accepts no other key.
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts -o BatchMode=yes"
+          export GIT_TERMINAL_PROMPT=0
+          git clone --depth 1 git@github.com:ThomasCrouzet/homebrew-tap.git tap
+          test "$(git -C tap remote get-url origin)" = 'git@github.com:ThomasCrouzet/homebrew-tap.git'
+          mkdir -p tap/Casks
+          cp tap-out/Casks/icloud-mcp.rb tap/Casks/icloud-mcp.rb
+          # The tap repository contributes no executable content.
+          git -C tap -c core.hooksPath=/dev/null add -- Casks/icloud-mcp.rb
+          if git -C tap diff --cached --quiet; then
+            echo 'The cask is unchanged. The job commits nothing.'
+            exit 0
+          fi
+          branch=$(git -C tap rev-parse --abbrev-ref HEAD)
+          git -C tap -c core.hooksPath=/dev/null \
+            -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "icloud-mcp $version"
+          git -C tap push origin "HEAD:$branch"
+
+      - name: Remove the deploy key
+        if: always()
+        run: |
+          set -uo pipefail
+          rm -f "$RUNNER_TEMP/tap_deploy_key" "$RUNNER_TEMP/tap_known_hosts"
+          test ! -e "$RUNNER_TEMP/tap_deploy_key"
+          test ! -e "$RUNNER_TEMP/tap_known_hosts"
 
   secrets:
     name: gitleaks (secret scan)
