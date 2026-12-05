@@ -145,14 +145,12 @@ func TestGetCalendarChangesReportsChangesAndDeletions(t *testing.T) {
 }
 
 func TestGetCalendarChangesRefusesAnotherCalendarToken(t *testing.T) {
-	doer := &syncDoer{replies: []collectionsReply{{status: 207, body: syncBaselineBody(syncServerToken)}}}
-	client := initializedSecurityClient(doer)
 	sealed, err := synctoken.Seal("/home/other", syncServerToken)
 	if err != nil {
 		t.Fatal(err)
 	}
 	doer2 := &syncDoer{}
-	client = initializedSecurityClient(doer2)
+	client := initializedSecurityClient(doer2)
 	_, err = client.GetCalendarChanges(context.Background(), "/home/cal-1/", sealed)
 	requireICloudCode(t, err, CodeSyncTokenInvalid)
 	if doer2.method != "" {

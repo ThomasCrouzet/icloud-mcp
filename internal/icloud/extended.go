@@ -224,10 +224,7 @@ func parseTriggerSpec(raw string) (triggerForm, string, error) {
 		return triggerRelative, "", NewValidationError("each alarm needs a trigger, for example -PT15M, PT30M, or 20270310T070000Z")
 	}
 	if strings.HasPrefix(strings.ToUpper(value), "P") || strings.HasPrefix(strings.ToUpper(value), "-P") || strings.HasPrefix(strings.ToUpper(value), "+P") {
-		normalized := strings.ToUpper(value)
-		if strings.HasPrefix(normalized, "+") {
-			normalized = normalized[1:]
-		}
+		normalized := strings.TrimPrefix(strings.ToUpper(value), "+")
 		duration, err := parseICalDuration(normalized)
 		if err != nil || duration == 0 || duration%time.Minute != 0 {
 			return triggerRelative, "", NewValidationError("alarm trigger duration must be a whole number of minutes, for example -PT15M")

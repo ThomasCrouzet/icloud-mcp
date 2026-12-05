@@ -128,9 +128,7 @@ func buildEventCalendar(uid string, ne *NewEvent) *ical.Calendar {
 		// alarm rather than a malformed one.
 		alarms = nil
 	}
-	for _, alarm := range alarms {
-		ev.Children = append(ev.Children, alarm)
-	}
+	ev.Children = append(ev.Children, alarms...)
 	if ne.StructuredLocation != nil {
 		if err := applyStructuredLocation(ev, ne.StructuredLocation, ne.Location != ""); err != nil {
 			// A malformed pin never becomes a malformed object.

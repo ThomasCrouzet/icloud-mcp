@@ -172,15 +172,15 @@ func (c *Client) calendarSyncReport(ctx context.Context, calendarPath, serverTok
 	resp := result.response
 	defer func() { _ = resp.Body.Close() }()
 
-	switch {
-	case resp.StatusCode == 207:
+	switch resp.StatusCode {
+	case 207:
 		// Parsed below.
-	case resp.StatusCode == http.StatusInsufficientStorage:
+	case http.StatusInsufficientStorage:
 		tooLarge := NewError(CodePayloadTooLarge, resp.StatusCode,
 			"iCloud reported that the change set is too large to deliver", nil)
 		tooLarge.Details = map[string]string{"recovery": syncTokenRecovery}
 		return CalendarSyncResult{}, tooLarge
-	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusPreconditionFailed:
+	case http.StatusForbidden, http.StatusPreconditionFailed:
 		data, readErr := readBoundedCalendarBody(resp.Body, maxSyncErrorBody, "Calendar sync error response is too large")
 		if readErr != nil {
 			return CalendarSyncResult{}, readErr
