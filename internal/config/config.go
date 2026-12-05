@@ -13,7 +13,6 @@ import (
 	"os"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -31,6 +30,7 @@ var (
 	errCredentialFileNotRegular    = errors.New("credential file is not a regular file")
 	errCredentialFileTooLarge      = errors.New("credential file exceeds byte limit")
 	errCredentialFileInsecurePerms = errors.New("credential file is group or world accessible")
+	errCredentialFileWrongOwner    = errors.New("credential file belongs to another user")
 )
 
 // defaultTZEnvVar names the environment variable used to resolve
@@ -846,31 +846,18 @@ func loadCredential(lookup func(string) string, envVar string) (string, error) {
 	return val, nil
 }
 
-// readCredentialFile accepts only a small regular file with mode 0600 or
-// stricter. Its nonblocking checks prevent a path swap from causing a FIFO or
-// device wait. The checks still allow symlinks to regular secret files.
+// readCredentialFile accepts only a small regular file that the effective user
+// or root owns, with mode 0600 or stricter. The open refuses a final symbolic
+// link and a blocking FIFO, and every check runs on the open descriptor, so no
+// path swap can change the file between a check and the read.
 func readCredentialFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errCredentialFileNotRegular
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, errCredentialFileInsecurePerms
-	}
-	if info.Size() > maxCredentialFileBytes {
-		return nil, errCredentialFileTooLarge
-	}
-
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- operator-controlled boot-only secret path
+	file, err := os.OpenFile(path, os.O_RDONLY|openSecretFlags, 0) // #nosec G304 -- operator-controlled boot-only secret path
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
 
-	info, err = file.Stat()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
@@ -879,6 +866,9 @@ func readCredentialFile(path string) ([]byte, error) {
 	}
 	if info.Mode().Perm()&0o077 != 0 {
 		return nil, errCredentialFileInsecurePerms
+	}
+	if !ownedByCurrentUser(info) {
+		return nil, errCredentialFileWrongOwner
 	}
 	if info.Size() > maxCredentialFileBytes {
 		return nil, errCredentialFileTooLarge
@@ -914,6 +904,10 @@ func fileReadReason(err error) string {
 		return "too_large"
 	case errors.Is(err, errCredentialFileInsecurePerms):
 		return "insecure_permissions"
+	case errors.Is(err, errCredentialFileWrongOwner):
+		return "wrong_owner"
+	case isSymlinkError(err):
+		return "not_followed"
 	case os.IsNotExist(err):
 		return "not_found"
 	case os.IsPermission(err):

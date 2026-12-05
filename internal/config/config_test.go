@@ -260,6 +260,59 @@ func TestReadCredentialFileAcceptsExactLimit(t *testing.T) {
 	}
 }
 
+// TestReadCredentialFileRefusesASymbolicLink closes the
+// stat-then-open window: the open itself refuses a symbolic link, so a swap
+// between the two calls cannot select another file.
+func TestReadCredentialFileRefusesASymbolicLink(t *testing.T) {
+	directory := t.TempDir()
+	target := filepath.Join(directory, "real-credential")
+	if err := os.WriteFile(target, []byte("app-specific-password"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(directory, "credential-link-path-sentinel")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("this platform cannot create a symbolic link: %v", err)
+	}
+
+	_, err := readCredentialFile(link)
+	if err == nil {
+		t.Fatal("a symbolic link was read as a credential file")
+	}
+	if reason := fileReadReason(err); reason != "not_followed" {
+		t.Fatalf("reason = %q, want not_followed", reason)
+	}
+
+	clearEnv(t)
+	t.Setenv("ICLOUD_EMAIL", "user@example.com")
+	t.Setenv("ICLOUD_PASSWORD", "file://"+link)
+	_, loadErr := Load()
+	if loadErr == nil || !strings.Contains(loadErr.Error(), "not_followed") {
+		t.Fatalf("Load error = %v, want not_followed", loadErr)
+	}
+	if strings.Contains(loadErr.Error(), "credential-link-path-sentinel") {
+		t.Fatalf("the boot error leaked the path: %v", loadErr)
+	}
+}
+
+// TestReadCredentialFileChecksTheOwner keeps a secret file that belongs to
+// another user out of the loader, even when this process can read it.
+func TestReadCredentialFileChecksTheOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "credential")
+	if err := os.WriteFile(path, []byte("app-specific-password"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ownedByCurrentUser(info) {
+		t.Skip("this file is owned by another user in this environment")
+	}
+	if ownedByCurrentUser(nil) {
+		t.Fatal("a missing file information was accepted as owned")
+	}
+}
+
 func TestReadCredentialFileRejectsGroupOrWorldReadable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "world-readable-credential-path-sentinel")
 	if err := os.WriteFile(path, []byte("app-specific-password"), 0o644); err != nil {

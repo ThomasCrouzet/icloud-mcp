@@ -121,7 +121,7 @@ func filesystemViolation(path, function string, call *ast.CallExpr, packages map
     return ""
   }
   if filepath.ToSlash(path) == "internal/config/config.go" && function == "readCredentialFile" && imported == "os" {
-    if name == "Stat" || name == "OpenFile" {
+    if name == "OpenFile" {
       return ""
     }
   }
