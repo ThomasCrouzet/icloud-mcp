@@ -14,18 +14,18 @@
 #
 # Environment:
 #   CODESIGN_IDENTITY  signing identity; default "-" (ad hoc).
-#   HELPER_VERSION     CFBundleShortVersionString; default from Info.plist.
+#   HELPER_VERSION     CFBundleShortVersionString and CFBundleVersion, as
+#                      MAJOR.MINOR.PATCH; default from Info.plist.
 #   OUT_DIR            output directory; default helper/reminders/.build/bundle
 #                      (.build-dev/bundle for a development helper).
+#
+# The signature always carries helper/reminders/IcloudMcpReminders.entitlements:
+# under the hardened runtime, macOS denies the Reminders prompt without the
+# calendars entitlement (it covers EventKit Reminders too).
 #
 # The script prints the bundle path on the last line of standard output.
 # It is safe to run again: it replaces the bundle each time.
 set -eu
-
-if [ "$(uname -s)" != "Darwin" ]; then
-    echo "build-reminders-helper: macOS is required" >&2
-    exit 1
-fi
 
 usage() {
     echo "usage: build-reminders-helper.sh [--dev-client-cdhash <40 hex>]" >&2
@@ -51,6 +51,25 @@ if [ -n "$DEV_CLIENT_CDHASH" ]; then
         exit 2
     fi
     echo "build-reminders-helper: WARNING: development helper pinned to client cdhash $DEV_CLIENT_CDHASH; do not ship it" >&2
+fi
+
+if [ -n "${HELPER_VERSION:-}" ]; then
+    # The case pattern rejects a newline, which grep -x would read as two lines.
+    case "$HELPER_VERSION" in
+        *[!0-9.]*)
+            echo "build-reminders-helper: HELPER_VERSION must look like 1.2.3" >&2
+            exit 2
+            ;;
+    esac
+    if ! printf '%s\n' "$HELPER_VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
+        echo "build-reminders-helper: HELPER_VERSION must look like 1.2.3" >&2
+        exit 2
+    fi
+fi
+
+if [ "$(uname -s)" != "Darwin" ]; then
+    echo "build-reminders-helper: macOS is required" >&2
+    exit 1
 fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -86,6 +105,8 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 if [ -n "${HELPER_VERSION:-}" ]; then
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $HELPER_VERSION" \
         "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $HELPER_VERSION" \
+        "$APP/Contents/Info.plist"
 fi
 if [ -n "$DEV_CLIENT_CDHASH" ]; then
     /usr/libexec/PlistBuddy -c "Add :IcloudMcpDevClientCDHash string $DEV_CLIENT_CDHASH" \
@@ -99,7 +120,10 @@ if [ "$IDENTITY" = "-" ]; then
 else
     TIMESTAMP="--timestamp"
 fi
-codesign --force --options runtime "$TIMESTAMP" --sign "$IDENTITY" "$APP" >&2
+ENTITLEMENTS="$PACKAGE/IcloudMcpReminders.entitlements"
+plutil -lint "$ENTITLEMENTS" >&2
+codesign --force --options runtime "$TIMESTAMP" --entitlements "$ENTITLEMENTS" \
+    --sign "$IDENTITY" "$APP" >&2
 codesign --verify --strict --verbose=2 "$APP" >&2
 
 echo "$APP"

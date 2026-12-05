@@ -7,7 +7,8 @@ Go executable in each bundle. It does not ship a JavaScript or Python runtime.
 
 ## Contents
 
-Every bundle has exactly these entries:
+Every Linux bundle has exactly these entries. The macOS bundle adds the helper
+app described below.
 
 ```text
 manifest.json
@@ -23,6 +24,22 @@ MCPB manifest version `0.4`, `server.type` `binary`, and this command:
 ${__dirname}/server/icloud-mcp
 ```
 
+The macOS arm64 bundle also carries the signed and notarized Reminders helper
+app. Its files sit under `server/`, next to the executable:
+
+```text
+server/IcloudMcpReminders.app/Contents/Info.plist
+server/IcloudMcpReminders.app/Contents/MacOS/icloud-mcp-reminders
+server/IcloudMcpReminders.app/Contents/CodeResources
+server/IcloudMcpReminders.app/Contents/_CodeSignature/CodeResources
+```
+
+The build copies the app bytes and the executable bit. Any change to a byte
+breaks the code signature, so the build never rewrites an app file. The helper
+program keeps mode 0755 and the other app files keep mode 0644. Linux bundles
+never carry the app. `python3 scripts/mcpb.py verify --require-helper` fails
+when a darwin bundle has no app or an incomplete one.
+
 The build writes fixed zip timestamps, fixed modes, and sorted entries. Two
 builds from the same executable and text files have the same SHA-256.
 
@@ -32,7 +49,7 @@ builds from the same executable and text files have the same SHA-256.
 |----------|-------|---------------|
 | Linux amd64 | Native or cross build | Packaged. Verify runs the bundled binary on a Linux amd64 host. |
 | Linux arm64 | Cross build | Packaged. Native bundle smoke passes on `ubuntu-24.04-arm` in the tag workflow. |
-| macOS arm64 | Cross build | Packaged. Native bundle smoke passes on `macos-15` in the tag workflow. |
+| macOS arm64 | Cross build | Packaged with the signed helper app. Native bundle smoke passes on `macos-15` in the tag workflow. |
 | Windows amd64 | Compile only | Not packaged. `build` refuses `windows/amd64` unless `--allow-untested-windows` is passed. |
 
 Only linux/amd64, linux/arm64, and darwin/arm64 are release targets. The Windows

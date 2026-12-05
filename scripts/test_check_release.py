@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_release  # noqa: E402
+import helper_bundle  # noqa: E402
 
 NAME = "io.github.ThomasCrouzet/icloud-mcp"
 DIGEST = "a" * 64
@@ -716,6 +717,110 @@ class CosignTests(unittest.TestCase):
         with self.assertRaises(check_release.MetadataError) as raised:
             check_release.selected_identifier(server, ["amd64"])
         self.assertIn("must be os/arch", str(raised.exception))
+
+
+HELPER_TREE = {
+    helper_bundle.EXECUTABLE: (b"program bytes", 0o755),
+    helper_bundle.INFO_PLIST: (b"<plist/>", 0o644),
+    helper_bundle.SIGNATURE: (b"<resources/>", 0o644),
+    helper_bundle.TICKET: (b"ticket", 0o644),
+}
+
+
+def add_helper_to_bundle(path, tree):
+    import stat as stat_module
+
+    with zipfile.ZipFile(path, "a", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, (data, mode) in tree.items():
+            info = zipfile.ZipInfo(f"server/{name}")
+            info.create_system = 3
+            info.external_attr = (stat_module.S_IFREG | mode) << 16
+            archive.writestr(info, data)
+
+
+def add_helper_to_archive(path, tree):
+    entries = []
+    with tarfile.open(path, "r:gz") as archive:
+        for member in archive.getmembers():
+            entries.append((member, archive.extractfile(member).read()))
+    with tarfile.open(path, "w:gz") as archive:
+        for member, data in entries:
+            archive.addfile(member, io.BytesIO(data))
+        for name, (data, mode) in tree.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = mode
+            archive.addfile(info, io.BytesIO(data))
+
+
+class HelperPackageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.dist = self.root / "dist"
+        self.dist.mkdir()
+        self.filename = bundle_name(VERSION, "darwin", "arm64")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def prepare(self, bundle_tree=HELPER_TREE, archive_tree=HELPER_TREE):
+        bundle = write_bundle(self.dist, self.filename, os_name="darwin", arch="arm64")
+        archive = write_archive(self.dist, self.filename.replace(".mcpb", ".tar.gz"))
+        if bundle_tree:
+            add_helper_to_bundle(bundle, bundle_tree)
+        if archive_tree:
+            add_helper_to_archive(archive, archive_tree)
+        write_release(
+            self.root, packages=[package_entry(os_name="darwin", arch="arm64", digest=digest_of(bundle))]
+        )
+
+    def check(self, required=("darwin/arm64",)):
+        return check_release.validate_packages_dir(
+            self.root, "dist", require_helper=required
+        )
+
+    def test_matching_helper_trees_pass(self):
+        self.prepare()
+        self.assertEqual(len(self.check()), 1)
+
+    def test_required_helper_missing_from_the_archive_fails(self):
+        self.prepare(archive_tree=None)
+        with self.assertRaisesRegex(check_release.MetadataError, "archive has no"):
+            self.check()
+
+    def test_required_helper_missing_from_the_bundle_fails(self):
+        self.prepare(bundle_tree=None)
+        with self.assertRaisesRegex(check_release.MetadataError, "bundle has no"):
+            self.check()
+
+    def test_optional_helper_may_be_absent_from_both(self):
+        self.prepare(bundle_tree=None, archive_tree=None)
+        self.assertEqual(len(self.check(required=())), 1)
+
+    def test_helper_in_one_file_only_fails_even_when_optional(self):
+        self.prepare(archive_tree=None)
+        with self.assertRaisesRegex(check_release.MetadataError, "helper apps differ"):
+            self.check(required=())
+
+    def test_different_helper_bytes_fail(self):
+        changed = dict(HELPER_TREE)
+        changed[helper_bundle.EXECUTABLE] = (b"other program", 0o755)
+        self.prepare(archive_tree=changed)
+        with self.assertRaisesRegex(check_release.MetadataError, "helper apps differ"):
+            self.check()
+
+    def test_lost_executable_bit_in_the_bundle_fails(self):
+        lost = dict(HELPER_TREE)
+        lost[helper_bundle.EXECUTABLE] = (b"program bytes", 0o644)
+        self.prepare(bundle_tree=lost)
+        with self.assertRaisesRegex(check_release.MetadataError, "not valid"):
+            self.check()
+
+    def test_helper_platform_must_be_darwin(self):
+        self.prepare()
+        with self.assertRaisesRegex(check_release.MetadataError, "only a darwin platform"):
+            self.check(required=("linux/amd64",))
 
 
 if __name__ == "__main__":

@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Package prebuilt release binaries into the release archives and checksums.
 #
-# Use: ./scripts/package_release.sh VERSION BINARIES_DIR [DIST_DIR]
+# Use: ./scripts/package_release.sh VERSION BINARIES_DIR [DIST_DIR [HELPER_DIR]]
 #
 # BINARIES_DIR holds one executable per target, named
 # icloud-mcp-<os>-<arch>, for linux/amd64, linux/arm64, and darwin/arm64.
 # The archive layout matches make release-all: the icloud-mcp executable,
 # LICENSE, and THIRD_PARTY_NOTICES.md at the archive root.
+#
+# HELPER_DIR is optional. It holds IcloudMcpReminders.app. When it is set, the
+# darwin archive also carries the app at its root, next to icloud-mcp, with the
+# file modes unchanged. The Linux archives never carry it. A signature covers
+# the bytes of the app, so the script copies the tree and changes nothing.
 #
 # The script refuses an existing output. It keeps a failed staging directory
 # for inspection and removes a successful one. It downloads nothing and needs
@@ -17,6 +22,7 @@ project=icloud-mcp
 version="${1:-}"
 binaries="${2:-}"
 dist="${3:-dist}"
+helper="${4:-}"
 targets="linux/amd64 linux/arm64 darwin/arm64"
 release_files="LICENSE THIRD_PARTY_NOTICES.md"
 
@@ -32,6 +38,14 @@ fi
 if [ ! -d "cmd/$project" ] || [ ! -f LICENSE ] || [ ! -f THIRD_PARTY_NOTICES.md ]; then
   echo "run this script from the repository root" >&2
   exit 1
+fi
+
+if [ -n "$helper" ]; then
+  if [ ! -d "$helper/IcloudMcpReminders.app" ] || [ -L "$helper/IcloudMcpReminders.app" ]; then
+    echo "HELPER_DIR must hold IcloudMcpReminders.app: $helper" >&2
+    exit 1
+  fi
+  python3 scripts/helper_bundle.py check "$helper/IcloudMcpReminders.app" >&2 || exit 1
 fi
 
 dist="$(cd "$dist" 2>/dev/null && pwd -P)" || {
@@ -85,8 +99,13 @@ for target in $targets; do
   mkdir -p "$package"
   cp "$binary" "$package/$project"
   cp $release_files "$package/"
+  members="$project"
+  if [ "$os" = "darwin" ] && [ -n "$helper" ]; then
+    cp -Rp "$helper/IcloudMcpReminders.app" "$package/IcloudMcpReminders.app"
+    members="$members IcloudMcpReminders.app"
+  fi
   COPYFILE_DISABLE=1 tar -czf "$stage/$archive" -C "$package" \
-    "$project" $release_files
+    $members $release_files
 done
 (cd "$stage" && shasum -a 256 \
   "$project-$version-linux-amd64.tar.gz" \

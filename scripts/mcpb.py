@@ -7,8 +7,10 @@ Commands:
     manifest   Print the generated manifest v0.4 for inspection.
 
 The bundle contains only the native executable, LICENSE,
-THIRD_PARTY_NOTICES.md, and manifest.json. It contains no JavaScript runtime
-and no credentials. Run this script from the repository root.
+THIRD_PARTY_NOTICES.md, and manifest.json. A darwin bundle also carries the
+Reminders helper app, server/IcloudMcpReminders.app, with its modes. It contains
+no JavaScript runtime and no credentials. Run this script from the repository
+root.
 """
 
 import argparse
@@ -24,6 +26,8 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
+
+import helper_bundle
 
 MANIFEST_VERSION = "0.4"
 PROJECT = "icloud-mcp"
@@ -361,7 +365,12 @@ def extract_archive(archive, destination):
     with handle:
         for member in handle:
             name = member.name[2:] if member.name.startswith("./") else member.name
+            name = name.rstrip("/")
+            if not name:
+                continue
             check_member_name(name)
+            if member.isdir() and name.split("/", 1)[0] == helper_bundle.APP_NAME:
+                continue
             if not member.isfile():
                 raise BundleError(
                     f"release archive member must be a regular file: {name}"
@@ -424,19 +433,36 @@ def locate_source_files(source):
             if path is None:
                 raise BundleError(f"source has no {name}")
             texts.append((name, path.read_bytes()))
-        return binary.read_bytes(), texts
+        helper = None
+        for candidate_root in roots:
+            if (candidate_root / helper_bundle.APP_NAME).exists():
+                try:
+                    helper = helper_bundle.read_tree(candidate_root)
+                    helper_bundle.check_names(
+                        {name: mode for name, (mode, _) in helper.items()}
+                    )
+                except helper_bundle.HelperError as exc:
+                    raise BundleError(f"source helper app is not valid: {exc}") from exc
+                break
+        return binary.read_bytes(), texts, helper
     finally:
         if temp is not None:
             temp.cleanup()
 
 
-def write_bundle(output, manifest, binary, texts):
+def write_bundle(output, manifest, binary, texts, helper=None):
     output = Path(output)
     entries = [
         ("manifest.json", manifest_bytes(manifest), 0o644),
         (manifest["server"]["entry_point"], binary, 0o755),
     ]
     entries.extend((name, data, 0o644) for name, data in texts)
+    # The helper keeps its executable bit. The signature covers the bytes, so
+    # the files are stored as they are.
+    for name, (mode, data) in (helper or {}).items():
+        entries.append(
+            (f"server/{name}", data, helper_bundle.normal_mode(mode))
+        )
     entries.sort(key=lambda item: item[0])
 
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -470,6 +496,7 @@ def build_bundle(
     output=None,
     allow_untested_windows=False,
     force=False,
+    require_helper=False,
 ):
     os_name, arch = parse_target(target, allow_untested_windows)
     normalized = normalize_version(version)
@@ -478,14 +505,20 @@ def build_bundle(
         raise BundleError(
             f"bundle version {normalized} does not match server.json {declared}"
         )
-    binary, texts = locate_source_files(source)
+    binary, texts, helper = locate_source_files(source)
+    if helper is not None and os_name != "darwin":
+        raise BundleError(
+            f"only a darwin bundle carries {helper_bundle.APP_NAME}, not {os_name}"
+        )
+    if require_helper and helper is None:
+        raise BundleError(f"source has no {helper_bundle.APP_NAME}")
     manifest = manifest_for(target, normalized, allow_untested_windows)
     if output is None:
         output = Path("dist") / bundle_filename(normalized, os_name, arch)
     output = Path(output)
     if output.exists() and not force:
         raise BundleError(f"output already exists: {output}")
-    write_bundle(output, manifest, binary, texts)
+    write_bundle(output, manifest, binary, texts, helper)
     return {
         "status": "ok",
         "bundle": str(output),
@@ -493,6 +526,7 @@ def build_bundle(
         "size": output.stat().st_size,
         "version": normalized,
         "platform": f"{os_name}/{arch}",
+        "helper": helper is not None,
     }
 
 
@@ -665,7 +699,7 @@ def read_text_member(archive, name, limit=MAX_MANIFEST_BYTES):
         raise BundleError(f"bundle member is not UTF-8: {name}") from exc
 
 
-def verify_bundle(bundle, server, execute=True):
+def verify_bundle(bundle, server, execute=True, require_helper=False):
     bundle = Path(bundle)
     if not bundle.is_file():
         raise BundleError(f"bundle not found: {bundle}")
@@ -688,6 +722,24 @@ def verify_bundle(bundle, server, execute=True):
         manifest = json.loads(read_text_member(archive, "manifest.json"))
         platform, entry = validate_manifest(manifest, expected_version)
         expected = {"manifest.json", entry, *TEXT_FILES}
+        helper_prefix = f"server/{helper_bundle.APP_NAME}/"
+        helper_names = sorted(name for name in names if name.startswith(helper_prefix))
+        if helper_names and platform != "darwin":
+            raise BundleError(
+                f"only a darwin bundle carries {helper_bundle.APP_NAME}: {helper_names[0]}"
+            )
+        if require_helper and not helper_names:
+            raise BundleError(f"bundle has no {helper_bundle.APP_NAME}")
+        if helper_names:
+            helper_modes = {
+                name[len("server/") :]: (archive.getinfo(name).external_attr >> 16) & 0o777
+                for name in helper_names
+            }
+            try:
+                helper_bundle.check_names(helper_modes)
+            except helper_bundle.HelperError as exc:
+                raise BundleError(f"bundle helper app is not valid: {exc}") from exc
+            expected.update(helper_names)
         if set(names) != expected:
             extra = sorted(set(names) - expected)
             missing = sorted(expected - set(names))
@@ -770,6 +822,7 @@ def verify_bundle(bundle, server, execute=True):
         "version": expected_version,
         "platform": f"{os_name}/{arch or 'unknown'}",
         "binaryVersion": binary_version,
+        "helper": bool(helper_names),
         "entries": sorted(names),
     }
 
@@ -783,13 +836,19 @@ def command_build(args):
         args.output or None,
         args.allow_untested_windows,
         args.force,
+        args.require_helper,
     )
     print(json.dumps(summary, sort_keys=True))
     return 0
 
 
 def command_verify(args):
-    summary = verify_bundle(args.bundle, args.server, execute=not args.no_exec)
+    summary = verify_bundle(
+        args.bundle,
+        args.server,
+        execute=not args.no_exec,
+        require_helper=args.require_helper,
+    )
     print(json.dumps(summary, sort_keys=True))
     return 0
 
@@ -824,6 +883,11 @@ def build_parser():
     build.add_argument("--version", default="", help="release version, with or without v")
     build.add_argument("--output", default="", help="output .mcpb path")
     build.add_argument("--force", action="store_true", help="replace an existing output")
+    build.add_argument(
+        "--require-helper",
+        action="store_true",
+        help="fail unless the source holds IcloudMcpReminders.app",
+    )
     build.set_defaults(func=command_build)
 
     verify = subcommands.add_parser("verify", parents=[common], help="verify a bundle")
@@ -832,6 +896,11 @@ def build_parser():
         "--no-exec",
         action="store_true",
         help="skip running the bundled binary; use for a foreign architecture",
+    )
+    verify.add_argument(
+        "--require-helper",
+        action="store_true",
+        help="fail unless the bundle holds server/IcloudMcpReminders.app",
     )
     verify.set_defaults(func=command_verify)
 
