@@ -1,7 +1,7 @@
 # 0003 Override-only CalDAV resources
 
 - Status: research decision, accepted 2026-11-09.
-- Issue: [#181](https://github.com/ThomasCrouzet/icloud-mcp/issues/181).
+- Issue: #181.
 - Scope: read-only enumeration of a calendar object that contains only
   `RECURRENCE-ID` overrides, with no master VEVENT.
 - Decision owner: maintainers.

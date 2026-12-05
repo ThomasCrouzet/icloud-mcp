@@ -4,7 +4,7 @@
 - Superseded in part by: [decision 0004](0004-rdate-thisandfuture-live-evidence.md),
   which replaces this record's Apple-unverified rows with the live iCloud
   probe of 2026-12-04.
-- Issue: [#100](https://github.com/ThomasCrouzet/icloud-mcp/issues/100).
+- Issue: #100.
 - Scope: Calendar only. Contacts and Mail are out of scope.
 - Decision owner: maintainers.
 

@@ -103,26 +103,26 @@ outside the repository for the source files.
 
 ```bash
 stage="$(mktemp -d)"
-go build -trimpath -ldflags='-s -w -X main.version=v1.3.3' \
+go build -trimpath -ldflags='-s -w -X main.version=v1.4.0' \
   -o "$stage/icloud-mcp" ./cmd/icloud-mcp
 cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
 python3 scripts/mcpb.py build \
-  --source "$stage" --target linux/amd64 --version v1.3.3
+  --source "$stage" --target linux/amd64 --version v1.4.0
 python3 scripts/mcpb.py verify \
-  dist/icloud-mcp-v1.3.3-linux-amd64.mcpb
+  dist/icloud-mcp-v1.4.0-linux-amd64.mcpb
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.3.3-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.4.0-linux-amd64.mcpb "$smoke"
 npx -y @anthropic-ai/mcpb@2.1.2 validate "$smoke/manifest.json"
 npx -y @anthropic-ai/mcpb@2.1.2 info \
-  dist/icloud-mcp-v1.3.3-linux-amd64.mcpb
+  dist/icloud-mcp-v1.4.0-linux-amd64.mcpb
 ```
 
 The build accepts a release archive instead of a directory:
 
 ```bash
 python3 scripts/mcpb.py build \
-  --source dist/icloud-mcp-v1.3.3-linux-amd64.tar.gz \
-  --target linux/amd64 --version v1.3.3
+  --source dist/icloud-mcp-v1.4.0-linux-amd64.tar.gz \
+  --target linux/amd64 --version v1.4.0
 ```
 
 `verify` prints one JSON object. It checks the entry set, manifest fields,
@@ -135,19 +135,19 @@ architecture; that mode still checks every structural and hash rule.
 Inspect the manifest without building:
 
 ```bash
-python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.3.3
+python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.4.0
 ```
 
 Smoke test an extracted bundle:
 
 ```bash
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.3.3-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.4.0-linux-amd64.mcpb "$smoke"
 chmod 755 "$smoke/server/icloud-mcp"
 "$smoke/server/icloud-mcp" -version
 ```
 
-The expected output is `v1.3.3`.
+The expected output is `v1.4.0`.
 
 `python3 scripts/check_release.py packages --dir dist` verifies every bundle
 claimed by `server.json`. It recomputes each SHA-256 and reads each manifest. It
@@ -162,7 +162,7 @@ darwin-arm64 bundle. The record is in [Host verification](#host-verification).
 Other hosts and platforms are not verified. A live Apple Account read through a
 host is not verified: the host test used synthetic credentials only.
 
-The current release is `v1.3.3`. Its `icloud-mcp-v1.3.3-darwin-arm64.mcpb` has
+The last host-verified release is `v1.3.3`. Its `icloud-mcp-v1.3.3-darwin-arm64.mcpb` has
 SHA-256 `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`. In Claude
 Desktop it installs, starts with `permissions` and `resource_scopes` blank,
 lists its tools, and disables and uninstalls. Bundles 1.3.2 and earlier do not

@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-05
+
+This minor release adds an optional macOS Reminders domain with six tools. A
+signed helper app owns EventKit and the macOS privacy grant. The release
+pipeline does not ship the helper yet. Until it does, the domain needs a
+helper signed with the project Developer ID certificate, or a development
+build. The release also fixes a wrong reason in the Mail setup diagnostic and
+makes CI more stable. Without `ICLOUD_MCP_ENABLE_REMINDERS`, tools, arguments,
+defaults, and profiles do not change.
+
 ### Added
 - Optional macOS Reminders domain (#254). `ICLOUD_MCP_ENABLE_REMINDERS=true`
   with the `reminders.read`, `reminders.write`, and `reminders.delete`
@@ -40,6 +50,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `macos-15`.
 
 ### Changed
+- `github.com/mark3labs/mcp-go` v1.7.0 (was v1.6.0).
 - `golang.org/x/sys` is a direct requirement (13 in total). The macOS binary
   links it for socket peer credentials.
 - The product environment variables are now 17.
@@ -74,20 +85,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   return a `timeout` error result and no data when the client cancels while
   the mail server answers, also when the closed connection makes the read
   fail.
-  Argument and scope errors keep priority. ([#256](https://github.com/ThomasCrouzet/icloud-mcp/issues/256))
+  Argument and scope errors keep priority. (#256)
 - A Mail tool returns the error code of an IMAP greeting with BYE, NO, or BAD,
   for example `authentication` for `AUTHENTICATIONFAILED`, also when the server
   closes the connection directly after the greeting. Before, the go-imap
   client could lose the status of a refused greeting, and the tool returned
   `protocol_error` at random.
-  ([#262](https://github.com/ThomasCrouzet/icloud-mcp/issues/262))
+  (#262)
 
 ### Documentation
 
 - The MCPB walkthrough pins the verified `v1.3.3` darwin-arm64 bundle and its
   SHA-256. The host record adds the published `v1.3.3` check in Claude
   Desktop 18.35363.0 with blank optional settings
-  ([#132](https://github.com/ThomasCrouzet/icloud-mcp/issues/132)).
+  (#132).
 
 ## [1.3.3] - 2026-12-04
 

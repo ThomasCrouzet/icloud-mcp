@@ -176,25 +176,25 @@ recorded for Claude Desktop on macOS arm64 only.
 ### Path A: MCPB bundle
 
 1. Download the bundle for your platform from the
-   [`v1.3.3` release](https://github.com/ThomasCrouzet/icloud-mcp/releases/tag/v1.3.3):
-   [`linux-amd64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-linux-amd64.mcpb),
-   [`linux-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-linux-arm64.mcpb),
+   [`v1.4.0` release](https://github.com/ThomasCrouzet/icloud-mcp/releases/tag/v1.4.0):
+   [`linux-amd64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-linux-amd64.mcpb),
+   [`linux-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-linux-arm64.mcpb),
    or
-   [`darwin-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-darwin-arm64.mcpb).
-   The `darwin-arm64` bundle checked in Claude Desktop has SHA-256
+   [`darwin-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-darwin-arm64.mcpb).
+   The `v1.3.3` `darwin-arm64` bundle checked in Claude Desktop has SHA-256
    `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`.
 2. Download
-   [`icloud-mcp-v1.3.3-checksums.txt`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-checksums.txt)
+   [`icloud-mcp-v1.4.0-checksums.txt`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-checksums.txt)
    and the matching `.sig` and `.pem` files. Verify the bytes:
 
    ```sh
-   shasum -a 256 -c --ignore-missing icloud-mcp-v1.3.3-checksums.txt
+   shasum -a 256 -c --ignore-missing icloud-mcp-v1.4.0-checksums.txt
    cosign verify-blob \
-     --certificate icloud-mcp-v1.3.3-linux-amd64.mcpb.pem \
-     --signature icloud-mcp-v1.3.3-linux-amd64.mcpb.sig \
-     --certificate-identity "https://github.com/ThomasCrouzet/icloud-mcp/.github/workflows/ci.yml@refs/tags/v1.3.3" \
+     --certificate icloud-mcp-v1.4.0-linux-amd64.mcpb.pem \
+     --signature icloud-mcp-v1.4.0-linux-amd64.mcpb.sig \
+     --certificate-identity "https://github.com/ThomasCrouzet/icloud-mcp/.github/workflows/ci.yml@refs/tags/v1.4.0" \
      --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-     icloud-mcp-v1.3.3-linux-amd64.mcpb
+     icloud-mcp-v1.4.0-linux-amd64.mcpb
    ```
 
 3. Open the `.mcpb` file in your MCPB-capable host, or use that host's install
@@ -235,7 +235,7 @@ Download the archive for Linux amd64/arm64 or macOS arm64 from the
 checksum and signature, then extract it:
 
 ```sh
-tar -xzf icloud-mcp-v1.3.3-linux-amd64.tar.gz
+tar -xzf icloud-mcp-v1.4.0-linux-amd64.tar.gz
 ./icloud-mcp -version
 ```
 

@@ -1,7 +1,7 @@
 # 0002 Windows support
 
 - Status: research decision, accepted 2026-11-08.
-- Issue: [#133](https://github.com/ThomasCrouzet/icloud-mcp/issues/133).
+- Issue: #133.
 - Scope: packaging and runtime support for `windows/amd64`.
 - Decision owner: maintainers.
 

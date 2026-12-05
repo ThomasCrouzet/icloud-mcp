@@ -157,7 +157,7 @@ An EOF before authentication cannot establish an account or app-password
 failure. It also does not identify whether the host, gateway, or remote server
 closed the connection. Do not infer a credential problem from this result.
 
-In [issue #77](https://github.com/ThomasCrouzet/icloud-mcp/issues/77), the reporter
+In issue #77, the reporter
 observed both tested names resolving to gateway address `198.18.0.1`.
 They reported IMAP TLS EOF, successful CalDAV TLS, and successful Mail access
 through a separate route. These environment-specific observations were not
