@@ -57,9 +57,9 @@ same table. Each preset also sets the domain gates its tokens need.
 
 | Preset | Capability tokens | Read-only switch | Tools (macOS / other) |
 |---|---|---|---|
-| `read-only` (default) | `calendar.read` and `contacts.read`, plus `mail.read` after the Mail address confirmation | true | 10 / 10, or 13 / 13 with Mail |
-| `assistant` | `calendar.read`, `calendar.write` and `contacts.read`, the `reminders.read` and `reminders.write` tokens on macOS, plus `mail.read` and `mail.drafts` after the Mail address confirmation | false | 17 / 12, or 22 / 17 with Mail |
-| `full` | every token, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, and `reminders.delete` on macOS | false | 33 / 27 |
+| `read-only` (default) | `calendar.read` and `contacts.read`, plus `mail.read` after the Mail address confirmation | true | 10 / 10, or 15 / 15 with Mail |
+| `assistant` | `calendar.read`, `calendar.write` and `contacts.read`, the `reminders.read` and `reminders.write` tokens on macOS, plus `mail.read` and `mail.drafts` after the Mail address confirmation | false | 17 / 12, or 24 / 19 with Mail |
+| `full` | every token, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, `mail.mailboxes.write`, `mail.mailboxes.delete`, and `reminders.delete` on macOS | false | 38 / 32 |
 | `custom` | the exact tokens you name | true when no token grants an effect | depends |
 
 Many Apple IDs have no iCloud Mail address. `read-only` and `assistant`

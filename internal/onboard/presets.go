@@ -69,6 +69,7 @@ var presetTable = []Preset{
 			"contacts.read", "contacts.write", "contacts.delete",
 			"mail.read", "mail.mutate", "mail.trash", "mail.send", "mail.archive",
 			"mail.attachments.read", "mail.attachments.send", "mail.drafts",
+			"mail.mailboxes.write", "mail.mailboxes.delete",
 		},
 		DarwinPermissions: []string{"reminders.read", "reminders.write", "reminders.delete"},
 		Contacts:          true,

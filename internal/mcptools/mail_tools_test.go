@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -53,6 +54,26 @@ type mailToolsFakeService struct {
 	replyErr     error
 	replyInput   maildomain.ReplyInput
 	replyCalls   int
+
+	threadResult maildomain.ThreadResult
+	threadErr    error
+	threadInput  maildomain.GetThreadInput
+	threadCalls  int
+	quotaResult  maildomain.QuotaResult
+	quotaErr     error
+	quotaCalls   int
+	createResult maildomain.CreateMailboxResult
+	createErr    error
+	createInput  maildomain.CreateMailboxInput
+	createCalls  int
+	renameResult maildomain.RenameMailboxResult
+	renameErr    error
+	renameInput  maildomain.RenameMailboxInput
+	renameCalls  int
+	deleteResult maildomain.DeleteMailboxResult
+	deleteErr    error
+	deleteInput  maildomain.DeleteMailboxInput
+	deleteCalls  int
 }
 
 func (f *mailToolsFakeService) ListMailboxes(context.Context) (maildomain.ListMailboxesResult, error) {
@@ -109,6 +130,41 @@ func (f *mailToolsFakeService) ReplyMessage(_ context.Context, input maildomain.
 	f.replyCalls++
 	f.replyInput = input
 	return f.replyResult, f.replyErr
+}
+
+func (f *mailToolsFakeService) GetThread(_ context.Context, input maildomain.GetThreadInput) (maildomain.ThreadResult, error) {
+	f.threadCalls++
+	f.threadInput = input
+	if f.cancel != nil {
+		f.cancel()
+	}
+	return f.threadResult, f.threadErr
+}
+
+func (f *mailToolsFakeService) GetMailQuota(context.Context) (maildomain.QuotaResult, error) {
+	f.quotaCalls++
+	if f.cancel != nil {
+		f.cancel()
+	}
+	return f.quotaResult, f.quotaErr
+}
+
+func (f *mailToolsFakeService) CreateMailbox(_ context.Context, input maildomain.CreateMailboxInput) (maildomain.CreateMailboxResult, error) {
+	f.createCalls++
+	f.createInput = input
+	return f.createResult, f.createErr
+}
+
+func (f *mailToolsFakeService) RenameMailbox(_ context.Context, input maildomain.RenameMailboxInput) (maildomain.RenameMailboxResult, error) {
+	f.renameCalls++
+	f.renameInput = input
+	return f.renameResult, f.renameErr
+}
+
+func (f *mailToolsFakeService) DeleteMailbox(_ context.Context, input maildomain.DeleteMailboxInput) (maildomain.DeleteMailboxResult, error) {
+	f.deleteCalls++
+	f.deleteInput = input
+	return f.deleteResult, f.deleteErr
 }
 
 type mailToolsDiscardWriter struct{}
@@ -169,10 +225,10 @@ func TestRegisterMailCombinations(t *testing.T) {
 		send      bool
 		want      []string
 	}{
-		{"reads", false, false, []string{"list_mailboxes", "search_messages", "get_message"}},
-		{"mutations", true, false, []string{"list_mailboxes", "search_messages", "get_message", "set_message_flags", "move_message", "trash_message"}},
-		{"send_independent", false, true, []string{"list_mailboxes", "search_messages", "get_message", "send_message", "reply_message"}},
-		{"all", true, true, []string{"list_mailboxes", "search_messages", "get_message", "set_message_flags", "move_message", "trash_message", "send_message", "reply_message"}},
+		{"reads", false, false, []string{"list_mailboxes", "search_messages", "get_message", "get_thread", "get_mail_quota"}},
+		{"mutations", true, false, []string{"list_mailboxes", "search_messages", "get_message", "get_thread", "get_mail_quota", "set_message_flags", "move_message", "trash_message"}},
+		{"send_independent", false, true, []string{"list_mailboxes", "search_messages", "get_message", "get_thread", "get_mail_quota", "send_message", "reply_message"}},
+		{"all", true, true, []string{"list_mailboxes", "search_messages", "get_message", "get_thread", "get_mail_quota", "set_message_flags", "move_message", "trash_message", "send_message", "reply_message"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -218,13 +274,30 @@ func TestMailToolSchemas(t *testing.T) {
 	}
 
 	flagsTool := newSetMessageFlagsTool()
-	flags := flagsTool.InputSchema.Properties["flags"].(map[string]any)
+	// The color argument makes flags optional, so the published schema carries
+	// one anyOf branch per accepted form and is parsed from the raw bytes.
+	var flagsSchema struct {
+		Properties map[string]any   `json:"properties"`
+		AnyOf      []map[string]any `json:"anyOf"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(flagsTool.RawInputSchema))
+	decoder.UseNumber()
+	if err := decoder.Decode(&flagsSchema); err != nil {
+		t.Fatalf("set_message_flags raw schema: %v", err)
+	}
+	flags := flagsSchema.Properties["flags"].(map[string]any)
 	items := flags["items"].(map[string]any)
-	if !reflect.DeepEqual(items["enum"], []string{"seen", "flagged", "answered"}) || flags["maxItems"] != 3 || flags["uniqueItems"] != true {
+	if !reflect.DeepEqual(items["enum"], []any{"seen", "flagged", "answered", "forwarded", "junk", "not_junk"}) || fmt.Sprint(flags["maxItems"]) != "6" || flags["uniqueItems"] != true {
 		t.Errorf("safe flags schema = %#v", flags)
 	}
-	modSeq := flagsTool.InputSchema.Properties["expected_modseq"].(map[string]any)
-	if modSeq["maximum"] != ^uint64(0) {
+	if len(flagsSchema.AnyOf) != 2 {
+		t.Fatalf("set_message_flags anyOf = %#v, want one branch for flags and one for color", flagsSchema.AnyOf)
+	}
+	if color := flagsSchema.Properties["color"].(map[string]any); !reflect.DeepEqual(color["enum"], []any{"red", "orange", "yellow", "green", "blue", "purple", "gray"}) {
+		t.Errorf("color enum = %#v", color["enum"])
+	}
+	modSeq := flagsSchema.Properties["expected_modseq"].(map[string]any)
+	if fmt.Sprint(modSeq["maximum"]) != "18446744073709551615" {
 		t.Errorf("expected_modseq maximum = %#v", modSeq["maximum"])
 	}
 	flagsDescription := strings.ToLower(flagsTool.Description)

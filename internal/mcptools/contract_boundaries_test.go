@@ -33,7 +33,7 @@ func contractBoundValue(property contractProperty, keyword string, number json.N
 			out[i] = original[0]
 		}
 		if property.path[0] == "flags" {
-			all := []any{"seen", "flagged", "answered"}
+			all := []any{"seen", "flagged", "answered", "forwarded", "junk", "not_junk"}
 			copy(out, all)
 		}
 		if property.path[0] == "to" || property.path[0] == "cc" || property.path[0] == "bcc" {
