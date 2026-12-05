@@ -54,6 +54,47 @@ extension JSONObject {
         return .set(text)
     }
 
+    /// Optional instant with a `null` -> `.clear` mapping. The value must
+    /// carry an offset, so a timestamp never depends on the Mac time zone.
+    public func updateTimestamp(_ key: String) throws -> Update<Date> {
+        guard let value = self[key] else { return .absent }
+        if value.isNull { return .clear }
+        guard let text = value.stringValue else {
+            throw HelperError.validation(ErrorReason.invalidField, "field \(key) must be a string or null")
+        }
+        guard let parsed = DateText.parseTimestamp(text) else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "field \(key) is not an RFC 3339 date-time with an offset"
+            )
+        }
+        return .set(parsed)
+    }
+
+    /// Optional alarm list with a `null` -> `.clear` mapping. The list
+    /// replaces every stored alarm.
+    public func updateAlarms(_ key: String) throws -> Update<[AlarmRecord]> {
+        guard let value = self[key] else { return .absent }
+        if value.isNull { return .clear }
+        guard let items = value.arrayValue else {
+            throw HelperError.validation(ErrorReason.invalidField, "field \(key) must be an array or null")
+        }
+        guard items.count <= Limits.maxAlarms else {
+            throw HelperError.validation(
+                ErrorReason.fieldTooLarge,
+                "field \(key) holds more than \(Limits.maxAlarms) alarms"
+            )
+        }
+        return .set(try items.map(AlarmRecord.argument))
+    }
+
+    /// Optional recurrence rule with a `null` -> `.clear` mapping.
+    public func updateRecurrence(_ key: String) throws -> Update<RecurrenceRecord> {
+        guard let value = self[key] else { return .absent }
+        if value.isNull { return .clear }
+        return .set(try RecurrenceRecord.argument(value))
+    }
+
     public func updateDate(_ key: String) throws -> Update<ReminderDate> {
         guard let value = self[key] else { return .absent }
         if value.isNull { return .clear }
@@ -116,6 +157,54 @@ public enum FieldChecks {
             )
         }
         return priority
+    }
+
+    public static func location(_ location: String) throws -> String {
+        guard Truncation.byteCount(location) <= Limits.maxLocationBytes else {
+            throw HelperError.validation(
+                ErrorReason.fieldTooLarge,
+                "location is longer than \(Limits.maxLocationBytes) bytes"
+            )
+        }
+        return location
+    }
+
+    /// A calendar color of the form #RRGGBB or #RRGGBBAA. The value comes
+    /// back in upper case.
+    public static func color(_ value: String) throws -> String {
+        let bytes = Array(value.utf8)
+        guard bytes.count == 7 || bytes.count == 9, bytes[0] == 35 else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "color must be #RRGGBB or #RRGGBBAA"
+            )
+        }
+        for byte in bytes.dropFirst() {
+            let isDigit = byte >= 48 && byte <= 57
+            let isUpper = byte >= 65 && byte <= 70
+            let isLower = byte >= 97 && byte <= 102
+            guard isDigit || isUpper || isLower else {
+                throw HelperError.validation(
+                    ErrorReason.invalidField,
+                    "color must be #RRGGBB or #RRGGBBAA"
+                )
+            }
+        }
+        return value.uppercased()
+    }
+
+    /// A list title: 1 to 1,024 bytes that are not blank.
+    public static func listTitle(_ title: String) throws -> String {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw HelperError.validation(ErrorReason.invalidField, "title must not be blank")
+        }
+        guard Truncation.byteCount(title) <= Limits.maxListTitleBytes else {
+            throw HelperError.validation(
+                ErrorReason.fieldTooLarge,
+                "title is longer than \(Limits.maxListTitleBytes) bytes"
+            )
+        }
+        return title
     }
 
     public static func searchText(_ text: String) throws -> String {

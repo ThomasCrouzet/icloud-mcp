@@ -281,7 +281,7 @@ func SampleReminder(id, listID string) map[string]any {
 		"id": id, "external_id": "ext-" + id, "list_id": listID, "list_title": "Errands",
 		"title": "Buy milk", "notes": nil, "url": nil, "priority": 0, "completed": false,
 		"completion_date": nil, "due": "2026-12-05", "due_time_zone": "", "start": nil,
-		"has_recurrence": false, "has_alarms": false, "created": "2026-12-04T20:54:06.389Z",
+		"location": nil, "alarms": []any{}, "recurrence": nil, "created": "2026-12-04T20:54:06.389Z",
 		"last_modified": "2026-12-04T20:54:06.389Z",
 	}
 }

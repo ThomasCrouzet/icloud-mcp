@@ -164,7 +164,7 @@ final class RouterTests: XCTestCase {
         let created = DateText.formatTimestamp(store.clock)
         XCTAssertEqual(
             JSONWriter.encode(result),
-            "{\"reminder\":{\"id\":\"R1\",\"external_id\":\"XR1\",\"list_id\":\"L1\",\"list_title\":\"Home\",\"title\":\"pay\",\"notes\":\"rent\",\"url\":\"https://example.com\",\"priority\":1,\"completed\":false,\"completion_date\":null,\"due\":\"2026-12-24\",\"due_time_zone\":\"\",\"start\":null,\"has_recurrence\":false,\"has_alarms\":false,\"created\":\"\(created)\",\"last_modified\":\"\(created)\"}}"
+            "{\"reminder\":{\"id\":\"R1\",\"external_id\":\"XR1\",\"list_id\":\"L1\",\"list_title\":\"Home\",\"title\":\"pay\",\"notes\":\"rent\",\"url\":\"https://example.com\",\"priority\":1,\"completed\":false,\"completion_date\":null,\"due\":\"2026-12-24\",\"due_time_zone\":\"\",\"start\":null,\"location\":null,\"alarms\":[],\"recurrence\":null,\"created\":\"\(created)\",\"last_modified\":\"\(created)\"}}"
         )
     }
 

@@ -12,12 +12,12 @@ final class EnvelopeTests: XCTestCase {
     }
 
     func testArgsMayBeAbsent() throws {
-        let body = Data("{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\"}".utf8)
+        let body = Data("{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\"}".utf8)
         XCTAssertEqual(try Envelope.decodeRequest(body).op, .status)
     }
 
     func testRejectsUnknownEnvelopeField() {
-        let body = Data("{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\",\"extra\":1}".utf8)
+        let body = Data("{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\",\"extra\":1}".utf8)
         XCTAssertThrowsError(try Envelope.decodeRequest(body)) { error in
             XCTAssertEqual((error as? HelperError)?.code, .validation)
             XCTAssertEqual((error as? HelperError)?.reason, ErrorReason.unknownField)
@@ -35,17 +35,17 @@ final class EnvelopeTests: XCTestCase {
 
     func testRejectsWrongVersionOpAndShapes() {
         let cases: [(String, String)] = [
-            // An older client that speaks version 1 fails closed here.
+            // A client that speaks version 1 or 2 fails closed here.
             ("{\"v\":1,\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.invalidField),
-            ("{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.invalidField),
+            ("{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.invalidField),
             ("{\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.missingField),
             // A request without a domain is refused.
-            ("{\"v\":2,\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.missingField),
-            ("{\"v\":2,\"domain\":\"Reminders\",\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.invalidField),
-            ("{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"drop_all\"}", ErrorReason.unknownOp),
-            ("{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\",\"args\":[]}", ErrorReason.invalidField),
-            ("{\"v\":2,\"domain\":\"reminders\",\"token\":\"short\",\"op\":\"status\"}", ErrorReason.invalidField),
-            ("{\"v\":2.5,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.missingField),
+            ("{\"v\":3,\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.missingField),
+            ("{\"v\":3,\"domain\":\"Reminders\",\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.invalidField),
+            ("{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"drop_all\"}", ErrorReason.unknownOp),
+            ("{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\",\"args\":[]}", ErrorReason.invalidField),
+            ("{\"v\":3,\"domain\":\"reminders\",\"token\":\"short\",\"op\":\"status\"}", ErrorReason.invalidField),
+            ("{\"v\":3.5,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"status\"}", ErrorReason.missingField),
             ("[1,2]", ErrorReason.badRequest),
             ("{\"v\":1,", ErrorReason.badRequest),
         ]
@@ -58,7 +58,7 @@ final class EnvelopeTests: XCTestCase {
     }
 
     func testRejectsInvalidUTF8() {
-        var body = Data("{\"v\":2,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"get\",\"args\":{\"id\":\"".utf8)
+        var body = Data("{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"get\",\"args\":{\"id\":\"".utf8)
         body.append(contentsOf: [0xC3, 0x28])
         body.append(contentsOf: Array("\"}}".utf8))
         XCTAssertThrowsError(try Envelope.decodeRequest(body)) { error in
@@ -78,11 +78,11 @@ final class EnvelopeTests: XCTestCase {
         let error = HelperError.conflict(ErrorReason.stale, "changed", current: "2026-12-04T20:54:06.389Z")
         XCTAssertEqual(
             JSONWriter.encode(Envelope.failure(error)),
-            "{\"v\":2,\"ok\":false,\"error\":{\"code\":\"conflict\",\"reason\":\"stale\",\"message\":\"changed\",\"current_last_modified\":\"2026-12-04T20:54:06.389Z\"}}"
+            "{\"v\":3,\"ok\":false,\"error\":{\"code\":\"conflict\",\"reason\":\"stale\",\"message\":\"changed\",\"current_last_modified\":\"2026-12-04T20:54:06.389Z\"}}"
         )
         XCTAssertEqual(
             JSONWriter.encode(Envelope.failure(.validation("x", "y"))),
-            "{\"v\":2,\"ok\":false,\"error\":{\"code\":\"validation\",\"reason\":\"x\",\"message\":\"y\"}}"
+            "{\"v\":3,\"ok\":false,\"error\":{\"code\":\"validation\",\"reason\":\"x\",\"message\":\"y\"}}"
         )
     }
 

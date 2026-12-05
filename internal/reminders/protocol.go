@@ -17,7 +17,9 @@ import (
 )
 
 // ProtocolVersion is the only helper protocol version this client speaks.
-const ProtocolVersion = 2
+// Version 3 adds alarms, recurrence, the reminder location, the completion
+// date, and the reminder list operations.
+const ProtocolVersion = 3
 
 const (
 	// MaxRequestBytes bounds one request line, newline included.
@@ -126,7 +128,7 @@ func decodeResponse(line []byte) (json.RawMessage, error) {
 		// protocol. Fail closed with a message that names the fix.
 		return nil, protocolError(
 			ReasonHelperVersionMismatch,
-			"macOS helper protocol mismatch: this client speaks version 2; install the current IcloudMcpHelper.app",
+			"macOS helper protocol mismatch: this client speaks version 3; install the current IcloudMcpHelper.app",
 		)
 	}
 	if envelope.OK == nil {

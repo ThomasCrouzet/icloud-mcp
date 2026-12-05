@@ -51,24 +51,25 @@ type ListsResult struct {
 // helper reports absent or empty notes and url as null; Notes and URL are
 // never a pointer to an empty string after a decode.
 type Reminder struct {
-	ID             string  `json:"id"`
-	ExternalID     string  `json:"external_id"`
-	ListID         string  `json:"list_id"`
-	ListTitle      string  `json:"list_title"`
-	Title          string  `json:"title"`
-	Notes          *string `json:"notes"`
-	NotesTruncated bool    `json:"notes_truncated,omitempty"`
-	URL            *string `json:"url"`
-	Priority       int     `json:"priority"`
-	Completed      bool    `json:"completed"`
-	CompletionDate *string `json:"completion_date"`
-	Due            *string `json:"due"`
-	DueTimeZone    string  `json:"due_time_zone"`
-	Start          *string `json:"start"`
-	HasRecurrence  bool    `json:"has_recurrence"`
-	HasAlarms      bool    `json:"has_alarms"`
-	Created        *string `json:"created"`
-	LastModified   *string `json:"last_modified"`
+	ID             string      `json:"id"`
+	ExternalID     string      `json:"external_id"`
+	ListID         string      `json:"list_id"`
+	ListTitle      string      `json:"list_title"`
+	Title          string      `json:"title"`
+	Notes          *string     `json:"notes"`
+	NotesTruncated bool        `json:"notes_truncated,omitempty"`
+	URL            *string     `json:"url"`
+	Priority       int         `json:"priority"`
+	Completed      bool        `json:"completed"`
+	CompletionDate *string     `json:"completion_date"`
+	Due            *string     `json:"due"`
+	DueTimeZone    string      `json:"due_time_zone"`
+	Start          *string     `json:"start"`
+	Location       *string     `json:"location"`
+	Alarms         []Alarm     `json:"alarms"`
+	Recurrence     *Recurrence `json:"recurrence"`
+	Created        *string     `json:"created"`
+	LastModified   *string     `json:"last_modified"`
 }
 
 // normalize sets an empty notes or url value to null, as the helper
@@ -79,6 +80,12 @@ func (r *Reminder) normalize() {
 	}
 	if r.URL != nil && *r.URL == "" {
 		r.URL = nil
+	}
+	if r.Location != nil && *r.Location == "" {
+		r.Location = nil
+	}
+	if r.Alarms == nil {
+		r.Alarms = []Alarm{}
 	}
 }
 
@@ -129,15 +136,20 @@ type SearchResult struct {
 // CreateArgs are the create arguments. Optional pointer fields are omitted
 // when nil.
 type CreateArgs struct {
-	ListID      string  `json:"list_id"`
-	Title       string  `json:"title"`
-	Notes       *string `json:"notes,omitempty"`
-	URL         *string `json:"url,omitempty"`
-	Priority    *int    `json:"priority,omitempty"`
-	Due         *string `json:"due,omitempty"`
-	DueTimeZone *string `json:"due_time_zone,omitempty"`
-	Start       *string `json:"start,omitempty"`
-	Completed   *bool   `json:"completed,omitempty"`
+	ListID         string      `json:"list_id"`
+	Title          string      `json:"title"`
+	Notes          *string     `json:"notes,omitempty"`
+	URL            *string     `json:"url,omitempty"`
+	Priority       *int        `json:"priority,omitempty"`
+	Due            *string     `json:"due,omitempty"`
+	DueTimeZone    *string     `json:"due_time_zone,omitempty"`
+	Start          *string     `json:"start,omitempty"`
+	Completed      *bool       `json:"completed,omitempty"`
+	Location       *string     `json:"location,omitempty"`
+	CompletionDate *string     `json:"completion_date,omitempty"`
+	Alarms         *[]Alarm    `json:"alarms,omitempty"`
+	NotifyAtDue    *bool       `json:"notify_at_due,omitempty"`
+	Recurrence     *Recurrence `json:"recurrence,omitempty"`
 }
 
 // Field is an optional update field. Set false leaves the value unchanged.
@@ -166,12 +178,18 @@ type UpdateArgs struct {
 	DueTimeZone    Field[string]
 	Start          Field[string]
 	Completed      Field[bool]
+	Location       Field[string]
+	CompletionDate Field[string]
+	Alarms         Field[[]Alarm]
+	NotifyAtDue    Field[bool]
+	Recurrence     Field[Recurrence]
 }
 
 // HasChanges reports whether at least one field is set.
 func (a UpdateArgs) HasChanges() bool {
 	return a.Title.Set || a.Notes.Set || a.URL.Set || a.Priority.Set || a.Due.Set ||
-		a.DueTimeZone.Set || a.Start.Set || a.Completed.Set
+		a.DueTimeZone.Set || a.Start.Set || a.Completed.Set || a.Location.Set ||
+		a.CompletionDate.Set || a.Alarms.Set || a.NotifyAtDue.Set || a.Recurrence.Set
 }
 
 // MarshalJSON writes the set fields only. A cleared field is JSON null.
@@ -216,6 +234,11 @@ func (a UpdateArgs) MarshalJSON() ([]byte, error) {
 		{"due_time_zone", a.DueTimeZone.Set, a.DueTimeZone.Null, a.DueTimeZone.Value},
 		{"start", a.Start.Set, a.Start.Null, a.Start.Value},
 		{"completed", a.Completed.Set, a.Completed.Null, a.Completed.Value},
+		{"location", a.Location.Set, a.Location.Null, a.Location.Value},
+		{"completion_date", a.CompletionDate.Set, a.CompletionDate.Null, a.CompletionDate.Value},
+		{"alarms", a.Alarms.Set, a.Alarms.Null, a.Alarms.Value},
+		{"notify_at_due", a.NotifyAtDue.Set, a.NotifyAtDue.Null, a.NotifyAtDue.Value},
+		{"recurrence", a.Recurrence.Set, a.Recurrence.Null, a.Recurrence.Value},
 	}
 	for _, field := range fields {
 		if !field.set {

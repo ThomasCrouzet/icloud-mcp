@@ -628,3 +628,140 @@ func TestRemindersHelperTimeoutOnWriteIsOutcomeUnknown(t *testing.T) {
 		}
 	}
 }
+
+// TestRemindersDepthFieldsReachTheHelper proves that the alarm, recurrence,
+// location, and completion arguments of #289 reach the helper unchanged.
+func TestRemindersDepthFieldsReachTheHelper(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(allReminderPermissions, ""))
+	result := fixture.call(t, "create_reminder", map[string]any{
+		"list_id": "L1",
+		"title":   "Pay rent",
+		"due":     "2026-12-24T09:00:00Z",
+		"alarms": []any{
+			map[string]any{"relative_seconds": -600},
+			map[string]any{
+				"proximity": "enter",
+				"location": map[string]any{
+					"title": "Shop", "latitude": 45.764043, "longitude": 4.835659, "radius_m": 150,
+				},
+			},
+		},
+		"recurrence": map[string]any{
+			"frequency": "monthly", "days_of_week": []any{"FR"}, "set_positions": []any{-1},
+			"end": map[string]any{"count": 6},
+		},
+		"location":        "Office",
+		"completion_date": "2026-12-04T20:54:06Z",
+	})
+	if result.isError {
+		t.Fatalf("create failed: %+v", result)
+	}
+	sent := string(fixture.helper.Received()[0].Args)
+	want := `{"list_id":"L1","title":"Pay rent","due":"2026-12-24T09:00:00Z",` +
+		`"location":"Office","completion_date":"2026-12-04T20:54:06Z",` +
+		`"alarms":[{"relative_seconds":-600},{"proximity":"enter","location":{"title":"Shop","latitude":45.764043,"longitude":4.835659,"radius_m":150}}],` +
+		`"recurrence":{"frequency":"monthly","interval":1,"days_of_week":["FR"],"set_positions":[-1],"end":{"count":6}}}`
+	if sent != want {
+		t.Fatalf("create args = %s\nwant         %s", sent, want)
+	}
+}
+
+func TestRemindersUpdateDepthFieldsReachTheHelper(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(allReminderPermissions, ""))
+	result := fixture.call(t, "update_reminder", map[string]any{
+		"id": "R1", "if_last_modified": reminderStamp,
+		"alarms": nil, "recurrence": nil, "notify_at_due": true, "location": "Home",
+	})
+	if result.isError {
+		t.Fatalf("update failed: %+v", result)
+	}
+	sent := string(fixture.helper.Received()[0].Args)
+	want := `{"id":"R1","if_last_modified":"` + reminderStamp + `","location":"Home",` +
+		`"alarms":null,"notify_at_due":true,"recurrence":null}`
+	if sent != want {
+		t.Fatalf("update args = %s\nwant         %s", sent, want)
+	}
+}
+
+func TestRemindersDepthValidationBeforeHelper(t *testing.T) {
+	fixture := newRemindersFixture(t, remindersEnv(allReminderPermissions, ""))
+	cases := []struct {
+		name string
+		args map[string]any
+	}{
+		{"alarm forms", map[string]any{"list_id": "L1", "title": "x", "alarms": []any{
+			map[string]any{"absolute": "2026-12-24T09:00:00Z", "relative_seconds": -60},
+		}}},
+		{"alarm count", map[string]any{"list_id": "L1", "title": "x", "alarms": []any{
+			map[string]any{"relative_seconds": -60}, map[string]any{"relative_seconds": -120},
+			map[string]any{"relative_seconds": -180}, map[string]any{"relative_seconds": -240},
+			map[string]any{"relative_seconds": -300}, map[string]any{"relative_seconds": -360},
+		}}},
+		{"notify with alarms", map[string]any{"list_id": "L1", "title": "x",
+			"due": "2026-12-24T09:00:00Z", "notify_at_due": true,
+			"alarms": []any{map[string]any{"relative_seconds": -60}}}},
+		{"recurrence frequency", map[string]any{"list_id": "L1", "title": "x",
+			"recurrence": map[string]any{"frequency": "hourly"}}},
+		{"completion form", map[string]any{"list_id": "L1", "title": "x", "completion_date": "2026-12-04"}},
+		{"completion contradicts completed", map[string]any{"list_id": "L1", "title": "x",
+			"completed": false, "completion_date": "2026-12-04T20:54:06Z"}},
+		{"location line feed", map[string]any{"list_id": "L1", "title": "x", "location": "a\nb"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			result := fixture.call(t, "create_reminder", c.args)
+			refused := result.isError && (result.payload.Code == "validation" ||
+				strings.Contains(result.text, "input schema validation failed"))
+			if !refused {
+				t.Fatalf("%s = %+v, want a validation error", c.name, result)
+			}
+		})
+	}
+	if fixture.helper.Requests() != 0 {
+		t.Fatalf("invalid depth arguments reached the helper: %d requests", fixture.helper.Requests())
+	}
+}
+
+func TestRemindersDepthSchemasAreBounded(t *testing.T) {
+	create, err := json.Marshal(newCreateReminderTool())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	update, err := json.Marshal(newUpdateReminderTool())
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, text := range []string{string(create), string(update)} {
+		for _, want := range []string{
+			`"alarms"`, `"relative_seconds"`, `"proximity"`, `"radius_m"`,
+			`"recurrence"`, `"days_of_week"`, `"set_positions"`, `"days_of_month"`,
+			`"months_of_year"`, `"weeks_of_year"`, `"days_of_year"`,
+			`"completion_date"`, `"notify_at_due"`, `"location"`,
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("schema omits %s", want)
+			}
+		}
+	}
+	var schema struct {
+		InputSchema struct {
+			Properties map[string]struct {
+				MaxItems int `json:"maxItems"`
+				Items    struct {
+					AdditionalProperties *bool `json:"additionalProperties"`
+				} `json:"items"`
+			} `json:"properties"`
+		} `json:"inputSchema"`
+	}
+	if err := json.Unmarshal(create, &schema); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	properties := schema.InputSchema.Properties
+	if properties["alarms"].MaxItems != 5 {
+		t.Fatalf("alarms maxItems = %d, want 5", properties["alarms"].MaxItems)
+	}
+	if properties["alarms"].Items.AdditionalProperties == nil ||
+		*properties["alarms"].Items.AdditionalProperties {
+		t.Fatal("an alarm item accepts undeclared fields")
+	}
+}

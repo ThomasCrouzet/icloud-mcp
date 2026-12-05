@@ -34,8 +34,12 @@ credentials stay required.
   Title at most 1,024 bytes, notes at most 32 KiB, url at most 2,048 bytes with
   scheme http, https, or mailto. Longer stored notes come back truncated with
   `notes_truncated: true`.
-- Not exposed: subtasks, tags, sections, smart lists, flags, images, and
-  location alarms. Recurrence and alarms are read-only presence flags.
+- Not exposed: subtasks, tags, sections, smart lists, flags, and images. A
+  reminder has one recurrence rule: a write replaces the stored rule and drops
+  any second rule that another app added.
+- At most 5 alarms. A relative offset stays within one year, in both
+  directions. A geofence radius is 1 to 10,000 m. A recurrence interval is 1
+  to 999, an end count is 1 to 999, and a set position is -5 to 5 without 0.
 - Resource scopes take list identifiers, at most 50 for each action. With a
   restricted write or delete scope, update and delete read the reminder first;
   a reminder in another list never reaches the write.
@@ -56,6 +60,60 @@ credentials stay required.
 - `last_modified` is an RFC 3339 UTC timestamp with exactly millisecond
   precision. `update_reminder` and `delete_reminder` need it as
   `if_last_modified`.
+- `location` is free text of at most 1,024 bytes on one line. JSON `null`
+  clears it.
+- `completion_date` is an RFC 3339 date-time with an offset. A value marks the
+  reminder complete. JSON `null` clears the date and the completion.
+  `completed: false` also clears the date, so a call cannot set both.
+- `alarms` replaces every stored alarm. JSON `null`, or `[]`, clears them.
+- `recurrence` replaces the stored rule. JSON `null` clears it.
+
+## Alarms
+
+Each alarm sets exactly one of three forms:
+
+```json
+{"absolute": "2026-12-24T08:00:00+01:00"}
+{"relative_seconds": -600}
+{"proximity": "enter", "location": {"title": "Shop", "latitude": 45.764043, "longitude": 4.835659, "radius_m": 150}}
+```
+
+`absolute` fires at that instant. `relative_seconds` counts from the due value,
+so a negative value fires before it. `proximity` fires when the person enters
+or leaves the place, and needs `location`: a title of at most 1,024 bytes,
+latitude, longitude, and an optional radius. Proximity alarms have no macOS
+interface, so macOS shows them only as a stored alarm.
+
+`notify_at_due` adds one absolute alarm at the due instant and keeps the other
+alarms. A create with a timed `due` notifies by default, as a reminder created
+in Reminders.app does. `notify_at_due: false` on a create adds nothing. A
+second write with the same due does not add a second alarm, and a refresh of
+the due time adds the new instant. Use `alarms` instead, never with
+`notify_at_due: true` in the same call.
+
+A due value alone does not notify: EventKit keeps the due date as display
+metadata, so the alarm is the part that fires.
+
+## Recurrence
+
+```json
+{
+  "frequency": "monthly",
+  "interval": 1,
+  "days_of_week": ["FR"],
+  "set_positions": [-1],
+  "end": {"count": 6}
+}
+```
+
+`frequency` is `daily`, `weekly`, `monthly`, or `yearly`; EventKit has no
+hourly or per-minute rule. `interval` repeats every N periods and defaults to
+1. The day fields are `days_of_week` with ISO codes `MO` to `SU`,
+`days_of_month` 1 to 31, `months_of_year` 1 to 12, `weeks_of_year` 1 to 53,
+and `days_of_year` 1 to 366. `set_positions` gives one position for each
+`days_of_week` entry, so `["FR"]` with `[-1]` means the last Friday of the
+month. `end` stops after `count` occurrences or at `until`, never both, and a
+rule without `end` repeats until the reminder is completed.
 
 ## Concurrent writes
 

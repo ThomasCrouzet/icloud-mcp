@@ -41,6 +41,9 @@ public struct ListRecord: Sendable, Equatable {
     public var sourceType: SourceType
     public var allowsModify: Bool
     public var isDefault: Bool
+    /// Stored color as #RRGGBB or #RRGGBBAA. Empty when the store reports no
+    /// color, or a color that is not RGB.
+    public var color: String
 
     public init(
         id: String,
@@ -48,7 +51,8 @@ public struct ListRecord: Sendable, Equatable {
         sourceTitle: String,
         sourceType: SourceType,
         allowsModify: Bool,
-        isDefault: Bool
+        isDefault: Bool,
+        color: String = ""
     ) {
         self.id = id
         self.title = title
@@ -56,6 +60,7 @@ public struct ListRecord: Sendable, Equatable {
         self.sourceType = sourceType
         self.allowsModify = allowsModify
         self.isDefault = isDefault
+        self.color = color
     }
 
     public var json: JSONValue {
@@ -66,6 +71,7 @@ public struct ListRecord: Sendable, Equatable {
         object["source_type"] = .string(sourceType.rawValue)
         object["allows_modify"] = .bool(allowsModify)
         object["is_default"] = .bool(isDefault)
+        object["color"] = color.isEmpty ? .null : .string(color)
         return .object(object)
     }
 }
@@ -83,8 +89,11 @@ public struct ReminderRecord: Sendable, Equatable {
     public var completionDate: Date?
     public var due: ReminderDate?
     public var start: ReminderDate?
-    public var hasRecurrence: Bool
-    public var hasAlarms: Bool
+    /// The stored alarms. Empty when the reminder has none.
+    public var alarms: [AlarmRecord]
+    /// The stored recurrence rule, or nil.
+    public var recurrence: RecurrenceRecord?
+    public var location: String
     public var created: Date?
     public var lastModified: Date?
 
@@ -101,8 +110,9 @@ public struct ReminderRecord: Sendable, Equatable {
         completionDate: Date? = nil,
         due: ReminderDate? = nil,
         start: ReminderDate? = nil,
-        hasRecurrence: Bool = false,
-        hasAlarms: Bool = false,
+        alarms: [AlarmRecord] = [],
+        recurrence: RecurrenceRecord? = nil,
+        location: String = "",
         created: Date? = nil,
         lastModified: Date? = nil
     ) {
@@ -118,8 +128,9 @@ public struct ReminderRecord: Sendable, Equatable {
         self.completionDate = completionDate
         self.due = due
         self.start = start
-        self.hasRecurrence = hasRecurrence
-        self.hasAlarms = hasAlarms
+        self.alarms = alarms
+        self.recurrence = recurrence
+        self.location = location
         self.created = created
         self.lastModified = lastModified
     }
@@ -155,8 +166,9 @@ public struct ReminderRecord: Sendable, Equatable {
         object["due"] = due.map { .string($0.outputValue) } ?? .null
         object["due_time_zone"] = .string(due?.timeZoneName ?? "")
         object["start"] = start.map { .string($0.outputValue) } ?? .null
-        object["has_recurrence"] = .bool(hasRecurrence)
-        object["has_alarms"] = .bool(hasAlarms)
+        object["location"] = location.isEmpty ? .null : .string(location)
+        object["alarms"] = .array(alarms.map(\.json))
+        object["recurrence"] = recurrence?.json ?? .null
         object["created"] = created.map { .string(DateText.formatTimestamp($0)) } ?? .null
         object["last_modified"] = lastModified.map { .string(DateText.formatTimestamp($0)) } ?? .null
         return .object(object)

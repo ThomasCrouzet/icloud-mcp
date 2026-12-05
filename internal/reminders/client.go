@@ -184,13 +184,19 @@ type resultChecker interface {
 
 func (r *reminderResult) check() error {
 	r.Reminder.normalize()
-	return r.Reminder.checkDates()
+	if err := r.Reminder.checkDates(); err != nil {
+		return err
+	}
+	return r.Reminder.checkDepth()
 }
 
 func (r *SearchResult) check() error {
 	for index := range r.Reminders {
 		r.Reminders[index].normalize()
 		if err := r.Reminders[index].checkDates(); err != nil {
+			return err
+		}
+		if err := r.Reminders[index].checkDepth(); err != nil {
 			return err
 		}
 	}
