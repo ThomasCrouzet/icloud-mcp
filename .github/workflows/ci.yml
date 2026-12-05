@@ -255,7 +255,7 @@ jobs:
           codesign --verify --strict --verbose=2 "$app"
           details="$(codesign -dv "$app" 2>&1)"
           echo "$details"
-          echo "$details" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.reminders$'
+          echo "$details" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.helper$'
           echo "$details" | grep -q 'flags=0x10002(adhoc,runtime)'
           plutil -lint "$app/Contents/Info.plist"
           lipo -archs "$app/Contents/MacOS/icloud-mcp-helper" | grep -qx 'arm64'
@@ -427,7 +427,7 @@ jobs:
   # cannot read the key. The unsigned binaries and the unsigned helper arrive as
   # artifacts. The helper entitlements are written inline below: a file from the
   # build must not choose the entitlements of a Developer ID signature. The
-  # workflow guard compares them with helper/macos/IcloudMcpReminders.entitlements.
+  # workflow guard compares them with helper/macos/IcloudMcpHelper.entitlements.
   #
   # A tag run pauses here until a required reviewer approves the release
   # environment. A manual dispatch signs only on main; on another branch the
@@ -491,7 +491,7 @@ jobs:
           ( cd helper-unsigned && shasum -a 256 -c helper-digest.txt )
           listing="$RUNNER_TEMP/helper.listing"
           unzip -Z1 helper-unsigned/IcloudMcpHelper.app.zip > "$listing"
-          if grep -Ev '^IcloudMcpReminders\.app/' "$listing"; then
+          if grep -Ev '^IcloudMcpHelper\.app/' "$listing"; then
             echo 'The helper archive holds a file outside the app.' >&2
             exit 1
           fi
@@ -695,7 +695,7 @@ jobs:
             exit 1
           fi
           cat "$helper_signature"
-          grep -qx 'Identifier=io.github.thomascrouzet.icloud-mcp.reminders' "$helper_signature"
+          grep -qx 'Identifier=io.github.thomascrouzet.icloud-mcp.helper' "$helper_signature"
           grep -qx "TeamIdentifier=$APPLE_TEAM_ID" "$helper_signature"
           if ! grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,]*runtime' "$helper_signature"; then
             echo 'The hardened runtime flag is absent on the helper.' >&2
@@ -706,7 +706,7 @@ jobs:
             exit 1
           fi
           codesign --verify --strict --deep \
-            -R="identifier \"io.github.thomascrouzet.icloud-mcp.reminders\" and anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" \
+            -R="identifier \"io.github.thomascrouzet.icloud-mcp.helper\" and anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" \
             "$app"
           codesign -d --entitlements - --xml "$app" 2>/dev/null \
             | grep -q 'com.apple.security.personal-information.calendars'

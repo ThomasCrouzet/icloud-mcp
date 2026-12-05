@@ -221,7 +221,7 @@ REQUIRED_SIGN_GATES = (
     # The helper gates: bundle signature, identity, runtime, entitlement,
     # architecture, ticket, and the exec assessment of the notarized app.
     "codesign --verify --strict --deep",
-    "Identifier=io.github.thomascrouzet.icloud-mcp.reminders",
+    "Identifier=io.github.thomascrouzet.icloud-mcp.helper",
     "The hardened runtime flag is absent on the helper.",
     "Signature=adhoc",
     "--entitlements",
