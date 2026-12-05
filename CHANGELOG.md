@@ -43,6 +43,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `golang.org/x/sys` is a direct requirement (13 in total). The macOS binary
   links it for socket peer credentials.
 - The product environment variables are now 17.
+- CI downloads the Go modules, and the module graphs of golangci-lint and
+  govulncheck, in a separate step with at most three attempts. This step
+  retries a proxy stream error. The lint and test steps then find the module
+  files in the module cache. The download keeps go.sum and checksum
+  database verification.
+- The Dependabot auto-merge workflow uses `pull_request`. GitHub blocks
+  `pull_request_target` on public repositories by default, and each run ended
+  in `startup_failure`. Pull requests from other authors now skip the job.
+  A `pull_request` run uses the workflow file of the pull request, so the job
+  skips Dependabot updates of `dependabot/fetch-metadata`, which runs with the
+  write token. Dependabot opens a separate pull request for that action, and
+  it needs a manual review.
 
 ### Fixed
 - `search_events` and `find_free_slots` return a `timeout` error result when
@@ -59,6 +71,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the mail server answers, also when the closed connection makes the read
   fail.
   Argument and scope errors keep priority. ([#256](https://github.com/ThomasCrouzet/icloud-mcp/issues/256))
+- A Mail tool returns the error code of an IMAP greeting with BYE, NO, or BAD,
+  for example `authentication` for `AUTHENTICATIONFAILED`, also when the server
+  closes the connection directly after the greeting. Before, the go-imap
+  client could lose the status of a refused greeting, and the tool returned
+  `protocol_error` at random.
+  ([#262](https://github.com/ThomasCrouzet/icloud-mcp/issues/262))
 
 ### Documentation
 

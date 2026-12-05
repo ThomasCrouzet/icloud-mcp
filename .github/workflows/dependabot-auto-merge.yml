@@ -1,7 +1,13 @@
 name: Dependabot auto-merge
 
+# GitHub blocks pull_request_target on public repositories by default, and
+# each blocked run ends in startup_failure. A Dependabot pull_request run gets
+# the job permissions below. Other pull requests skip the job.
+# A pull_request run uses the workflow file of the pull request, and
+# dependabot/fetch-metadata runs with the write token. The job skips updates of
+# that action; .github/dependabot.yml keeps them out of the grouped update.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions: {}
@@ -16,6 +22,7 @@ jobs:
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.event.pull_request.head.ref, 'dependabot/') &&
+      !contains(github.event.pull_request.head.ref, 'dependabot/fetch-metadata') &&
       github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 5

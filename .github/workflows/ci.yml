@@ -49,6 +49,16 @@ jobs:
           go-version: '1.26.11'
           check-latest: false
 
+      - name: Download Go modules
+        # Download before the checks with bounded retries. This step retries
+        # a proxy stream error. The lint and test steps then find the module
+        # files in the module cache. Keep the tool versions
+        # equal to the golangci-lint and govulncheck steps.
+        run: |
+          bash scripts/download_go_modules.sh golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          GOTOOLCHAIN=go1.27.3 bash scripts/download_go_modules.sh \
+            github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
       - name: gofmt
         run: |
           unformatted="$(gofmt -l .)"
@@ -309,6 +319,9 @@ jobs:
         with:
           go-version: '1.26.11'
           check-latest: false
+
+      - name: Download Go modules
+        run: bash scripts/download_go_modules.sh
 
       - name: Resolve release version
         id: version
