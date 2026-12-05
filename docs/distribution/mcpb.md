@@ -158,7 +158,7 @@ linux/arm64 and darwin/arm64 bundles.
 
 **Host installation status: verified for one host.** Claude Desktop on macOS
 arm64 installs, starts, restarts, upgrades, disables, and uninstalls the
-darwin-arm64 bundle. The record is in [Host verification](#host-verification).
+darwin-arm64 bundle of the versions below. `v1.4.0` is not host-verified. The record is in [Host verification](#host-verification).
 Other hosts and platforms are not verified. A live Apple Account read through a
 host is not verified: the host test used synthetic credentials only.
 

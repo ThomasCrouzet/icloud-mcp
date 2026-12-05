@@ -12,8 +12,9 @@ This minor release adds an optional macOS Reminders domain with six tools. A
 signed helper app owns EventKit and the macOS privacy grant. The release
 pipeline does not ship the helper yet. Until it does, the domain needs a
 helper signed with the project Developer ID certificate, or a development
-build. The release also fixes a wrong reason in the Mail setup diagnostic and
-makes CI more stable. Without `ICLOUD_MCP_ENABLE_REMINDERS`, tools, arguments,
+build. The release also returns a `timeout` error for a cancelled Calendar
+search or Mail read, keeps the error code of a refused IMAP greeting, fixes a
+wrong reason in the Mail setup diagnostic, and makes CI more stable. Without `ICLOUD_MCP_ENABLE_REMINDERS`, tools, arguments,
 defaults, and profiles do not change.
 
 ### Added
@@ -71,7 +72,7 @@ defaults, and profiles do not change.
 - A Mail setup failure at the `connect` or `tls` stage reports the reason
   `deadline` or `canceled` when the request context is done. Before, an EOF
   from a server that closed at the same deadline could give the reason `eof`
-  with the code `timeout`.
+  with the code `timeout`. (#266)
 - `search_events` and `find_free_slots` return a `timeout` error result when
   the request context is done, also when the client cancels during the
   search. Before, a cancelled call could return a result with no `code`
@@ -90,15 +91,13 @@ defaults, and profiles do not change.
   for example `authentication` for `AUTHENTICATIONFAILED`, also when the server
   closes the connection directly after the greeting. Before, the go-imap
   client could lose the status of a refused greeting, and the tool returned
-  `protocol_error` at random.
-  (#262)
+  `protocol_error` at random. (#262)
 
 ### Documentation
 
 - The MCPB walkthrough pins the verified `v1.3.3` darwin-arm64 bundle and its
   SHA-256. The host record adds the published `v1.3.3` check in Claude
-  Desktop 18.35363.0 with blank optional settings
-  (#132).
+  Desktop 18.35363.0 with blank optional settings (#132).
 
 ## [1.3.3] - 2026-12-04
 

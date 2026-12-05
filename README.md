@@ -166,7 +166,7 @@ omission grants an effect.
 
 | Path | Use when | Installation evidence |
 |---|---|---|
-| **MCPB bundle** (recommended) | Your host installs MCPB files and you do not want Go | Bundle build, manifest validation, native startup, and signatures are verified. Installation is verified in Claude Desktop on macOS arm64 with synthetic credentials ([host verification](docs/distribution/mcpb.md#host-verification)). Bundles up to 1.3.2 need 1.3.3 or later to start with blank optional settings. Other hosts are unverified. |
+| **MCPB bundle** (recommended) | Your host installs MCPB files and you do not want Go | Bundle build, manifest validation, native startup, and signatures are verified. Installation is verified in Claude Desktop on macOS arm64 with synthetic credentials, up to `v1.3.3` ([host verification](docs/distribution/mcpb.md#host-verification)). Bundles up to 1.3.2 need 1.3.3 or later to start with blank optional settings. Other hosts are unverified. |
 | **Release archive** | Linux amd64/arm64 or macOS arm64, with a manual host command | Native archive smoke is verified on the matching platform. Host configuration is manual. |
 | **`go install`** | You develop with Go 1.26.0 or newer | Build, tests, and protocol checks are verified locally and in CI. |
 
@@ -181,8 +181,11 @@ recorded for Claude Desktop on macOS arm64 only.
    [`linux-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-linux-arm64.mcpb),
    or
    [`darwin-arm64`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-darwin-arm64.mcpb).
-   The `v1.3.3` `darwin-arm64` bundle checked in Claude Desktop has SHA-256
-   `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`.
+   Host verification covers the earlier `v1.3.3` `darwin-arm64` bundle
+   (SHA-256
+   `27a82b6669b583ab2cfb39a5d28a5c163dbac0f6ddb6ec3a7ee27b5f85d18178`). The
+   `v1.4.0` bundle is not host-verified. Verify its bytes with the checksums
+   file in step 2.
 2. Download
    [`icloud-mcp-v1.4.0-checksums.txt`](https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-checksums.txt)
    and the matching `.sig` and `.pem` files. Verify the bytes:
@@ -214,7 +217,7 @@ recorded for Claude Desktop on macOS arm64 only.
    bundle from the host, then revoke the app-specific password at Apple.
 
 **Verified host.** Claude Desktop on macOS arm64 installs, restarts, upgrades,
-disables, and uninstalls the bundle, and stores the passwords encrypted. The
+disables, and uninstalls the bundle of the versions below, and stores the passwords encrypted. The
 [host verification](docs/distribution/mcpb.md#host-verification) records the
 exact versions and the step-by-step procedure. The published `v1.3.3` bundle
 installs, starts with `permissions` and `resource_scopes` blank, lists its
@@ -379,7 +382,7 @@ environment; its configuration format can differ. See
 | Symptom | Check |
 |---|---|
 | The host rejects the bundle | Only Claude Desktop on macOS arm64 is verified. Use Path B. Open an issue with the host name and version. |
-| `invalid ICLOUD_MCP_PERMISSIONS` or `invalid ICLOUD_MCP_RESOURCE_SCOPES` in the host log | An older bundle (1.3.2 or earlier) is installed and a setting is blank. Install the `v1.3.3` bundle from Path A. |
+| `invalid ICLOUD_MCP_PERMISSIONS` or `invalid ICLOUD_MCP_RESOURCE_SCOPES` in the host log | An older bundle (1.3.2 or earlier) is installed and a setting is blank. Install a 1.3.3 or later bundle from Path A. |
 | `configuration error` | The identity, password, gate, or timezone value is invalid. Fix it before retrying. |
 | `authentication` | Use a new app-specific password. Never use the main password. |
 | Calendar tools are absent | The host did not start the process or the tool list is stale. Restart the host. |
