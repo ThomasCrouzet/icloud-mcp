@@ -25,7 +25,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **18** product environment variables:
+Exactly **19** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -323,7 +323,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 18 product variables.
+for all 19 product variables.
 
 ## Effect confirmation
 

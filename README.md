@@ -175,16 +175,18 @@ Other controls:
 
 ### Configuration reference
 
-The binary reads exactly **17 product environment variables** from its process
+The binary reads exactly **19 product environment variables** from its process
 environment. It does not read `.env` files. [`.env.example`](.env.example)
 lists them. Restart the process after a change.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `ICLOUD_EMAIL` | None | Calendar and Contacts identity; supports `file://` |
+| `ICLOUD_MCP_CREDENTIAL_SOURCE` | None | Where the server reads the app-specific password: `keychain`, `secret-service`, or `file:PATH`. Needs `ICLOUD_EMAIL`; never combined with `ICLOUD_PASSWORD` |
 | `ICLOUD_PASSWORD` | None | App-specific password; supports `file://` |
 | `ICLOUD_MCP_READ_ONLY` | `false` | Remove every change and send tool |
 | `ICLOUD_MCP_PERMISSIONS` | Reads only | Comma-separated permission list |
+| `ICLOUD_MCP_CONFIRM_EFFECTS` | `off` | Opt-in user confirmation of effects: `off`, `destructive`, or `all` |
 | `ICLOUD_MCP_RESOURCE_SCOPES` | All resources | Per-action resource allowlists |
 | `ICLOUD_MCP_LOG_LEVEL` | `info` | Log level on stderr |
 | `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA time zone for times without an offset |
