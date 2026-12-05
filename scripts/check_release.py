@@ -12,7 +12,7 @@ file, and the executable inside the bundle must equal the digest that the
 signing job reported. Publication adds --confirm-signed to record that verified
 hash in the runner copy of server.json.
 
-A darwin archive and bundle can carry the Reminders helper app. Name the
+A darwin archive and bundle can carry the macOS helper app. Name the
 platform with --require-helper to fail when either file lacks the app. Whenever
 an archive and its bundle both exist, their app trees must be equal in file
 names, bytes, and executable bits.
@@ -836,7 +836,7 @@ def build_parser():
         action="append",
         default=[],
         metavar="OS/ARCH",
-        help="darwin platform whose archive and bundle must carry IcloudMcpReminders.app",
+        help="darwin platform whose archive and bundle must carry IcloudMcpHelper.app",
     )
     packages.add_argument(
         "--confirm-signed",

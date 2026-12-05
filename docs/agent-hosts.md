@@ -25,7 +25,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **19** product environment variables:
+Exactly **20** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -47,6 +47,7 @@ Exactly **19** product environment variables:
 | `ICLOUD_MCP_ENABLE_MAIL_SEND` | `false` | Compatibility gate. Send tools require `mail.send`. |
 | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | none | Required if send is on. Use exact addresses or literal `*`. Literal `*` causes a boot warning. Use exact addresses when possible. |
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Reminders reads on macOS 14 or later through the local helper. Writes require `reminders.write` or `reminders.delete`. Needs no Apple ID variable. See [Reminders](reminders.md). |
+| `ICLOUD_MCP_HELPER` | none | Optional absolute path of the macOS helper app, `IcloudMcpHelper.app`. Without it the server searches the folder of its binary, `/Applications`, and `~/Applications`. Must name an `.app` bundle. See [macOS helper](macos-helper.md). |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | none | Drafts mailbox for `create_draft`. The server uses it only when no mailbox has SPECIAL-USE `\Drafts`. Set `Drafts` for iCloud. Requires `mail.drafts`. |
 
 Booleans accept only unset, `0`, `false`, `1`, or `true`. Invalid values cause a
@@ -338,7 +339,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 19 product variables.
+for all 20 product variables.
 
 ## Effect confirmation
 

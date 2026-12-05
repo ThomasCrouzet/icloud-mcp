@@ -43,7 +43,8 @@ def mutated_tree(mutated, name, makefile=None, dependabot_config=None, extra_fil
     ``mutated`` replaces the workflow called ``name``. With ``name`` None the
     workflows stay as they are and ``makefile`` replaces the real Makefile.
     ``dependabot_config`` replaces the real .github/dependabot.yml.
-    ``extra_files`` maps the entitlements and the cask template paths to text.
+    ``extra_files`` maps the entitlements, the cask template, and the helper
+    Info.plist paths to text.
     """
     extra_files = extra_files or {}
     with tempfile.TemporaryDirectory() as temporary:
@@ -61,7 +62,11 @@ def mutated_tree(mutated, name, makefile=None, dependabot_config=None, extra_fil
         if makefile is None:
             makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         (Path(temporary) / "Makefile").write_text(makefile, encoding="utf-8")
-        for relative in (guard.ENTITLEMENTS_FILE, guard.CASK_TEMPLATE):
+        for relative in (
+            guard.ENTITLEMENTS_FILE,
+            guard.CASK_TEMPLATE,
+            guard.HELPER_INFO_PLIST,
+        ):
             source = extra_files.get(relative)
             if source is None:
                 source = (ROOT / relative).read_text(encoding="utf-8")
@@ -805,8 +810,8 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_build_helper_that_signs_with_an_identity(self):
         self.assertRejected(
-            '          HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-reminders-helper.sh\n',
-            '          CODESIGN_IDENTITY=x HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-reminders-helper.sh\n',
+            '          HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-macos-helper.sh\n',
+            '          CODESIGN_IDENTITY=x HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-macos-helper.sh\n',
             "build-helper must not sign with a Developer ID identity",
         )
 
@@ -936,7 +941,7 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_notarization_without_the_helper(self):
         self.assertRejected(
-            '          ditto helper-work/IcloudMcpReminders.app "$stage/IcloudMcpReminders.app"\n',
+            '          ditto helper-work/IcloudMcpHelper.app "$stage/IcloudMcpHelper.app"\n',
             "",
             "the notarization archive must carry the signed helper",
         )
@@ -979,8 +984,8 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_packaging_without_the_ticket_requirement(self):
         self.assertRejected(
-            "helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app",
-            "helper_bundle.py check helper/IcloudMcpReminders.app",
+            "helper_bundle.py check --require-ticket helper/IcloudMcpHelper.app",
+            "helper_bundle.py check helper/IcloudMcpHelper.app",
             "release-candidates lacks 'helper_bundle.py check --require-ticket",
         )
 
@@ -1121,8 +1126,8 @@ class HelperMutationTests(unittest.TestCase):
         self.assertRejected(
             None,
             None,
-            'the cask lacks \'app "IcloudMcpReminders.app"\'',
-            extra={guard.CASK_TEMPLATE: self.template.replace('app "IcloudMcpReminders.app"\n', "")},
+            'the cask lacks \'app "IcloudMcpHelper.app"\'',
+            extra={guard.CASK_TEMPLATE: self.template.replace('app "IcloudMcpHelper.app"\n', "")},
         )
 
     def test_cask_template_without_the_binary_stanza(self):
@@ -1148,6 +1153,119 @@ class HelperMutationTests(unittest.TestCase):
             "the cask lacks 'sha256 \"@SHA256@\"'",
             extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256@", "0" * 64)},
         )
+
+
+class HelperIdentityTests(unittest.TestCase):
+    """The helper steps and helper/macos/Info.plist must carry one identity.
+
+    A positive case proves the current tree, and each negative case rewrites one
+    line of the helper build, sign, or packaging work to the earlier identifier
+    or the earlier app name and requires the guard to fail.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ci = CI.read_text(encoding="utf-8")
+        cls.plist = (ROOT / guard.HELPER_INFO_PLIST).read_text(encoding="utf-8")
+
+    def run_guard(self, mutated, extra=None):
+        stderr = io.StringIO()
+        with mutated_tree(mutated, "ci.yml", extra_files=extra) as root:
+            with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                status = guard.main([root])
+        return status, stderr.getvalue()
+
+    def assertRejected(self, old, new, fragment, extra=None):
+        self.assertIn(old, self.ci, "the mutation target is gone")
+        mutated = self.ci.replace(old, new, 1)
+        self.assertNotEqual(mutated, self.ci)
+        status, output = self.run_guard(mutated, extra)
+        self.assertEqual(status, 1, output)
+        self.assertIn(fragment, output)
+
+    def test_plist_declares_the_guard_identifier(self):
+        self.assertEqual(guard.info_plist_bundle_id(ROOT), guard.HELPER_BUNDLE_ID)
+        errors = []
+        guard.check_helper_identity("ci.yml", load_real(), ROOT, errors)
+        self.assertEqual(errors, [])
+
+    def test_ad_hoc_check_with_another_identifier(self):
+        self.assertRejected(
+            "          echo \"$details\" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.helper$'\n",
+            "          echo \"$details\" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.hlp'\n",
+            "the ad hoc bundle check must require "
+            "'^Identifier=io.github.thomascrouzet.icloud-mcp.helper$'",
+        )
+
+    def test_ad_hoc_check_with_the_old_identifier(self):
+        self.assertRejected(
+            "          echo \"$details\" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.helper$'\n",
+            "          echo \"$details\" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.reminders$'\n",
+            "job 'reminders-helper' still runs a command with "
+            "'io.github.thomascrouzet.icloud-mcp.reminders'",
+        )
+
+    def test_archive_filter_with_another_app_name(self):
+        self.assertRejected(
+            "if grep -Ev '^IcloudMcpHelper\\.app/' \"$listing\"; then\n",
+            "if grep -Ev '^IcloudMcpHelperX\\.app/' \"$listing\"; then\n",
+            "the helper archive filter must be grep -Ev '^IcloudMcpHelper\\.app/'",
+        )
+
+    def test_archive_filter_with_the_old_app_name(self):
+        self.assertRejected(
+            "if grep -Ev '^IcloudMcpHelper\\.app/' \"$listing\"; then\n",
+            "if grep -Ev '^IcloudMcpReminders\\.app/' \"$listing\"; then\n",
+            "job 'sign-macos' still runs a command with 'IcloudMcpReminders.app'",
+        )
+
+    def test_codesign_requirement_with_another_identifier(self):
+        self.assertRejected(
+            '-R="identifier \\\"io.github.thomascrouzet.icloud-mcp.helper\\\" and anchor apple generic',
+            '-R="identifier \\\"io.github.thomascrouzet.icloud-mcp.hlp\\\" and anchor apple generic',
+            "the helper codesign requirement must name "
+            "'io.github.thomascrouzet.icloud-mcp.helper'",
+        )
+
+    def test_signature_check_with_the_old_identifier(self):
+        self.assertRejected(
+            "          grep -qx 'Identifier=io.github.thomascrouzet.icloud-mcp.helper' \"$helper_signature\"\n",
+            "          grep -qx 'Identifier=io.github.thomascrouzet.icloud-mcp.reminders' \"$helper_signature\"\n",
+            "the helper signature check must require "
+            "'Identifier=io.github.thomascrouzet.icloud-mcp.helper'",
+        )
+
+    def test_helper_build_with_the_old_app_name(self):
+        self.assertRejected(
+            '          ditto -c -k --norsrc --keepParent "$out/IcloudMcpHelper.app" \\\n',
+            '          ditto -c -k --norsrc --keepParent "$out/IcloudMcpReminders.app" \\\n',
+            "job 'build-helper' still runs a command with 'IcloudMcpReminders.app'",
+        )
+
+    def test_packaging_step_with_the_old_app_name(self):
+        self.assertRejected(
+            "          python3 scripts/helper_bundle.py check --require-ticket helper/IcloudMcpHelper.app\n",
+            "          python3 scripts/helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app\n",
+            "job 'release-candidates' still runs a command with 'IcloudMcpReminders.app'",
+        )
+
+    def test_ad_hoc_step_missing(self):
+        self.assertRejected(
+            "      - name: Build the ad hoc signed helper bundle\n",
+            "      - name: Build the ad hoc signed helper bundle LATER\n",
+            "reminders-helper step 'Build the ad hoc signed helper bundle' is absent",
+        )
+
+    def test_info_plist_identifier_drift(self):
+        status, output = self.run_guard(
+            self.ci,
+            extra={guard.HELPER_INFO_PLIST: self.plist.replace(
+                "io.github.thomascrouzet.icloud-mcp.helper",
+                "io.github.thomascrouzet.icloud-mcp.other",
+            )},
+        )
+        self.assertEqual(status, 1, output)
+        self.assertIn("CFBundleIdentifier is 'io.github.thomascrouzet.icloud-mcp.other'", output)
 
 
 if __name__ == "__main__":

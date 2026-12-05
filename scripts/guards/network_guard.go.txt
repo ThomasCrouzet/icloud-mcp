@@ -156,10 +156,10 @@ func importedPackages(source *ast.File) map[string]string {
 }
 
 // remindersExecFiles may start the fixed macOS tools /usr/bin/open,
-// /usr/bin/codesign, and /usr/bin/getconf for the Reminders helper. No other file may import os/exec.
+// /usr/bin/codesign, and /usr/bin/getconf for the macOS helper. No other file may import os/exec.
 var remindersExecFiles = map[string]bool{
-  "internal/reminders/launcher_darwin.go": true,
-  "internal/reminders/peer_darwin.go":     true,
+  "internal/machelper/launcher_darwin.go": true,
+  "internal/machelper/peer_darwin.go":     true,
 }
 
 // credentialExecFiles may start the fixed macOS Keychain tool /usr/bin/security
@@ -173,10 +173,10 @@ var credentialExecFiles = map[string]bool{
   "internal/onboard/store_linux.go":       true,
 }
 
-// remindersUnixDial reports a Reminders helper dial on a local Unix socket.
+// remindersUnixDial reports a macOS helper dial on a local Unix socket.
 // It has no network egress, so its dynamic socket path is allowed.
 func remindersUnixDial(path string, call *ast.CallExpr, constants map[string]string) bool {
-  if filepath.ToSlash(path) != "internal/reminders/client.go" || len(call.Args) < 2 {
+  if filepath.ToSlash(path) != "internal/machelper/socket.go" || len(call.Args) < 2 {
     return false
   }
   network, ok := staticString(call.Args[len(call.Args)-2], constants)

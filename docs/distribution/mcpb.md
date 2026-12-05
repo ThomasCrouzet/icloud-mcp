@@ -28,10 +28,10 @@ The macOS arm64 bundle also carries the signed and notarized Reminders helper
 app. Its files sit under `server/`, next to the executable:
 
 ```text
-server/IcloudMcpReminders.app/Contents/Info.plist
-server/IcloudMcpReminders.app/Contents/MacOS/icloud-mcp-reminders
-server/IcloudMcpReminders.app/Contents/CodeResources
-server/IcloudMcpReminders.app/Contents/_CodeSignature/CodeResources
+server/IcloudMcpHelper.app/Contents/Info.plist
+server/IcloudMcpHelper.app/Contents/MacOS/icloud-mcp-helper
+server/IcloudMcpHelper.app/Contents/CodeResources
+server/IcloudMcpHelper.app/Contents/_CodeSignature/CodeResources
 ```
 
 The build copies the app bytes and the executable bit. Any change to a byte

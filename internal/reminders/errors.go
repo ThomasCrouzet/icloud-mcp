@@ -1,78 +1,65 @@
 package reminders
 
-import "errors"
+import "github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
 
-// Code is a stable public error code. The values match the codes of the
-// other domains so that the MCP layer can pass them through.
-type Code string
+// Error is the classified failure of a Reminders helper call. Message never
+// contains the token, a socket path, or a caller value. The type lives in
+// internal/machelper because every macOS helper domain reports it.
+type Error = machelper.Error
+
+// Code is a stable public error code. The values match the codes of the other
+// domains so that the MCP layer can pass them through.
+type Code = machelper.Code
 
 // Error codes.
 const (
-	CodeValidation      Code = "validation"
-	CodeNotFound        Code = "not_found"
-	CodeConflict        Code = "conflict"
-	CodeAuthorization   Code = "authorization"
-	CodeUnavailable     Code = "unavailable"
-	CodePayloadTooLarge Code = "payload_too_large"
-	CodeTimeout         Code = "timeout"
-	CodeProtocolError   Code = "protocol_error"
-	CodeOutcomeUnknown  Code = "outcome_unknown"
-	CodeInternal        Code = "internal_error"
+	CodeValidation      = machelper.CodeValidation
+	CodeNotFound        = machelper.CodeNotFound
+	CodeConflict        = machelper.CodeConflict
+	CodeAuthorization   = machelper.CodeAuthorization
+	CodeUnavailable     = machelper.CodeUnavailable
+	CodePayloadTooLarge = machelper.CodePayloadTooLarge
+	CodeTimeout         = machelper.CodeTimeout
+	CodeProtocolError   = machelper.CodeProtocolError
+	CodeOutcomeUnknown  = machelper.CodeOutcomeUnknown
+	CodeInternal        = machelper.CodeInternal
 )
 
-// Stable reasons that the Go side produces. The helper adds its own reasons,
-// for example tcc_denied, stale, or list_read_only.
+// Stable reasons. The machine reasons come from internal/machelper. The
+// helper adds its own reasons, for example tcc_denied, stale, or
+// list_read_only.
 const (
-	ReasonNotDarwin              = "not_darwin"
-	ReasonHelperNotFound         = "helper_not_found"
-	ReasonHelperIdentityMismatch = "helper_identity_mismatch"
-	ReasonInsecureSocketDir      = "insecure_socket_dir"
-	ReasonLaunchFailed           = "launch_failed"
-	ReasonHelperUnreachable      = "helper_unreachable"
-	ReasonHelperClosed           = "helper_closed"
-	ReasonResponseTooLarge       = "response_too_large"
-	ReasonDeadline               = "deadline"
-	ReasonBadToken               = "bad_token"
-	ReasonTCCNotDetermined       = "tcc_not_determined"
-	ReasonTCCDenied              = "tcc_denied"
-	ReasonTCCRestricted          = "tcc_restricted"
-	ReasonTCCWriteOnly           = "tcc_write_only"
+	ReasonNotDarwin              = machelper.ReasonNotDarwin
+	ReasonHelperNotFound         = machelper.ReasonHelperNotFound
+	ReasonHelperIdentityMismatch = machelper.ReasonHelperIdentityMismatch
+	ReasonInsecureSocketDir      = machelper.ReasonInsecureSocketDir
+	ReasonLaunchFailed           = machelper.ReasonLaunchFailed
+	ReasonHelperUnreachable      = machelper.ReasonHelperUnreachable
+	ReasonHelperClosed           = machelper.ReasonHelperClosed
+	ReasonHelperVersionMismatch  = machelper.ReasonHelperVersionMismatch
+	ReasonResponseTooLarge       = machelper.ReasonResponseTooLarge
+	ReasonDeadline               = machelper.ReasonDeadline
+	ReasonBadResponse            = machelper.ReasonBadResponse
 )
 
-// Error is a classified Reminders failure. Message never contains the token,
-// a socket path, or a caller value.
-type Error struct {
-	Code    Code
-	Reason  string
-	Message string
-	// CurrentLastModified is set on a conflict only.
-	CurrentLastModified string
-	Retryable           bool
-
-	fromHelper bool
-}
-
-func (e *Error) Error() string {
-	if e == nil {
-		return ""
-	}
-	if e.Reason != "" {
-		return string(e.Code) + " (" + e.Reason + "): " + e.Message
-	}
-	return string(e.Code) + ": " + e.Message
-}
+// Reasons that the helper produces for the Reminders domain.
+const (
+	ReasonBadToken         = "bad_token"
+	ReasonTCCNotDetermined = "tcc_not_determined"
+	ReasonTCCDenied        = "tcc_denied"
+	ReasonTCCRestricted    = "tcc_restricted"
+	ReasonTCCWriteOnly     = "tcc_write_only"
+)
 
 // AsError returns the typed error in err, or nil.
-func AsError(err error) *Error {
-	var typed *Error
-	if errors.As(err, &typed) {
-		return typed
-	}
-	return nil
-}
+func AsError(err error) *Error { return machelper.AsError(err) }
 
 func unavailable(reason, message string) *Error {
-	return &Error{Code: CodeUnavailable, Reason: reason, Message: message, Retryable: true}
+	return machelper.Unavailable(reason, message)
+}
+
+func protocolError(reason, message string) *Error {
+	return machelper.ProtocolError(reason, message)
 }
 
 // AuthorizationReason maps a helper authorization status to the reason that

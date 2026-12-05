@@ -76,7 +76,7 @@ tar -xzf "icloud-mcp-$VERSION-$PLATFORM.tar.gz"
 ```
 
 Use the absolute path of the extracted `icloud-mcp` in your host
-configuration. The macOS archive also contains `IcloudMcpReminders.app`. Keep
+configuration. The macOS archive also contains `IcloudMcpHelper.app`. Keep
 it next to the binary, or move it to `/Applications`. The macOS binary is
 signed with a Developer ID certificate and notarized by Apple.
 
@@ -177,7 +177,7 @@ Other controls:
 
 ### Configuration reference
 
-The binary reads exactly **19 product environment variables** from its process
+The binary reads exactly **20 product environment variables** from its process
 environment. It does not read `.env` files. [`.env.example`](.env.example)
 lists them. Restart the process after a change.
 
@@ -201,6 +201,7 @@ lists them. Restart the process after a change.
 | `ICLOUD_MCP_ENABLE_MAIL_SEND` | `false` | Compatibility gate; `mail.send` is still needed |
 | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | None | Exact recipient addresses; needed to send |
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Enable Reminders on macOS 14 or later |
+| `ICLOUD_MCP_HELPER` | None | Optional absolute path of the macOS helper app, `IcloudMcpHelper.app`; the server also searches its own folder, `/Applications`, and `~/Applications` |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | None | Drafts mailbox for `create_draft`; set `Drafts` for iCloud |
 
 Booleans accept only unset, `0`, `false`, `1`, and `true`. Pass every value as
@@ -211,7 +212,7 @@ for time rules and examples.
 
 ## Reminders (macOS only)
 
-Reminders use a small signed helper app, `IcloudMcpReminders.app`, on the same
+Reminders use a small signed helper app, `IcloudMcpHelper.app`, on the same
 Mac. They need no Apple Account password. The release archive, the `.mcpb`
 bundle, and the Homebrew cask include the helper. After you install:
 

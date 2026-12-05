@@ -50,7 +50,10 @@ func TestClientStatusRoundTrip(t *testing.T) {
 		t.Fatalf("launches=%d checks=%d requests=%d", launcher.Launches(), verifier.Checks(), helper.Requests())
 	}
 	received := helper.Received()[0]
-	if received.V != 1 || received.Op != "status" || received.Token != helper.Token || string(received.Args) != "{}" {
+	if received.V != reminders.ProtocolVersion || received.Domain != "reminders" {
+		t.Fatalf("request envelope = %+v", received)
+	}
+	if received.Op != "status" || received.Token != helper.Token || string(received.Args) != "{}" {
 		t.Fatalf("request = %+v", received)
 	}
 }
@@ -198,13 +201,14 @@ func TestClientHelperClosesEarly(t *testing.T) {
 func TestClientRejectsMalformedResponses(t *testing.T) {
 	cases := map[string][]byte{
 		"not json":       []byte("nope\n"),
-		"wrong version":  []byte(`{"v":2,"ok":true,"result":{}}` + "\n"),
-		"unknown field":  []byte(`{"v":1,"ok":true,"result":{"lists":[],"truncated":false},"extra":1}` + "\n"),
-		"result unknown": []byte(`{"v":1,"ok":true,"result":{"lists":[],"truncated":false,"x":1}}` + "\n"),
-		"missing ok":     []byte(`{"v":1,"result":{}}` + "\n"),
-		"no error":       []byte(`{"v":1,"ok":false}` + "\n"),
-		"bad utf8":       []byte("{\"v\":1,\"ok\":true,\"result\":{\"lists\":[{\"id\":\"\xff\"}]}}\n"),
-		"trailing":       []byte(`{"v":1,"ok":true,"result":{"lists":[],"truncated":false}} {}` + "\n"),
+		"old helper":     []byte(`{"v":1,"ok":true,"result":{}}` + "\n"),
+		"newer helper":   []byte(`{"v":3,"ok":true,"result":{}}` + "\n"),
+		"unknown field":  []byte(`{"v":2,"ok":true,"result":{"lists":[],"truncated":false},"extra":1}` + "\n"),
+		"result unknown": []byte(`{"v":2,"ok":true,"result":{"lists":[],"truncated":false,"x":1}}` + "\n"),
+		"missing ok":     []byte(`{"v":2,"result":{}}` + "\n"),
+		"no error":       []byte(`{"v":2,"ok":false}` + "\n"),
+		"bad utf8":       []byte("{\"v\":2,\"ok\":true,\"result\":{\"lists\":[{\"id\":\"\xff\"}]}}\n"),
+		"trailing":       []byte(`{"v":2,"ok":true,"result":{"lists":[],"truncated":false}} {}` + "\n"),
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {

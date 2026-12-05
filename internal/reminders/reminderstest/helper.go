@@ -22,10 +22,11 @@ import (
 
 // Request is one request that the fake helper received.
 type Request struct {
-	Token string          `json:"token"`
-	Op    string          `json:"op"`
-	Args  json.RawMessage `json:"args"`
-	V     int             `json:"v"`
+	Token  string          `json:"token"`
+	Domain string          `json:"domain"`
+	Op     string          `json:"op"`
+	Args   json.RawMessage `json:"args"`
+	V      int             `json:"v"`
 }
 
 // Behavior selects how the fake helper answers one request.
@@ -199,7 +200,7 @@ func (h *Helper) handle(conn net.Conn) {
 	if reply.Raw != nil {
 		out = reply.Raw
 	} else {
-		envelope := map[string]any{"v": 1}
+		envelope := map[string]any{"v": reminders.ProtocolVersion}
 		if reply.Error != nil {
 			envelope["ok"] = false
 			envelope["error"] = reply.Error

@@ -30,7 +30,7 @@ does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
-1. `config.Load` reads and validates the 19 environment variables. It resolves
+1. `config.Load` reads and validates the 20 environment variables. It resolves
    boot-only `file://` identity and password values.
 2. Each secret file must be a regular file of 4 KiB or less. Its mode must be
    0600 or stricter.
@@ -97,8 +97,9 @@ not change a successful discovery cache.
 | `internal/mail` | Mail service, MIME handling, IMAP mutation policy, SMTP submission |
 | `internal/mail/imapadapter` | Narrow beta go-imap boundary and decode-time protocol guard |
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
-| `internal/reminders` | Helper protocol v1 client, strict response decoder, darwin launcher and peer checks (`launcher_darwin.go`, `peer_darwin.go`), and a non-darwin stub |
-| `helper/reminders` | Swift package of the `IcloudMcpReminders.app` helper: socket server, EventKit store, serialized writes; built by `scripts/build-reminders-helper.sh` |
+| `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
+| `internal/reminders` | Helper protocol v2 client for the Reminders domain: strict response decoder, retry and outcome rules |
+| `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |
 | `internal/health` | Optional loopback-only `/healthz` and `/status` with version, domain enablement, and multi-domain rate limits |
 
 `internal/icloud` keeps its historical name but contains only Calendar code.
@@ -273,11 +274,14 @@ tool -> 25s context -> resource scope -> Reminders client
      -> one request per connection over a Unix socket -> helper -> EventKit
 ```
 
-The helper app `IcloudMcpReminders.app` holds the macOS Reminders grant. The Go
-process never links EventKit. It starts the helper with `/usr/bin/open`, so
-macOS charges the privacy grant to the helper bundle. The socket and token live
-in `<user temp dir>/icloud-mcp-reminders-<uid>/`, mode 0700, with new random
-names for each launch, so each server process has its own helper. Before it
+The helper app `IcloudMcpHelper.app` holds the macOS Reminders grant, and the
+grants of the other macOS-only domains. The Go process never links EventKit. It
+starts the helper with `/usr/bin/open`, so macOS charges the privacy grant to
+the helper bundle. The socket and token live in
+`<user temp dir>/icloud-mcp-helper-<uid>/`, mode 0700, with new random names for
+each launch, so each server process has its own helper. One launch enables the
+domains that the client uses, and the helper refuses a request for any other
+domain. Before it
 sends the token, the client checks the socket owner and mode, the peer uid, and
 the peer code signature against the designated requirement. The helper checks
 the peer uid, the client code signature from the peer audit token, and then the

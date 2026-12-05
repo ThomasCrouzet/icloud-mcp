@@ -81,6 +81,8 @@ func main() {
 	// configuration that a later boot reads.
 	if flag.NArg() > 0 {
 		switch flag.Arg(0) {
+		case "helper":
+			os.Exit(runHelperCommand(flag.Args()[1:], os.Stdout, os.Stderr))
 		case "reminders":
 			os.Exit(runRemindersCommand(flag.Args()[1:], os.Stdout, os.Stderr))
 		case "setup":
@@ -171,7 +173,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 	if plan.RemindersEnabled() {
 		remindersService = newRemindersService()
 		if reminders.DevAdhocHelper {
-			slog.Warn(remindersDevBuildWarning)
+			slog.Warn(helperDevBuildWarning)
 		}
 		// On shutdown, remove the socket and token files of this process.
 		if closer, ok := remindersService.(interface{ Close() }); ok {
