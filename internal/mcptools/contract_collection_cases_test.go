@@ -3,6 +3,7 @@ package mcptools
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -94,6 +95,18 @@ func TestContractBooleanAndArrayItems(t *testing.T) {
 								a[key] = []any{value}
 								fresh := contractBoundRuntime(t, a)
 								res := fresh.call(t, name, a)
+								// A member UID bound is schema-valid but resolvable
+								// only by the address book, so the service decides.
+								if key == "member_uids" || key == "add_members" {
+									text := resultText(t, res)
+									if contractSchemaRefusal(text) || strings.Contains(text, "unsupported argument") {
+										t.Fatalf("member bound failed at schema layer: %s", text)
+									}
+									if !res.IsError || !strings.Contains(text, "not a contact in the address book") {
+										t.Fatalf("unresolvable member UID was not refused: %s", text)
+									}
+									return
+								}
 								if res.IsError {
 									t.Fatalf("exact item bound rejected: %s", resultText(t, res))
 								}

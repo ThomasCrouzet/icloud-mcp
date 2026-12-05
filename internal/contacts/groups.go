@@ -92,6 +92,25 @@ func (c *Client) resolveContactNames(ctx context.Context, book bookRecord, uids 
 	return names, nil
 }
 
+// requireMembers refuses a member UID that does not resolve to an existing
+// contact in the same address book. iCloud keeps a member whose contact was
+// later deleted, and an update preserves it, but a caller never adds one.
+func (c *Client) requireMembers(ctx context.Context, book bookRecord, uids []string, field string) error {
+	if len(uids) == 0 {
+		return nil
+	}
+	resolved, err := c.resolveContactNames(ctx, book, uids)
+	if err != nil {
+		return err
+	}
+	for _, uid := range uids {
+		if _, ok := resolved[uid]; !ok {
+			return validationError(field + " contains a UID that is not a contact in the address book")
+		}
+	}
+	return nil
+}
+
 // ListContactGroups returns the group cards of one book, or of every book when
 // addressBook is empty, within the shared card and byte scan bounds.
 func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (ContactGroupList, error) {
@@ -320,6 +339,9 @@ func (c *Client) CreateContactGroup(ctx context.Context, input *CreateContactGro
 		return CreateContactGroupResult{}, validationError("the address book does not advertise vCard 3.0 writes")
 	}
 	input.MemberUIDs = uniqueUIDs(input.MemberUIDs)
+	if err := c.requireMembers(ctx, book, input.MemberUIDs, "member_uids"); err != nil {
+		return CreateContactGroupResult{}, err
+	}
 	uid := input.ClientUID
 	if uid == "" {
 		uid, err = uuidV4()
@@ -415,12 +437,7 @@ func (c *Client) UpdateContactGroup(ctx context.Context, input *UpdateContactGro
 	if err := validateMemberUIDs("remove_members", input.RemoveMembers); err != nil {
 		return UpdateContactGroupResult{}, err
 	}
-	if input.Name == nil && len(input.AddMembers) == 0 && len(input.RemoveMembers) == 0 {
-		return UpdateContactGroupResult{}, validationError("at least one of name, add_members, or remove_members is required")
-	}
-	if input.Name == nil && len(uniqueUIDs(input.AddMembers)) == 0 && len(uniqueUIDs(input.RemoveMembers)) == 0 {
-		return UpdateContactGroupResult{}, validationError("at least one of name, add_members, or remove_members is required")
-	}
+	unchanged := input.Name == nil && len(uniqueUIDs(input.AddMembers)) == 0 && len(uniqueUIDs(input.RemoveMembers)) == 0
 	for _, added := range uniqueUIDs(input.AddMembers) {
 		for _, removed := range uniqueUIDs(input.RemoveMembers) {
 			if added == removed {
@@ -446,8 +463,20 @@ func (c *Client) UpdateContactGroup(ctx context.Context, input *UpdateContactGro
 	if err != nil {
 		return UpdateContactGroupResult{}, err
 	}
+	if unchanged {
+		return UpdateContactGroupResult{
+			AddressBook: book.public.Identifier,
+			UID:         input.UID,
+			ETag:        serverETag,
+			MemberCount: len(groupMemberUIDs(object.card)),
+			Warning:     "no field changed, so no write was sent",
+		}, nil
+	}
 	input.AddMembers = uniqueUIDs(input.AddMembers)
 	input.RemoveMembers = uniqueUIDs(input.RemoveMembers)
+	if err := c.requireMembers(ctx, book, input.AddMembers, "add_members"); err != nil {
+		return UpdateContactGroupResult{}, err
+	}
 	name := groupName(newCardView(object.card, object.raw))
 	if input.Name != nil {
 		name = *input.Name

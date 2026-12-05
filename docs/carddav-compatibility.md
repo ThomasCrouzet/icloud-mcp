@@ -139,8 +139,12 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
 - A member whose contact was deleted stays in the stored group. iCloud keeps that
   dangling member, so the client keeps it too: the member is hidden from
   `members` and counted in `danglingMembers`, and an update preserves it.
+- A caller cannot add a member UID that does not resolve to a contact in the same
+  address book. The client refuses it with `validation` before the write.
 - A vCard 4.0 group is read-only. A group mutation writes the group card only and
-  never a member contact. `delete_contact_group` follows a full GET and a strong
+  never a member contact.
+- `update_contact_group` without `name`, `add_members`, or `remove_members`
+  returns the stored group state and sends no write. `delete_contact_group` follows a full GET and a strong
   conditional DELETE.
 - A create sends `If-None-Match: *`. An update and a delete need a strong
   `If-Match`. `etag=*` is rejected.

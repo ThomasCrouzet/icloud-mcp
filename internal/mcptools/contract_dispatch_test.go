@@ -124,7 +124,7 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		"list_contact_groups":  {map[string]any{}, map[string]any{"address_book": "$book"}},
 		"get_contact_group":    {map[string]any{"address_book": "$book", "uid": "group"}, nil},
 		"create_contact_group": {map[string]any{"address_book": "$book", "name": "Synthetic Group", "member_uids": []any{"contact"}}, map[string]any{"client_uid": "created-group"}},
-		"update_contact_group": {map[string]any{"address_book": "$book", "uid": "group", "name": "Renamed Group", "add_members": []any{"contact-added"}}, map[string]any{"etag": contractETag, "add_members": []any{"contact-added"}, "remove_members": []any{"contact"}}},
+		"update_contact_group": {map[string]any{"address_book": "$book", "uid": "group", "name": "Renamed Group"}, map[string]any{"etag": contractETag, "add_members": []any{"contact"}, "remove_members": []any{"contact"}}},
 		"delete_contact_group": {map[string]any{"address_book": "$book", "uid": "group"}, map[string]any{"etag": contractETag, "dry_run": false}},
 		"get_contact_changes":  {map[string]any{"address_book": "$book"}, map[string]any{"sync_token": contractSealedSyncToken}},
 		"get_message":          {identity(), map[string]any{"max_body_bytes": 4, "allow_html_fallback": true}},
@@ -300,8 +300,12 @@ func (f *contractRuntime) verify(t *testing.T, name string, args map[string]any,
 			t.Fatalf("no actual group write: %v", payload)
 		}
 	case "update_contact_group":
-		if payload["uid"] != "group" || f.contacts.mutations != 1 {
-			t.Fatalf("no actual group update: %v", payload)
+		want := 0
+		if args["name"] != nil || args["add_members"] != nil || args["remove_members"] != nil {
+			want = 1
+		}
+		if payload["uid"] != "group" || f.contacts.mutations != want {
+			t.Fatalf("group update effect: %v", payload)
 		}
 	case "get_contact_changes":
 		if args["sync_token"] == nil {

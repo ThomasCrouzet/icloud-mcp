@@ -267,10 +267,12 @@ func TestCreateContactGroupRefusesBadMemberUIDs(t *testing.T) {
 		"/home/book/one.vcf": v3Card("contact-one", "Contact One"),
 	})
 	client, book := groupFixtureBook(t, fixture)
-	_, err := client.CreateContactGroup(context.Background(), &CreateContactGroupInput{
-		AddressBook: book.Identifier, Name: "Synthetic Group", MemberUIDs: []string{"contact-one", ""},
-	})
-	requireCode(t, err, CodeValidation)
+	for _, members := range [][]string{{"contact-one", ""}, {"contact-missing"}} {
+		_, err := client.CreateContactGroup(context.Background(), &CreateContactGroupInput{
+			AddressBook: book.Identifier, Name: "Synthetic Group", MemberUIDs: members,
+		})
+		requireCode(t, err, CodeValidation)
+	}
 	if puts := fixture.recordsFor(http.MethodPut); len(puts) != 0 {
 		t.Fatalf("refused member added %d PUT requests", len(puts))
 	}
@@ -332,35 +334,60 @@ func TestUpdateContactGroupAddsAndRemovesMembers(t *testing.T) {
 	}
 }
 
-func TestUpdateContactGroupKeepsUnknownMember(t *testing.T) {
+func TestUpdateContactGroupKeepsDanglingMember(t *testing.T) {
 	fixture := newGroupFixture(map[string]string{
 		"/home/book/one.vcf":   v3Card("contact-one", "Contact One"),
-		"/home/book/group.vcf": groupCard("group-one", "Synthetic Group", "contact-one"),
+		"/home/book/group.vcf": groupCard("group-one", "Synthetic Group", "contact-one", "contact-deleted"),
 	})
 	client, book := groupFixtureBook(t, fixture)
+	name := "Renamed Group"
 	if _, err := client.UpdateContactGroup(context.Background(), &UpdateContactGroupInput{
-		AddressBook: book.Identifier, UID: "group-one", AddMembers: []string{"contact-missing"},
+		AddressBook: book.Identifier, UID: "group-one", Name: &name,
 	}); err != nil {
 		t.Fatalf("UpdateContactGroup() error = %v", err)
 	}
 	body := fixture.recordsFor(http.MethodPut)[0].body
-	if !strings.Contains(body, groupMemberValue("contact-missing")) {
-		t.Fatalf("added member missing:\n%s", body)
+	if !strings.Contains(body, groupMemberValue("contact-deleted")) {
+		t.Fatalf("dangling member lost:\n%s", body)
 	}
 }
 
-func TestUpdateContactGroupRefusesNonGroup(t *testing.T) {
+func TestUpdateContactGroupRefusesUnknownMemberAndNonGroup(t *testing.T) {
 	fixture := newGroupFixture(map[string]string{
 		"/home/book/one.vcf":   v3Card("contact-one", "Contact One"),
 		"/home/book/group.vcf": groupCard("group-one", "Synthetic Group", "contact-one"),
 	})
 	client, book := groupFixtureBook(t, fixture)
 	_, err := client.UpdateContactGroup(context.Background(), &UpdateContactGroupInput{
+		AddressBook: book.Identifier, UID: "group-one", AddMembers: []string{"contact-missing"},
+	})
+	requireCode(t, err, CodeValidation)
+	_, err = client.UpdateContactGroup(context.Background(), &UpdateContactGroupInput{
 		AddressBook: book.Identifier, UID: "contact-one", RemoveMembers: []string{"contact-one"},
 	})
 	requireCode(t, err, CodeValidation)
 	if puts := fixture.recordsFor(http.MethodPut); len(puts) != 0 {
 		t.Fatalf("refused group updates issued %d PUT requests", len(puts))
+	}
+}
+
+func TestUpdateContactGroupWithoutFieldsSendsNoWrite(t *testing.T) {
+	fixture := newGroupFixture(map[string]string{
+		"/home/book/one.vcf":   v3Card("contact-one", "Contact One"),
+		"/home/book/group.vcf": groupCard("group-one", "Synthetic Group", "contact-one"),
+	})
+	client, book := groupFixtureBook(t, fixture)
+	result, err := client.UpdateContactGroup(context.Background(), &UpdateContactGroupInput{
+		AddressBook: book.Identifier, UID: "group-one",
+	})
+	if err != nil {
+		t.Fatalf("UpdateContactGroup() error = %v", err)
+	}
+	if result.ETag == "" || result.MemberCount != 1 || result.Warning == "" {
+		t.Fatalf("no-op result = %#v", result)
+	}
+	if puts := fixture.recordsFor(http.MethodPut); len(puts) != 0 {
+		t.Fatalf("no-op group update issued %d PUT requests", len(puts))
 	}
 }
 
