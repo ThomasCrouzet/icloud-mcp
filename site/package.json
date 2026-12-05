@@ -14,7 +14,7 @@
     "prebuild": "npm run sync",
     "build": "astro build",
     "preview": "astro preview",
-    "test": "node --test scripts/"
+    "test": "node --test scripts/*.test.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.2",
