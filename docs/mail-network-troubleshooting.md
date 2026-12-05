@@ -73,8 +73,8 @@ Only these fixed pairs are supported:
 |---|---|---|
 | `connect` | `dns` | Name resolution failed during dialing. Ask the administrator to check approved DNS and direct egress. |
 | `connect` | `connection_failed` | The socket dial failed. Check approved access to IMAP port 993. |
-| `connect` or `tls` | `deadline` | The operation timed out at this boundary. Check the network path without changing credentials. A done deadline or cancellation sets the reason also when the peer closes the connection at the same time. |
-| `connect` or `tls` | `canceled` | The operation was canceled at this boundary. This does not identify a network defect. |
+| `connect` or `tls` | `deadline` | The operation timed out at this boundary. Check the network path without changing credentials. When the deadline has passed before the failure is reported, this reason replaces any other `connect` or `tls` reason. |
+| `connect` or `tls` | `canceled` | The operation was canceled at this boundary. This does not identify a network defect. After a cancellation, this reason replaces any other `connect` or `tls` reason. |
 | `tls` | `eof` | The peer closed before verified TLS completed. No IMAP authentication occurred on that attempt. |
 | `tls` | `certificate_verification` | Certificate or hostname validation failed. Repair the approved trust setup; never disable validation. |
 | `connect` or `tls` | `unknown` | This boundary failed, but its cause has no supported classification. Do not infer a gateway or credential fault. |
