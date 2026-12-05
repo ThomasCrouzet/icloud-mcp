@@ -24,6 +24,9 @@ type RemindersService interface {
 	Create(ctx context.Context, args reminders.CreateArgs) (reminders.Reminder, error)
 	Update(ctx context.Context, args reminders.UpdateArgs) (reminders.Reminder, error)
 	Delete(ctx context.Context, args reminders.DeleteArgs) (reminders.DeleteResult, error)
+	CreateList(ctx context.Context, args reminders.ListArgs) (reminders.ListMutationResult, error)
+	UpdateList(ctx context.Context, args reminders.ListUpdateArgs) (reminders.ListMutationResult, error)
+	DeleteList(ctx context.Context, args reminders.DeleteListArgs) (reminders.DeleteListResult, error)
 }
 
 const remindersIDPattern = `^[A-Za-z0-9._:@+=/-]{1,256}$`
@@ -48,6 +51,15 @@ func registerReminders(s *server.MCPServer, deps Deps, plan CapabilityPlan) []st
 	if plan.RemindersDeleteEnabled() {
 		s.AddTool(newDeleteReminderTool(), deleteReminderHandler(deps))
 		names = append(names, "delete_reminder")
+	}
+	if plan.RemindersListsEnabled() {
+		s.AddTool(newCreateReminderListTool(), createReminderListHandler(deps))
+		s.AddTool(newUpdateReminderListTool(), updateReminderListHandler(deps))
+		names = append(names, reminderListToolNames()...)
+	}
+	if plan.RemindersListsDeleteEnabled() {
+		s.AddTool(newDeleteReminderListTool(), deleteReminderListHandler(deps))
+		names = append(names, reminderListDeleteToolNames()...)
 	}
 	return names
 }
@@ -339,6 +351,14 @@ func remindersErrorResult(red *security.Redactor, context string, err error) *mc
 func remindersAudit(deps Deps, tool, resource, status string) {
 	if deps.Audit != nil {
 		deps.Audit.LogDomainMutation(tool, "reminders", "reminder", resource, status)
+	}
+}
+
+// remindersListAudit records a reminder list mutation. The resource token
+// hashes the list identifier; no identifier or title reaches the record.
+func remindersListAudit(deps Deps, tool, resource, status string) {
+	if deps.Audit != nil {
+		deps.Audit.LogDomainMutation(tool, "reminders", "reminder_list", resource, status)
 	}
 }
 
@@ -929,4 +949,224 @@ func remindersMutationScope(ctx context.Context, deps Deps, tool, action, id, la
 		return remindersOutOfScope(deps.Redactor, label)
 	}
 	return nil
+}
+
+// --- reminder lists ---
+
+const remindersColorPattern = `^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$`
+
+func remindersColorProperty(description string) map[string]any {
+	return map[string]any{
+		"type": "string", "maxLength": 9, "pattern": remindersColorPattern,
+		"description": description,
+	}
+}
+
+func newCreateReminderListTool() mcp.Tool {
+	return remindersTool("create_reminder_list",
+		"Creates one Reminders list in the default Reminders account, with an optional hex color. Requires the reminders.lists permission. Call list_reminder_lists to read the new identifier.",
+		false, false, false, remindersSchema([]string{"title"}, map[string]any{
+			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": reminders.MaxTitleBytes, "description": "List title; at most 1,024 UTF-8 bytes and not blank"},
+			"color": remindersColorProperty("Hex color #RRGGBB or #RRGGBBAA. A list title that the account already uses is refused."),
+		}))
+}
+
+func newUpdateReminderListTool() mcp.Tool {
+	return remindersTool("update_reminder_list",
+		"Renames or recolors one Reminders list. Requires the reminders.lists permission. Supply title or color. The result carries the stored color and color_applied: iCloud can keep the old color of a calDAV list."+remindersUntrusted,
+		false, true, false, remindersSchema([]string{"id"}, map[string]any{
+			"id":    remindersIDProperty("List identifier from list_reminder_lists"),
+			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": reminders.MaxTitleBytes, "description": "New list title; at most 1,024 UTF-8 bytes and not blank"},
+			"color": remindersColorProperty("New hex color #RRGGBB or #RRGGBBAA"),
+		}))
+}
+
+func newDeleteReminderListTool() mcp.Tool {
+	return remindersTool("delete_reminder_list",
+		"Deletes one Reminders list and, only with delete_reminders=true, every reminder in it. Requires the reminders.lists.delete permission and the exact current title in confirm_name. The default list is refused. Obtain human confirmation before deletion."+remindersUntrusted,
+		false, true, true, remindersSchema([]string{"id", "confirm_name"}, map[string]any{
+			"id":               remindersIDProperty("List identifier from list_reminder_lists"),
+			"confirm_name":     map[string]any{"type": "string", "minLength": 1, "maxLength": reminders.MaxTitleBytes, "description": "Exact current list title, as list_reminder_lists reports it. A mismatch refuses the delete."},
+			"delete_reminders": map[string]any{"type": "boolean", "default": false, "description": "Allow deleting a list that still holds reminders"},
+		}))
+}
+
+type reminderListResponse struct {
+	Success      bool           `json:"success"`
+	List         reminders.List `json:"list"`
+	ColorApplied bool           `json:"color_applied"`
+}
+
+type reminderListDeleteResponse struct {
+	Success          bool   `json:"success"`
+	Deleted          bool   `json:"deleted"`
+	ID               string `json:"id"`
+	Title            string `json:"title"`
+	DeletedReminders int    `json:"deleted_reminders"`
+}
+
+func createReminderListHandler(deps Deps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "create_reminder_list"
+		const label = "creating reminder list"
+		args, err := parseRemindersArgs(req, "title", "color")
+		deny := func(message string) (*mcp.CallToolResult, error) {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, message), nil
+		}
+		if err != nil {
+			return deny(err.Error())
+		}
+		title, present, err := args.string("title")
+		if err != nil || !present {
+			return deny(`required parameter "title" not found`)
+		}
+		if !reminders.ValidListTitle(title) {
+			return deny("title must be non-blank single-line text of at most 1024 bytes")
+		}
+		input := reminders.ListArgs{Title: title}
+		if _, present := args["color"]; present && !args.null("color") {
+			color, _, err := args.string("color")
+			if err != nil {
+				return deny("color must be a string")
+			}
+			if err := reminders.ParseListColor(color); err != nil {
+				return deny(err.Error())
+			}
+			input.Color = &color
+		}
+		// A reminders.lists scope names existing lists, so it cannot
+		// authorize a new one. Refuse instead of creating a list outside the
+		// operator allowlist.
+		if _, restricted := remindersScope(deps.ResourceScopes, config.ResourceRemindersLists); restricted {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersOutOfScope(deps.Redactor, label), nil
+		}
+		if err := remindersContextError(ctx); err != nil {
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		result, err := deps.RemindersService.CreateList(ctx, input)
+		if err != nil {
+			remindersListAudit(deps, tool, "", remindersAuditStatus(err))
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		remindersListAudit(deps, tool, result.List.ID, "success")
+		return writeJSON(deps.Redactor, reminderListResponse{
+			Success: true, List: result.List, ColorApplied: result.ColorApplied,
+		}), nil
+	}
+}
+
+func updateReminderListHandler(deps Deps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "update_reminder_list"
+		const label = "updating reminder list"
+		args, err := parseRemindersArgs(req, "id", "title", "color")
+		if err != nil {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, err.Error()), nil
+		}
+		input := reminders.ListUpdateArgs{}
+		if input.ID, err = args.identifier("id", true); err != nil {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, err.Error()), nil
+		}
+		deny := func(message string) (*mcp.CallToolResult, error) {
+			remindersListAudit(deps, tool, input.ID, "denied")
+			return remindersValidation(deps.Redactor, message), nil
+		}
+		if title, present, err := args.string("title"); err != nil {
+			return deny("title must be a string")
+		} else if present {
+			if !reminders.ValidListTitle(title) {
+				return deny("title must be non-blank single-line text of at most 1024 bytes")
+			}
+			input.Title = reminders.Value(title)
+		}
+		if _, present := args["color"]; present && !args.null("color") {
+			color, _, err := args.string("color")
+			if err != nil {
+				return deny("color must be a string")
+			}
+			if err := reminders.ParseListColor(color); err != nil {
+				return deny(err.Error())
+			}
+			input.Color = reminders.Value(color)
+		}
+		if !input.HasChanges() {
+			return deny("update_reminder_list needs at least one field: title or color")
+		}
+		if !remindersScopeAllows(deps.ResourceScopes, config.ResourceRemindersLists, input.ID) {
+			remindersListAudit(deps, tool, input.ID, "denied")
+			return remindersOutOfScope(deps.Redactor, label), nil
+		}
+		if err := remindersContextError(ctx); err != nil {
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		result, err := deps.RemindersService.UpdateList(ctx, input)
+		if err != nil {
+			remindersListAudit(deps, tool, input.ID, remindersAuditStatus(err))
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		remindersListAudit(deps, tool, input.ID, "success")
+		return writeJSON(deps.Redactor, reminderListResponse{
+			Success: true, List: result.List, ColorApplied: result.ColorApplied,
+		}), nil
+	}
+}
+
+func deleteReminderListHandler(deps Deps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "delete_reminder_list"
+		const label = "deleting reminder list"
+		args, err := parseRemindersArgs(req, "id", "confirm_name", "delete_reminders")
+		if err != nil {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, err.Error()), nil
+		}
+		input := reminders.DeleteListArgs{}
+		if input.ID, err = args.identifier("id", true); err != nil {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, err.Error()), nil
+		}
+		deny := func(message string) (*mcp.CallToolResult, error) {
+			remindersListAudit(deps, tool, input.ID, "denied")
+			return remindersValidation(deps.Redactor, message), nil
+		}
+		confirm, present, err := args.string("confirm_name")
+		if err != nil || !present {
+			return deny(`required parameter "confirm_name" not found`)
+		}
+		if !reminders.ValidListTitle(confirm) {
+			return deny("confirm_name must be the exact current list title, as list_reminder_lists reports it")
+		}
+		input.ConfirmName = confirm
+		flag, err := args.boolean("delete_reminders")
+		if err != nil {
+			return deny("delete_reminders must be a boolean")
+		}
+		if flag != nil {
+			input.DeleteReminders = *flag
+		}
+		if !remindersScopeAllows(deps.ResourceScopes, config.ResourceRemindersListsDelete, input.ID) {
+			remindersListAudit(deps, tool, input.ID, "denied")
+			return remindersOutOfScope(deps.Redactor, label), nil
+		}
+		if err := remindersContextError(ctx); err != nil {
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		result, err := deps.RemindersService.DeleteList(ctx, input)
+		if err != nil {
+			remindersListAudit(deps, tool, input.ID, remindersAuditStatus(err))
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		remindersListAudit(deps, tool, input.ID, "success")
+		return writeJSON(deps.Redactor, reminderListDeleteResponse{
+			Success:          true,
+			Deleted:          result.Deleted,
+			ID:               result.ID,
+			Title:            result.Title,
+			DeletedReminders: result.DeletedReminders,
+		}), nil
+	}
 }

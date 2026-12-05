@@ -54,6 +54,21 @@ func (b *contractRemindersBackend) Delete(_ context.Context, args reminders.Dele
 	return reminders.DeleteResult{Deleted: true, ID: args.ID}, nil
 }
 
+func (b *contractRemindersBackend) CreateList(_ context.Context, args reminders.ListArgs) (reminders.ListMutationResult, error) {
+	b.calls.Add(1)
+	return reminders.ListMutationResult{List: reminders.List{ID: "L1", Title: args.Title}, ColorApplied: true}, nil
+}
+
+func (b *contractRemindersBackend) UpdateList(_ context.Context, args reminders.ListUpdateArgs) (reminders.ListMutationResult, error) {
+	b.calls.Add(1)
+	return reminders.ListMutationResult{List: reminders.List{ID: args.ID, Title: "Renamed"}, ColorApplied: true}, nil
+}
+
+func (b *contractRemindersBackend) DeleteList(_ context.Context, args reminders.DeleteListArgs) (reminders.DeleteListResult, error) {
+	b.calls.Add(1)
+	return reminders.DeleteListResult{Deleted: true, ID: args.ID, Title: args.ConfirmName}, nil
+}
+
 // contractReminderArgumentCases are the handler-level rejections of the
 // Reminders tools. Each case passes the input schema.
 func contractReminderArgumentCases() map[string][]argumentErrorCase {
@@ -114,6 +129,19 @@ func contractReminderArgumentCases() map[string][]argumentErrorCase {
 		},
 		"delete_reminder": {
 			{"impossible precondition", "if_last_modified", map[string]any{"id": "R1", "if_last_modified": "2026-02-30T00:00:00.000Z"}},
+		},
+		"create_reminder_list": {
+			{"blank title", "title", map[string]any{"title": " "}},
+			{"title line feed", "title", map[string]any{"title": "a\nb"}},
+		},
+		"update_reminder_list": {
+			{"no change", "field", map[string]any{"id": "L1"}},
+			{"blank title", "title", map[string]any{"id": "L1", "title": " "}},
+			{"title line feed", "title", map[string]any{"id": "L1", "title": "a\nb"}},
+		},
+		"delete_reminder_list": {
+			{"blank confirmation", "confirm_name", map[string]any{"id": "L1", "confirm_name": " "}},
+			{"confirmation line feed", "confirm_name", map[string]any{"id": "L1", "confirm_name": "a\n b"}},
 		},
 	}
 }

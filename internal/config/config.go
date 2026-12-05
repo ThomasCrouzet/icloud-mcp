@@ -95,9 +95,11 @@ type Permissions struct {
 	mailMailboxesWrite  bool
 	mailMailboxesDelete bool
 
-	remindersRead   bool
-	remindersWrite  bool
-	remindersDelete bool
+	remindersRead        bool
+	remindersWrite       bool
+	remindersDelete      bool
+	remindersLists       bool
+	remindersListsDelete bool
 }
 
 // ParsePermissions parses ICLOUD_MCP_PERMISSIONS. The value is a comma
@@ -164,6 +166,10 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.remindersWrite = true
 		case "reminders.delete":
 			permissions.remindersDelete = true
+		case "reminders.lists":
+			permissions.remindersLists = true
+		case "reminders.lists.delete":
+			permissions.remindersListsDelete = true
 		default:
 			return Permissions{}, fmt.Errorf("invalid %s: unknown capability", permissionsEnvVar)
 		}
@@ -218,6 +224,8 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 		p.mailMailboxesDelete = false
 		p.remindersWrite = false
 		p.remindersDelete = false
+		p.remindersLists = false
+		p.remindersListsDelete = false
 	}
 	return p
 }
@@ -274,6 +282,11 @@ type CapabilitySet struct {
 	RemindersRead   bool
 	RemindersWrite  bool
 	RemindersDelete bool
+
+	// Reminder list lifecycle capabilities are explicit tokens only. Both
+	// need reminders.read, because a list tool names and reads a list.
+	RemindersLists       bool
+	RemindersListsDelete bool
 }
 
 // Capabilities resolves the effective permissions.
@@ -291,7 +304,11 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		MailMailboxesWrite:  effective.mailMailboxesWrite && effective.mailRead,
 		MailMailboxesDelete: effective.mailMailboxesDelete && effective.mailRead,
 
-		RemindersRead: effective.remindersRead, RemindersWrite: effective.remindersWrite, RemindersDelete: effective.remindersDelete,
+		RemindersRead:        effective.remindersRead,
+		RemindersWrite:       effective.remindersWrite,
+		RemindersDelete:      effective.remindersDelete,
+		RemindersLists:       effective.remindersLists && effective.remindersRead,
+		RemindersListsDelete: effective.remindersListsDelete && effective.remindersRead,
 	}
 	if readOnly {
 		set.CalendarWrite, set.CalendarDelete = false, false
@@ -301,6 +318,7 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		set.MailAttachmentsSend, set.MailDrafts = false, false
 		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
+		set.RemindersLists, set.RemindersListsDelete = false, false
 	}
 	return set
 }
@@ -323,7 +341,8 @@ func (p Permissions) RequestsMail() bool {
 
 // RequestsReminders reports whether any Reminders capability is requested.
 func (p Permissions) RequestsReminders() bool {
-	return p.remindersRead || p.remindersWrite || p.remindersDelete
+	return p.remindersRead || p.remindersWrite || p.remindersDelete ||
+		p.remindersLists || p.remindersListsDelete
 }
 
 // RequestsMailArchive reports whether the explicit Sent-copy capability is requested.

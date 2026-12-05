@@ -105,9 +105,11 @@ type CapabilityPlan struct {
 	mailMailboxesWrite  bool
 	mailMailboxesDelete bool
 
-	remindersRead   bool
-	remindersWrite  bool
-	remindersDelete bool
+	remindersRead        bool
+	remindersWrite       bool
+	remindersDelete      bool
+	remindersLists       bool
+	remindersListsDelete bool
 }
 
 // NewCapabilityPlan applies the global read-only and domain enable gates to
@@ -143,6 +145,7 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		set.MailAttachmentsSend, set.MailDrafts = false, false
 		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
+		set.RemindersLists, set.RemindersListsDelete = false, false
 	}
 	return CapabilityPlan{
 		readOnly:       readOnly,
@@ -169,9 +172,11 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		mailMailboxesWrite:  set.MailRead && set.MailMailboxesWrite,
 		mailMailboxesDelete: set.MailRead && set.MailMailboxesDelete,
 
-		remindersRead:   set.RemindersRead,
-		remindersWrite:  set.RemindersWrite,
-		remindersDelete: set.RemindersDelete,
+		remindersRead:        set.RemindersRead,
+		remindersWrite:       set.RemindersWrite,
+		remindersDelete:      set.RemindersDelete,
+		remindersLists:       set.RemindersLists,
+		remindersListsDelete: set.RemindersListsDelete,
 	}
 }
 
@@ -281,10 +286,23 @@ func (p CapabilityPlan) RemindersWriteEnabled() bool { return p.remindersWrite }
 // RemindersDeleteEnabled reports whether delete_reminder is effective.
 func (p CapabilityPlan) RemindersDeleteEnabled() bool { return p.remindersDelete }
 
+// RemindersListsEnabled reports whether create_reminder_list and
+// update_reminder_list are effective. Both need the reminders.lists token.
+func (p CapabilityPlan) RemindersListsEnabled() bool { return p.remindersLists }
+
+// RemindersListsDeleteEnabled reports whether delete_reminder_list is
+// effective. It needs the reminders.lists.delete token.
+func (p CapabilityPlan) RemindersListsDeleteEnabled() bool { return p.remindersListsDelete }
+
+// RemindersWritesEnabled reports whether any Reminders mutation is effective.
+func (p CapabilityPlan) RemindersWritesEnabled() bool {
+	return p.remindersWrite || p.remindersDelete || p.remindersLists || p.remindersListsDelete
+}
+
 // RemindersEnabled reports whether any Reminders capability is effective.
 // It is false for every configuration without ICLOUD_MCP_ENABLE_REMINDERS.
 func (p CapabilityPlan) RemindersEnabled() bool {
-	return p.remindersRead || p.remindersWrite || p.remindersDelete
+	return p.remindersRead || p.RemindersWritesEnabled()
 }
 
 // RegisteredTools returns a sorted copy of the exact registration manifest.
@@ -350,6 +368,12 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	if p.remindersDelete {
 		names = append(names, "delete_reminder")
 	}
+	if p.remindersLists {
+		names = append(names, reminderListToolNames()...)
+	}
+	if p.remindersListsDelete {
+		names = append(names, reminderListDeleteToolNames()...)
+	}
 	names = append(names, "icloud_capabilities")
 	sort.Strings(names)
 	return names
@@ -385,6 +409,16 @@ func contactsReadToolNames() []string {
 
 func remindersReadToolNames() []string {
 	return []string{"list_reminder_lists", "search_reminders", "get_reminder"}
+}
+
+// reminderListToolNames lists the reminders.lists tools.
+func reminderListToolNames() []string {
+	return []string{"create_reminder_list", "update_reminder_list"}
+}
+
+// reminderListDeleteToolNames lists the reminders.lists.delete tool.
+func reminderListDeleteToolNames() []string {
+	return []string{"delete_reminder_list"}
 }
 
 func mailReadToolNames() []string {
@@ -442,7 +476,7 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	mutationsEnabled := plan.CalendarWritesEnabled() || plan.ContactsWritesEnabled() ||
 		plan.MailMutationsEnabled() || plan.MailTrashEnabled() || plan.MailSendEnabled() || plan.MailDraftsEnabled() ||
-		plan.RemindersWriteEnabled() || plan.RemindersDeleteEnabled()
+		plan.RemindersWritesEnabled()
 	if mutationsEnabled && deps.Audit == nil {
 		panic("mcptools: enabled mutation tools require a non-nil audit logger")
 	}

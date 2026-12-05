@@ -40,6 +40,9 @@ const (
 	OpCreate        = "create"
 	OpUpdate        = "update"
 	OpDelete        = "delete"
+	OpCreateList    = "create_list"
+	OpUpdateList    = "update_list"
+	OpDeleteList    = "delete_list"
 )
 
 // Authorization values reported by status.

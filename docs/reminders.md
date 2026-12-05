@@ -20,6 +20,11 @@ ICLOUD_MCP_PERMISSIONS=reminders.read,reminders.write
 ICLOUD_MCP_RESOURCE_SCOPES=reminders.read=<list id>;reminders.write=<list id>
 ```
 
+`reminders.lists` adds `create_reminder_list` and `update_reminder_list`, and
+`reminders.lists.delete` adds `delete_reminder_list`. Both need
+`reminders.read`. Neither `reminders.write` nor `reminders.delete` implies
+them.
+
 `list_reminder_lists` returns the list identifiers. A permission list with only
 `reminders.*` tokens needs no Apple ID email or password. Without
 `ICLOUD_MCP_PERMISSIONS`, the legacy defaults keep Calendar on, so the Calendar
@@ -114,6 +119,25 @@ and `days_of_year` 1 to 366. `set_positions` gives one position for each
 `days_of_week` entry, so `["FR"]` with `[-1]` means the last Friday of the
 month. `end` stops after `count` occurrences or at `until`, never both, and a
 rule without `end` repeats until the reminder is completed.
+
+## Lists
+
+`create_reminder_list` adds a list to the default Reminders account, which is
+the iCloud account on a Mac signed in to iCloud, and takes an optional hex
+color. A title that another list of that account already uses is refused with
+`list_exists`. `update_reminder_list` renames or recolors one list.
+
+A color change can be ignored by iCloud for a calDAV list. The result always
+carries the stored `color` and `color_applied`; `false` means the store kept
+the old color, so report that instead of assuming the change.
+
+`delete_reminder_list` needs the exact current title in `confirm_name` and
+refuses the default list. A list that still holds reminders is refused with
+`list_not_empty` until the call also sets `delete_reminders=true`, which
+deletes every reminder in it. The result reports `deleted_reminders`.
+
+`list_reminder_lists` reports `color` as `#RRGGBB` or `#RRGGBBAA`, or `null`
+when the store reports no RGB color.
 
 ## Concurrent writes
 

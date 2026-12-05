@@ -66,8 +66,8 @@ with them, but it prevents registration of any effect.
 `;`. Actions are `calendar.read`, `calendar.write`, `calendar.delete`,
 `contacts.read`, `contacts.write`, `contacts.delete`, `mail.read`,
 `mail.mutate`, `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
-`reminders.read`, `reminders.write`, and `reminders.delete`. A single value `*`
-means unrestricted.
+`reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
+and `reminders.lists.delete`. A single value `*` means unrestricted.
 Calendar values are paths. Contacts values are opaque identifiers or exact
 display names. Mail values are exact mailbox names. Reminders values are list
 identifiers, at most 50 for each action. A delete scope falls back to the write
@@ -85,7 +85,8 @@ before network access.
 `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
 `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
 `mail.mailboxes.write`, `mail.mailboxes.delete`,
-`reminders.read`, `reminders.write`, and `reminders.delete`.
+`reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
+and `reminders.lists.delete`.
 `calendar.collections` adds `create_calendar` and `update_calendar`, and
 `calendar.collections.delete` adds `delete_calendar`. Neither token is implied
 by `calendar.write` or `calendar.delete`: a write permission names existing
@@ -100,7 +101,13 @@ enabled domains. Name every effect. The Mail write and send flags do not add
 one. Global read-only still removes every mutation and send tool.
 `calendar.collections` cannot be combined with a `calendar.write` resource
 scope. That scope lists existing calendars, so it cannot authorize a new one,
-and `create_calendar` refuses before any request.
+and `create_calendar` refuses before any request. `reminders.lists` adds
+`create_reminder_list` and `update_reminder_list`, and
+`reminders.lists.delete` adds `delete_reminder_list`. Both need
+`reminders.read`; `reminders.write` and `reminders.delete` neither imply them
+nor are implied by them. A `reminders.lists` resource scope names existing
+lists, so `create_reminder_list` refuses under that scope. A
+`reminders.lists.delete` scope falls back to `reminders.lists`.
 
 `calendar.schedule` is a separate operator grant for group-scheduled mutations.
 It requires `calendar.write` or `calendar.delete` and still needs the per-call

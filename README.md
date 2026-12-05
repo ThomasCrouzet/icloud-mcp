@@ -161,6 +161,7 @@ Name each effect in `ICLOUD_MCP_PERMISSIONS`, a comma-separated list.
 | `mail.drafts` | Stage attachments and create drafts |
 | `mail.mailboxes.write`, `mail.mailboxes.delete` | Create and rename mailboxes; delete an empty mailbox. Both need `mail.read` |
 | `reminders.read`, `reminders.write`, `reminders.delete` | Read, create and update, and delete reminders; also need `ICLOUD_MCP_ENABLE_REMINDERS=true` |
+| `reminders.lists`, `reminders.lists.delete` | Create, rename, and recolor Reminders lists; delete a list after an exact title confirmation and `delete_reminders=true` when it holds reminders. Both need `reminders.read`; `reminders.write` and `reminders.delete` do not imply them |
 
 Other controls:
 
@@ -171,7 +172,9 @@ Other controls:
   `calendar.read`, `calendar.write`, `calendar.delete`, `contacts.read`,
   `contacts.write`, `contacts.delete`, `mail.read`, `mail.mutate`,
   `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
-  `reminders.read`, `reminders.write`, and `reminders.delete`. A scope limits a permission. It never grants one.
+  `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
+  and `reminders.lists.delete`. A scope limits a permission. It never grants
+  one.
 - Sending mail needs an exact recipient list. The value `*` allows any
   recipient and logs a warning.
 
@@ -255,7 +258,7 @@ Read the [threat model and reporting policy](SECURITY.md) and the
 <a id="mcp-tools"></a>
 
 The server registers **8 tools with the default read-only profile**, including
-`icloud_capabilities`. It registers **42 when explicit permissions and domain gates enable every capability**.
+`icloud_capabilities`. It registers **45 when explicit permissions and domain gates enable every capability**.
 Disabled tools do not appear in the tool list.
 
 | Domain | Access | Tools |
@@ -270,6 +273,7 @@ Disabled tools do not appear in the tool list.
 | Mail | Send | `send_message`, `reply_message` |
 | Reminders | Read | `list_reminder_lists`, `search_reminders`, `get_reminder` |
 | Reminders | Write | `create_reminder`, `update_reminder`, `delete_reminder` |
+| Reminders | Lists | `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
 
 Run `icloud-mcp -doctor` to check your connection. It only reads. It never
 creates, changes, or sends anything. Tool errors carry a JSON `code`. See the

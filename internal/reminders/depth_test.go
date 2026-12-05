@@ -255,3 +255,139 @@ func TestReminderJSONKeepsAnEmptyAlarmList(t *testing.T) {
 		t.Fatalf("reminder JSON = %s", encoded)
 	}
 }
+
+func TestParseListColorAndMatch(t *testing.T) {
+	for _, valid := range []string{"#1F6FEB", "#1f6feb", "#1F6FEBFF", ""} {
+		if err := reminders.ParseListColor(valid); err != nil {
+			t.Errorf("color %q refused: %v", valid, err)
+		}
+	}
+	for _, invalid := range []string{"blue", "1F6FEB", "#12345", "#1234567", "#12345G", "#1F6FEBF"} {
+		if err := reminders.ParseListColor(invalid); err == nil {
+			t.Errorf("color %q accepted", invalid)
+		}
+	}
+	if got := reminders.NormalizeListColor("#1f6feb"); got != "#1F6FEB" {
+		t.Fatalf("normalized color = %q", got)
+	}
+	if !reminders.ColorsMatch("#1F6FEB", "#1f6feb") {
+		t.Fatal("the same color in another case did not match")
+	}
+	if !reminders.ColorsMatch("#1F6FEBFF", "#1F6FEB") || !reminders.ColorsMatch("#1F6FEB", "#1F6FEBFF") {
+		t.Fatal("an opaque color and its #RRGGBBFF form did not match")
+	}
+	if reminders.ColorsMatch("#1F6FEB", "#2C6BB0") || reminders.ColorsMatch("", "#1F6FEB") {
+		t.Fatal("different colors matched")
+	}
+}
+
+func TestValidListTitle(t *testing.T) {
+	for _, valid := range []string{"Groceries", "A", strings.Repeat("a", 1024)} {
+		if !reminders.ValidListTitle(valid) {
+			t.Errorf("title %q refused", valid)
+		}
+	}
+	for _, invalid := range []string{"", "   ", "a\nb", "a\x00b", strings.Repeat("a", 1025)} {
+		if reminders.ValidListTitle(invalid) {
+			t.Errorf("title %q accepted", invalid)
+		}
+	}
+}
+
+func TestListUpdateArgsEncode(t *testing.T) {
+	args := reminders.ListUpdateArgs{
+		ID:    "L1",
+		Title: reminders.Value("Maison"),
+		Color: reminders.Value("#2C6BB0"),
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if string(encoded) != `{"id":"L1","title":"Maison","color":"#2C6BB0"}` {
+		t.Fatalf("list update args = %s", encoded)
+	}
+	onlyTitle := reminders.ListUpdateArgs{ID: "L1", Title: reminders.Value("Maison")}
+	encoded, _ = json.Marshal(onlyTitle)
+	if string(encoded) != `{"id":"L1","title":"Maison"}` {
+		t.Fatalf("title-only args = %s", encoded)
+	}
+}
+
+func TestClientListOperations(t *testing.T) {
+	var received []reminderstest.Request
+	helper := reminderstest.NewHelper(t, func(request reminderstest.Request) reminderstest.Reply {
+		received = append(received, request)
+		switch request.Op {
+		case "create_list", "update_list":
+			return reminderstest.Reply{Result: map[string]any{
+				"list": map[string]any{
+					"id": "L9", "title": "Groceries", "source_title": "iCloud",
+					"source_type": "caldav", "allows_modify": true, "is_default": false,
+					"color": "#1F6FEB",
+				},
+				"color_applied": true,
+			}}
+		default:
+			return reminderstest.Reply{Result: map[string]any{
+				"deleted": true, "id": "L9", "title": "Groceries", "deleted_reminders": 3,
+			}}
+		}
+	})
+	client, _, _ := reminderstest.NewClient(helper, 0)
+
+	created, err := client.CreateList(context.Background(), reminders.ListArgs{
+		Title: "Groceries", Color: stringPointer("#1f6feb"),
+	})
+	if err != nil {
+		t.Fatalf("CreateList: %v", err)
+	}
+	if created.List.ID != "L9" || !created.ColorApplied || created.List.Color == nil || *created.List.Color != "#1F6FEB" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	updated, err := client.UpdateList(context.Background(), reminders.ListUpdateArgs{
+		ID: "L9", Title: reminders.Value("Courses"),
+	})
+	if err != nil || updated.List.ID != "L9" {
+		t.Fatalf("UpdateList = %+v, %v", updated, err)
+	}
+
+	deleted, err := client.DeleteList(context.Background(), reminders.DeleteListArgs{
+		ID: "L9", ConfirmName: "Groceries", DeleteReminders: true,
+	})
+	if err != nil || !deleted.Deleted || deleted.DeletedReminders != 3 {
+		t.Fatalf("DeleteList = %+v, %v", deleted, err)
+	}
+
+	if len(received) != 3 {
+		t.Fatalf("requests = %d, want 3", len(received))
+	}
+	if string(received[0].Args) != `{"title":"Groceries","color":"#1f6feb"}` {
+		t.Fatalf("create args = %s", received[0].Args)
+	}
+	if string(received[1].Args) != `{"id":"L9","title":"Courses"}` {
+		t.Fatalf("update args = %s", received[1].Args)
+	}
+	if string(received[2].Args) != `{"id":"L9","confirm_name":"Groceries","delete_reminders":true}` {
+		t.Fatalf("delete args = %s", received[2].Args)
+	}
+}
+
+func TestClientRefusesAnInvalidListResult(t *testing.T) {
+	helper := reminderstest.NewHelper(t, func(request reminderstest.Request) reminderstest.Reply {
+		if request.Op == "create_list" {
+			return reminderstest.Reply{Result: map[string]any{"list": map[string]any{}, "color_applied": true}}
+		}
+		return reminderstest.Reply{Result: map[string]any{"deleted": false, "id": "L9"}}
+	})
+	client, _, _ := reminderstest.NewClient(helper, 0)
+	if _, err := client.CreateList(context.Background(), reminders.ListArgs{Title: "Groceries"}); err == nil {
+		t.Fatal("a create list result without a list was accepted")
+	} else if typed := reminders.AsError(err); typed == nil || typed.Code != reminders.CodeOutcomeUnknown {
+		t.Fatalf("create list error = %v, want outcome_unknown", err)
+	}
+	if _, err := client.DeleteList(context.Background(), reminders.DeleteListArgs{ID: "L9", ConfirmName: "Groceries"}); err == nil {
+		t.Fatal("a delete list result that is not a deletion was accepted")
+	}
+}

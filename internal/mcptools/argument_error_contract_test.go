@@ -29,6 +29,7 @@ func contractAllOnPlan() CapabilityPlan {
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
 		MailMailboxesWrite: true, MailMailboxesDelete: true,
 		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+		RemindersLists: true, RemindersListsDelete: true,
 	})
 }
 

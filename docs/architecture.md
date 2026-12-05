@@ -98,7 +98,7 @@ not change a successful discovery cache.
 | `internal/mail/imapadapter` | Narrow beta go-imap boundary and decode-time protocol guard |
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
 | `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
-| `internal/reminders` | Helper protocol v2 client for the Reminders domain: strict response decoder, retry and outcome rules |
+| `internal/reminders` | Helper protocol v3 client for the Reminders domain: strict response decoder, retry and outcome rules |
 | `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |
 | `internal/health` | Optional loopback-only `/healthz` and `/status` with version, domain enablement, and multi-domain rate limits |
 
@@ -121,10 +121,10 @@ The following table groups the complete surface:
 | Mail attachments | `get_attachment` | attachment references on `send_message` and `reply_message` |
 | Mail drafts | none | `stage_attachment`, `create_draft` |
 | Mail mailboxes | none | `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
-| Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder` |
+| Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
 
 Default registration has eight tools: seven Calendar read tools and the global
-capability tool. An explicit operator profile enables all 42 tools. The legacy
+capability tool. An explicit operator profile enables all 45 tools. The legacy
 switches reach at most 27 tools, because no switch grants the attachment and
 draft tokens. Disabled
 tools have no handler. Disabled optional domains have no client.
@@ -139,7 +139,7 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **42** tools. Disabled tools are absent from
+The server exposes at most **45** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
@@ -158,9 +158,11 @@ The server exposes at most **42** tools. Disabled tools are absent from
 | Reminders read | `list_reminder_lists`, `search_reminders`, `get_reminder` |
 | Reminders write | `create_reminder`, `update_reminder` |
 | Reminders delete | `delete_reminder` |
+| Reminders lists | `create_reminder_list`, `update_reminder_list` |
+| Reminders lists delete | `delete_reminder_list` |
 
 The default surface has eight read-only tools. The complete surface has exactly
-42 tools with explicit permissions and domain gates.
+45 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 
