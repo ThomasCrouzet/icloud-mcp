@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -156,15 +157,27 @@ func TestPollForSocketFindsAnExistingSocket(t *testing.T) {
 	}
 }
 
+// shortSocketPath returns a socket path that fits sun_path. The per-user
+// temporary directory of macOS is often longer than that, so a long path falls
+// back to a fresh directory under /tmp.
+func shortSocketPath(t *testing.T, name string) string {
+	t.Helper()
+	if path := filepath.Join(t.TempDir(), name); len(path) <= maxSocketPathBytes {
+		return path
+	}
+	dir, err := os.MkdirTemp("/tmp", "icmh")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, name)
+}
+
 // startFakeHelper runs a Unix socket server that answers one line per
 // connection with answer and then closes.
 func startFakeHelper(t *testing.T, answer []byte) string {
 	t.Helper()
-	dir := t.TempDir()
-	socket := filepath.Join(dir, "helper.sock")
-	if len(socket) > maxSocketPathBytes {
-		socket = "@icloud-mcp-machelper-test"
-	}
+	socket := shortSocketPath(t, "helper.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -266,8 +279,7 @@ func TestConnectorReportsAFailureAfterDispatch(t *testing.T) {
 
 func TestConnectorHonorsTheContextDeadline(t *testing.T) {
 	// A helper that accepts and never answers.
-	dir := t.TempDir()
-	socket := filepath.Join(dir, "silent.sock")
+	socket := shortSocketPath(t, "silent.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatalf("listen: %v", err)

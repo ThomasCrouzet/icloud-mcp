@@ -40,9 +40,9 @@ func TestGetconfRunsWithAFixedEnvironment(t *testing.T) {
 	if len(command.Env) != 1 || command.Env[0] != "PATH=/usr/bin:/bin" {
 		t.Fatalf("getconf env = %q, want only PATH=/usr/bin:/bin", command.Env)
 	}
-	base, err := darwinUserTempDir()
+	base, err := DarwinUserTempDir()
 	if err != nil || (!strings.HasPrefix(base, "/var/folders/") && !strings.HasPrefix(base, "/private/var/folders/")) {
-		t.Fatalf("darwinUserTempDir = %q, %v", base, err)
+		t.Fatalf("DarwinUserTempDir = %q, %v", base, err)
 	}
 }
 
