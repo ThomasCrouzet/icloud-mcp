@@ -481,7 +481,7 @@ dependency, add its justification here.
 |------------|---------------|---------------|
 | `github.com/emersion/go-webdav` | `v0.8.0` | CalDAV primitives. Discovery and conditional operations remain hand-written. |
 | `github.com/emersion/go-ical` | `v0.0.0-20261112170022-46c5b53a1723` | iCalendar parse/encode |
-| `github.com/mark3labs/mcp-go` | `v1.6.0` | MCP stdio, schemas, JSON-RPC |
+| `github.com/mark3labs/mcp-go` | `v1.7.0` | MCP stdio, schemas, JSON-RPC |
 | `github.com/teambition/rrule-go` | `v1.8.2` | Bounded recurrence with timezone preservation |
 | `golang.org/x/time` | `v0.16.0` | Per-domain rate limiters |
 | `github.com/emersion/go-vcard` | `v0.1.0` | vCard 3.0/4.0 read, 3.0 write |

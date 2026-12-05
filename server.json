@@ -7,32 +7,32 @@
     "url": "https://github.com/ThomasCrouzet/icloud-mcp",
     "source": "github"
   },
-  "version": "1.3.3",
+  "version": "1.4.0",
   "websiteUrl": "https://github.com/ThomasCrouzet/icloud-mcp#quick-start",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-linux-amd64.mcpb",
-      "version": "1.3.3",
-      "fileSha256": "29ba5c23e0483f50efea40b876e61f86f1b68e0b9651e1c5b5d50aff5c96a328",
+      "identifier": "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-linux-amd64.mcpb",
+      "version": "1.4.0",
+      "fileSha256": "93cab91e48f66978ed40dab3450a6e034d97eb49fd7bd7851a2e7c8ddd4c153f",
       "transport": {
         "type": "stdio"
       }
     },
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-linux-arm64.mcpb",
-      "version": "1.3.3",
-      "fileSha256": "e24b715c98654f2d16eac1d3f7f70ed0dade992b797c661e73f8c084fc6418f1",
+      "identifier": "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-linux-arm64.mcpb",
+      "version": "1.4.0",
+      "fileSha256": "f906f45fd4a47d0f56d83074b5012f756c9c4872564a29a8685915290f694b05",
       "transport": {
         "type": "stdio"
       }
     },
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.3.3/icloud-mcp-v1.3.3-darwin-arm64.mcpb",
-      "version": "1.3.3",
-      "fileSha256": "f4337cbf29ba5708b9113be8d83ea351df14f90903b33c6a15ea21f7becedf98",
+      "identifier": "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.4.0/icloud-mcp-v1.4.0-darwin-arm64.mcpb",
+      "version": "1.4.0",
+      "fileSha256": "2a4681ac554525a054fc9b43854af8e985145b42c19649cfdc9c49b9856159e0",
       "transport": {
         "type": "stdio"
       }

@@ -26,7 +26,7 @@ current `go.mod`.
   - Copyright (c) 2020 Simon Ser
 - `github.com/google/jsonschema-go` `v0.4.3`
   - Copyright (c) 2025 JSON Schema Go Project Authors
-- `github.com/mark3labs/mcp-go` `v1.6.0`
+- `github.com/mark3labs/mcp-go` `v1.7.0`
   - Copyright (c) 2024 Anthropic, PBC
 - `github.com/spf13/cast` `v1.10.0`
   - Copyright (c) 2014 Steve Francia

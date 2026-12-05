@@ -1,7 +1,7 @@
 # 0004 RDATE and THISANDFUTURE live evidence
 
 - Status: research decision, accepted 2026-12-04.
-- Issue: [#134](https://github.com/ThomasCrouzet/icloud-mcp/issues/134).
+- Issue: #134.
 - Follow-up to: [decision 0001](0001-recurrence-and-invitations.md), which kept
   RDATE and ranged `RECURRENCE-ID` unsupported until live Apple evidence
   existed.

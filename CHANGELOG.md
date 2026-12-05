@@ -6,6 +6,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-05
+
+This minor release adds an optional macOS Reminders domain with six tools. A
+signed helper app owns EventKit and the macOS privacy grant. The release
+pipeline does not ship the helper yet. Until it does, the domain needs a
+helper signed with the project Developer ID certificate, or a development
+build. The release also returns a `timeout` error for a cancelled Calendar
+search or Mail read, keeps the error code of a refused IMAP greeting, fixes a
+wrong reason in the Mail setup diagnostic, and makes CI more stable. Without `ICLOUD_MCP_ENABLE_REMINDERS`, tools, arguments,
+defaults, and profiles do not change.
+
 ### Added
 - Optional macOS Reminders domain (#254). `ICLOUD_MCP_ENABLE_REMINDERS=true`
   with the `reminders.read`, `reminders.write`, and `reminders.delete`
@@ -40,6 +51,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `macos-15`.
 
 ### Changed
+- `github.com/mark3labs/mcp-go` v1.7.0 (was v1.6.0).
 - `golang.org/x/sys` is a direct requirement (13 in total). The macOS binary
   links it for socket peer credentials.
 - The product environment variables are now 17.
@@ -60,34 +72,32 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Mail setup failure at the `connect` or `tls` stage reports the reason
   `deadline` or `canceled` when the request context is done. Before, an EOF
   from a server that closed at the same deadline could give the reason `eof`
-  with the code `timeout`.
+  with the code `timeout`. (#266)
 - `search_events` and `find_free_slots` return a `timeout` error result when
   the request context is done, also when the client cancels during the
   search. Before, a cancelled call could return a result with no `code`
   field. The handlers check the
   context after argument, scope, and cursor validation, and before they list
   calendars or search events. An invalid calendar path now gives a validation
-  error instead of a cancellation.
+  error instead of a cancellation. (#256)
 - `list_mailboxes` and `get_message` return a `timeout` error result when the
   request context is done, and make no mail request when it is already done
   at the start. `list_mailboxes`, `get_message`, and `search_messages` also
   return a `timeout` error result and no data when the client cancels while
   the mail server answers, also when the closed connection makes the read
   fail.
-  Argument and scope errors keep priority. ([#256](https://github.com/ThomasCrouzet/icloud-mcp/issues/256))
+  Argument and scope errors keep priority. (#256)
 - A Mail tool returns the error code of an IMAP greeting with BYE, NO, or BAD,
   for example `authentication` for `AUTHENTICATIONFAILED`, also when the server
   closes the connection directly after the greeting. Before, the go-imap
   client could lose the status of a refused greeting, and the tool returned
-  `protocol_error` at random.
-  ([#262](https://github.com/ThomasCrouzet/icloud-mcp/issues/262))
+  `protocol_error` at random. (#262)
 
 ### Documentation
 
 - The MCPB walkthrough pins the verified `v1.3.3` darwin-arm64 bundle and its
   SHA-256. The host record adds the published `v1.3.3` check in Claude
-  Desktop 18.35363.0 with blank optional settings
-  ([#132](https://github.com/ThomasCrouzet/icloud-mcp/issues/132)).
+  Desktop 18.35363.0 with blank optional settings (#132).
 
 ## [1.3.3] - 2026-12-04
 
