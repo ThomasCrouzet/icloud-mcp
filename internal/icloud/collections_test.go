@@ -2,6 +2,7 @@ package icloud
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -84,6 +85,22 @@ const emptyPreflightBody = `<D:response><D:href>/home/cal-1/</D:href><D:propstat
 	`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
 	`<D:displayname>Work</D:displayname><CS:getctag>ctag-1</CS:getctag>` +
 	`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+
+// homeListingBody is the recorded shape of the Depth-1 PROPFIND on the calendar
+// home set. It lists the target collection and extra event calendars, which the
+// last-calendar check counts.
+func homeListingBody(extra int) string {
+	row := func(href, name string) string {
+		return collectionRow(href, `<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>`+
+			`<D:displayname>`+name+`</D:displayname>`+
+			`<C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>`)
+	}
+	rows := row("/home/cal-1/", "Work")
+	for i := 0; i < extra; i++ {
+		rows += row(fmt.Sprintf("/home/other-%d/", i), fmt.Sprintf("Other %d", i))
+	}
+	return collectionMultistatus(rows)
+}
 
 // ctagBody is the recorded shape of a Depth-0 PROPFIND that reads only the
 // collection CTag.
@@ -306,6 +323,7 @@ func TestDeleteCalendarRefusesNonEmptyCalendar(t *testing.T) {
 func TestDeleteCalendarWithDeleteEventsUsesDepthInfinity(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(preflightBody)},
+		{status: 207, body: homeListingBody(1)},
 		{status: 207, body: ctagBody("ctag-1")},
 		{status: http.StatusNoContent},
 	}}
@@ -330,6 +348,7 @@ func TestDeleteCalendarWithDeleteEventsUsesDepthInfinity(t *testing.T) {
 func TestDeleteCalendarOfEmptyCalendarNeedsNoFlag(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
+		{status: 207, body: homeListingBody(1)},
 		{status: 207, body: ctagBody("ctag-1")},
 		{status: http.StatusNoContent},
 	}}
@@ -345,6 +364,7 @@ func TestDeleteCalendarOfEmptyCalendarNeedsNoFlag(t *testing.T) {
 func TestDeleteCalendarDryRunEmitsNoDeletion(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(preflightBody)},
+		{status: 207, body: homeListingBody(1)},
 		{status: 207, body: ctagBody("ctag-1")},
 	}}
 	client := initializedSecurityClient(doer)
@@ -368,6 +388,7 @@ func TestDeleteCalendarDryRunEmitsNoDeletion(t *testing.T) {
 func TestDeleteCalendarRefusesAChangedCalendar(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
+		{status: 207, body: homeListingBody(1)},
 		{status: 207, body: ctagBody("ctag-2")},
 		{status: http.StatusNoContent},
 	}}
@@ -381,8 +402,8 @@ func TestDeleteCalendarRefusesAChangedCalendar(t *testing.T) {
 	if doer.method == http.MethodDelete {
 		t.Fatal("a changed calendar was deleted anyway")
 	}
-	if doer.calls != 2 {
-		t.Fatalf("the delete read the collection %d times, want 2", doer.calls)
+	if doer.calls != 3 {
+		t.Fatalf("the delete read the account %d times, want 3", doer.calls)
 	}
 }
 
@@ -391,6 +412,7 @@ func TestDeleteCalendarRefusesAChangedCalendar(t *testing.T) {
 func TestDeleteCalendarRechecksTheCTagAfterTheCount(t *testing.T) {
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(preflightBody)},
+		{status: 207, body: homeListingBody(1)},
 		{status: 207, body: ctagBody("ctag-1")},
 		{status: http.StatusNoContent},
 	}}
@@ -400,11 +422,11 @@ func TestDeleteCalendarRechecksTheCTagAfterTheCount(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("DeleteCalendar: %v", err)
 	}
-	if len(doer.depths) != 3 || doer.depths[0] != "1" || doer.depths[1] != "0" {
-		t.Fatalf("request depths = %v, want one Depth-1 preflight then one Depth-0 CTag read", doer.depths)
+	if len(doer.depths) != 4 || doer.depths[0] != "1" || doer.depths[2] != "0" {
+		t.Fatalf("request depths = %v, want a Depth-1 preflight, the home listing, then the Depth-0 CTag read", doer.depths)
 	}
-	if !strings.Contains(doer.bodies[1], "getctag") || strings.Contains(doer.bodies[1], "displayname") {
-		t.Fatalf("the confirmation request does not read only the CTag: %s", doer.bodies[1])
+	if !strings.Contains(doer.bodies[2], "getctag") || strings.Contains(doer.bodies[2], "displayname") {
+		t.Fatalf("the confirmation request does not read only the CTag: %s", doer.bodies[2])
 	}
 	if doer.method != http.MethodDelete {
 		t.Fatalf("last request = %q, want DELETE", doer.method)
@@ -420,6 +442,7 @@ func TestDeleteCalendarRefusesWithoutACTag(t *testing.T) {
 		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
 	doer := &collectionsDoer{replies: []collectionsReply{
 		{status: 207, body: collectionMultistatus(noCTag)},
+		{status: 207, body: homeListingBody(1)},
 		{status: 207, body: ctagBody("ctag-1")},
 		{status: http.StatusNoContent},
 	}}
@@ -431,6 +454,94 @@ func TestDeleteCalendarRefusesWithoutACTag(t *testing.T) {
 	}
 	if doer.method == http.MethodDelete {
 		t.Fatal("a calendar without a CTag was deleted")
+	}
+}
+
+// TestDeleteCalendarRefusesTheLastEventCalendar proves the last-calendar rule:
+// the account has no server-designated default calendar, so the server refuses
+// to delete the only collection that holds events.
+func TestDeleteCalendarRefusesTheLastEventCalendar(t *testing.T) {
+	doer := &collectionsDoer{replies: []collectionsReply{
+		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
+		{status: 207, body: homeListingBody(0)},
+		{status: 207, body: ctagBody("ctag-1")},
+		{status: http.StatusNoContent},
+	}}
+	client := initializedSecurityClient(doer)
+	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
+	requireICloudCode(t, err, CodeConflict)
+	typed := AsICloudError(err)
+	if typed.Details["reason"] != "last_calendar" || typed.Details["reconciliation"] == "" {
+		t.Fatalf("details do not explain the last calendar: %#v", typed.Details)
+	}
+	if doer.method == http.MethodDelete {
+		t.Fatal("the last event calendar was deleted")
+	}
+}
+
+// TestDeleteCalendarRefusesTheLastEventCalendarOnADryRun proves a dry run
+// reports the refusal instead of a silent wouldMutate.
+func TestDeleteCalendarRefusesTheLastEventCalendarOnADryRun(t *testing.T) {
+	doer := &collectionsDoer{replies: []collectionsReply{
+		{status: 207, body: collectionMultistatus(emptyPreflightBody)},
+		{status: 207, body: homeListingBody(0)},
+	}}
+	client := initializedSecurityClient(doer)
+	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{
+		ConfirmName: "Work", DryRun: true,
+	})
+	requireICloudCode(t, err, CodeConflict)
+	if AsICloudError(err).Details["reason"] != "last_calendar" {
+		t.Fatalf("a dry run did not report the last calendar: %#v", AsICloudError(err).Details)
+	}
+}
+
+// TestDeleteCalendarAllowsAVtodoCollection proves the rule applies only to a
+// collection that holds events.
+func TestDeleteCalendarAllowsAVtodoCollection(t *testing.T) {
+	vtodoPreflight := `<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
+		`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
+		`<D:displayname>Tasks</D:displayname><CS:getctag>ctag-1</CS:getctag>` +
+		`<C:supported-calendar-component-set><C:comp name="VTODO"/></C:supported-calendar-component-set>` +
+		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+	doer := &collectionsDoer{replies: []collectionsReply{
+		{status: 207, body: collectionMultistatus(vtodoPreflight)},
+		{status: 207, body: ctagBody("ctag-1")},
+		{status: http.StatusNoContent},
+	}}
+	client := initializedSecurityClient(doer)
+	if _, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Tasks"}); err != nil {
+		t.Fatalf("DeleteCalendar: %v", err)
+	}
+	if doer.method != http.MethodDelete {
+		t.Fatalf("method = %q, want DELETE", doer.method)
+	}
+	if doer.calls != 3 {
+		t.Fatalf("a task collection made %d requests, want only the preflight, the CTag read, and the DELETE", doer.calls)
+	}
+}
+
+// TestDeleteCalendarTreatsAnUnknownComponentSetAsEventCalendar proves the
+// conservative side: without a component set the collection is protected.
+func TestDeleteCalendarTreatsAnUnknownComponentSetAsEventCalendar(t *testing.T) {
+	unknown := `<D:response><D:href>/home/cal-1/</D:href><D:propstat><D:prop>` +
+		`<D:resourcetype><D:collection/><C:calendar/></D:resourcetype>` +
+		`<D:displayname>Work</D:displayname><CS:getctag>ctag-1</CS:getctag>` +
+		`</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
+	doer := &collectionsDoer{replies: []collectionsReply{
+		{status: 207, body: collectionMultistatus(unknown)},
+		{status: 207, body: homeListingBody(0)},
+		{status: 207, body: ctagBody("ctag-1")},
+		{status: http.StatusNoContent},
+	}}
+	client := initializedSecurityClient(doer)
+	_, err := client.DeleteCalendar(context.Background(), "/home/cal-1/", &DeleteCalendarOptions{ConfirmName: "Work"})
+	requireICloudCode(t, err, CodeConflict)
+	if AsICloudError(err).Details["reason"] != "last_calendar" {
+		t.Fatalf("an unknown component set was not protected: %#v", AsICloudError(err).Details)
+	}
+	if doer.method == http.MethodDelete {
+		t.Fatal("a collection with an unknown component set was deleted")
 	}
 }
 

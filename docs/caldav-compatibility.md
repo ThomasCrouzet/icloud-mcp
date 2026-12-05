@@ -171,6 +171,15 @@ the count and the delete is therefore not destroyed silently. A calendar
 without a CTag returns `protocol_error`, because the server cannot confirm that
 the count is current.
 
+`delete_calendar` also refuses to delete the last calendar that supports events:
+it counts the other event calendars with the same Depth-1 home-set PROPFIND that
+`list_calendars` uses and returns `conflict` with `details.reason` =
+`last_calendar` when none would remain. The account has no server-designated
+default calendar, so nothing on the server marks which calendar to keep. A
+collection whose component set omits `VEVENT` is not protected, and a collection
+whose component set is unknown counts as an event calendar. A dry run reports
+the same refusal.
+
 One window remains. A change that lands after the second CTag read and before
 the DELETE is deleted with the collection. iCloud returns no ETag for a calendar
 collection, and the recorded collection DELETE carried no `If-Match`, so a

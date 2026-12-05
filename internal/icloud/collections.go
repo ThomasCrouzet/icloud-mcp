@@ -321,6 +321,21 @@ func (c *Client) DeleteCalendar(ctx context.Context, path string, opts *DeleteCa
 		}
 		return DeleteCalendarResult{}, conflict
 	}
+	if preflight.vevent {
+		remaining, err := c.countOtherVEventCalendars(ctx, path)
+		if err != nil {
+			return DeleteCalendarResult{}, err
+		}
+		if remaining == 0 {
+			last := NewError(CodeConflict, http.StatusConflict,
+				"this is the last calendar that supports events; not deleting it", nil)
+			last.Details = map[string]string{
+				"reason":         "last_calendar",
+				"reconciliation": "Create another calendar that holds events first, then repeat the delete.",
+			}
+			return DeleteCalendarResult{}, last
+		}
+	}
 	if err := c.confirmCalendarUnchanged(ctx, path, preflight.ctag); err != nil {
 		return DeleteCalendarResult{}, err
 	}
@@ -359,6 +374,10 @@ type collectionPreflight struct {
 	// ctag is the collection CTag the probe recorded as supported. An empty
 	// value means iCloud did not report it.
 	ctag string
+	// vevent reports whether the collection supports events. An unknown
+	// component set counts as supporting events, so the last-calendar rule
+	// stays conservative.
+	vevent bool
 }
 
 // calendarCollectionPreflight reads the display name, the component set, the
@@ -393,6 +412,7 @@ func (c *Client) calendarCollectionPreflight(ctx context.Context, path string) (
 			found = true
 			preflight.name = prop.DisplayName
 			preflight.ctag = strings.TrimSpace(prop.CTag)
+			preflight.vevent = prop.SupportedComps == nil || supportsVEvent(prop.SupportedComps)
 			if prop.ResourceType == nil || prop.ResourceType.Calendar == nil {
 				return collectionPreflight{}, NewValidationError("path does not name a calendar collection")
 			}
@@ -410,6 +430,26 @@ func (c *Client) calendarCollectionPreflight(ctx context.Context, path string) (
 		return collectionPreflight{}, NewError(CodeProtocolError, 0, "Calendar collection listing omitted the collection itself", nil)
 	}
 	return preflight, nil
+}
+
+// countOtherVEventCalendars reports how many collections that support events
+// would remain if path disappeared. The account has no server-designated
+// default calendar, so a local count is the only protection against deleting
+// the last calendar an event client can use.
+func (c *Client) countOtherVEventCalendars(ctx context.Context, path string) (int, error) {
+	calendars, err := c.ListCalendars(ctx)
+	if err != nil {
+		return 0, err
+	}
+	target := strings.TrimSuffix(path, "/")
+	remaining := 0
+	for _, calendar := range calendars {
+		if strings.TrimSuffix(calendar.Path, "/") == target {
+			continue
+		}
+		remaining++
+	}
+	return remaining, nil
 }
 
 // calendarCTag reads the collection CTag with one Depth-0 PROPFIND.
@@ -494,11 +534,12 @@ func newCollectionSegment() (string, error) {
 }
 
 const propfindCollectionPreflightBody = `<?xml version="1.0" encoding="UTF-8"?>
-<D:propfind xmlns:D="DAV:" xmlns:CS="http://calendarserver.org/ns/">
+<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:CS="http://calendarserver.org/ns/">
   <D:prop>
     <D:resourcetype/>
     <D:displayname/>
     <D:getetag/>
+    <C:supported-calendar-component-set/>
     <CS:getctag/>
   </D:prop>
 </D:propfind>`

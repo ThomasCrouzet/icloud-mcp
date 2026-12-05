@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -315,6 +316,36 @@ func TestDeleteCalendarHandlerSurfacesNameMismatch(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(resultText(t, result)), "confirm_name") {
 		t.Fatalf("message does not name confirm_name: %s", resultText(t, result))
+	}
+}
+
+// TestDeleteCalendarHandlerSurfacesTheLastCalendarRefusal proves the stable
+// public shape of the last-calendar refusal: the conflict code, the reason
+// detail, and no deletion.
+func TestDeleteCalendarHandlerSurfacesTheLastCalendarRefusal(t *testing.T) {
+	refusal := icloud.NewError(icloud.CodeConflict, http.StatusConflict,
+		"this is the last calendar that supports events; not deleting it", nil)
+	refusal.Details = map[string]string{
+		"reason":         "last_calendar",
+		"reconciliation": "Create another calendar that holds events first, then repeat the delete.",
+	}
+	svc := &icloud.MockService{CalendarMutationErr: refusal}
+	result := callCollectionTool(t, deleteCalendarHandler(testDeps(svc)), map[string]any{
+		"calendar": "/cal/work/", "confirm_name": "Work",
+	})
+	if !result.IsError {
+		t.Fatal("the last event calendar was deleted")
+	}
+	payload := decodedPayload(t, result)
+	if payload["code"] != string(icloud.CodeConflict) {
+		t.Fatalf("code = %v, want conflict", payload["code"])
+	}
+	details, _ := payload["details"].(map[string]any)
+	if details["reason"] != "last_calendar" || details["reconciliation"] == "" {
+		t.Fatalf("details = %v", details)
+	}
+	if svc.LastCalendarDeletePath != "/cal/work/" {
+		t.Fatalf("the tool did not address the requested calendar: %q", svc.LastCalendarDeletePath)
 	}
 }
 
