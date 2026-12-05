@@ -25,6 +25,11 @@ type contractRuntime struct {
 	tools              map[string]mcp.Tool
 	freshContacts      bool
 	contactTrace       *contractContactsTrace
+	// deps, clientOptions, and protocolVersion let one test shape the
+	// registration and the client without a second runtime builder.
+	deps            func(*Deps)
+	clientOptions   []client.ClientOption
+	protocolVersion string
 }
 
 func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*contractRuntime)) *contractRuntime {
@@ -51,8 +56,16 @@ func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*cont
 	s := server.NewMCPServer("contract-dispatch", "test", server.WithToolCapabilities(false), server.WithInputSchemaValidation(), server.WithStrictInputSchemaDefault(), server.WithRecovery(), server.WithToolHandlerMiddleware(RecoverRedactMiddleware(red)))
 	ConfigureMailNumberValidation(s)
 	ConfigureSchemaRefusals(s, red)
-	RegisterUnified(s, Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}, p.plan)
-	f.client, err = client.NewInProcessClient(s)
+	deps := Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}
+	if f.deps != nil {
+		f.deps(&deps)
+	}
+	RegisterUnified(s, deps, p.plan)
+	if len(f.clientOptions) > 0 {
+		f.client, err = client.NewInProcessClientWithOptions(s, f.clientOptions...)
+	} else {
+		f.client, err = client.NewInProcessClient(s)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +75,9 @@ func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*cont
 	}
 	init := mcp.InitializeRequest{}
 	init.Params.ProtocolVersion = mcp.LATEST_PROTOCOL_VERSION
+	if f.protocolVersion != "" {
+		init.Params.ProtocolVersion = f.protocolVersion
+	}
 	init.Params.ClientInfo = mcp.Implementation{Name: "contract-dispatch", Version: "test"}
 	if _, err := f.client.Initialize(t.Context(), init); err != nil {
 		t.Fatal(err)

@@ -148,6 +148,17 @@ var remindersExecFiles = map[string]bool{
   "internal/machelper/peer_darwin.go":     true,
 }
 
+// credentialExecFiles may start the fixed macOS Keychain tool /usr/bin/security
+// and the Linux secret-tool. The server reads the app-specific password from
+// one of them at boot, and the setup command writes one item. Arguments are
+// fixed except for the Apple ID, and the secret never appears in argv.
+var credentialExecFiles = map[string]bool{
+  "internal/config/secretsource_darwin.go": true,
+  "internal/config/secretsource_linux.go":  true,
+  "internal/onboard/store_darwin.go":      true,
+  "internal/onboard/store_linux.go":       true,
+}
+
 // remindersUnixDial reports a macOS helper dial on a local Unix socket.
 // It has no network egress, so its dynamic socket path is allowed.
 func remindersUnixDial(path string, call *ast.CallExpr, constants map[string]string) bool {
@@ -219,7 +230,7 @@ func main() {
     }
     for _, spec := range source.Imports {
       imported, unquoteErr := strconv.Unquote(spec.Path.Value)
-      if unquoteErr == nil && imported == "os/exec" && !remindersExecFiles[filepath.ToSlash(path)] {
+      if unquoteErr == nil && imported == "os/exec" && !remindersExecFiles[filepath.ToSlash(path)] && !credentialExecFiles[filepath.ToSlash(path)] {
         fmt.Printf("%s: os/exec is forbidden\n", files.Position(spec.Pos()))
         violations++
       }
