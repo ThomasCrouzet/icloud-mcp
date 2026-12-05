@@ -330,7 +330,7 @@ func remindersReadToolNames() []string {
 }
 
 func mailReadToolNames() []string {
-	return []string{"list_mailboxes", "search_messages", "get_message"}
+	return []string{"list_mailboxes", "search_messages", "get_message", "get_thread"}
 }
 
 // defaultLocationName returns the display name for tool descriptions and error

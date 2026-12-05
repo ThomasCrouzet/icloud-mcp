@@ -279,6 +279,52 @@ func (s *Session) Search(request SearchRequest) ([]uint32, error) {
 	return out, nil
 }
 
+// headerSearchKeys is the closed set of header fields the thread reader may
+// query. A caller cannot inject another field, and an unknown key fails closed
+// before any command reaches the wire.
+var headerSearchKeys = map[string]bool{
+	"Message-ID":  true,
+	"In-Reply-To": true,
+	"References":  true,
+}
+
+// SearchHeader runs one bounded UID SEARCH HEADER over one UID window and
+// returns the matching UIDs in ascending order.
+func (s *Session) SearchHeader(request HeaderSearchRequest) ([]uint32, error) {
+	if !headerSearchKeys[request.Key] {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	if request.Value == "" || boundedString(request.Value) != nil {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	if request.UIDMin == 0 || request.UIDMax < request.UIDMin {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	windowSize := uint64(request.UIDMax) - uint64(request.UIDMin) + 1
+	if windowSize > maxSearchWindowUIDs {
+		return nil, &Error{Kind: ErrorTooLarge}
+	}
+	var uidSet imap.UIDSet
+	uidSet.AddRange(imap.UID(request.UIDMin), imap.UID(request.UIDMax))
+	criteria := &imap.SearchCriteria{
+		UID:    []imap.UIDSet{uidSet},
+		Header: []imap.SearchCriteriaHeaderField{{Key: request.Key, Value: request.Value}},
+	}
+	data, err := s.client.UIDSearch(criteria, nil).Wait()
+	if err != nil {
+		return nil, classify(err, false)
+	}
+	if data == nil {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	out, err := expandUIDSet(data.All, request.UIDMin, request.UIDMax, maxSearchWindowUIDs)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
+
 func expandUIDSet(numSet imap.NumSet, requestedMin, requestedMax uint32, maxCount uint64) ([]uint32, error) {
 	set, ok := numSet.(imap.UIDSet)
 	if !ok || imap.IsSearchRes(set) || requestedMin == 0 || requestedMax < requestedMin || maxCount == 0 {
@@ -427,8 +473,14 @@ func convertMessage(buffer *imapclient.FetchMessageBuffer, projection Projection
 		if len(buffer.BodySection) != 1 || len(buffer.BodySection[0].Bytes) > maxHeaderBytes {
 			return Message{}, &Error{Kind: ErrorTooLarge}
 		}
-		headers, err := parseCuratedHeaders(buffer.BodySection[0].Bytes)
-		if err != nil {
+		var headers CuratedHeaders
+		var err error
+		if projection == ProjectionThreadHeaders {
+			// A thread read keeps going when one message has a malformed
+			// threading header: the message stays a member and only its own
+			// identifiers are unknown.
+			headers = parseThreadHeaders(buffer.BodySection[0].Bytes)
+		} else if headers, err = parseCuratedHeaders(buffer.BodySection[0].Bytes); err != nil {
 			return Message{}, err
 		}
 		msg.Headers = headers
@@ -703,6 +755,106 @@ func parseCuratedHeaders(data []byte) (CuratedHeaders, error) {
 		}
 	}
 	return CuratedHeaders{MessageID: messageID, InReplyTo: inReplyTo, References: references, ReplyTo: reply}, nil
+}
+
+// maxThreadIDs bounds one threading header list. A real chain is far shorter,
+// and a hostile value cannot grow the reply or the thread queue.
+const maxThreadIDs = 32
+
+// parseThreadHeaders reads the three threading headers without rejecting the
+// whole message. A malformed header block, an unparsable identifier, and an
+// identifier with an unsafe byte each leave that value out. The message stays a
+// member of the thread with the identifiers that survive.
+func parseThreadHeaders(data []byte) CuratedHeaders {
+	var headers CuratedHeaders
+	entity, err := message.ReadWithOptions(bytes.NewReader(data), &message.ReadOptions{MaxHeaderBytes: maxHeaderBytes})
+	if err != nil {
+		return headers
+	}
+	text := func(field string) string {
+		return entity.Header.Get(field)
+	}
+	headers.MessageID = firstMessageID(text("Message-ID"))
+	headers.InReplyTo = threadIDs(text("In-Reply-To"))
+	headers.References = threadIDs(text("References"))
+	headers.ReplyTo = threadAddresses(entity.Header.Get("Reply-To"))
+	return headers
+}
+
+// firstMessageID returns the first usable identifier of one header value.
+func firstMessageID(value string) string {
+	ids := threadIDs(value)
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
+}
+
+// threadIDs splits one identifier list on whitespace and commas and keeps only
+// bounded identifier-shaped values.
+func threadIDs(value string) []string {
+	if value == "" {
+		return nil
+	}
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == ',' || r == ';'
+	})
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		field = strings.TrimSpace(field)
+		field = strings.TrimPrefix(field, "<")
+		field = strings.TrimSuffix(field, ">")
+		if !validThreadID(field) {
+			continue
+		}
+		out = append(out, "<"+field+">")
+		if len(out) >= maxThreadIDs {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// validThreadID accepts the printable ASCII subset of a msg-id. Control bytes,
+// spaces, angle brackets, and an oversized value are rejected.
+func validThreadID(value string) bool {
+	if value == "" || len(value) > maxMetadataString {
+		return false
+	}
+	at := false
+	for i := 0; i < len(value); i++ {
+		b := value[i]
+		if b <= 0x20 || b >= 0x7f || b == '<' || b == '>' {
+			return false
+		}
+		if b == '@' {
+			at = true
+		}
+	}
+	return at
+}
+
+// threadAddresses reads an address list without failing the read. A malformed
+// value yields no addresses.
+func threadAddresses(value string) []Address {
+	if value == "" {
+		return nil
+	}
+	parsed, err := msgmail.ParseAddressList(value)
+	if err != nil || len(parsed) > maxAddresses {
+		return nil
+	}
+	out := make([]Address, 0, len(parsed))
+	for _, addr := range parsed {
+		if boundedString(addr.Name) != nil || boundedString(addr.Address) != nil {
+			return nil
+		}
+		out = append(out, Address{Name: addr.Name, Address: addr.Address})
+	}
+	return out
 }
 
 func (s *Session) FetchBodyPart(uid uint32, path []int) (BodyData, error) {

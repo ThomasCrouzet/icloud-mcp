@@ -154,6 +154,9 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"body NUL", "body", set("reply_message", map[string]any{"body": "a\x00b"})},
 			{"attachment mailbox control", "mailbox", set("reply_message", map[string]any{"attachments": badRef})},
 		},
+		"get_thread": {
+			{"mailbox control", "mailbox", contractMerge(identity, map[string]any{"mailbox": "IN\x01BOX"})},
+		},
 		"get_attachment": {
 			{"mailbox control", "mailbox", contractMerge(part, map[string]any{"mailbox": "IN\x01BOX"})},
 		},

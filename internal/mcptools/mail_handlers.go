@@ -137,6 +137,50 @@ func getMessageHandler(deps MailDeps) server.ToolHandlerFunc {
 	}
 }
 
+func getThreadHandler(deps MailDeps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args, err := mailArguments(req, mailKeySet("mailbox", "uid_validity", "uid"))
+		if err != nil {
+			return mailValidationResult(deps, err), nil
+		}
+		identity, err := mailParseIdentity(args)
+		if err != nil {
+			return mailValidationResult(deps, err), nil
+		}
+		if err := authorizeMailbox(deps.ResourceScopes, "mail.read", identity.Mailbox); err != nil {
+			return mailValidationResult(deps, err), nil
+		}
+		if err := mailContextError(ctx, "reading the thread"); err != nil {
+			return mailServiceErrorResult(deps, "getting thread", err), nil
+		}
+		// The Sent mailbox is one extra read target. It is resolved here so the
+		// mail.read scope decides, and an inaccessible or unmarked Sent mailbox
+		// only narrows the thread instead of failing the call.
+		extraMailbox := ""
+		if listed, listErr := deps.Service.ListMailboxes(ctx); listErr == nil {
+			if sent, sentErr := uniqueSentMailbox(listed.Mailboxes); sentErr == nil && sent != identity.Mailbox {
+				if authorizeMailbox(deps.ResourceScopes, "mail.read", sent) == nil {
+					extraMailbox = sent
+				}
+			}
+		}
+		result, err := deps.Service.GetThread(ctx, maildomain.GetThreadInput{
+			Mailbox: identity.Mailbox, UIDValidity: identity.UIDValidity, UID: identity.UID,
+			SentMailbox: extraMailbox,
+		})
+		if cerr := mailContextError(ctx, "reading the thread"); cerr != nil {
+			return mailServiceErrorResult(deps, "getting thread", cerr), nil
+		}
+		if err != nil {
+			return mailServiceErrorResult(deps, "getting thread", err), nil
+		}
+		if result.Messages == nil {
+			result.Messages = []maildomain.ThreadMessage{}
+		}
+		return writeJSON(mailRedactor(deps), result), nil
+	}
+}
+
 func setMessageFlagsHandler(deps MailDeps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		const tool = "set_message_flags"

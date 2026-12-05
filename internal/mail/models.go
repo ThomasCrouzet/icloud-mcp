@@ -26,6 +26,17 @@ const (
 	MaxEncodedMessage  = 256 * 1024
 	MaxResultBytes     = 256 * 1024
 	MaxIMAPSessionRead = 4 * 1024 * 1024
+
+	// Thread limits. A thread read stays inside one tool deadline because the
+	// number of mailboxes, expanded message identifiers, and header searches
+	// is fixed here, not by the conversation.
+	MaxThreadMailboxes     = 2
+	MaxThreadMessages      = 50
+	MaxThreadIDs           = 6
+	MaxThreadSearches      = 12
+	MaxThreadSearchWindows = 4
+	// ThreadSearchWindow is the UID width of one header search.
+	ThreadSearchWindow = 5000
 )
 
 // Config contains the immutable service settings. NewService copies it.
@@ -177,6 +188,36 @@ type SetFlagsResult struct {
 	ResultIncomplete  bool          `json:"resultIncomplete,omitempty"`
 }
 
+// GetThreadInput identifies one message in a conversation. SentMailbox is the
+// one Sent mailbox the caller authorized, or empty to search the source mailbox
+// only.
+type GetThreadInput struct {
+	Mailbox     string `json:"mailbox"`
+	UIDValidity uint32 `json:"uid_validity"`
+	UID         uint32 `json:"uid"`
+	SentMailbox string `json:"-"`
+}
+
+// ThreadMessage is bounded metadata of one conversation member. Source marks
+// the message named by the request.
+type ThreadMessage struct {
+	MessageSummary
+	Source bool `json:"source,omitempty"`
+}
+
+type ThreadResult struct {
+	Mailbox     string          `json:"mailbox"`
+	UIDValidity uint32          `json:"uidValidity"`
+	UID         uint32          `json:"uid"`
+	MessageID   string          `json:"messageId,omitempty"`
+	Mailboxes   []string        `json:"mailboxes"`
+	Messages    []ThreadMessage `json:"messages"`
+	// Truncated reports that a message or lookahead limit cut the thread.
+	Truncated bool `json:"truncated,omitempty"`
+	// SearchLimited reports that the UID window scan stopped before UID 1.
+	SearchLimited bool `json:"searchLimited,omitempty"`
+}
+
 type MoveInput struct {
 	Mailbox     string `json:"mailbox"`
 	UIDValidity uint32 `json:"uid_validity"`
@@ -250,6 +291,7 @@ type Service interface {
 	SearchMessages(ctx context.Context, input SearchInput) (SearchResult, error)
 	GetMessage(ctx context.Context, input GetMessageInput) (Message, error)
 	SetMessageFlags(ctx context.Context, input SetFlagsInput) (SetFlagsResult, error)
+	GetThread(ctx context.Context, input GetThreadInput) (ThreadResult, error)
 	MoveMessage(ctx context.Context, input MoveInput) (MoveResult, error)
 	TrashMessage(ctx context.Context, input TrashInput) (MoveResult, error)
 	SendMessage(ctx context.Context, input SendInput) (SendResult, error)

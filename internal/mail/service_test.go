@@ -56,6 +56,7 @@ type fakeIMAP struct {
 	appendedMailbox      string
 	appendedMessage      []byte
 	nativeMoveFn         func() (imapadapter.CopyData, error)
+	headerFn             func(imapadapter.HeaderSearchRequest) ([]uint32, error)
 	closeFn              func()
 	errors               map[string]error
 	log                  []string
@@ -112,6 +113,18 @@ func (f *fakeIMAP) Search(request imapadapter.SearchRequest) ([]uint32, error) {
 		return f.searchFn(request)
 	}
 	return nil, f.operationError("search")
+}
+func (f *fakeIMAP) SearchHeader(request imapadapter.HeaderSearchRequest) ([]uint32, error) {
+	f.record("search-header")
+	f.mu.Lock()
+	f.searches = append(f.searches, imapadapter.SearchRequest{
+		UIDMin: request.UIDMin, UIDMax: request.UIDMax,
+	})
+	f.mu.Unlock()
+	if f.headerFn != nil {
+		return f.headerFn(request)
+	}
+	return nil, f.operationError("search-header")
 }
 func (f *fakeIMAP) FetchMetadata(uids []uint32, projection imapadapter.Projection) ([]imapadapter.Message, error) {
 	f.record("metadata")
@@ -1118,6 +1131,9 @@ func (b *blockingIMAP) Select(string, bool) (imapadapter.SelectedMailbox, error)
 	return imapadapter.SelectedMailbox{}, nil
 }
 func (b *blockingIMAP) Search(imapadapter.SearchRequest) ([]uint32, error) { return nil, nil }
+func (b *blockingIMAP) SearchHeader(imapadapter.HeaderSearchRequest) ([]uint32, error) {
+	return nil, nil
+}
 func (b *blockingIMAP) FetchMetadata([]uint32, imapadapter.Projection) ([]imapadapter.Message, error) {
 	return nil, nil
 }

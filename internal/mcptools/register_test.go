@@ -137,7 +137,8 @@ func TestCapabilityPlanAllCombinationsAndRegistrationFormula(t *testing.T) {
 				}
 			}
 			if mailEnabled {
-				wantCount += 3
+				// list_mailboxes, search_messages, get_message, and get_thread.
+				wantCount += 4
 			}
 			if effectiveMutation {
 				wantCount += 3

@@ -21,7 +21,7 @@ func TestContractRealServiceErrors(t *testing.T) {
 					f.contacts.failureStatus = 403
 				case name == "send_message" || name == "reply_message":
 					f.mail.rejectSMTPAuth = true
-				case strings.Contains(name, "message") || name == "list_mailboxes":
+				case strings.Contains(name, "message") || name == "list_mailboxes" || name == "get_thread":
 					f.mail.rejectIMAP = true
 				default:
 					f.calendar.failureStatus = 403
@@ -38,7 +38,7 @@ func TestContractRealServiceErrors(t *testing.T) {
 			payload := contractPayload(t, result)
 			code, _ := payload["code"].(string)
 			expected := "authorization"
-			if strings.Contains(name, "message") || name == "list_mailboxes" {
+			if strings.Contains(name, "message") || name == "list_mailboxes" || name == "get_thread" {
 				expected = "authentication"
 			}
 			if name == "validate_event" {
