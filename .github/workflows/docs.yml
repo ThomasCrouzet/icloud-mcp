@@ -14,9 +14,11 @@ on:
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
+# A pull request builds in its own group, so it never waits for or replaces a
+# deployment. Deployments queue in the pages group and never cancel each other.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
