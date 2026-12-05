@@ -112,6 +112,8 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 				rows += contractRow(extra, props)
 			}
 			return response(207, contractMulti(rows)), nil
+		case contractBookPath:
+			return response(207, contractMulti(contractRow(contractBookPath, `<D:sync-token>contract-sync-1</D:sync-token>`))), nil
 		case "/books/":
 			props := `<D:resourcetype><D:collection/><A:addressbook/></D:resourcetype><D:displayname>Synthetic</D:displayname><A:supported-address-data><A:address-data-type content-type="text/vcard" version="3.0"/></A:supported-address-data>`
 			rows := contractRow(contractBookPath, props)
@@ -121,6 +123,12 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 			return response(207, contractMulti(rows)), nil
 		}
 	case "REPORT":
+		if strings.Contains(body, "sync-collection") {
+			rows := contractRow(contractBookPath+"opaque.vcf",
+				`<D:getetag>`+contractEscape(contractETag)+`</D:getetag><A:address-data>`+contractEscape(b.objects[contractBookPath+"opaque.vcf"])+`</A:address-data>`)
+			rows += `<D:response><D:href>` + contractBookPath + `gone.vcf</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>`
+			return response(207, contractMulti(rows+`<D:sync-token>contract-sync-2</D:sync-token>`)), nil
+		}
 		collection := b.collection
 		property := "C:calendar-data"
 		if b.card {

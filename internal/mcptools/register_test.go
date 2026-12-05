@@ -131,7 +131,7 @@ func TestCapabilityPlanAllCombinationsAndRegistrationFormula(t *testing.T) {
 				wantCount += 3
 			}
 			if contactsEnabled {
-				wantCount += 5
+				wantCount += 6
 				if globalWrites {
 					wantCount += 6
 				}

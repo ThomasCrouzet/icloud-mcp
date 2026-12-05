@@ -23,19 +23,21 @@ const contactsTestBook = "book-AAAAAAAAAAAAAAAAAAAAAA"
 type fakeContactsService struct {
 	mu sync.Mutex
 
-	books        []contacts.AddressBook
-	searchResult contacts.SearchResult
-	contact      *contacts.Contact
-	createResult contacts.CreateResult
-	updateResult contacts.UpdateResult
-	deleteResult contacts.DeleteResult
+	books         []contacts.AddressBook
+	searchResult  contacts.SearchResult
+	contact       *contacts.Contact
+	createResult  contacts.CreateResult
+	updateResult  contacts.UpdateResult
+	deleteResult  contacts.DeleteResult
+	changesResult contacts.ContactChanges
 
-	listErr   error
-	searchErr error
-	getErr    error
-	createErr error
-	updateErr error
-	deleteErr error
+	listErr    error
+	searchErr  error
+	getErr     error
+	createErr  error
+	updateErr  error
+	deleteErr  error
+	changesErr error
 
 	listCalls   int
 	searchCalls int
@@ -52,6 +54,9 @@ type fakeContactsService struct {
 	lastCreate *contacts.CreateContactInput
 	lastUpdate *contacts.UpdateContactInput
 	lastDelete *contacts.DeleteContactInput
+
+	changesCalls int
+	lastChanges  *contacts.GetContactChangesInput
 }
 
 func (f *fakeContactsService) ListAddressBooks(context.Context) ([]contacts.AddressBook, error) {
@@ -150,6 +155,19 @@ func (f *fakeContactsService) DeleteContactGroup(context.Context, *contacts.Dele
 	return contacts.DeleteContactGroupResult{}, nil
 }
 
+func (f *fakeContactsService) GetContactChanges(_ context.Context, input *contacts.GetContactChangesInput) (contacts.ContactChanges, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.changesCalls++
+	if input != nil {
+		cloned := *input
+		f.lastChanges = &cloned
+	}
+	result := f.changesResult
+	result.Changes = append([]contacts.ContactChange(nil), f.changesResult.Changes...)
+	return result, f.changesErr
+}
+
 func (f *fakeContactsService) snapshot() fakeContactsService {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -159,6 +177,8 @@ func (f *fakeContactsService) snapshot() fakeContactsService {
 		createCalls: f.createCalls, updateCalls: f.updateCalls, deleteCalls: f.deleteCalls,
 		lastSearch: f.lastSearch, lastBook: f.lastBook, lastUID: f.lastUID,
 		lastCreate: f.lastCreate, lastUpdate: f.lastUpdate, lastDelete: f.lastDelete,
+		changesResult: f.changesResult, changesErr: f.changesErr,
+		changesCalls: f.changesCalls, lastChanges: f.lastChanges,
 	}
 }
 
@@ -190,15 +210,15 @@ func contactsErrorPayloadFromResult(t *testing.T, result *mcp.CallToolResult) to
 }
 
 func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
-	readNames := []string{"list_address_books", "search_contacts", "get_contact", "list_contact_groups", "get_contact_group"}
+	readNames := []string{"list_address_books", "search_contacts", "get_contact", "list_contact_groups", "get_contact_group", "get_contact_changes"}
 	writeNames := []string{"create_contact", "update_contact", "delete_contact", "create_contact_group", "update_contact_group", "delete_contact_group"}
 	for _, test := range []struct {
 		name        string
 		allowWrites bool
 		wantCount   int
 	}{
-		{name: "read only", allowWrites: false, wantCount: 5},
-		{name: "read write", allowWrites: true, wantCount: 11},
+		{name: "read only", allowWrites: false, wantCount: 6},
+		{name: "read write", allowWrites: true, wantCount: 12},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			mcpServer := server.NewMCPServer("contacts-test", "0", server.WithToolCapabilities(false))
@@ -250,6 +270,8 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		"create_contact_group": {"address_book", "name"},
 		"update_contact_group": {"address_book", "uid"},
 		"delete_contact_group": {"address_book", "uid"},
+
+		"get_contact_changes": {"address_book"},
 	}
 	wantIdempotent := map[string]bool{
 		"list_address_books": true,
@@ -264,6 +286,8 @@ func TestContactsRegisterCountsSchemasAndAnnotations(t *testing.T) {
 		"create_contact_group": false,
 		"update_contact_group": false,
 		"delete_contact_group": true,
+
+		"get_contact_changes": true,
 	}
 	for name, tool := range tools {
 		if !strings.Contains(strings.ToLower(tool.Description), "untrusted") {

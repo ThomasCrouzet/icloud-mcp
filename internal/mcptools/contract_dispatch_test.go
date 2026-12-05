@@ -11,6 +11,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/contacts"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/synctoken"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -97,6 +98,10 @@ func (f *contractRuntime) call(t *testing.T, name string, args map[string]any) *
 
 type contractBusinessFixture struct{ base, values map[string]any }
 
+// contractSealedSyncToken is a placeholder that the runtime replaces with a
+// token sealed for its own synthetic address book.
+const contractSealedSyncToken = "$sealed-sync-token"
+
 func contractBusinessFixtures() map[string]contractBusinessFixture {
 	identity := func() map[string]any { return map[string]any{"mailbox": "INBOX", "uid_validity": 9, "uid": 2} }
 	book := map[string]any{"address_book": "$book", "uid": "contact"}
@@ -121,6 +126,7 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		"create_contact_group": {map[string]any{"address_book": "$book", "name": "Synthetic Group", "member_uids": []any{"contact"}}, map[string]any{"client_uid": "created-group"}},
 		"update_contact_group": {map[string]any{"address_book": "$book", "uid": "group", "name": "Renamed Group", "add_members": []any{"contact-added"}}, map[string]any{"etag": contractETag, "add_members": []any{"contact-added"}, "remove_members": []any{"contact"}}},
 		"delete_contact_group": {map[string]any{"address_book": "$book", "uid": "group"}, map[string]any{"etag": contractETag, "dry_run": false}},
+		"get_contact_changes":  {map[string]any{"address_book": "$book"}, map[string]any{"sync_token": contractSealedSyncToken}},
 		"get_message":          {identity(), map[string]any{"max_body_bytes": 4, "allow_html_fallback": true}},
 		"search_messages":      {map[string]any{"mailbox": "INBOX"}, map[string]any{"query": "Synthetic", "from": "reply", "to": "fixture", "subject": "Synthetic", "since": "2026-07-01", "before": "2026-07-03", "unseen_only": true, "flagged_only": true, "before_uid": 3, "uid_validity": 9, "limit": 1}},
 		"set_message_flags":    {contractMerge(identity(), map[string]any{"operation": "add", "flags": []any{"seen"}}), map[string]any{"expected_modseq": 42}},
@@ -181,6 +187,13 @@ func (f *contractRuntime) arguments(name, property string) map[string]any {
 		if text, ok := value.(string); ok && text == "$book" {
 			args[key] = f.book
 		}
+	}
+	if text, ok := args["sync_token"].(string); ok && text == contractSealedSyncToken {
+		sealed, err := synctoken.Seal(f.book, "contract-sync-1")
+		if err != nil {
+			panic(err)
+		}
+		args["sync_token"] = sealed
 	}
 	return args
 }
@@ -289,6 +302,23 @@ func (f *contractRuntime) verify(t *testing.T, name string, args map[string]any,
 	case "update_contact_group":
 		if payload["uid"] != "group" || f.contacts.mutations != 1 {
 			t.Fatalf("no actual group update: %v", payload)
+		}
+	case "get_contact_changes":
+		if args["sync_token"] == nil {
+			if payload["syncToken"] == nil || payload["changes"] == nil {
+				t.Fatalf("baseline sync state lost: %v", payload)
+			}
+			break
+		}
+		changes, _ := payload["changes"].([]any)
+		if len(changes) != 2 {
+			t.Fatalf("sync changes lost: %v", payload)
+		}
+		if first, _ := changes[0].(map[string]any); first["uid"] != "contact" || first["deleted"] == true {
+			t.Fatalf("updated sync change lost: %v", changes[0])
+		}
+		if second, _ := changes[1].(map[string]any); second["deleted"] != true || second["resource"] != "gone.vcf" {
+			t.Fatalf("deleted sync change lost: %v", changes[1])
 		}
 	case "delete_contact_group":
 		want := 1

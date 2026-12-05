@@ -113,7 +113,7 @@ The following table groups the complete surface:
 |------------------|------------------|----------------|
 | Global | `icloud_capabilities` | none |
 | Calendar | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event` |
-| Contacts | `list_address_books`, `search_contacts`, `get_contact` | `create_contact`, `update_contact`, `delete_contact` |
+| Contacts | `list_address_books`, `search_contacts`, `get_contact`, `list_contact_groups`, `get_contact_group`, `get_contact_changes` | `create_contact`, `update_contact`, `delete_contact`, `create_contact_group`, `update_contact_group`, `delete_contact_group` |
 | Mail read | `list_mailboxes`, `search_messages`, `get_message` | none |
 | Mail mutation | none | `set_message_flags`, `move_message`, `trash_message` |
 | Mail send | none | `send_message`, `reply_message` |
@@ -145,8 +145,9 @@ The server exposes at most **33** tools. Disabled tools are absent from
 | Global | `icloud_capabilities` |
 | Calendar read | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
 | Calendar write | `create_event`, `update_event`, `delete_event` |
-| Contacts read | `list_address_books`, `search_contacts`, `get_contact` |
+| Contacts read | `list_address_books`, `search_contacts`, `get_contact`, `list_contact_groups`, `get_contact_group`, `get_contact_changes` |
 | Contacts write | `create_contact`, `update_contact`, `delete_contact` |
+| Contacts groups | `list_contact_groups`, `get_contact_group` | `create_contact_group`, `update_contact_group`, `delete_contact_group` |
 | Mail read | `list_mailboxes`, `search_messages`, `get_message` |
 | Mail mutation | `set_message_flags`, `move_message`, `trash_message` |
 | Mail send | `send_message`, `reply_message` |

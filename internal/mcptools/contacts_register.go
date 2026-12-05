@@ -19,6 +19,7 @@ func RegisterContacts(s *server.MCPServer, deps ContactsDeps, allowRead, allowWr
 		s.AddTool(newGetContactTool(), getContactHandler(deps))
 		s.AddTool(newListContactGroupsTool(), listContactGroupsHandler(deps))
 		s.AddTool(newGetContactGroupTool(), getContactGroupHandler(deps))
+		s.AddTool(newGetContactChangesTool(), getContactChangesHandler(deps))
 		names = append(names, contactsReadToolNames()...)
 	}
 	if allowWrite {

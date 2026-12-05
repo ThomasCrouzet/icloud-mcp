@@ -186,7 +186,10 @@ func TestContractExactPublishedBoundaries(t *testing.T) {
 						// A group lookup cannot follow the rewritten fixture UID,
 						// so a maximal group UID must be a precise business refusal.
 						groupUID := strings.HasSuffix(name, "_group") && property.path[0] == "uid"
-						semantic := resource || photoPayload || groupUID || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
+						// A sealed sync token is opaque, so only the service can
+						// prove that a maximal token is not one it issued.
+						syncToken := property.path[0] == "sync_token" && keyword == "maxLength"
+						semantic := resource || photoPayload || groupUID || syncToken || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
 						if semantic {
 							text := resultText(t, res)
 							payload := contractPayload(t, res)

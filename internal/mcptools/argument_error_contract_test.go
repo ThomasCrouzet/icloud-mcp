@@ -130,6 +130,9 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"malformed cursor", "cursor", set("search_contacts", map[string]any{"cursor": "not-a-cursor"})},
 		},
 		"list_contact_groups": nil,
+		"get_contact_changes": {
+			{"sync token control", "sync_token", set("get_contact_changes", map[string]any{"sync_token": "a\x01b"})},
+		},
 		"get_contact_group": {
 			{"uid control", "uid", set("get_contact_group", map[string]any{"uid": "a\x01b"})},
 		},

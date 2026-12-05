@@ -310,7 +310,7 @@ func calendarWriteToolNames() []string {
 func contactsReadToolNames() []string {
 	return []string{
 		"list_address_books", "search_contacts", "get_contact",
-		"list_contact_groups", "get_contact_group",
+		"list_contact_groups", "get_contact_group", "get_contact_changes",
 	}
 }
 

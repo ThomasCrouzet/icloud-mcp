@@ -1124,7 +1124,7 @@ func newV3Card(input *CreateContactInput, uid string) vcard.Card {
 	setLabelledTypedValues(card, appleDateField, dates, groups)
 	var profiles []TypedValue
 	for _, profile := range input.SocialProfiles {
-		profiles = append(profiles, TypedValue{Type: profile.Type, Label: profile.Label, Value: profile.Value})
+		profiles = append(profiles, TypedValue(profile))
 	}
 	setLabelledTypedValues(card, appleSocialProfileField, profiles, groups)
 	if input.Photo != nil {

@@ -356,6 +356,33 @@ type DeleteContactGroupResult struct {
 }
 
 // Service is the Contacts API consumed by MCP integration and test doubles.
+// GetContactChangesInput asks for the changes of one book since a sealed sync
+// token. An empty SyncToken asks for a baseline token instead of changes.
+type GetContactChangesInput struct {
+	AddressBook string `json:"address_book"`
+	SyncToken   string `json:"sync_token,omitempty"`
+}
+
+// ContactChange is one resource reported by a CardDAV sync-collection report.
+// A deleted resource has no UID, because the server reports only its href.
+type ContactChange struct {
+	UID         string `json:"uid,omitempty"`
+	ETag        string `json:"etag,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	Deleted     bool   `json:"deleted,omitempty"`
+	Resource    string `json:"resource"`
+}
+
+// ContactChanges is the bounded result of GetContactChanges. SyncToken is empty
+// when the change list was truncated, so the caller keeps its previous token.
+type ContactChanges struct {
+	AddressBook string          `json:"addressBook"`
+	SyncToken   string          `json:"syncToken"`
+	Changes     []ContactChange `json:"changes"`
+	Unresolved  int             `json:"unresolved,omitempty"`
+	Truncated   bool            `json:"truncated,omitempty"`
+}
+
 type Service interface {
 	ListAddressBooks(ctx context.Context) ([]AddressBook, error)
 	SearchContacts(ctx context.Context, opts SearchOptions) (SearchResult, error)
@@ -369,4 +396,5 @@ type Service interface {
 	CreateContactGroup(ctx context.Context, input *CreateContactGroupInput) (CreateContactGroupResult, error)
 	UpdateContactGroup(ctx context.Context, input *UpdateContactGroupInput) (UpdateContactGroupResult, error)
 	DeleteContactGroup(ctx context.Context, input *DeleteContactGroupInput) (DeleteContactGroupResult, error)
+	GetContactChanges(ctx context.Context, input *GetContactChangesInput) (ContactChanges, error)
 }

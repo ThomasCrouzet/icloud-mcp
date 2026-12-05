@@ -160,7 +160,7 @@ func decodeInlinePhoto(field *vcard.Field) (*PhotoInfo, []byte) {
 	if value == "" {
 		return &PhotoInfo{Reference: "inline", MIMEType: mimeType}, nil
 	}
-	if strings.EqualFold(field.Params.Get("VALUE"), "uri") || strings.HasPrefix(value, "https://") || strings.HasPrefix(value, "http://") {
+	if strings.EqualFold(field.Params.Get("VALUE"), "uri") || strings.Contains(value, "://") {
 		return &PhotoInfo{Reference: "remote", MIMEType: mimeType}, nil
 	}
 	if mimeType == "" {
