@@ -8,9 +8,10 @@ import (
 	"syscall"
 )
 
-// openSecretFlags opens a credential file without following a final symbolic
-// link and without blocking on a FIFO or a device.
-const openSecretFlags = syscall.O_NONBLOCK | syscall.O_NOFOLLOW
+// openSecretFlags opens a resolved credential file without following a final
+// symbolic link, without leaking the descriptor to a child process, and without
+// blocking on a FIFO or a device.
+const openSecretFlags = syscall.O_NONBLOCK | syscall.O_NOFOLLOW | syscall.O_CLOEXEC
 
 // ownedByCurrentUser reports whether the open descriptor belongs to the
 // effective user or to root. A mode 0600 file already needs that access, so a
@@ -26,5 +27,6 @@ func ownedByCurrentUser(info os.FileInfo) bool {
 	return stat.Uid == uint32(os.Geteuid()) || stat.Uid == 0
 }
 
-// isSymlinkError reports the open failure of a refused symbolic link.
+// isSymlinkError reports the open failure of a symbolic link that appeared
+// after the resolution. A symbolic link at read time is never followed.
 func isSymlinkError(err error) bool { return errors.Is(err, syscall.ELOOP) }

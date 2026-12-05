@@ -109,6 +109,14 @@ var onboardFilesystemCalls = map[string]map[string]bool{
   "internal/onboard/hostfile.go":   {"Chmod": true, "MkdirAll": true, "ReadFile": true, "OpenFile": true, "Rename": true, "Remove": true, "Stat": true},
 }
 
+// credentialFileReaders lists the only functions that may resolve a credential
+// file path or open it. The server reads a secret file once at boot and never
+// writes one.
+var credentialFileReaders = map[string]bool{
+  "readCredentialFile":         true,
+  "readResolvedCredentialFile": true,
+}
+
 func filesystemViolation(path, function string, call *ast.CallExpr, packages map[string]string) string {
   imported, name, ok := selectedPackage(call.Fun, packages)
   if !ok || !filesystemCalls[imported][name] {
@@ -120,8 +128,11 @@ func filesystemViolation(path, function string, call *ast.CallExpr, packages map
   if imported == "os" && onboardFilesystemCalls[filepath.ToSlash(path)][name] {
     return ""
   }
-  if filepath.ToSlash(path) == "internal/config/config.go" && function == "readCredentialFile" && imported == "os" {
-    if name == "OpenFile" {
+  if filepath.ToSlash(path) == "internal/config/config.go" && credentialFileReaders[function] {
+    if imported == "os" && name == "OpenFile" {
+      return ""
+    }
+    if imported == "path/filepath" && name == "EvalSymlinks" {
       return ""
     }
   }

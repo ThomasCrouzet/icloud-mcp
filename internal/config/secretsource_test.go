@@ -86,6 +86,38 @@ func TestLoadFromCredentialSourceFile(t *testing.T) {
 	}
 }
 
+// TestLoadFromCredentialSourceFileFollowsASymbolicLink keeps a projected secret
+// mount usable through the file: form of ICLOUD_MCP_CREDENTIAL_SOURCE, and
+// keeps a symbolic link from hiding an unsafe target.
+func TestLoadFromCredentialSourceFileFollowsASymbolicLink(t *testing.T) {
+	directory := t.TempDir()
+	target := filepath.Join(directory, "password")
+	writeCredential(t, target, "app-specific-password\n", 0o600)
+	link := filepath.Join(directory, "password-link")
+	symlinkOrSkip(t, target, link)
+
+	cfg, err := LoadFrom(credentialEnv(readOnlyIdentity("file:" + link)))
+	if err != nil {
+		t.Fatalf("LoadFrom error: %v", err)
+	}
+	if cfg.Password != "app-specific-password" {
+		t.Fatal("the file: source did not resolve through the symbolic link")
+	}
+
+	openTarget := filepath.Join(directory, "open-target")
+	writeCredential(t, openTarget, "app-specific-password", 0o644)
+	openLink := filepath.Join(directory, "open-link")
+	symlinkOrSkip(t, openTarget, openLink)
+
+	_, err = LoadFrom(credentialEnv(readOnlyIdentity("file:" + openLink)))
+	if err == nil || !strings.Contains(err.Error(), "insecure_permissions") {
+		t.Fatalf("error = %v, want an insecure_permissions reason", err)
+	}
+	if strings.Contains(err.Error(), directory) {
+		t.Fatalf("error leaked the credential path: %v", err)
+	}
+}
+
 func TestLoadFromCredentialSourceFileRejectsInsecureAndEmptyFile(t *testing.T) {
 	directory := t.TempDir()
 

@@ -102,16 +102,20 @@ The file mode must prevent group and world access, which is 0600 or stricter.
 
 The server reads the file once at boot. It removes surrounding whitespace and
 keeps only the value. It rejects FIFOs, devices, directories, oversized files,
-and files that groups or other users can read.
+files that groups or other users can read, and files that belong to another
+user.
 
 The server trusts the operator who controls the environment to select the file.
-There is no chroot, base-directory allowlist, or symlink guarantee. The server
-rejects an empty path and a path component equal to `..`.
+There is no chroot and no base-directory allowlist. The server resolves the path
+once, so a symbolic link to the secret file works, as used by Kubernetes and
+systemd secret mounts. The open of the resolved path refuses a final symbolic
+link, so a link that appears after the resolution cannot select another file.
+The server rejects an empty path and a path component equal to `..`.
 
 Read errors report only `not_found`, `permission_denied`, `not_regular`,
-`too_large`, `insecure_permissions`, or `unreadable`. They never report the
-path. Outside the optional macOS Reminders domain, the server does not access
-the disk after boot.
+`too_large`, `insecure_permissions`, `wrong_owner`, `not_followed`, or
+`unreadable`. They never report the path. Outside the optional macOS Reminders
+domain, the server does not access the disk after boot.
 
 ## macOS Reminders helper boundary
 

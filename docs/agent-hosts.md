@@ -112,8 +112,9 @@ stderr. The default format is `json`.
 These complete JSON files use Claude Desktop's `mcpServers` stdio shape.
 Merge exactly one `icloud` entry into your host configuration.
 Replace the absolute command and secret paths. Do not put passwords in JSON.
-Each secret file must be regular, not a symbolic link, at most 4 KiB, and
-mode 0600 or stricter. The file must belong to you or to root.
+Each secret file must be regular, at most 4 KiB, and mode 0600 or stricter.
+The file must belong to you or to root. The server resolves a symbolic link to
+the secret file, so a projected secret mount applies.
 The binary does not expand `~` or shell variables in paths.
 
 ### Recommended read-only first run

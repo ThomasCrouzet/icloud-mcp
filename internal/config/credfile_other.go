@@ -7,8 +7,8 @@ import (
 	"syscall"
 )
 
-// openSecretFlags opens a credential file without blocking on a device. This
-// platform has no flag that refuses a symbolic link.
+// openSecretFlags opens a resolved credential file without blocking on a
+// device. This platform has no flag that refuses a symbolic link.
 const openSecretFlags = syscall.O_NONBLOCK
 
 // ownedByCurrentUser accepts the file: this platform has no POSIX owner id,

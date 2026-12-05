@@ -260,37 +260,149 @@ func TestReadCredentialFileAcceptsExactLimit(t *testing.T) {
 	}
 }
 
-// TestReadCredentialFileRefusesASymbolicLink closes the
-// stat-then-open window: the open itself refuses a symbolic link, so a swap
-// between the two calls cannot select another file.
-func TestReadCredentialFileRefusesASymbolicLink(t *testing.T) {
-	directory := t.TempDir()
-	target := filepath.Join(directory, "real-credential")
-	if err := os.WriteFile(target, []byte("app-specific-password"), 0o600); err != nil {
+// writeCredential creates one credential file with an exact mode.
+func writeCredential(t *testing.T, path, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(directory, "credential-link-path-sentinel")
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// symlinkOrSkip creates a symbolic link, or skips a platform or privilege that
+// cannot create one.
+func symlinkOrSkip(t *testing.T, target, link string) {
+	t.Helper()
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("this platform cannot create a symbolic link: %v", err)
 	}
+}
 
-	_, err := readCredentialFile(link)
-	if err == nil {
-		t.Fatal("a symbolic link was read as a credential file")
+// TestReadCredentialFileFollowsASymbolicLinkToAValidFile keeps the layouts of
+// Kubernetes and systemd secret mounts working: the reader resolves the path
+// once and applies every check to the resolved file.
+func TestReadCredentialFileFollowsASymbolicLinkToAValidFile(t *testing.T) {
+	directory := t.TempDir()
+	target := filepath.Join(directory, "real-credential")
+	writeCredential(t, target, "app-specific-password\n", 0o600)
+	link := filepath.Join(directory, "credential-link-path-sentinel")
+	symlinkOrSkip(t, target, link)
+
+	data, err := readCredentialFile(link)
+	if err != nil {
+		t.Fatalf("readCredentialFile error: %v", err)
 	}
-	if reason := fileReadReason(err); reason != "not_followed" {
-		t.Fatalf("reason = %q, want not_followed", reason)
+	if string(data) != "app-specific-password\n" {
+		t.Fatalf("read %q through the symbolic link", data)
 	}
 
 	clearEnv(t)
 	t.Setenv("ICLOUD_EMAIL", "user@example.com")
 	t.Setenv("ICLOUD_PASSWORD", "file://"+link)
-	_, loadErr := Load()
-	if loadErr == nil || !strings.Contains(loadErr.Error(), "not_followed") {
-		t.Fatalf("Load error = %v, want not_followed", loadErr)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
 	}
-	if strings.Contains(loadErr.Error(), "credential-link-path-sentinel") {
-		t.Fatalf("the boot error leaked the path: %v", loadErr)
+	if cfg.Password != "app-specific-password" {
+		t.Fatal("the file:// value did not resolve through the symbolic link")
+	}
+}
+
+// TestReadCredentialFileFollowsAProjectedMount reproduces the Kubernetes secret
+// layout: one key is a symbolic link to a path inside "..data", which is itself
+// a symbolic link to a timestamped directory.
+func TestReadCredentialFileFollowsAProjectedMount(t *testing.T) {
+	mount := t.TempDir()
+	stamp := filepath.Join(mount, "..2026_12_05_19_00_00.123456789")
+	if err := os.Mkdir(stamp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeCredential(t, filepath.Join(stamp, "password"), "app-specific-password", 0o600)
+	symlinkOrSkip(t, filepath.Base(stamp), filepath.Join(mount, "..data"))
+	key := filepath.Join(mount, "password")
+	symlinkOrSkip(t, filepath.Join("..data", "password"), key)
+
+	clearEnv(t)
+	t.Setenv("ICLOUD_EMAIL", "user@example.com")
+	t.Setenv("ICLOUD_PASSWORD", "file://"+key)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	if cfg.Password != "app-specific-password" {
+		t.Fatal("the projected mount value did not resolve")
+	}
+}
+
+// TestReadCredentialFileResolvesTheTargetBeforeTheChecks keeps a symbolic link
+// from hiding an unsafe target: the checks apply to the resolved file.
+func TestReadCredentialFileResolvesTheTargetBeforeTheChecks(t *testing.T) {
+	directory := t.TempDir()
+
+	openTarget := filepath.Join(directory, "open-target")
+	writeCredential(t, openTarget, "app-specific-password", 0o644)
+	openLink := filepath.Join(directory, "open-link")
+	symlinkOrSkip(t, openTarget, openLink)
+
+	directoryTarget := filepath.Join(directory, "directory-target")
+	if err := os.Mkdir(directoryTarget, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	directoryLink := filepath.Join(directory, "directory-link")
+	symlinkOrSkip(t, directoryTarget, directoryLink)
+
+	missingLink := filepath.Join(directory, "missing-link")
+	symlinkOrSkip(t, filepath.Join(directory, "absent-target"), missingLink)
+
+	cases := []struct {
+		name   string
+		path   string
+		reason string
+	}{
+		{"insecure target", openLink, "insecure_permissions"},
+		{"directory target", directoryLink, "not_regular"},
+		{"missing target", missingLink, "not_found"},
+	}
+	for _, testCase := range cases {
+		_, err := readCredentialFile(testCase.path)
+		if err == nil {
+			t.Fatalf("%s: a symbolic link to an unsafe target was read", testCase.name)
+		}
+		if reason := fileReadReason(err); reason != testCase.reason {
+			t.Fatalf("%s: reason = %q, want %q", testCase.name, reason, testCase.reason)
+		}
+	}
+
+	clearEnv(t)
+	t.Setenv("ICLOUD_EMAIL", "user@example.com")
+	t.Setenv("ICLOUD_PASSWORD", "file://"+openLink)
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "insecure_permissions") {
+		t.Fatalf("Load error = %v, want insecure_permissions", err)
+	}
+	if strings.Contains(err.Error(), directory) {
+		t.Fatalf("the boot error leaked the path: %v", err)
+	}
+}
+
+// TestReadResolvedCredentialFileRefusesAFinalSymbolicLink closes the window
+// between the resolution and the open. The test passes a path that is itself a
+// symbolic link, which is the state a swapped final component leaves behind.
+func TestReadResolvedCredentialFileRefusesAFinalSymbolicLink(t *testing.T) {
+	directory := t.TempDir()
+	target := filepath.Join(directory, "real-credential")
+	writeCredential(t, target, "app-specific-password", 0o600)
+	swapped := filepath.Join(directory, "swapped-link")
+	symlinkOrSkip(t, target, swapped)
+
+	_, err := readResolvedCredentialFile(swapped)
+	if err == nil {
+		t.Fatal("the open stage followed a final symbolic link")
+	}
+	if reason := fileReadReason(err); reason != "not_followed" {
+		t.Fatalf("reason = %q, want not_followed", reason)
 	}
 }
 

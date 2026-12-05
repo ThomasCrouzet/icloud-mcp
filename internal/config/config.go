@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/mail"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -847,10 +848,23 @@ func loadCredential(lookup func(string) string, envVar string) (string, error) {
 }
 
 // readCredentialFile accepts only a small regular file that the effective user
-// or root owns, with mode 0600 or stricter. The open refuses a final symbolic
-// link and a blocking FIFO, and every check runs on the open descriptor, so no
-// path swap can change the file between a check and the read.
+// or root owns, with mode 0600 or stricter. It resolves the path once, so a
+// symbolic link to a valid secret file works, as used by Kubernetes and
+// systemd secret mounts. The open then refuses a final symbolic link, which
+// closes the window between the resolution and the read.
 func readCredentialFile(path string) ([]byte, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	return readResolvedCredentialFile(resolved)
+}
+
+// readResolvedCredentialFile accepts a path whose final component is not a
+// symbolic link. The open never blocks on a FIFO, and every check runs on the
+// open descriptor, so no path swap can change the file between a check and the
+// read.
+func readResolvedCredentialFile(path string) ([]byte, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|openSecretFlags, 0) // #nosec G304 -- operator-controlled boot-only secret path
 	if err != nil {
 		return nil, err
