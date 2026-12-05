@@ -1,7 +1,10 @@
 import AppKit
 import Darwin
 import Foundation
+import DomainSupport
+import DriveDomain
 import HelperCore
+import PhotosDomain
 import RemindersDomain
 
 // icloud-mcp macOS helper. LaunchServices starts it with
@@ -51,17 +54,29 @@ FileHandle.standardError.write(Data(
 let clientRequirement = ClientRequirement.release
 #endif
 
+/// Version values that every domain reports in its status.
+let helperVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+let macOSVersion: String = {
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    return "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+}()
+let routerContext = RouterContext(
+    helperVersion: helperVersion,
+    macOSVersion: macOSVersion,
+    allowRequestAccess: options.requestAccess,
+    defaultTimeZone: TimeZone.current.identifier
+)
+let domainContext = DomainContext(
+    helperVersion: helperVersion,
+    macOSVersion: macOSVersion,
+    allowRequestAccess: options.requestAccess
+)
+
 /// Every domain module of this build. A new domain adds its module here.
 let domains: [any DomainHandling] = [
-    RemindersDomain(store: EventKitStore(), context: RouterContext(
-        helperVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev",
-        macOSVersion: {
-            let version = ProcessInfo.processInfo.operatingSystemVersion
-            return "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
-        }(),
-        allowRequestAccess: options.requestAccess,
-        defaultTimeZone: TimeZone.current.identifier
-    )),
+    RemindersDomain(store: EventKitStore(), context: routerContext),
+    DriveDomain(store: FileDriveStore(), context: domainContext),
+    PhotosDomain(library: PhotoKitLibrary(), context: domainContext),
 ]
 
 let registry = DomainRegistry(handlers: domains, enabled: Set(options.domains))

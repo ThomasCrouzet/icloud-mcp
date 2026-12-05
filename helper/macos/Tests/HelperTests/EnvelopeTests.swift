@@ -26,7 +26,7 @@ final class EnvelopeTests: XCTestCase {
 
     func testRejectsUnknownArgumentFieldForEveryOperation() {
         let router = makeRouter(FakeStore(), allowRequestAccess: true)
-        for op in RequestOp.allCases {
+        for op in RemindersDomain.operations.sorted(by: { $0.rawValue < $1.rawValue }) {
             let error = routerError(router, op, object([("surprise", .bool(true))]))
             XCTAssertEqual(error?.code, .validation, "\(op)")
             XCTAssertEqual(error?.reason, ErrorReason.unknownField, "\(op)")

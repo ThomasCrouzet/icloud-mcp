@@ -1,0 +1,368 @@
+import AppKit
+import DomainSupport
+import Foundation
+import HelperCore
+import Photos
+
+/// PhotoKit implementation of `PhotoLibrary`. The helper reads metadata and a
+/// bounded thumbnail with public API only. It never asks Photos to download a
+/// full original: a cloud-only asset is reported, not fetched.
+///
+/// The class is `@unchecked Sendable` because PhotoKit is thread safe and every
+/// mutable value that crosses a callback lives in a locked box.
+public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
+    /// Bound of one asynchronous PhotoKit call. It stays below the helper work
+    /// budget, so the helper answers before its client stops waiting.
+    private let requestTimeout: TimeInterval
+    /// Bound of one encoded JPEG.
+    private let maxJPEGBytes = 128 * 1024
+
+    public init(requestTimeout: TimeInterval = 8) {
+        self.requestTimeout = requestTimeout
+    }
+
+    // MARK: - Authorization
+
+    public func authorizationStatus() -> PhotoAuthorization {
+        Self.map(PHPhotoLibrary.authorizationStatus(for: .readWrite))
+    }
+
+    public func requestAccess(timeout: TimeInterval) -> PhotoAuthorization {
+        let done = DispatchSemaphore(value: 0)
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { _ in
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + timeout)
+        return authorizationStatus()
+    }
+
+    // MARK: - Reads
+
+    public func albums(limit: Int) throws -> [PhotoAlbum] {
+        var result: [PhotoAlbum] = []
+        let sources: [(PHAssetCollectionType, PhotoAlbum.Kind)] = [
+            (.album, .album),
+            (.smartAlbum, .smartAlbum),
+        ]
+        for (type, kind) in sources {
+            let fetch = PHAssetCollection.fetchAssetCollections(with: type, subtype: .any, options: nil)
+            fetch.enumerateObjects { collection, _, stop in
+                guard result.count < limit else {
+                    stop.pointee = true
+                    return
+                }
+                result.append(Self.album(collection, kind: kind))
+            }
+        }
+        return result
+    }
+
+    public func assets(_ query: PhotoQuery) throws -> PhotoSearchResult {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        var predicates: [NSPredicate] = []
+        if let from = query.from {
+            predicates.append(NSPredicate(format: "creationDate >= %@", from as NSDate))
+        }
+        if let to = query.to {
+            predicates.append(NSPredicate(format: "creationDate <= %@", to as NSDate))
+        }
+        switch query.mediaType {
+        case .some(.image):
+            predicates.append(NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue))
+        case .some(.video):
+            predicates.append(NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue))
+        case .some(.other):
+            predicates.append(NSPredicate(
+                format: "mediaType == %d",
+                PHAssetMediaType.unknown.rawValue
+            ))
+        case .none:
+            break
+        }
+        if let favorite = query.favorite {
+            predicates.append(NSPredicate(format: "favorite == %@", NSNumber(value: favorite)))
+        }
+        if !predicates.isEmpty {
+            options.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
+        }
+
+        let fetch: PHFetchResult<PHAsset>
+        if let albumID = query.albumID {
+            guard let collection = Self.collection(id: albumID) else {
+                throw PhotoStoreError.albumMissing
+            }
+            fetch = PHAsset.fetchAssets(in: collection, options: options)
+        } else {
+            fetch = PHAsset.fetchAssets(with: options)
+        }
+
+        let total = fetch.count
+        guard query.offset < total else {
+            return PhotoSearchResult(assets: [], truncated: false, nextOffset: nil)
+        }
+        let end = min(total, query.offset + query.limit)
+        var rows: [PhotoAsset] = []
+        rows.reserveCapacity(end - query.offset)
+        for index in query.offset..<end {
+            rows.append(Self.record(fetch.object(at: index), includeLocation: query.includeLocation))
+        }
+        let truncated = end < total
+        return PhotoSearchResult(assets: rows, truncated: truncated, nextOffset: truncated ? end : nil)
+    }
+
+    public func asset(id: String, includeLocation: Bool) throws -> PhotoAsset {
+        guard let asset = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
+        return Self.record(asset, includeLocation: includeLocation)
+    }
+
+    public func jpeg(id: String, maxPixels: Int) throws -> PhotoExport {
+        guard let asset = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
+        guard asset.mediaType == .image else { throw PhotoStoreError.notAnImage }
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .highQualityFormat
+        options.resizeMode = .exact
+        options.version = .current
+        options.isSynchronous = false
+        // A cloud-only asset stays in the cloud: the helper never downloads a
+        // full original for a thumbnail.
+        options.isNetworkAccessAllowed = false
+
+        let box = ImageBox()
+        let done = DispatchSemaphore(value: 0)
+        PHImageManager.default().requestImage(
+            for: asset,
+            targetSize: CGSize(width: maxPixels, height: maxPixels),
+            contentMode: .aspectFit,
+            options: options
+        ) { image, info in
+            box.set(image: image, info: info)
+            done.signal()
+        }
+
+        let deadline = Date().addingTimeInterval(requestTimeout)
+        var outcome: (image: NSImage?, info: [AnyHashable: Any]?)?
+        while true {
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { break }
+            guard done.wait(timeout: .now() + remaining) == .success else { break }
+            let value = box.take()
+            if let info = value.info, (info[PHImageResultIsDegradedKey] as? Bool) == true {
+                continue
+            }
+            outcome = value
+            break
+        }
+        guard let outcome else {
+            throw PhotoStoreError.failed("the thumbnail request did not finish in time")
+        }
+        if let info = outcome.info {
+            if (info[PHImageResultIsInCloudKey] as? Bool) == true {
+                throw PhotoStoreError.assetNotLocal
+            }
+            if info[PHImageErrorKey] != nil {
+                throw PhotoStoreError.failed("Photos refused the thumbnail request")
+            }
+        }
+        guard let image = outcome.image else {
+            throw PhotoStoreError.assetNotLocal
+        }
+        guard let encoded = Self.encode(image, quality: 0.6) else {
+            throw PhotoStoreError.failed("the thumbnail could not be encoded")
+        }
+        var jpeg = encoded
+        if encoded.jpeg.count > maxJPEGBytes {
+            guard let smaller = Self.encode(image, quality: 0.35), smaller.jpeg.count <= maxJPEGBytes else {
+                throw PhotoStoreError.tooLarge
+            }
+            jpeg = smaller
+        }
+        let record = Self.record(asset, includeLocation: false)
+        return PhotoExport(asset: record, jpeg: jpeg.jpeg, width: jpeg.width, height: jpeg.height)
+    }
+
+    // MARK: - Writes
+
+    public func updateFlags(id: String, favorite: Bool?, hidden: Bool?) throws -> PhotoAsset {
+        guard favorite != nil || hidden != nil else {
+            throw PhotoStoreError.failed("no flag to change")
+        }
+        guard let asset = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
+        try performChanges {
+            let request = PHAssetChangeRequest(for: asset)
+            if let favorite { request.isFavorite = favorite }
+            if let hidden { request.isHidden = hidden }
+        }
+        guard let updated = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
+        return Self.record(updated, includeLocation: false)
+    }
+
+    public func createAlbum(title: String) throws -> PhotoAlbum {
+        try performChanges {
+            PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
+        }
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "startDate", ascending: false)]
+        options.predicate = NSPredicate(format: "title == %@", title)
+        let fetch = PHAssetCollection.fetchAssetCollections(
+            with: .album,
+            subtype: .albumRegular,
+            options: options
+        )
+        guard let collection = fetch.firstObject else {
+            throw PhotoStoreError.failed("the album was not found after the change")
+        }
+        return Self.album(collection, kind: .album)
+    }
+
+    public func addAsset(id: String, toAlbum albumID: String) throws -> PhotoAlbum {
+        guard let asset = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
+        guard let collection = Self.collection(id: albumID) else {
+            throw PhotoStoreError.albumMissing
+        }
+        guard collection.canPerform(.addContent) else {
+            throw PhotoStoreError.failed("the album does not allow changes")
+        }
+        let assets = [asset] as NSArray
+        try performChanges {
+            guard let request = PHAssetCollectionChangeRequest(for: collection) else { return }
+            request.addAssets(assets)
+        }
+        return Self.album(collection, kind: .album)
+    }
+
+    // MARK: - PhotoKit helpers
+
+    private func performChanges(_ changes: @escaping () -> Void) throws {
+        let box = FailureBox()
+        let done = DispatchSemaphore(value: 0)
+        PHPhotoLibrary.shared().performChanges(changes) { success, error in
+            box.set(success: success, error: error)
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + requestTimeout) == .success else {
+            throw PhotoStoreError.failed("the photo library did not confirm the change in time")
+        }
+        if let message = box.failure() {
+            throw PhotoStoreError.failed(message)
+        }
+    }
+
+    private static func asset(id: String) -> PHAsset? {
+        guard !id.isEmpty else { return nil }
+        return PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
+    }
+
+    private static func collection(id: String) -> PHAssetCollection? {
+        guard !id.isEmpty else { return nil }
+        return PHAssetCollection.fetchAssetCollections(
+            withLocalIdentifiers: [id],
+            options: nil
+        ).firstObject
+    }
+
+    private static func album(_ collection: PHAssetCollection, kind: PhotoAlbum.Kind) -> PhotoAlbum {
+        let estimated = collection.estimatedAssetCount
+        return PhotoAlbum(
+            id: collection.localIdentifier,
+            title: collection.localizedTitle ?? "",
+            kind: kind,
+            count: estimated == NSNotFound ? nil : estimated
+        )
+    }
+
+    private static func record(_ asset: PHAsset, includeLocation: Bool) -> PhotoAsset {
+        var latitude: Double?
+        var longitude: Double?
+        if includeLocation, let location = asset.location {
+            latitude = location.coordinate.latitude
+            longitude = location.coordinate.longitude
+        }
+        return PhotoAsset(
+            id: asset.localIdentifier,
+            createdAt: asset.creationDate,
+            modifiedAt: asset.modificationDate,
+            mediaType: map(asset.mediaType),
+            favorite: asset.isFavorite,
+            hidden: asset.isHidden,
+            width: asset.pixelWidth,
+            height: asset.pixelHeight,
+            durationSeconds: asset.mediaType == .video ? asset.duration : nil,
+            latitude: latitude,
+            longitude: longitude
+        )
+    }
+
+    private static func map(_ type: PHAssetMediaType) -> PhotoMediaType {
+        switch type {
+        case .image: return .image
+        case .video: return .video
+        default: return .other
+        }
+    }
+
+    static func map(_ status: PHAuthorizationStatus) -> PhotoAuthorization {
+        switch status {
+        case .authorized: return .fullAccess
+        case .limited: return .limited
+        case .denied: return .denied
+        case .restricted: return .restricted
+        case .notDetermined: return .notDetermined
+        @unknown default: return .notDetermined
+        }
+    }
+
+    /// Encodes one image as JPEG and reports its pixel size.
+    private static func encode(_ image: NSImage, quality: Double) -> (jpeg: Data, width: Int, height: Int)? {
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else {
+            return nil
+        }
+        guard let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+            return nil
+        }
+        return (data, bitmap.pixelsWide, bitmap.pixelsHigh)
+    }
+}
+
+/// Carries one thumbnail result across a PhotoKit callback.
+private final class ImageBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var image: NSImage?
+    private var info: [AnyHashable: Any]?
+    private var pending = false
+
+    func set(image: NSImage?, info: [AnyHashable: Any]?) {
+        lock.lock()
+        self.image = image
+        self.info = info
+        pending = true
+        lock.unlock()
+    }
+
+    func take() -> (image: NSImage?, info: [AnyHashable: Any]?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard pending else { return (nil, nil) }
+        pending = false
+        return (image, info)
+    }
+}
+
+/// Carries the outcome of one library change across a PhotoKit callback.
+private final class FailureBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var message: String?
+
+    func set(success: Bool, error: Error?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !success else { return }
+        message = error?.localizedDescription ?? "Photos refused the change"
+    }
+
+    func failure() -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return message
+    }
+}

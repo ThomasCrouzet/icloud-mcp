@@ -54,6 +54,11 @@ public struct RequestRouter: RequestHandling {
             return statusResult(status)
         case .listLists, .search, .get, .create, .update, .delete:
             break
+        default:
+            throw HelperError.validation(
+                ErrorReason.unknownOp,
+                "unknown op for this domain: \(request.op.rawValue)"
+            )
         }
 
         try requireFullAccess()
@@ -74,7 +79,7 @@ public struct RequestRouter: RequestHandling {
             return try update(request.args, abandoned: abandoned)
         case .delete:
             return try delete(request.args, abandoned: abandoned)
-        case .status, .requestAccess:
+        default:
             throw HelperError.internalFailure("unreachable operation")
         }
     }

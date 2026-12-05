@@ -25,7 +25,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>icloud-mcp reads your photo library only when an MCP tool you enabled asks for it.</string>
+	<string>icloud-mcp reads your photo library, and changes favorites and albums, only when an MCP tool you enabled asks for it.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>icloud-mcp reads and changes your reminders only when an MCP tool you enabled asks for it.</string>
 </dict>

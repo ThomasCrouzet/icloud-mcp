@@ -41,6 +41,22 @@ public enum ErrorReason {
     public static let busy = "busy"
     public static let missing = "missing"
     public static let listMissing = "list_missing"
+
+    // iCloud Drive reasons.
+    public static let outsideRoot = "outside_root"
+    public static let symlinkRefused = "symlink_refused"
+    public static let notDirectory = "not_a_directory"
+    public static let alreadyExists = "already_exists"
+    public static let notDownloaded = "not_downloaded"
+    public static let notUbiquitous = "not_ubiquitous"
+    public static let notText = "not_text"
+    public static let rootUnavailable = "root_unavailable"
+
+    // Photos reasons.
+    public static let albumMissing = "album_missing"
+    public static let assetMissing = "asset_missing"
+    public static let assetNotLocal = "asset_not_local"
+    public static let photosReadOnly = "photos_read_only"
 }
 
 public struct HelperError: Error, Sendable, Equatable {

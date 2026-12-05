@@ -15,6 +15,9 @@ let package = Package(
         .executable(name: "icloud-mcp-helper", targets: ["icloud-mcp-helper"]),
         .library(name: "HelperCore", targets: ["HelperCore"]),
         .library(name: "RemindersDomain", targets: ["RemindersDomain"]),
+        .library(name: "DomainSupport", targets: ["DomainSupport"]),
+        .library(name: "DriveDomain", targets: ["DriveDomain"]),
+        .library(name: "PhotosDomain", targets: ["PhotosDomain"]),
     ],
     targets: [
         .target(
@@ -26,14 +29,29 @@ let package = Package(
             dependencies: ["HelperCore"],
             path: "Sources/RemindersDomain"
         ),
+        .target(
+            name: "DomainSupport",
+            dependencies: ["HelperCore"],
+            path: "Sources/DomainSupport"
+        ),
+        .target(
+            name: "DriveDomain",
+            dependencies: ["HelperCore", "DomainSupport"],
+            path: "Sources/DriveDomain"
+        ),
+        .target(
+            name: "PhotosDomain",
+            dependencies: ["HelperCore", "DomainSupport"],
+            path: "Sources/PhotosDomain"
+        ),
         .executableTarget(
             name: "icloud-mcp-helper",
-            dependencies: ["HelperCore", "RemindersDomain"],
+            dependencies: ["HelperCore", "RemindersDomain", "DriveDomain", "PhotosDomain"],
             path: "Sources/icloud-mcp-helper"
         ),
         .testTarget(
             name: "HelperTests",
-            dependencies: ["HelperCore", "RemindersDomain"],
+            dependencies: ["HelperCore", "RemindersDomain", "DomainSupport", "DriveDomain", "PhotosDomain"],
             path: "Tests/HelperTests"
         ),
     ],
