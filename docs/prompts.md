@@ -92,4 +92,5 @@ own clock.
 ## Try a prompt
 
 Install the server for your host, then open the prompt list of that host. See
-the [setup guide](setup.md) and the [MCP host integration](agent-hosts.md).
+the [quickstarts](quickstart.md), the [setup guide](setup.md), and the
+[MCP host integration](agent-hosts.md).

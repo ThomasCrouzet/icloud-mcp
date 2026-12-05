@@ -4,6 +4,8 @@ export const sidebar = [
   {
     label: 'Start',
     items: [
+      { slug: 'quickstart' },
+      { label: 'Quickstarts', items: [{ autogenerate: { directory: 'quickstart' } }] },
       { slug: 'agent-hosts' },
       { slug: 'prompts' },
       { slug: 'agent-skill' },

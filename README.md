@@ -40,7 +40,8 @@ You need:
 <a id="get-started"></a>
 
 This first run gives the host read-only Calendar access. Pick one install
-method.
+method. Each host has a three-minute page with its exact file:
+[quickstarts](https://thomascrouzet.github.io/icloud-mcp/quickstart/).
 
 ### Install with Homebrew (macOS Apple Silicon)
 
@@ -313,6 +314,7 @@ from the `docs/` folder.
 
 | Guide | Contents |
 |---|---|
+| [Quickstarts](https://thomascrouzet.github.io/icloud-mcp/quickstart/) | Install to first call, for each host |
 | [Host integration](https://thomascrouzet.github.io/icloud-mcp/agent-hosts/) | Profiles, all settings, dates, health checks |
 | [Prompts](https://thomascrouzet.github.io/icloud-mcp/prompts/) | Daily brief, week plan, and inbox triage commands |
 | [Agent skill](https://thomascrouzet.github.io/icloud-mcp/agent-skill/) | Skill file for hosts that load Agent Skills |
