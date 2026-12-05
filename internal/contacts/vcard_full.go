@@ -415,7 +415,7 @@ func typedHeader(name, valueType string) string {
 
 // labelledPatchProperties builds the raw replacements of every labeled
 // repeated property a patch replaces. Values keep the patch order.
-func labelledPatchProperties(patch ContactPatch) map[string][]labelledValue {
+func labelledPatchProperties(patch ContactPatch) (map[string][]labelledValue, error) {
 	properties := make(map[string][]labelledValue)
 	addTyped := func(fields []TypedValue, name string, escape func(string) string) {
 		var values []labelledValue
@@ -488,11 +488,13 @@ func labelledPatchProperties(patch ContactPatch) map[string][]labelledValue {
 		properties[appleSocialProfileField] = values
 	}
 	if patch.Photo != nil {
-		if data, mimeType, err := decodePhotoInput(patch.Photo); err == nil {
-			properties[vcard.FieldPhoto] = []labelledValue{{property: photoRawProperty(data, mimeType)}}
+		data, mimeType, err := decodePhotoInput(patch.Photo)
+		if err != nil {
+			return nil, err
 		}
+		properties[vcard.FieldPhoto] = []labelledValue{{property: photoRawProperty(data, mimeType)}}
 	}
-	return properties
+	return properties, nil
 }
 
 // replacedLabelGroups returns the item groups whose label companion belongs to

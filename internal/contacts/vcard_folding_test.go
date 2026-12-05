@@ -183,3 +183,37 @@ func TestWrittenCardFoldsAndRoundTrips(t *testing.T) {
 		t.Fatalf("updated note does not round-trip: %d octets, want %d", len(got), len(multibyte))
 	}
 }
+
+// TestEncodeNewCardPropagatesPhotoError proves that the create encoder reports
+// a photo it cannot decode instead of writing a card without that photo.
+func TestEncodeNewCardPropagatesPhotoError(t *testing.T) {
+	input := &CreateContactInput{
+		DisplayName: "Photo Card",
+		Photo:       &PhotoInput{MIMEType: "image/png", DataBase64: "not-base64"},
+	}
+	_, err := encodeNewCard(input, "photo-uid", 0)
+	if err == nil {
+		t.Fatal("encodeNewCard accepted an undecodable photo")
+	}
+	requireCode(t, err, CodeValidation)
+}
+
+// TestEncodePatchedCardPropagatesPhotoError proves that the patch encoder
+// reports a photo it cannot decode instead of writing a card without that
+// photo.
+func TestEncodePatchedCardPropagatesPhotoError(t *testing.T) {
+	raw, err := parseRawCard([]byte(v3Card("photo-uid", "Photo Card", "X-UNKNOWN:keep me")))
+	if err != nil {
+		t.Fatalf("parse raw card: %v", err)
+	}
+	card, version, _, err := decodeRawCard([]byte(v3Card("photo-uid", "Photo Card", "X-UNKNOWN:keep me")))
+	if err != nil || version != "3.0" {
+		t.Fatalf("decode card: %v", err)
+	}
+	badPhoto := &PhotoInput{MIMEType: "image/png", DataBase64: "not-base64"}
+	_, err = encodePatchedCard(raw, card, ContactPatch{Photo: badPhoto}, 0)
+	if err == nil {
+		t.Fatal("encodePatchedCard accepted an undecodable photo")
+	}
+	requireCode(t, err, CodeValidation)
+}

@@ -428,7 +428,11 @@ func foldLine(line []byte) []byte {
 // escape-aware structured values, because go-vcard does not escape embedded
 // semicolons in compound properties.
 func encodeNewCard(input *CreateContactInput, uid string, serverMax int64) ([]byte, error) {
-	encoded, err := encodeCard(newV3Card(input, uid), 0)
+	card, err := newV3Card(input, uid)
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := encodeCard(card, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -553,7 +557,10 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 	}
 	names := patchedPropertyNames(patch)
 	structured := structuredPatchProperties(patch, card)
-	labelled := labelledPatchProperties(patch)
+	labelled, err := labelledPatchProperties(patch)
+	if err != nil {
+		return nil, err
+	}
 	canonicalNames := make([]string, 0, len(names))
 	for _, name := range names {
 		if _, handled := structured[name]; handled {
@@ -1144,7 +1151,7 @@ func readableETag(etag string) string {
 	return ""
 }
 
-func newV3Card(input *CreateContactInput, uid string) vcard.Card {
+func newV3Card(input *CreateContactInput, uid string) (vcard.Card, error) {
 	card := make(vcard.Card)
 	card.SetValue(vcard.FieldVersion, "3.0")
 	card.SetValue(vcard.FieldProductID, "-//icloud-mcp//Contacts//EN")
@@ -1185,14 +1192,16 @@ func newV3Card(input *CreateContactInput, uid string) vcard.Card {
 	}
 	setLabelledTypedValues(card, appleSocialProfileField, profiles, groups)
 	if input.Photo != nil {
-		if data, mimeType, err := decodePhotoInput(input.Photo); err == nil {
-			card.Add(vcard.FieldPhoto, &vcard.Field{
-				Value:  base64.StdEncoding.EncodeToString(data),
-				Params: vcard.Params{"ENCODING": []string{"b"}, "TYPE": []string{photoTypeLabel(mimeType)}},
-			})
+		data, mimeType, err := decodePhotoInput(input.Photo)
+		if err != nil {
+			return nil, err
 		}
+		card.Add(vcard.FieldPhoto, &vcard.Field{
+			Value:  base64.StdEncoding.EncodeToString(data),
+			Params: vcard.Params{"ENCODING": []string{"b"}, "TYPE": []string{photoTypeLabel(mimeType)}},
+		})
 	}
-	return card
+	return card, nil
 }
 
 func applyPatch(card vcard.Card, patch ContactPatch) error {
