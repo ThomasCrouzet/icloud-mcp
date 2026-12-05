@@ -72,17 +72,26 @@ Contacts names fail closed. Unknown, duplicate, empty, or malformed entries fail
 before network access.
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read`, `calendar.write`,
-`calendar.delete`, `calendar.schedule`, `contacts.read`, `contacts.write`,
+`calendar.delete`, `calendar.schedule`, `calendar.collections`,
+`calendar.collections.delete`, `contacts.read`, `contacts.write`,
 `contacts.delete`,
 `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
 `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
 `reminders.read`, `reminders.write`, and `reminders.delete`.
+`calendar.collections` adds `create_calendar` and `update_calendar`, and
+`calendar.collections.delete` adds `delete_calendar`. Neither token is implied
+by `calendar.write` or `calendar.delete`: a write permission names existing
+calendars, and creating a calendar is outside such a name.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
 needs `mail.send`. Unknown, duplicate, or empty tokens cause a boot error. A Contacts, Mail, or
 Reminders token needs its domain switch. A list with only `reminders.*` tokens
 needs no Apple ID email or password. An unset or empty value grants reads only for the
 enabled domains. Name every effect. The Mail write and send flags do not add
 one. Global read-only still removes every mutation and send tool.
+`calendar.collections` cannot be combined with a `calendar.write` resource
+scope. That scope lists existing calendars, so it cannot authorize a new one,
+and `create_calendar` refuses before any request.
+
 `calendar.schedule` is a separate operator grant for group-scheduled mutations.
 It requires `calendar.write` or `calendar.delete` and still needs the per-call
 `acknowledge_scheduling` acknowledgement and a fresh strong ETag. A model with

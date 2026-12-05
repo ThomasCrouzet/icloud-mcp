@@ -32,6 +32,7 @@ Contacts, Mail, and Reminders use the same public codes.
 | `partial_failure` | no | Inspect warnings; do not assume full success. |
 | `protocol_error` | no | The library or server has a protocol gap. CONDSTORE flags are one example. Stored Calendar event data that iCalendar cannot encode for a write is another. |
 | `payload_too_large` | no | Narrow read queries, ranges, or calendar selections. For a write result that exceeds the limit, read the resource before another update. |
+| `sync_token_invalid` | no | The sync token is malformed, was not issued by this process, belongs to another collection, or iCloud no longer accepts it. Follow `details.recovery`: call the same change tool without a token to take a new baseline, then do one full read. |
 | `outcome_unknown` | no | The mutation might already have succeeded. Follow `reconciliation`. Read the resource before choosing a new update key. |
 | `internal_error` | no | Report the failure with redacted logs. If a mutation was possible, read the resource before another update. |
 
@@ -43,6 +44,16 @@ schema check runs before the tool and returns the same payload. Its message
 names only declared arguments and says `unknown argument` for an undeclared key.
 It does not state the schema rule. Above 64 KiB of arguments, it names only
 missing and unknown arguments.
+
+`get_calendar_changes` returns `sync_token_invalid`, and so does a Contacts
+change tool that uses the same token envelope. The check runs before any
+request for a malformed token, a token sealed for another collection, and a
+token a previous process issued: the server seals a server token with a process
+key, so a restart invalidates every token. iCloud refusing a token, with 403
+and `DAV:valid-sync-token` for Calendar, or 412 and the same element for
+Contacts, returns the same code with the same `recovery` detail. Every
+response carries no raw server token, no path, and no UID in the message. A truncated change set returns no token at all, so the caller cannot
+skip the omitted changes.
 
 `search_events` cursor failures use `validation` with a bounded
 `details.cursor` reason. The reasons are `malformed`, `signature`, `expired`,
