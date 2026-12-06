@@ -1,12 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400" role="img" aria-labelledby="t">
   <title id="t">icloud-mcp logo</title>
-  <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3b82f6"/>
-      <stop offset="1" stop-color="#1d4ed8"/>
-    </linearGradient>
-  </defs>
-  <rect width="400" height="400" fill="url(#tile)"/>
-  <path transform="translate(40 4) scale(10)" d="M10 22a5 5 0 0 1-.6-9.96A7 7 0 0 1 23 11.5a5.3 5.3 0 0 1-.5 10.5z" fill="#ffffff"/>
-  <text x="200" y="312" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="54" font-weight="700" fill="#ffffff">icloud-mcp</text>
+  <rect width="400" height="400" fill="#10212b"/>
+  <g transform="translate(88 34) scale(3.5)">
+    <path d="M21 36h23a8.5 8.5 0 0 0 1.2-16.9A12.5 12.5 0 0 0 21.3 16.6 9.8 9.8 0 0 0 21 36z" fill="none" stroke="#f8fafc" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M32 36v13M14 49h36" fill="none" stroke="#f8fafc" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="14" cy="49" r="5.5" fill="#2dd4bf"/><circle cx="32" cy="49" r="5.5" fill="#2dd4bf"/><circle cx="50" cy="49" r="5.5" fill="#2dd4bf"/>
+  </g>
+  <text x="200" y="338" text-anchor="middle" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="56" font-weight="700" fill="#f8fafc">icloud-mcp</text>
 </svg>
