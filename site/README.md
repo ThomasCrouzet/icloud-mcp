@@ -25,6 +25,8 @@ Set `ASTRO_TELEMETRY_DISABLED=1` to turn Astro telemetry off.
 - Copy `docs/**/*.md` to `src/content/docs/`.
 - Take the page title from the H1 heading and the description from the first
   paragraph. Remove the H1 heading from the body.
+- Apply `seo.mjs`: an optional search title and meta description for a page.
+  A page with a search title keeps its H1 text as the sidebar label.
 - Rewrite links between pages to site routes. Rewrite links that leave
   `docs/` to GitHub URLs.
 - Copy images and other files to `public/docs-files/`.

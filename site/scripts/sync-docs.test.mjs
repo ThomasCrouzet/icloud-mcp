@@ -165,3 +165,36 @@ test('runSync fails on a broken link and on an uncovered page', () => {
   writeFileSync(path.join(root, 'docs', 'extra.md'), '# Extra\n\nText.\n');
   assert.throws(() => runSync({ repoRoot: root, sidebar: nav }), /not in the sidebar/);
 });
+
+test('convertPage applies a seo title and description and keeps the H1 as sidebar label', () => {
+  const description = 'A search description that is long enough for the length rule.';
+  const seo = { a: { title: 'Search title', description } };
+  const page = convertPage('a.md', '# Short\n\nFirst paragraph.\n', context({ seo }));
+  assert.deepEqual(page.errors, []);
+  assert.equal(page.title, 'Search title');
+  assert.equal(page.description, description);
+  assert.match(page.content, /^---\ntitle: "Search title"\n/);
+  assert.ok(page.content.includes('sidebar:\n  label: "Short"\n'));
+  const plain = convertPage('a.md', '# Short\n\nFirst paragraph.\n', context({ seo: { a: { description } } }));
+  assert.equal(plain.title, 'Short');
+  assert.ok(!plain.content.includes('sidebar:'));
+});
+
+test('seo entries fail on a bad description and on a missing page', () => {
+  const short = convertPage('a.md', '# T\n\nText.\n', context({ seo: { a: { description: 'Too short.' } } }));
+  assert.ok(short.errors.some((e) => e.includes('seo description')));
+  const text = `${'x'.repeat(60)}\u2014`;
+  const ascii = convertPage('a.md', '# T\n\nText.\n', context({ seo: { a: { description: text } } }));
+  assert.ok(ascii.errors.some((e) => e.includes('ASCII')));
+  const root = fixtureRepo();
+  const seo = { nope: { description: 'A search description that is long enough for the length rule.' } };
+  assert.throws(() => runSync({ repoRoot: root, sidebar: nav, seo }), /names a missing page: nope/);
+});
+
+test('every entry of site/seo.mjs has a valid description', async () => {
+  const { seo } = await import('../seo.mjs');
+  for (const [slug, entry] of Object.entries(seo)) {
+    const page = convertPage('a.md', '# T\n\nText.\n', context({ seo: { a: entry } }));
+    assert.deepEqual(page.errors, [], slug);
+  }
+});

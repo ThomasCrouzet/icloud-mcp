@@ -27,6 +27,8 @@ const FENCE = /^\s*(```|~~~)/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const LINK = /(!?)\[([^\]]*)\]\(([^)\s]+)((?:\s+"[^"]*")?)\)/g;
 const MAX_DESCRIPTION = 200;
+const MIN_SEO_DESCRIPTION = 50;
+const MAX_SEO_DESCRIPTION = 160;
 // Hand-written files in the content directory. The sync step keeps them.
 const KEEP = new Set(['index.mdx']);
 
@@ -202,15 +204,28 @@ export function convertPage(relPath, text, ctx) {
     );
   }
 
+  // An optional entry of site/seo.mjs replaces the title and the description.
+  // The H1 text then stays as the sidebar label.
+  const override = ctx.seo?.[slug] ?? {};
+  for (const text of [override.title, override.description]) {
+    if (text !== undefined && /[^\x20-\x7e]/.test(text)) fail('seo text must be printable ASCII');
+  }
+  const length = override.description?.length ?? MIN_SEO_DESCRIPTION;
+  if (length < MIN_SEO_DESCRIPTION || length > MAX_SEO_DESCRIPTION) {
+    fail(`seo description has ${length} characters, expected ${MIN_SEO_DESCRIPTION} to ${MAX_SEO_DESCRIPTION}`);
+  }
+  const pageTitle = override.title ?? title;
+  const pageDescription = override.description ?? description;
   const front = [
     '---',
-    `title: ${JSON.stringify(title)}`,
-    `description: ${JSON.stringify(description)}`,
+    `title: ${JSON.stringify(pageTitle)}`,
+    `description: ${JSON.stringify(pageDescription)}`,
+    ...(override.title ? ['sidebar:', `  label: ${JSON.stringify(title)}`] : []),
     `editUrl: ${ctx.repoUrl}/edit/${ctx.branch}/docs/${relPath}`,
     '---',
     '',
   ].join('\n');
-  return { slug, title, description, content: front + out.join('\n'), errors };
+  return { slug, title: pageTitle, description: pageDescription, content: front + out.join('\n'), errors };
 }
 
 function walk(dir, base = dir) {
@@ -265,7 +280,7 @@ function llmsText(sidebar, pages) {
   return out.join('\n');
 }
 
-export function runSync({ repoRoot, sidebar }) {
+export function runSync({ repoRoot, sidebar, seo = {} }) {
   const docsDir = path.join(repoRoot, 'docs');
   const siteDir = path.join(repoRoot, 'site');
   const outDir = path.join(siteDir, 'src', 'content', 'docs');
@@ -288,6 +303,7 @@ export function runSync({ repoRoot, sidebar }) {
     branch: BRANCH,
     docsFiles: new Set(files),
     anchors,
+    seo,
     repoExists: (rel) => existsSync(path.join(repoRoot, rel)),
     repoIsDir: (rel) => statSync(path.join(repoRoot, rel)).isDirectory(),
   };
@@ -299,6 +315,9 @@ export function runSync({ repoRoot, sidebar }) {
     const page = convertPage(file, text, ctx);
     errors.push(...page.errors);
     pages.push(page);
+  }
+  for (const slug of Object.keys(seo)) {
+    if (!sources.has(`${slug}.md`)) errors.push(`site/seo.mjs names a missing page: ${slug}`);
   }
   for (const slug of uncoveredSlugs(pages.map((page) => page.slug), sidebar)) {
     errors.push(`docs/${slug}.md is not in the sidebar (site/nav.mjs)`);
