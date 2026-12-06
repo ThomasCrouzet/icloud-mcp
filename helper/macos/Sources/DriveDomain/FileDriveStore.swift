@@ -287,12 +287,16 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         return try item(at: destination)
     }
 
-    public func remove(at path: DrivePath) throws {
+    public func remove(at path: DrivePath, recursive: Bool) throws {
         guard !path.isRoot else { throw DriveStoreError.outsideRoot }
         // A symbolic link is deleted as a link: the target stays untouched.
         let target = try url(for: path, followLast: false)
-        guard FileManager.default.fileExists(atPath: target.path) else {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory) else {
             throw DriveStoreError.notFound
+        }
+        if isDirectory.boolValue, !recursive, holdsEntries(target) {
+            throw DriveStoreError.directoryNotEmpty
         }
         try coordinatedWrite(target, options: .forDeleting) { url in
             do {
@@ -301,6 +305,15 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
                 throw DriveStoreError.failed("the item could not be moved to the trash")
             }
         }
+    }
+
+    /// Reports whether one folder holds at least one entry. A folder that the
+    /// helper cannot read counts as non-empty, so a delete fails closed.
+    private func holdsEntries(_ url: URL) -> Bool {
+        guard let contents = try? FileManager.default.contentsOfDirectory(atPath: url.path) else {
+            return true
+        }
+        return !contents.isEmpty
     }
 
     public func download(at path: DrivePath) throws -> DriveItem {

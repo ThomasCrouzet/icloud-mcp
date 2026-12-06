@@ -140,8 +140,25 @@ final class FileDriveStoreTests: XCTestCase {
     func testDeleteMovesTheItemOutOfTheRoot() throws {
         let path = try DrivePath.parse("junk.txt")
         _ = try store.writeFile(at: path, content: "x", ifModified: nil)
-        try store.remove(at: path)
+        try store.remove(at: path, recursive: false)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("junk.txt").path))
+    }
+
+    func testDeleteRefusesANonEmptyFolderWithoutRecursive() throws {
+        _ = try store.createFolder(at: try DrivePath.parse("Reports"))
+        _ = try store.writeFile(at: try DrivePath.parse("Reports/q3.txt"), content: "x", ifModified: nil)
+        XCTAssertThrowsError(try store.remove(at: DrivePath.parse("Reports"), recursive: false)) { error in
+            XCTAssertEqual(error as? DriveStoreError, .directoryNotEmpty)
+        }
+        XCTAssertEqual(try store.item(at: DrivePath.parse("Reports")).kind, .folder)
+        try store.remove(at: DrivePath.parse("Reports"), recursive: true)
+        XCTAssertThrowsError(try store.item(at: DrivePath.parse("Reports")))
+    }
+
+    func testDeleteRemovesAnEmptyFolderWithoutRecursive() throws {
+        _ = try store.createFolder(at: try DrivePath.parse("Empty"))
+        try store.remove(at: DrivePath.parse("Empty"), recursive: false)
+        XCTAssertThrowsError(try store.item(at: DrivePath.parse("Empty")))
     }
 
     func testSymlinkIsReportedAndNeverFollowed() throws {

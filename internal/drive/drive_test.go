@@ -291,6 +291,26 @@ func TestDeleteNeedsTheExactName(t *testing.T) {
 	}
 }
 
+func TestDeleteSendsTheRecursiveFlag(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpDelete] = DeleteResult{Deleted: true, Path: "/Reports"}
+	client := newClient(helper)
+	if _, err := client.Delete(context.Background(), DeleteArgs{Path: "/Reports", ConfirmName: "Reports"}); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	args, _ := helper.last()["args"].(map[string]any)
+	if recursive, _ := args["recursive"].(bool); recursive {
+		t.Fatalf("a plain delete sent recursive: %v", args)
+	}
+	if _, err := client.Delete(context.Background(), DeleteArgs{Path: "/Reports", ConfirmName: "Reports", Recursive: true}); err != nil {
+		t.Fatalf("recursive delete: %v", err)
+	}
+	args, _ = helper.last()["args"].(map[string]any)
+	if recursive, _ := args["recursive"].(bool); !recursive {
+		t.Fatalf("a recursive delete did not send the flag: %v", args)
+	}
+}
+
 func TestDownloadAndEvictAreOneRequestEach(t *testing.T) {
 	helper := newFakeHelper()
 	helper.replies[OpDownloadItem] = ItemResult{Item: Item{Path: "/a.txt", Kind: "file", DownloadState: "downloading"}}

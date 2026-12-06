@@ -176,10 +176,11 @@ func newMoveDriveItemTool() mcp.Tool {
 
 func newDeleteDriveItemTool() mcp.Tool {
 	return driveTool("delete_drive_item",
-		"Moves one iCloud Drive item to the Trash. confirm_name must repeat the item name exactly, so a wrong path cannot delete another item.",
+		"Moves one iCloud Drive item to the Trash. confirm_name must repeat the item name exactly, so a wrong path cannot delete another item. A folder that holds entries needs recursive true, and the whole subtree then goes to the Trash.",
 		false, true, false, driveSchema([]string{"path", "confirm_name"}, map[string]any{
 			"path":         drivePathProperty(drivePathHelp),
 			"confirm_name": map[string]any{"type": "string", "minLength": 1, "maxLength": drive.MaxNameBytes, "description": "Exact name of the item, the last path segment"},
+			"recursive":    map[string]any{"type": "boolean", "default": false, "description": "Delete a folder that holds entries, with its whole content; refused without it"},
 		}))
 }
 
@@ -567,10 +568,14 @@ func moveDriveItemHandler(deps Deps) server.ToolHandlerFunc {
 		}
 		item, err := deps.DriveService.Move(ctx, drive.MoveArgs{From: canonicalFrom, To: canonicalTo})
 		if err != nil {
-			driveAudit(deps, tool, canonicalFrom, driveAuditStatus(err))
+			status := driveAuditStatus(err)
+			// A move changes both ends, so both carry an audit record.
+			driveAudit(deps, tool, canonicalFrom, status)
+			driveAudit(deps, tool, canonicalTo, status)
 			return driveErrorResult(deps.Redactor, "moving an iCloud Drive item", err), nil
 		}
 		driveAudit(deps, tool, canonicalFrom, "success")
+		driveAudit(deps, tool, canonicalTo, "success")
 		return writeJSON(deps.Redactor, driveItemResponse{Item: item}), nil
 	}
 }
@@ -609,7 +614,7 @@ func evictDriveItemHandler(deps Deps) server.ToolHandlerFunc {
 func deleteDriveItemHandler(deps Deps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		const tool = "delete_drive_item"
-		args, err := parseRemindersArgs(req, "path", "confirm_name")
+		args, err := parseRemindersArgs(req, "path", "confirm_name", "recursive")
 		deny := func(resource, message string) (*mcp.CallToolResult, error) {
 			driveAudit(deps, tool, resource, "denied")
 			return driveValidation(deps.Redactor, message), nil
@@ -636,7 +641,14 @@ func deleteDriveItemHandler(deps Deps) server.ToolHandlerFunc {
 		if confirmation != driveName(canonical) {
 			return deny(canonical, "confirm_name must repeat the name of the item exactly")
 		}
-		input := drive.DeleteArgs{Path: canonical, ConfirmName: confirmation}
+		recursive, err := args.boolean("recursive")
+		if err != nil {
+			return deny(canonical, err.Error())
+		}
+		input := drive.DeleteArgs{
+			Path: canonical, ConfirmName: confirmation,
+			Recursive: recursive != nil && *recursive,
+		}
 		if err := driveContextError(ctx); err != nil {
 			return driveErrorResult(deps.Redactor, "deleting an iCloud Drive item", err), nil
 		}

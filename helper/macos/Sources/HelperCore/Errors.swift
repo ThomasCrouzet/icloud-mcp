@@ -51,6 +51,7 @@ public enum ErrorReason {
     public static let notUbiquitous = "not_ubiquitous"
     public static let notText = "not_text"
     public static let rootUnavailable = "root_unavailable"
+    public static let directoryNotEmpty = "directory_not_empty"
 
     // Photos reasons.
     public static let albumMissing = "album_missing"

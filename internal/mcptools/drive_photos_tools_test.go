@@ -20,11 +20,12 @@ import (
 
 // fakeDrive records the calls of every Drive tool.
 type fakeDrive struct {
-	mu    sync.Mutex
-	calls []string
-	items []drive.Item
-	text  drive.FileText
-	fail  error
+	mu         sync.Mutex
+	calls      []string
+	items      []drive.Item
+	text       drive.FileText
+	lastDelete drive.DeleteArgs
+	fail       error
 }
 
 func (f *fakeDrive) record(name string) {
@@ -96,10 +97,20 @@ func (f *fakeDrive) Move(_ context.Context, args drive.MoveArgs) (drive.Item, er
 
 func (f *fakeDrive) Delete(_ context.Context, args drive.DeleteArgs) (drive.DeleteResult, error) {
 	f.record("delete")
+	f.mu.Lock()
+	f.lastDelete = args
+	f.mu.Unlock()
 	if f.fail != nil {
 		return drive.DeleteResult{}, f.fail
 	}
 	return drive.DeleteResult{Deleted: true, Path: args.Path}, nil
+}
+
+// deleted reports the arguments of the last delete call.
+func (f *fakeDrive) deleted() drive.DeleteArgs {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastDelete
 }
 
 func (f *fakeDrive) Download(_ context.Context, path string) (drive.Item, error) {
@@ -459,6 +470,74 @@ func TestDriveDeleteNeedsTheExactName(t *testing.T) {
 	}
 	if !strings.Contains(resultText(t, deleted.result), `"deleted": true`) {
 		t.Fatalf("delete response = %s", resultText(t, deleted.result))
+	}
+}
+
+func TestDriveMoveAuditsBothEnds(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	call := fixture.call(t, "move_drive_item", map[string]any{
+		"from": "/Reports/q3.txt", "to": "/Archive/q3.txt",
+	})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("move failed: %+v", call.result)
+	}
+	lines := strings.Split(strings.TrimSpace(fixture.audit.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("audit = %q", fixture.audit.String())
+	}
+	tokens := map[string]bool{}
+	for _, line := range lines {
+		var record struct {
+			Tool          string `json:"tool"`
+			Domain        string `json:"domain"`
+			ResourceToken string `json:"resourceToken"`
+			Status        string `json:"status"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("audit line %q: %v", line, err)
+		}
+		if record.Tool != "move_drive_item" || record.Domain != "drive" || record.Status != "success" {
+			t.Fatalf("audit record = %+v", record)
+		}
+		if record.ResourceToken == "" {
+			t.Fatalf("audit record has no token: %+v", record)
+		}
+		tokens[record.ResourceToken] = true
+	}
+	if len(tokens) != 2 {
+		t.Fatalf("the move audited one resource only: %q", fixture.audit.String())
+	}
+}
+
+func TestDriveDeleteCarriesTheRecursiveFlag(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	plain := fixture.call(t, "delete_drive_item", map[string]any{
+		"path": "/Reports", "confirm_name": "Reports",
+	})
+	if plain.result == nil || plain.result.IsError {
+		t.Fatalf("delete failed: %+v", plain.result)
+	}
+	if fixture.drive.deleted().Recursive {
+		t.Fatal("a delete without recursive reached the helper as recursive")
+	}
+	deep := fixture.call(t, "delete_drive_item", map[string]any{
+		"path": "/Reports", "confirm_name": "Reports", "recursive": true,
+	})
+	if deep.result == nil || deep.result.IsError {
+		t.Fatalf("recursive delete failed: %+v", deep.result)
+	}
+	if !fixture.drive.deleted().Recursive {
+		t.Fatal("recursive true did not reach the helper")
+	}
+	before := fixture.drive.Count()
+	refused := fixture.call(t, "delete_drive_item", map[string]any{
+		"path": "/Reports", "confirm_name": "Reports", "recursive": "yes",
+	})
+	if refused.result == nil || !refused.result.IsError {
+		t.Fatalf("a string recursive flag was accepted: %+v", refused.result)
+	}
+	if fixture.drive.Count() != before {
+		t.Fatal("a refused recursive flag reached the helper")
 	}
 }
 

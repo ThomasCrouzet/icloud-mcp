@@ -38,7 +38,7 @@ and `denied` otherwise.
 | `write_drive_file` | `drive.write` | Creates a file, or replaces one only with its `modified` token |
 | `move_drive_item` | `drive.write` | Moves or renames one item. The target must not exist |
 | `evict_drive_item` | `drive.write` | Removes the local copy to free space. The item stays in iCloud |
-| `delete_drive_item` | `drive.delete` | Moves one item to the Trash after an exact name confirmation |
+| `delete_drive_item` | `drive.delete` | Moves one item to the Trash after an exact name confirmation. A folder that holds entries needs `recursive` |
 
 Global read-only removes every write and delete tool. A write or delete token
 needs `drive.read`: the server cannot name an item without it.
@@ -114,6 +114,12 @@ different value returns `validation` and reaches no file. The helper moves the
 item to the Trash with `trashItem`. When a write would replace content, the
 call declares `destructiveHint`.
 
+A folder that holds entries is refused with `validation` and reason
+`directory_not_empty`, unless the call passes `recursive: true`. With
+`recursive: true` the helper moves the folder and its whole content to the
+Trash in one `trashItem` call. It is the only recursive effect of the domain,
+and `confirm_name` still has to repeat the folder name exactly.
+
 `download_drive_item` writes the local copy on the Mac and changes nothing in
 iCloud Drive, so `drive.read` is enough. It declares `readOnlyHint=false`,
 because a tool that writes the disk is not a read. `evict_drive_item` declares
@@ -147,6 +153,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `unavailable` | `not_text` | The file is binary or not UTF-8. |
 | `conflict` | `already_exists`, `stale` | Read the item again. Retry a replace only with its new `modified`. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
+| `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, or the text is above 256 KiB. |
 
 ## Known limits

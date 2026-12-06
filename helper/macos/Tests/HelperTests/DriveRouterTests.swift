@@ -10,6 +10,8 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
     var listing: [DriveItem] = []
     var items: [String: DriveItem] = [:]
     var text: [String: DriveText] = [:]
+    /// Folders that hold entries, so a delete needs `recursive`.
+    var nonEmptyFolders: Set<String> = []
     var failure: DriveStoreError?
     private(set) var calls: [String] = []
     private let lock = NSLock()
@@ -61,9 +63,12 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
         )
     }
 
-    func remove(at path: DrivePath) throws {
+    func remove(at path: DrivePath, recursive: Bool) throws {
         note("remove")
         if let failure { throw failure }
+        if nonEmptyFolders.contains(path.absolute), !recursive {
+            throw DriveStoreError.directoryNotEmpty
+        }
     }
 
     func download(at path: DrivePath) throws -> DriveItem {
@@ -334,6 +339,43 @@ final class DriveRouterTests: XCTestCase {
         ))
         XCTAssertEqual(field(result, "deleted")?.boolValue, true)
         XCTAssertEqual(store.count("remove"), 1)
+    }
+
+    func testDeleteRefusesANonEmptyFolderWithoutRecursive() {
+        let store = FakeDriveStore()
+        store.items["/Reports"] = folder("/Reports")
+        store.nonEmptyFolders = ["/Reports"]
+        let error = routerError(makeRouter(store), .delete, object([
+            ("path", .string("/Reports")), ("confirm_name", .string("Reports")),
+        ]))
+        XCTAssertEqual(error?.code, .validation)
+        XCTAssertEqual(error?.reason, ErrorReason.directoryNotEmpty)
+    }
+
+    func testDeleteWithRecursiveReachesTheStore() throws {
+        let store = FakeDriveStore()
+        store.items["/Reports"] = folder("/Reports")
+        store.nonEmptyFolders = ["/Reports"]
+        let result = try makeRouter(store).handle(Request(
+            token: testToken, op: .delete,
+            args: object([
+                ("path", .string("/Reports")), ("confirm_name", .string("Reports")),
+                ("recursive", .bool(true)),
+            ])
+        ))
+        XCTAssertEqual(field(result, "deleted")?.boolValue, true)
+    }
+
+    func testDeleteRefusesARecursiveFlagOfTheWrongType() {
+        let store = FakeDriveStore()
+        store.items["/Reports"] = folder("/Reports")
+        store.nonEmptyFolders = ["/Reports"]
+        let error = routerError(makeRouter(store), .delete, object([
+            ("path", .string("/Reports")), ("confirm_name", .string("Reports")),
+            ("recursive", .string("true")),
+        ]))
+        XCTAssertEqual(error?.code, .validation)
+        XCTAssertEqual(store.count("remove"), 0)
     }
 
     func testMoveRefusesTheRoot() {

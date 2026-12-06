@@ -109,6 +109,8 @@ public enum DriveStoreError: Error, Sendable, Equatable {
     case stale(current: String?)
     case outsideRoot
     case symlinkRefused
+    /// A folder that holds entries needs an explicit recursive delete.
+    case directoryNotEmpty
     case notDownloaded
     case notUbiquitous
     case notText
@@ -128,7 +130,9 @@ public protocol DriveStore: Sendable {
     /// token equals `ifModified`.
     func writeFile(at path: DrivePath, content: String, ifModified: String?) throws -> DriveItem
     func move(from: DrivePath, to: DrivePath) throws -> DriveItem
-    func remove(at path: DrivePath) throws
+    /// Moves the item to the Trash. A folder that holds entries needs
+    /// `recursive`, and the whole subtree then goes to the Trash.
+    func remove(at path: DrivePath, recursive: Bool) throws
     func download(at path: DrivePath) throws -> DriveItem
     func evict(at path: DrivePath) throws -> DriveItem
 }

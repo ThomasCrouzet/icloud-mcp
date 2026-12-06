@@ -118,10 +118,11 @@ type MoveArgs struct {
 }
 
 // DeleteArgs moves one item to the Trash. ConfirmName must repeat the item
-// name exactly.
+// name exactly. Recursive must be true to delete a folder that holds entries.
 type DeleteArgs struct {
 	Path        string `json:"path"`
 	ConfirmName string `json:"confirm_name"`
+	Recursive   bool   `json:"recursive"`
 }
 
 // DeleteResult confirms one delete.
@@ -327,7 +328,8 @@ func (c *Client) Move(ctx context.Context, args MoveArgs) (Item, error) {
 }
 
 // Delete moves one item to the Trash. The name must match exactly, so a
-// caller cannot delete a different item than the one it named.
+// caller cannot delete a different item than the one it named. A folder that
+// holds entries needs Recursive: the whole subtree then goes to the Trash.
 func (c *Client) Delete(ctx context.Context, args DeleteArgs) (DeleteResult, error) {
 	canonical, err := CanonicalPath(args.Path)
 	if err != nil {
@@ -340,7 +342,7 @@ func (c *Client) Delete(ctx context.Context, args DeleteArgs) (DeleteResult, err
 		return DeleteResult{}, validation("confirm_name must repeat the name of the item exactly")
 	}
 	var result DeleteResult
-	wire := DeleteArgs{Path: canonical, ConfirmName: args.ConfirmName}
+	wire := DeleteArgs{Path: canonical, ConfirmName: args.ConfirmName, Recursive: args.Recursive}
 	if err := c.helper.Call(ctx, OpDelete, wire, true, &result); err != nil {
 		return DeleteResult{}, err
 	}

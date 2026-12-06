@@ -72,7 +72,7 @@ public struct DriveRouter: Sendable {
             let to = try requireWritable(try request.args.requiredString("to"))
             return itemResult(try map { try store.move(from: from, to: to) })
         case .delete:
-            try request.args.rejectUnknown(allowed: ["path", "confirm_name"])
+            try request.args.rejectUnknown(allowed: ["path", "confirm_name", "recursive"])
             return try delete(request.args)
         case .downloadItem:
             try request.args.rejectUnknown(allowed: ["path"])
@@ -203,6 +203,7 @@ public struct DriveRouter: Sendable {
     private func delete(_ args: JSONObject) throws -> JSONValue {
         let text = try args.requiredString("path")
         let confirmation = try args.requiredString("confirm_name")
+        let recursive = try args.optionalBool("recursive") ?? false
         let path = try requireWritable(text)
         guard confirmation == path.name else {
             throw HelperError.validation(
@@ -211,7 +212,7 @@ public struct DriveRouter: Sendable {
             )
         }
         _ = try item(path)
-        try map { try store.remove(at: path) }
+        try map { try store.remove(at: path, recursive: recursive) }
         var object = JSONObject()
         object["deleted"] = .bool(true)
         object["path"] = .string(path.absolute)
@@ -291,6 +292,11 @@ public struct DriveRouter: Sendable {
             return .validation(
                 ErrorReason.symlinkRefused,
                 "the path goes through a symbolic link; the helper never follows one"
+            )
+        case .directoryNotEmpty:
+            return .validation(
+                ErrorReason.directoryNotEmpty,
+                "the folder holds entries; pass recursive true to move the folder and its content to the Trash"
             )
         case .notDownloaded:
             return .unavailable(
