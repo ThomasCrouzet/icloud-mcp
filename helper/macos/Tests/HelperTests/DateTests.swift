@@ -1,9 +1,33 @@
 import Foundation
 import XCTest
+@testable import DomainSupport
+@testable import DriveDomain
 @testable import HelperCore
 @testable import RemindersDomain
 
 final class DateTests: XCTestCase {
+    func testDriveTimestampAcceptsEveryMillisecond() {
+        // A Date holds binary seconds: formatting a parsed 57.255 can give
+        // 57.254. The check must accept every value the helper writes.
+        for millisecond in 0..<1000 {
+            let value = String(format: "2026-12-06T05:42:57.%03dZ", millisecond)
+            XCTAssertTrue(TimestampText.isExact(value), value)
+        }
+        for bad in ["2026-12-06T05:42:57Z", "2026-12-06T05:42:57.255+00:00", "2026-12-06 05:42:57.255Z",
+                    "2026-13-06T05:42:57.255Z", "2026-12-06T05:42:57.2550Z", "x026-12-06T05:42:57.255Z"] {
+            XCTAssertFalse(TimestampText.isExact(bad), bad)
+        }
+    }
+
+    func testDriveAccessRequestGetsTheInteractiveBudget() {
+        let domain = DriveDomain(
+            store: FakeDriveStore(),
+            context: DomainContext(helperVersion: "test", macOSVersion: "14.0.0", allowRequestAccess: true)
+        )
+        XCTAssertTrue(domain.isInteractive(.requestAccess))
+        XCTAssertFalse(domain.isInteractive(.listItems))
+    }
+
     func testTimestampHasExactMilliseconds() {
         XCTAssertEqual(DateText.formatTimestamp(Date(timeIntervalSince1970: 0)), "1970-01-01T00:00:00.000Z")
         let date = DateText.parseTimestamp("2026-12-04T20:54:06.389Z")!

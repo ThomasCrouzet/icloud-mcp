@@ -98,9 +98,24 @@ public enum TimestampText {
         try? Date(text, strategy: style)
     }
 
+    /// True for the exact wire shape, YYYY-MM-DDTHH:MM:SS.mmmZ, of a valid
+    /// moment. It never formats the parsed date again: a Date holds binary
+    /// seconds, so 57.255 can come back as 57.254 and refuse a value that
+    /// this helper wrote itself.
     public static func isExact(_ value: String) -> Bool {
-        guard let date = parse(value) else { return false }
-        return text(date) == value
+        let bytes = Array(value.utf8)
+        guard bytes.count == 24 else { return false }
+        for (index, byte) in bytes.enumerated() {
+            switch index {
+            case 4, 7: guard byte == UInt8(ascii: "-") else { return false }
+            case 10: guard byte == UInt8(ascii: "T") else { return false }
+            case 13, 16: guard byte == UInt8(ascii: ":") else { return false }
+            case 19: guard byte == UInt8(ascii: ".") else { return false }
+            case 23: guard byte == UInt8(ascii: "Z") else { return false }
+            default: guard (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) else { return false }
+            }
+        }
+        return parse(value) != nil
     }
 }
 
