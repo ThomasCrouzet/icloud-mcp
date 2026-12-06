@@ -120,7 +120,7 @@ it returns or changes the contact.
   a remote reference (`PHOTO;TYPE=PNG;VALUE=uri:https://gateway.icloud.com/...`),
   so a read reports `reference: "remote"` and never the bytes. Inline bytes are
   returned, base64-encoded, only when they fit 200 KiB.
-- A photo write accepts PNG, JPEG, GIF, and WebP as base64 with a declared type.
+- A photo write accepts PNG or JPEG as base64 with a declared type.
   The client refuses a payload above 200 KiB before the request. iCloud accepted
   a written payload of 110,882 bytes and refused 247,731 bytes with 403, so the
   client bound is authoritative.
