@@ -35,6 +35,9 @@ The first install adds the tap. The cask links `icloud-mcp` into
 `/opt/homebrew/bin` and installs the macOS helper, `IcloudMcpHelper.app`, in `/Applications`. The helper
 serves Reminders, iCloud Drive, and Photos. See [macOS helper](macos-helper.md).
 
+To upgrade, run `brew upgrade --cask icloud-mcp`. To remove the server and the
+helper, run `brew uninstall --cask icloud-mcp`.
+
 ### Release archive, Linux or macOS
 
 Download the archive, the checksums file, and the signature files for your
@@ -57,19 +60,55 @@ sudo install -m 0755 icloud-mcp /usr/local/bin/icloud-mcp
 
 Starting with the release after 1.9.0, each archive, each MCPB bundle, and the
 checksums file also has a GitHub build provenance attestation. The 1.9.0 assets have no
-attestation. Check a later download with the GitHub CLI:
+attestation, so use the checksum and the cosign signature for them. Check a
+later download with the GitHub CLI:
 
 ```bash
 gh attestation verify "icloud-mcp-$VERSION-$PLATFORM.tar.gz" -R ThomasCrouzet/icloud-mcp
 ```
 
 The binary path is `/usr/local/bin/icloud-mcp`. Replace the Homebrew path of a
-host page with that path. The macOS archive also holds `IcloudMcpHelper.app`.
+host page with that path. You can also keep the extracted binary where it is:
+run `./icloud-mcp -version` to check it, and use its absolute path in the host
+configuration.
+
+The macOS archive also holds `IcloudMcpHelper.app`. Keep it next to the
+binary, or move it to `/Applications`. The macOS binary is signed with a
+Developer ID certificate and notarized by Apple.
+
+### From source with `go install`
+
+Use Go 1.26.0 or later:
+
+```bash
+go install github.com/ThomasCrouzet/icloud-mcp/cmd/icloud-mcp@latest
+```
+
+A binary that you build serves Calendar, Contacts, and Mail. It cannot use the
+release helper app, because the helper accepts only the signed release binary.
+For Reminders, iCloud Drive, and Photos, install with Homebrew or from a
+release archive.
+
+### Windows
+
+Windows has no release archive and no runtime support claim. The code compiles
+for Windows amd64 in CI, and nothing more is tested. If you build it with
+`go install`, you use it without support. See
+[platform support](platform-support.md#windows-decision-record) and
+[decision 0002](decisions/0002-windows-support.md).
 
 ### Claude Desktop bundle, `.mcpb`
 
-Claude Desktop can read one bundle instead of a JSON file. See the
-[MCPB guide](distribution/mcpb.md).
+Claude Desktop can read one bundle instead of a JSON file. Download the `.mcpb`
+file for your platform from the
+[latest release](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest)
+and open it in Claude Desktop. Enter your email, the app-specific password, and
+your time zone. Keep "Global read-only" at `true`. Leave "Capability list" and
+"Resource scopes" blank.
+
+Installation is verified for Claude Desktop on macOS arm64 only, and the
+record covers the `v1.3.3` bundle. Other hosts and newer bundles are not
+host-verified. See the [MCPB guide](distribution/mcpb.md).
 
 ## Create the credential
 

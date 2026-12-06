@@ -5,6 +5,27 @@ client. Contacts and Mail use separate protocol clients and destination
 policies. See [CardDAV compatibility](carddav-compatibility.md) and
 [Mail compatibility](mail-compatibility.md).
 
+## Calendar tools
+
+Calendar works on macOS and Linux over CalDAV. The domain has 13 tools.
+
+- Read: list calendars, search events, get one event, and find free slots.
+  `find_free_slots` never returns the details of a busy event.
+- Sync: `get_calendar_changes` returns the events that changed or were
+  deleted since a sync token.
+- Write: create, update, and delete events. An event can have alarms, a
+  recurrence rule, a structured location, and an availability value.
+- Calendars: create, update, and delete a calendar. A delete needs the exact
+  calendar name as confirmation. With `delete_events=true`, it also deletes
+  every event in the calendar.
+- Local checks: `validate_event` and `calendar_capabilities` use no network.
+- Not available: replies to invitations. iCloud Mail accepts an external
+  invitation, but CalDAV does not record it and sends no reply. See
+  [decision 0005](decisions/0005-invitation-replies.md).
+
+The [permission table](agent-hosts.md#permissions-and-tools) names the
+permission that each tool needs.
+
 ## Compatibility summary
 
 | Item | Value |

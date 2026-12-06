@@ -145,6 +145,57 @@ endpoints return JSON with domains and rate limits. Enabled domains start as
 optional `-audit-format=json|text` flag selects the mutation audit format on
 stderr. The default format is `json`.
 
+## Permissions and tools
+
+There are 29 permissions. Each one adds the tools or the effect of one row.
+The server registers 8 tools with the default read-only profile, and 67 when
+explicit permissions and domain gates enable every capability.
+`icloud_capabilities` is always present. It shows the enabled domains and
+tools, and it makes no account request. A disabled tool does not exist for the
+host: the server does not put it in the tool list.
+
+| Permission | Tools or effect that it adds | Resource scope |
+|---|---|---|
+| `calendar.read` | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` | Yes |
+| `calendar.write` | `create_event`, `update_event` | Yes |
+| `calendar.delete` | `delete_event` | Yes |
+| `calendar.schedule` | No tool. Allows changes to events that have attendees. Needs `calendar.write` or `calendar.delete` | No |
+| `calendar.collections` | `create_calendar`, `update_calendar`. Needs `calendar.read`; `calendar.write` does not imply it | No |
+| `calendar.collections.delete` | `delete_calendar`. Needs `calendar.read`; `calendar.delete` does not imply it | No |
+| `contacts.read` | `list_address_books`, `search_contacts`, `get_contact`, `get_contact_changes`, `list_contact_groups`, `get_contact_group` | Yes |
+| `contacts.write` | `create_contact`, `update_contact`, `create_contact_group`, `update_contact_group` | Yes |
+| `contacts.delete` | `delete_contact`, `delete_contact_group` | Yes |
+| `mail.read` | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota` | Yes |
+| `mail.mutate` | `set_message_flags`, `move_message` | Yes |
+| `mail.trash` | `trash_message` | No |
+| `mail.send` | `send_message`, and `reply_message` when `mail.read` is also set. Needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | No |
+| `mail.archive` | No tool. Saves a copy of a sent message in the Sent mailbox. Needs `mail.send` | Yes |
+| `mail.attachments.read` | `get_attachment`. Needs `mail.read` | No |
+| `mail.attachments.send` | No tool. Allows attachments on a sent message. Needs `mail.read` and `mail.send` | No |
+| `mail.drafts` | `stage_attachment`, `create_draft`. Needs `mail.read` | No |
+| `mail.mailboxes.write` | `create_mailbox`, `rename_mailbox`. Needs `mail.read` | Yes |
+| `mail.mailboxes.delete` | `delete_mailbox`. Needs `mail.read` | Yes |
+| `reminders.read` | `list_reminder_lists`, `search_reminders`, `get_reminder` | Yes |
+| `reminders.write` | `create_reminder`, `update_reminder` | Yes |
+| `reminders.delete` | `delete_reminder` | Yes |
+| `reminders.lists` | `create_reminder_list`, `update_reminder_list`. Needs `reminders.read`; `reminders.write` does not imply it | Yes |
+| `reminders.lists.delete` | `delete_reminder_list`. Needs `reminders.read`; `reminders.delete` does not imply it | Yes |
+| `drive.read` | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item` | Yes |
+| `drive.write` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`. Needs `drive.read` | Yes |
+| `drive.delete` | `delete_drive_item`. Needs `drive.read` | Yes |
+| `photos.read` | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | Yes |
+| `photos.write` | `update_photo`, `create_photo_album`, `add_photos_to_album`. Needs `photos.read` | Yes |
+
+The "Resource scope" column shows the permissions that you can also use as an
+action in `ICLOUD_MCP_RESOURCE_SCOPES`. The other permissions have no scope
+action of their own. A scope limits a permission. It never grants one.
+
+A permission is not sufficient for an optional domain. The domain switch must
+also be on: `ICLOUD_MCP_ENABLE_CONTACTS`, `ICLOUD_MCP_ENABLE_MAIL`,
+`ICLOUD_MCP_ENABLE_REMINDERS`, `ICLOUD_MCP_ENABLE_DRIVE`, or
+`ICLOUD_MCP_ENABLE_PHOTOS`. A preset of `icloud-mcp setup` sets the switches
+for you. See [presets](setup.md#presets).
+
 ## Supported profiles
 
 These complete JSON files use Claude Desktop's `mcpServers` stdio shape.
