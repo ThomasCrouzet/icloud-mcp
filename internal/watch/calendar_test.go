@@ -292,7 +292,78 @@ func (e *expiringChanges) counts() (baselines, polls int) {
 	return e.baselines, e.polls
 }
 
-func TestExpiredCalendarTokenTakesANewBaseline(t *testing.T) {
+// flakyChanges answers a baseline, then fails one poll, then reports one
+// change: a 503 that the HTTP retry layer could not absorb looks like this.
+type flakyChanges struct {
+	mu     sync.Mutex
+	tokens []string
+	polls  int
+}
+
+func (f *flakyChanges) GetCalendarChanges(_ context.Context, calendarPath string, opts *icloud.CalendarSyncOptions) (icloud.CalendarSyncResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	token := ""
+	if opts != nil {
+		token = opts.SyncToken
+	}
+	f.tokens = append(f.tokens, token)
+	if token == "" {
+		return icloud.CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: "sealed-0"}, nil
+	}
+	f.polls++
+	if f.polls == 1 {
+		return icloud.CalendarSyncResult{}, icloud.NewError(icloud.CodeUnavailable, 503, "calendar unavailable", nil)
+	}
+	return icloud.CalendarSyncResult{Calendar: calendarPath, SyncToken: "sealed-1", Changes: []icloud.CalendarChange{{UID: "u1"}}}, nil
+}
+
+func (f *flakyChanges) seenTokens() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.tokens...)
+}
+
+// TestCalendarSourceKeepsTheTokenAfterAFailedPoll proves that a change which
+// lands between two ticks survives one failed poll: the restart resumes from
+// the last good token, so the next poll reads the change instead of taking a
+// baseline that already includes it.
+func TestCalendarSourceKeepsTheTokenAfterAFailedPoll(t *testing.T) {
+	withFastInterval(t)
+	changes := &flakyChanges{}
+	recorder := newRecorder()
+	engine, err := New(Options{
+		Notifier: recorder,
+		Sources:  map[Kind]Source{KindCalendar: &CalendarSource{Changes: changes, Interval: time.Millisecond}},
+		Policy:   Policy{CalendarRead: true},
+		Backoff:  func(int) time.Duration { return time.Millisecond },
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer engine.Close()
+	if err := engine.Subscribe(Resource{KindCalendar, "1234/calendars/home/"}.URI()); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	if got := awaitReport(t, recorder); got != (Resource{KindCalendar, "1234/calendars/home/"}).URI() {
+		t.Fatalf("report = %q", got)
+	}
+	tokens := changes.seenTokens()
+	baselines := 0
+	for _, token := range tokens {
+		if token == "" {
+			baselines++
+		}
+	}
+	if baselines != 1 {
+		t.Fatalf("baseline calls = %d, want one (tokens %v)", baselines, tokens)
+	}
+	if len(tokens) < 3 || tokens[2] != "sealed-0" {
+		t.Fatalf("tokens = %v, want the poll after the failure to resume from sealed-0", tokens)
+	}
+}
+
+func TestExpiredCalendarTokenReportsOneResync(t *testing.T) {
 	withFastInterval(t)
 	changes := &expiringChanges{}
 	recorder := newRecorder()
@@ -327,7 +398,11 @@ func TestExpiredCalendarTokenTakesANewBaseline(t *testing.T) {
 	if got := engine.Snapshot().Restarts; got < 1 {
 		t.Fatalf("restarts = %d, want the watch to restart", got)
 	}
-	if reports := recorder.reports(); len(reports) != 0 {
-		t.Fatalf("reports = %v, want none for a failed poll", reports)
+	// The token can no longer deliver the change set, so the watch takes a new
+	// baseline: a change may have landed where the old token would have found
+	// it, and the subscriber must read the calendar again.
+	uri := Resource{KindCalendar, "1234/calendars/home/"}.URI()
+	if reports := recorder.reports(); len(reports) != 1 || reports[0] != uri {
+		t.Fatalf("reports = %v, want one resync report of %q", reports, uri)
 	}
 }

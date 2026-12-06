@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
@@ -47,6 +48,13 @@ type CalendarChanges interface {
 type CalendarSource struct {
 	Changes  CalendarChanges
 	Interval time.Duration
+
+	// mu guards tokens, the last good sealed token of each watched calendar.
+	// The engine restarts a source after every error, so the token lives here:
+	// a restart resumes from it instead of taking a baseline over a change it
+	// never reported.
+	mu     sync.Mutex
+	tokens map[string]string
 }
 
 // Watch polls calendarPath until ctx ends. The first call takes a baseline, so
@@ -63,7 +71,14 @@ func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed
 	defer ticker.Stop()
 
 	path := CalendarPath(calendarPath)
-	var token string
+	defer func() {
+		// A watch that a caller stopped keeps nothing: the next subscription
+		// takes its own baseline and reports nothing of the past.
+		if ctx.Err() != nil {
+			s.forgetToken(path)
+		}
+	}()
+	token := s.token(path)
 	for {
 		if token == "" {
 			baseline, err := s.Changes.GetCalendarChanges(ctx, path, nil)
@@ -74,12 +89,20 @@ func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed
 				return errCalendarNoProgress
 			}
 			token = baseline.SyncToken
+			s.rememberToken(path, token)
 		} else {
 			next, detected, err := s.poll(ctx, path, token)
 			if err != nil {
+				if calendarBaselineNeeded(err) && s.forgetToken(path) {
+					// The token can no longer deliver the change set, so a
+					// change may have landed where this watch now cannot see
+					// it. Report once: the subscriber reads the calendar again.
+					changed()
+				}
 				return err
 			}
 			token = next
+			s.rememberToken(path, token)
 			if detected {
 				changed()
 			}
@@ -90,6 +113,55 @@ func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed
 		case <-ticker.C:
 		}
 	}
+}
+
+// calendarBaselineNeeded reports whether a poll error means the token can no
+// longer deliver the change set, so only a new baseline can read it. Every
+// other error keeps the token: the next poll reports the same changes.
+func calendarBaselineNeeded(err error) bool {
+	var typed *icloud.Error
+	if !errors.As(err, &typed) {
+		return false
+	}
+	switch typed.Code {
+	case icloud.CodeSyncTokenInvalid, icloud.CodePayloadTooLarge:
+		return true
+	}
+	return false
+}
+
+// token returns the last good token of one calendar, or an empty value when the
+// watch of it has none yet.
+func (s *CalendarSource) token(path string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tokens[path]
+}
+
+// rememberToken keeps the token one poll returned. An empty value forgets it.
+func (s *CalendarSource) rememberToken(path, token string) {
+	if token == "" {
+		s.forgetToken(path)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tokens == nil {
+		s.tokens = make(map[string]string)
+	}
+	s.tokens[path] = token
+}
+
+// forgetToken drops the token of one calendar and reports whether the watch had
+// one, so the caller reports a resync only when a change can be missed.
+func (s *CalendarSource) forgetToken(path string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.tokens[path]; !ok {
+		return false
+	}
+	delete(s.tokens, path)
+	return true
 }
 
 // poll reads the change set of one tick. It returns the token of the first
