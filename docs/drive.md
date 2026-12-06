@@ -120,6 +120,11 @@ replace needs that value in `if_modified`:
   `details.current_last_modified`.
 - The file is absent and `if_modified` is present: `not_found`.
 
+The helper checks the existence and the `modified` token inside the
+coordinated write, so a change that lands after the read is a conflict and
+never a silent lost update, and a create uses an exclusive open, so it never
+replaces a file that another writer put there.
+
 A create, write, move, delete, or evict is never replayed. A reply that is lost
 after dispatch returns `outcome_unknown`, and the caller reads the item again
 before a retry.

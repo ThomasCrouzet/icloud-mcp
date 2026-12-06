@@ -281,6 +281,48 @@ final class FileDriveStoreTests: XCTestCase {
         }
     }
 
+    /// A create checks the target inside the coordinated write, so a file that
+    /// appeared since the caller looked is refused instead of replaced.
+    func testCreateRaceReportsAlreadyExists() throws {
+        let path = try DrivePath.parse("note.txt")
+        let target = root.appendingPathComponent("note.txt")
+        store.writeCheckHook = {
+            // The concurrent writer wins the race after the caller looked.
+            try Data("other writer".utf8).write(to: target)
+        }
+        XCTAssertThrowsError(try store.writeFile(at: path, content: "mine", ifModified: nil)) { error in
+            XCTAssertEqual(error as? DriveStoreError, .alreadyExists)
+        }
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "other writer")
+    }
+
+    /// A replace compares the modification token inside the coordinated write,
+    /// so a change that lands after the caller read the item is a conflict and
+    /// never a silent lost update.
+    func testUpdateRaceReportsStale() throws {
+        let path = try DrivePath.parse("note.txt")
+        let target = root.appendingPathComponent("note.txt")
+        let first = try store.writeFile(at: path, content: "one", ifModified: nil)
+        guard let token = first.modified.map(TimestampText.text) else {
+            return XCTFail("the file has no modification date")
+        }
+        let later = Date(timeIntervalSince1970: 1_900_000_000)
+        var hookRan = false
+        store.writeCheckHook = {
+            hookRan = true
+            try Data("other writer".utf8).write(to: target)
+            try FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: target.path)
+        }
+        XCTAssertThrowsError(try store.writeFile(at: path, content: "mine", ifModified: token)) { error in
+            guard case .stale(let current)? = error as? DriveStoreError else {
+                return XCTFail("expected a stale conflict, got \(error)")
+            }
+            XCTAssertEqual(current, TimestampText.text(later))
+        }
+        XCTAssertTrue(hookRan, "the hook did not run")
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "other writer")
+    }
+
     func testTheRootCheckNeedsAWholeComponentPrefix() {
         XCTAssertTrue(FileDriveStore.insideRoot("/root", root: "/root"))
         XCTAssertTrue(FileDriveStore.insideRoot("/root/a/b.txt", root: "/root"))
