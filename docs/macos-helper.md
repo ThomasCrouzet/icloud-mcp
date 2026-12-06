@@ -2,7 +2,7 @@
 
 The macOS helper is one signed app, `IcloudMcpHelper.app`. It serves every
 domain that needs a macOS privacy grant: Reminders, iCloud Drive, and Photos.
-A user installs one app and grants one permission per domain.
+A user installs one app, and macOS asks for one grant per domain.
 
 The helper works only on macOS 14 or later, in the logged-in user session of
 the Mac that runs `icloud-mcp`. It needs no Apple ID email or app-specific

@@ -33,10 +33,9 @@ Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>
   iCloud Drive, and Photos go through `IcloudMcpHelper.app`. The app is signed
   with a Developer ID certificate and notarized by Apple. The server uses no
   browser automation and no private Apple API.
-- **Read-only by default.** With no permission set, the server registers
-  eight read-only Calendar tools. The default preset of `icloud-mcp setup`
-  adds Contacts reads, for 14 read-only tools. Each kind of change needs its
-  own permission, and there are 29 permissions.
+- **Read-only by default.** The default preset of `icloud-mcp setup` reads
+  Calendar and Contacts and changes nothing. Each kind of change needs its
+  own permission.
 - **Releases that you can verify.** Each release asset has a SHA-256 checksum
   and a cosign signature from the release workflow. Starting with the
   release after 1.9.0, each asset also has a GitHub build provenance
@@ -61,11 +60,9 @@ Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>
 | [Prompts](docs/prompts.md) | None | Five MCP prompts: `daily_brief`, `plan_week`, `triage_inbox`, `schedule_meeting`, `capture_task` | macOS, Linux | A host that shows prompts shows each one as a command. |
 
 Calendar is on by default. Every other domain is optional and off by default.
-Every change needs an explicit permission. With `icloud_capabilities`, which
-is always present, the server registers at most 67 tools. A host lists a
-prompt only when each tool that the prompt needs is enabled. The repository
-also has an [Agent Skill file](docs/agent-skill.md) for hosts that load Agent
-Skills.
+Every change needs an explicit permission. A host lists a prompt only when
+each tool that the prompt needs is enabled. The repository also has an
+[Agent Skill file](docs/agent-skill.md) for hosts that load Agent Skills.
 
 ## Install
 
@@ -101,31 +98,34 @@ All methods, the checksum and signature commands, upgrade, and removal are in
 
 ## Set up and connect
 
-Run the setup command:
+Run the setup command with the name of your host:
 
 ```sh
-icloud-mcp setup
+# Hermes Agent: print the block for ~/.hermes/config.yaml
+icloud-mcp setup --host hermes
+
+# Claude Code: write .mcp.json in the current folder
+icloud-mcp setup --host claude-code --write
 ```
 
-It asks for your Apple Account email and the app-specific password, checks
+Setup asks for your Apple Account email and the app-specific password, checks
 the credential, and stores the password in the macOS Keychain, in the Linux
 Secret Service, or in a file with mode `0600`. The default preset gives
-read-only access to Calendar and Contacts. See the
-[setup guide](docs/setup.md).
-
-Then connect your host. Replace the email with your Apple Account email:
-
-```sh
-# Hermes Agent: print the block for ~/.hermes/config.yaml, then paste it
-icloud-mcp config --host hermes --email you@example.com
-
-# Claude Code: write .mcp.json in the current project
-icloud-mcp config --host claude-code --email you@example.com --write
-```
+read-only access to Calendar and Contacts. Setup then prints the host
+configuration for the preset, the Mail answer, and the password store that
+you chose. Setup does not edit the YAML file of Hermes Agent: answer no to
+the write question, and paste the printed block into `~/.hermes/config.yaml`.
+See the [setup guide](docs/setup.md).
 
 Restart the host after the change. Then ask: "Call `icloud_capabilities`,
 then `list_calendars`." The first call must show `readOnly` as true and 14
 tools, or 19 tools if you confirmed an iCloud Mail address during setup.
+
+To print a host block again without a new credential, run
+`icloud-mcp config --host hermes --email you@example.com`. This command does
+not reuse your setup answers: the preset is `read-only` unless you set
+`--preset`, Mail needs `--mail-address`, and a password store that is not the
+platform default needs `--credential-source`.
 
 Each host has a guide from install to first call:
 [Hermes Agent](docs/quickstart/hermes.md), [Claude Code](docs/quickstart/claude-code.md),
@@ -155,20 +155,25 @@ See the [macOS helper guide](docs/macos-helper.md).
 <a id="configuration"></a><a id="mcp-tools"></a>
 
 Reads are the default. No switch, flag, or missing setting grants an effect.
-The server registers **8 tools with the default read-only profile**, including
-`icloud_capabilities`. It registers **67 when explicit permissions and domain gates enable every capability**.
-A disabled tool does not exist for the host. A wrong setting stops the server
-at start, before any network access.
+With no permission set, the server registers
+**8 tools with the default read-only profile**, including
+`icloud_capabilities`. On macOS, it registers
+**67 when explicit permissions and domain gates enable every capability**.
+On other platforms, that maximum is 42. A disabled tool does not exist for
+the host. A wrong setting stops the server at start, before any network
+access.
 
 A preset is a named set of permissions. `icloud-mcp setup` and
 `icloud-mcp config` take it in `--preset`:
 
 - `read-only` (default): read Calendar and Contacts, and Mail after you
   confirm an iCloud Mail address. 14 tools, or 19 with Mail.
-- `assistant`: the reads above, plus event create and update. On macOS, it
-  adds Reminders reads and writes, iCloud Drive reads, and Photos reads.
-- `full`: every effect, including each delete and Mail send. 67 tools on
-  macOS. Select it only with an explicit decision.
+- `assistant`: the reads above, plus event create and update and, with
+  Mail, draft creation. On macOS, it adds Reminders reads and writes, iCloud
+  Drive reads, and Photos reads. 29 tools on macOS and 16 elsewhere, or 36
+  and 23 with Mail.
+- `full`: every effect, including each delete and Mail send. Every tool that
+  the platform supports. Select it only with an explicit decision.
 - `custom`: the exact permissions that you name in `--permissions`.
 
 `ICLOUD_MCP_PERMISSIONS` holds the list. There are 29 permissions:
@@ -185,7 +190,8 @@ A preset is a named set of permissions. `icloud-mcp setup` and
 Three more controls limit the permissions: global read-only
 (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and
 confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail
-send always needs an exact recipient list. See
+send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact
+addresses, or `*` to allow any recipient. See
 [presets](docs/setup.md#presets), the
 [tools of each permission](docs/agent-hosts.md#permissions-and-tools), and the
 [configuration reference](docs/agent-hosts.md#configuration-reference).
@@ -216,7 +222,7 @@ lists them. Restart the process after a change. Pass every value as a string.
 | `ICLOUD_MAIL_PASSWORD` | `ICLOUD_PASSWORD` | Separate Mail app-specific password |
 | `ICLOUD_MCP_ENABLE_MAIL_WRITE` | `false` | Compatibility gate; `mail.mutate` or `mail.trash` is still needed |
 | `ICLOUD_MCP_ENABLE_MAIL_SEND` | `false` | Compatibility gate; `mail.send` is still needed |
-| `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | None | Exact recipient addresses; needed to send. The value `*` allows any recipient and logs a warning |
+| `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | None | Needed to send: a list of exact recipient addresses, or `*`, which allows any recipient and logs a warning |
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Enable Reminders on macOS 14 or later |
 | `ICLOUD_MCP_ENABLE_DRIVE` | `false` | Enable iCloud Drive on macOS 14 or later |
 | `ICLOUD_MCP_ENABLE_PHOTOS` | `false` | Enable Photos on macOS 14 or later |
@@ -313,7 +319,9 @@ from the `docs/` folder.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md). Run `gofmt`, `make test`, and
 `make lint` before you open a pull request. Build and test need no iCloud
-account. Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
+account. The single Go module has 13 direct dependencies.
+[Architecture](docs/architecture.md#direct-dependencies) gives the reason for
+each one. Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
 ## License
 
@@ -321,9 +329,7 @@ MIT. Copyright (c) 2026 Thomas Crouzet. See [LICENSE](LICENSE) and the
 [third-party notices](THIRD_PARTY_NOTICES.md). The Calendar tool shape was
 inspired by
 [mcp-icloud-calendar](https://github.com/roygabriel/mcp-icloud-calendar)
-(MIT). The code was rewritten, not copied. The single Go module has 13 direct
-dependencies. [Architecture](docs/architecture.md#direct-dependencies) gives
-the reason for each one.
+(MIT). The code was rewritten, not copied.
 
 icloud-mcp is an independent project. It is not affiliated with or endorsed
 by Apple.
