@@ -1,0 +1,67 @@
+name: CodeQL
+
+# CodeQL scans the Go server for code-scanning alerts. The workflow runs on
+# every pull request to main, on every push to main, once a week, and on demand.
+#
+# The job holds one write: security-events, for the SARIF upload. Nothing else
+# is writable. contents is read for the checkout. The analysis covers Go only:
+# the Swift helper needs a macOS runner, and the site and scripts do not carry
+# the server trust boundary.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: analyze go
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+          check-latest: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: go
+          build-mode: manual
+
+      - name: Build the Go packages
+        # Manual build mode makes CodeQL read the compiler invocations of this
+        # step. The darwin build adds the macOS-only files, such as the helper
+        # peer verification in internal/machelper.
+        run: |
+          CGO_ENABLED=0 GOOS=linux go build ./...
+          CGO_ENABLED=0 GOOS=darwin go build ./...
+
+      - name: Analyze
+        # A pull request from a fork cannot upload results. The analysis still
+        # runs there, without the upload, instead of failing the pull request.
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:go
+          upload: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'always' || 'never' }}
