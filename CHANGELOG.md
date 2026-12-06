@@ -6,7 +6,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- A weekly fuzz workflow, `.github/workflows/fuzz.yml`, spends about ten minutes
+  across the 21 fuzz targets of the five parser packages on a GitHub-hosted
+  runner. It runs on a schedule and on demand, keeps a job timeout, gives each
+  target a fixed budget, and uploads a new crasher from `testdata/fuzz` as an
+  artifact when a target fails.
+
 ### Changed
+- The lint job enables gosec. Test fixtures keep narrow, per-rule exclusions,
+  and every product finding was reviewed: the checked conversions carry a
+  bound in the code, and the others are names, protocol bodies, labels, and
+  backoff jitter.
 - Decision 0005 part B is now a no-go for invitation replies from an external
   organizer over CalDAV. A live iMIP probe reached iCloud Mail, but CalDAV never
   recorded the invitation, and a local `PARTSTAT` change sent no reply and

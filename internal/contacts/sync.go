@@ -50,6 +50,7 @@ const syncRecovery = "Call get_contact_changes without sync_token to take a new 
 // syncPageAdvice tells the caller how to read the rest of a truncated page.
 const syncPageAdvice = "The change set is larger than one page. Call get_contact_changes again with this continuation and the same address_book to read the next page; do not send sync_token with a continuation."
 
+//nolint:gosec // G101: a protocol body, not a credential value.
 const syncTokenPropfind = `<?xml version="1.0" encoding="UTF-8"?>
 <D:propfind xmlns:D="DAV:"><D:prop><D:sync-token/></D:prop></D:propfind>`
 

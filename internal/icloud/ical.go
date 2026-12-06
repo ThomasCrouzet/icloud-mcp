@@ -1641,11 +1641,16 @@ func nominalICalDurationParts(value string, total time.Duration) (int, time.Dura
 
 func checkedICalDuration(count uint64, unit time.Duration, negative bool) (time.Duration, error) {
 	const maxDurationMagnitude = uint64(1<<63 - 1)
-	unitMagnitude := uint64(unit)
+	if unit <= 0 {
+		return 0, fmt.Errorf("iCalendar duration unit must be positive")
+	}
+	// The guard above makes the unit positive, so the conversion cannot wrap.
+	unitMagnitude := uint64(unit) //nolint:gosec // G115: unit is positive as checked above.
 	if count > maxDurationMagnitude/unitMagnitude {
 		return 0, fmt.Errorf("iCalendar duration overflows its runtime representation")
 	}
-	duration := time.Duration(count * unitMagnitude)
+	// The bound above keeps the product below 2^63, so it fits int64.
+	duration := time.Duration(count * unitMagnitude) //nolint:gosec // G115: count * unitMagnitude is bounded by maxDurationMagnitude.
 	if negative {
 		duration = -duration
 	}

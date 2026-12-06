@@ -24,7 +24,8 @@ func ownedByCurrentUser(info os.FileInfo) bool {
 	if !ok {
 		return false
 	}
-	return stat.Uid == uint32(os.Geteuid()) || stat.Uid == 0
+	// The effective user ID is a 32-bit uid_t, so the value is never negative.
+	return stat.Uid == uint32(os.Geteuid()) || stat.Uid == 0 //nolint:gosec // G115: uid_t is 32 bits wide.
 }
 
 // isSymlinkError reports the open failure of a symbolic link that appeared

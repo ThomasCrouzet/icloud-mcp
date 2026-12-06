@@ -487,10 +487,11 @@ func expandUIDSet(numSet imap.NumSet, requestedMin, requestedMax uint32, maxCoun
 		previousStop = stop
 	}
 
+	// uid ranges hold uint32 values, so the widened loop value converts back exactly.
 	out := make([]uint32, 0, int(cardinality))
 	for _, uidRange := range set {
 		for uid := uint64(uidRange.Start); uid <= uint64(uidRange.Stop); uid++ {
-			out = append(out, uint32(uid))
+			out = append(out, uint32(uid)) //nolint:gosec // G115: the range bounds are uint32 values.
 		}
 	}
 	return out, nil

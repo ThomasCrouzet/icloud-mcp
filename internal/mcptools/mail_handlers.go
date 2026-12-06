@@ -706,8 +706,9 @@ func mailSearchInput(args map[string]any) (maildomain.SearchInput, error) {
 	if beforePresent && !uidValidityPresent {
 		return maildomain.SearchInput{}, fmt.Errorf("uid_validity is required with before_uid")
 	}
-	input.BeforeUID = uint32(beforeUID)
-	input.UIDValidity = uint32(uidValidity)
+	// mailOptionalUnsigned with 32 bits rejects a wider value above.
+	input.BeforeUID = uint32(beforeUID)     //nolint:gosec // G115: the 32-bit parse rejects a wider value.
+	input.UIDValidity = uint32(uidValidity) //nolint:gosec // G115: the 32-bit parse rejects a wider value.
 	if limit, present, parseErr := mailOptionalUnsigned(args, "limit", 32); parseErr != nil {
 		return maildomain.SearchInput{}, parseErr
 	} else if present {
@@ -971,7 +972,8 @@ func mailRequiredUint32(args map[string]any, name string) (uint32, error) {
 	if value == 0 {
 		return 0, fmt.Errorf("%s must be non-zero", name)
 	}
-	return uint32(value), nil
+	// mailOptionalUnsigned with 32 bits rejects a wider value above.
+	return uint32(value), nil //nolint:gosec // G115: the 32-bit parse rejects a wider value.
 }
 
 func mailOptionalUnsigned(args map[string]any, name string, bits int) (uint64, bool, error) {

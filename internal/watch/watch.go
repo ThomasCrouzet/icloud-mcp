@@ -382,7 +382,9 @@ func defaultBackoff(attempt int) time.Duration {
 	if span <= 0 {
 		return wait
 	}
-	return wait - time.Duration(rand.Int64N(span))
+	// Jitter spreads reconnects in time. It is not a security decision, so the
+	// weak generator is enough and the extra cost of crypto/rand is not needed.
+	return wait - time.Duration(rand.Int64N(span)) //nolint:gosec // G404: jitter choice, not a secret.
 }
 
 // Subscribe starts the watch of one resource URI. Subscribing to a URI that is

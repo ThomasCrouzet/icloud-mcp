@@ -55,13 +55,17 @@ func sendRequestFingerprint(sender string, input SendInput) sendFingerprint {
 	hash := sha256.New()
 	write := func(value string) {
 		var length [4]byte
+		// The prefix separates fields in a hash input. A value above 4 GiB is
+		// far beyond the body, subject, and address limits.
+		//nolint:gosec // G115: the message limits keep the length in uint32.
 		binary.BigEndian.PutUint32(length[:], uint32(len(value)))
 		_, _ = hash.Write(length[:])
 		_, _ = hash.Write([]byte(value))
 	}
 	write(sender)
 	for _, group := range [][]string{input.To, input.Cc, input.Bcc} {
-		write(string(rune(len(group))))
+		// MaxRecipients bounds each group to 50 addresses, so the count fits a rune.
+		write(string(rune(len(group)))) //nolint:gosec // G115: MaxRecipients bounds the group size.
 		for _, address := range group {
 			write(fingerprintAddrSpec(address))
 		}

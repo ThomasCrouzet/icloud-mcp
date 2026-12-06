@@ -10,7 +10,7 @@ import (
 // credentialSourceEnvVar selects where the server reads the app-specific
 // password. "icloud-mcp setup" stores the secret in that place, so the host
 // configuration holds no secret at all.
-const credentialSourceEnvVar = "ICLOUD_MCP_CREDENTIAL_SOURCE"
+const credentialSourceEnvVar = "ICLOUD_MCP_CREDENTIAL_SOURCE" //nolint:gosec // G101: a variable name, not a credential value.
 
 // KeychainService is the generic-password service name of the macOS Keychain
 // item, and the Secret Service service attribute on Linux, that setup writes.
