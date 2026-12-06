@@ -1162,7 +1162,11 @@ func newV3Card(input *CreateContactInput, uid string) (vcard.Card, error) {
 	}
 	card.SetValue(vcard.FieldFormattedName, display)
 	setName(card, input.Name)
-	setSingle(card, vcard.FieldOrganization, input.Organization)
+	// encodeNewCard rewrites the ORG value, so a department without an
+	// organization still needs the property present to keep its place.
+	if input.Organization != "" || input.Department != "" {
+		card.SetValue(vcard.FieldOrganization, input.Organization)
+	}
 	setSingle(card, vcard.FieldTitle, input.Title)
 	setSingle(card, vcard.FieldNickname, input.Nickname)
 	setSingle(card, vcard.FieldBirthday, input.Birthday)

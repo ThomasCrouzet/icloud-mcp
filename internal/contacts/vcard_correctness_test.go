@@ -568,3 +568,30 @@ func TestContactSearchTreatsGreekSigmasAsEqual(t *testing.T) {
 		t.Fatal("sigma variants do not share the RFC 5051 preparation")
 	}
 }
+
+// TestCreateKeepsDepartmentWithoutOrganization proves that a create with a
+// department and no organization writes ORG, as an update does.
+func TestCreateKeepsDepartmentWithoutOrganization(t *testing.T) {
+	fixture := &crudFixture{}
+	client := NewClient(fixture, "https://contacts.icloud.com/", allowContactsHost)
+	book := discoveredBook(t, client)
+	if _, err := client.CreateContact(context.Background(), &CreateContactInput{
+		AddressBook: book.Identifier,
+		DisplayName: "Dept Only",
+		Department:  "Engineering",
+	}); err != nil {
+		t.Fatalf("CreateContact() error = %v", err)
+	}
+	body := fixture.recordsFor(http.MethodPut)[0].body
+	if !strings.Contains(body, "ORG:;Engineering") {
+		t.Fatalf("created card lost the department:\n%s", body)
+	}
+	card, version, raw, err := decodeRawCard([]byte(body))
+	if err != nil {
+		t.Fatalf("created card invalid: %v", err)
+	}
+	detail := cardDetail(newCardView(card, raw), version, book.Identifier, "")
+	if detail.Organization != "" || detail.Department != "Engineering" {
+		t.Fatalf("round-trip organization/department = %q/%q", detail.Organization, detail.Department)
+	}
+}
