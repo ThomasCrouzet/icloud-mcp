@@ -222,11 +222,12 @@ No projection requests a snippet or a whole body section.
 
 Only the reply projection parses the four curated headers strictly, because a
 reply or a send builds headers from them. A message whose Message-ID,
-In-Reply-To, References, or Reply-To value is malformed stays readable:
-`get_message`, `get_attachment`, and `get_thread` keep the values they can parse
-and leave the rest out. An obsolete In-Reply-To phrase, an identifier without
-angle brackets, an identifier without a domain, an unterminated References
-entry, and a Reply-To without an address each cost only that value.
+In-Reply-To, References, or Reply-To value is malformed stays readable and keeps
+its attachments downloadable: `get_message` and `get_thread` report the values
+they can parse and leave the rest out, and `get_attachment` reads its part
+without them. An obsolete In-Reply-To phrase, an identifier without angle
+brackets, an identifier without a domain, an unterminated References entry, and
+a Reply-To without an address each cost only that value.
 
 ## Message retrieval
 
