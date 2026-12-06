@@ -12,7 +12,8 @@ hosts), update this page first.
 - Registry name: `io.github.ThomasCrouzet/icloud-mcp`.
 - License: MIT. Language: Go. Transport: stdio.
 - Platforms: macOS on Apple Silicon, Linux on amd64 and arm64.
-- Logo: [400x400 PNG logo](../assets/brand/logo-400.png). Social image:
+- Logo: [400x400 PNG logo](../assets/brand/logo-400.png). Icon:
+  [512x512 PNG icon](../assets/brand/icon-512.png). Social image:
   [1280x640 PNG preview](../assets/brand/social-preview.png).
 - Suggested tags: `icloud`, `calendar`, `contacts`, `mail`, `reminders`,
   `icloud-drive`, `photos`, `caldav`, `carddav`, `imap`, `macos`, `linux`, `go`.
@@ -22,6 +23,8 @@ hosts), update this page first.
 iCloud MCP server for AI agents. Read-only by default.
 
 ## Under 100 characters
+
+This is the `server.json` description, which the official MCP Registry shows.
 
 iCloud Calendar, Contacts, Mail, plus Reminders, Drive, and Photos on macOS. Read-only by default.
 
@@ -63,8 +66,8 @@ in braces with the emoji from the legend of that list:
 ```
 
 The contribution rules of that list need a link from this project to its
-Glama listing, in the README or on the website. Add that link before the pull
-request, and name it in the pull request description.
+Glama listing. The Glama badge at the top of the README is that link. Name it
+in the pull request description.
 
 ## Glama
 
