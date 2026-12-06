@@ -131,8 +131,8 @@ Do not publish before every earlier gate passes. The order is fixed:
    `darwin-arm64` value is a placeholder: the release publishes signed bytes, and
    the registry check reads the signed hash from the published checksums file.
 3. Validate release metadata and package hashes.
-4. Commit and tag. A tag run pauses at the signing job until a required reviewer
-   approves the `release` environment. Then CI builds the binaries, signs and
+4. Commit and tag. The `release` environment accepts the `main` branch and `v*`
+   tags only and requires no reviewer. CI builds the binaries, signs and
    notarizes the `darwin-arm64` binary, packages the archives and bundles from
    the signed bytes, runs the native bundle smoke matrix, signs everything with
    cosign, and creates the signed GitHub Release.

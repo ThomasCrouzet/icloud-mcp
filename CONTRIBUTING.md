@@ -55,11 +55,11 @@ published-state verification are separate checks.
    job runs on pull requests and `main`; it does not depend on the registry.
 6. Create and push the `vX.Y.Z` tag after the maintainer approves the version.
    The tag run first reruns CI, the secret scan, and release metadata, and
-   builds the binaries. It then pauses at the signing job until a required
-   reviewer approves the `release` environment. After approval it signs and
-   notarizes the darwin binary, packages the archives and bundles from those
-   signed bytes, runs the native bundle smoke matrix, checks the package hashes,
-   signs every asset, creates the GitHub Release, and dispatches Registry
+   builds the binaries. The signing job runs in the `release` environment, which
+   accepts the `main` branch and `v*` tags only and requires no reviewer. It
+   signs and notarizes the darwin binary, packages the archives and bundles from
+   those signed bytes, runs the native bundle smoke matrix, checks the package
+   hashes, signs every asset, creates the GitHub Release, and dispatches Registry
    publication.
 7. Watch the Registry workflow. It verifies hashes and signatures with GitHub
    OIDC, reads the signed darwin hash from the published checksums file,
@@ -76,11 +76,12 @@ published-state verification are separate checks.
 9. Read the registry API. Confirm the version, packages, and `updatedAt` value.
 
 A `workflow_dispatch` run with `native` builds, packages, and runs the native
-smoke matrix on every branch. It signs only on `main`, where the reviewer
-approval applies. On another branch it packages unsigned darwin bytes and does
-not compare them with the published hashes, so branch validation stays
-available. The smoke job keeps an explicit `needs.release-candidates.result`
-check, so a skipped signing job does not skip it. A dispatch never publishes.
+smoke matrix on every branch. It signs only on `main`, the only branch that the
+`release` environment accepts. On another branch it packages unsigned darwin
+bytes and does not compare them with the published hashes, so branch validation
+stays available. The smoke job keeps an explicit
+`needs.release-candidates.result` check, so a skipped signing job does not skip
+it. A dispatch never publishes.
 
 If the Registry workflow fails after the release exists, keep the tag and
 release. Fix the failed condition and rerun the workflow for that tag. Do not

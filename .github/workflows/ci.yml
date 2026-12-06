@@ -433,9 +433,10 @@ jobs:
   # build must not choose the entitlements of a Developer ID signature. The
   # workflow guard compares them with helper/macos/IcloudMcpHelper.entitlements.
   #
-  # A tag run pauses here until a required reviewer approves the release
-  # environment. A manual dispatch signs only on main; on another branch the
-  # build is validated without the Apple material.
+  # The release environment holds the Apple material and the tap deploy key. It
+  # accepts the main branch and v* tags only, and it requires no reviewer, so a
+  # tag run starts this job without a pause. A manual dispatch signs only on
+  # main; on another branch the build is validated without the Apple material.
   sign-macos:
     name: sign and notarize darwin arm64
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native && github.ref == 'refs/heads/main')
