@@ -16,12 +16,6 @@ The program calls iCloud with an app-specific password. Calendar, Contacts,
 and Mail work on macOS and Linux. Reminders, iCloud Drive, and Photos need a
 Mac.
 
-![Terminal demo: icloud-mcp prints version v1.9.0, shows the setup options, prints a read-only Hermes Agent configuration block, and lists the eight default Calendar tools](docs/assets/demo/icloud-mcp-demo.svg)
-
-The demo shows real output of a 1.9.0 build on Linux, with placeholder values
-and no Apple Account. Read the
-[text transcript of the demo](docs/assets/demo/icloud-mcp-demo.txt).
-
 Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>
 
 ## Why icloud-mcp
