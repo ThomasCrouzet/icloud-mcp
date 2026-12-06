@@ -1,5 +1,9 @@
 # Testing
 
+This page lists the local checks, the CI jobs, the protocol evidence, and the
+release verification steps. For the contribution rules, see
+[CONTRIBUTING.md](../CONTRIBUTING.md).
+
 ## Commands
 
 `make lint` uses golangci-lint v2.15.0 and supports Go 1.27.3.

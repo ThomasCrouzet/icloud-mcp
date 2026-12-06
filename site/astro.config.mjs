@@ -12,7 +12,7 @@ export default defineConfig({
     starlight({
       title: 'icloud-mcp',
       description:
-        'iCloud Calendar, Contacts, and Mail, plus optional macOS Reminders, through one stdio MCP server.',
+        'iCloud Calendar, Contacts, and Mail, plus Reminders, iCloud Drive, and Photos on macOS, through one stdio MCP server.',
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: REPO }],
       editLink: { baseUrl: `${REPO}/edit/${BRANCH}/site/` },
