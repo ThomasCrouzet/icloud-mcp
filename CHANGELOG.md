@@ -37,6 +37,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   simulation with fictional data and real tool names.
   `scripts/demo/make_chat_demo.py` builds the SVG with the Python standard
   library only.
+- New docs pages: an FAQ, a comparison of iCloud MCP servers with sourced
+  facts, and a French landing page. `docs/fr.md` is the only Markdown file
+  allowed to hold non-ASCII letters; dashes and smart quotes stay rejected.
 - The docs site build writes `/llms-full.txt` next to `/llms.txt`. It
   concatenates the README, the quickstarts, the permission reference, the
   security model, and the tool inventory from the repository sources, so it
