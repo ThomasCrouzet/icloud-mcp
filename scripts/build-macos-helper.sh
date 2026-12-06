@@ -21,9 +21,10 @@
 #
 # The signature always carries helper/macos/IcloudMcpHelper.entitlements:
 # under the hardened runtime, macOS denies the Reminders prompt without the
-# calendars entitlement (it covers EventKit Reminders too). The Photos
-# entitlement stays out until the Photos domain exists, so a profile without
-# Photos never triggers a Photos prompt.
+# calendars entitlement (it covers EventKit Reminders too), and it denies the
+# Photos prompt without the photos-library entitlement. An entitlement alone
+# shows no prompt: the helper asks only in the authorize command or at the
+# first use of a domain that the profile enables.
 #
 # The script prints the bundle path on the last line of standard output.
 # It is safe to run again: it replaces the bundle each time.

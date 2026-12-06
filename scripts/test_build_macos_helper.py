@@ -58,10 +58,18 @@ class BuildHelperScriptTests(unittest.TestCase):
         self.assertIn("--entitlements \"$ENTITLEMENTS\"", text)
         self.assertIn("IcloudMcpHelper.entitlements", text)
 
-    def test_entitlements_hold_only_the_calendars_key(self):
+    def test_entitlements_hold_the_calendars_and_photos_keys(self):
+        # Under the hardened runtime macOS denies a privacy prompt without its
+        # entitlement and shows no dialog.
         with ENTITLEMENTS.open("rb") as handle:
             data = plistlib.load(handle)
-        self.assertEqual(data, {"com.apple.security.personal-information.calendars": True})
+        self.assertEqual(
+            data,
+            {
+                "com.apple.security.personal-information.calendars": True,
+                "com.apple.security.personal-information.photos-library": True,
+            },
+        )
 
     def test_release_script_never_sets_the_development_pin(self):
         text = SCRIPT.read_text(encoding="utf-8")

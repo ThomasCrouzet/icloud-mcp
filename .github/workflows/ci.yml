@@ -261,6 +261,8 @@ jobs:
           lipo -archs "$app/Contents/MacOS/icloud-mcp-helper" | grep -qx 'arm64'
           codesign -d --entitlements - --xml "$app" 2>/dev/null \
             | grep -q 'com.apple.security.personal-information.calendars'
+          codesign -d --entitlements - --xml "$app" 2>/dev/null \
+            | grep -q 'com.apple.security.personal-information.photos-library'
 
   release-metadata:
     name: release metadata
@@ -583,6 +585,8 @@ jobs:
           <dict>
           	<key>com.apple.security.personal-information.calendars</key>
           	<true/>
+          	<key>com.apple.security.personal-information.photos-library</key>
+          	<true/>
           </dict>
           </plist>
           ENTITLEMENTS
@@ -710,6 +714,8 @@ jobs:
             "$app"
           codesign -d --entitlements - --xml "$app" 2>/dev/null \
             | grep -q 'com.apple.security.personal-information.calendars'
+          codesign -d --entitlements - --xml "$app" 2>/dev/null \
+            | grep -q 'com.apple.security.personal-information.photos-library'
           archs=$(lipo -archs "$app/Contents/MacOS/icloud-mcp-helper")
           if [ "$archs" != 'arm64' ]; then
             echo "Architecture mismatch for the helper: $archs" >&2
