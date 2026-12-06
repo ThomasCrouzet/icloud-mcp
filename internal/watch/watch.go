@@ -318,6 +318,10 @@ type watched struct {
 	cancel   context.CancelFunc
 	done     chan struct{}
 	last     time.Time
+	// pending holds a change that arrived inside the coalesce window; trailer
+	// delivers it when the window ends.
+	pending bool
+	trailer *time.Timer
 }
 
 // New builds an engine. It starts no connection: a watch starts when a client
@@ -435,6 +439,10 @@ func (e *Engine) Unsubscribe(uri string) {
 	state, ok := e.watches[key]
 	if ok {
 		delete(e.watches, key)
+		if state.trailer != nil {
+			state.trailer.Stop()
+			state.trailer = nil
+		}
 	}
 	e.mu.Unlock()
 	if !ok {
@@ -468,6 +476,10 @@ func (e *Engine) Close() {
 	for uri, state := range e.watches {
 		states = append(states, state)
 		delete(e.watches, uri)
+		if state.trailer != nil {
+			state.trailer.Stop()
+			state.trailer = nil
+		}
 	}
 	e.mu.Unlock()
 	for _, state := range states {
@@ -567,7 +579,9 @@ func callSource(ctx context.Context, source Source, id string, changed func()) (
 	return source.Watch(ctx, id, changed)
 }
 
-// report delivers one change report, coalesced per resource.
+// report delivers one change report, coalesced per resource. The first change
+// of a window arrives at once. A change that lands inside the window arms one
+// trailing report, so the last change of a burst is never lost.
 func (e *Engine) report(uri string, state *watched) {
 	e.mu.Lock()
 	if e.closed || e.watches[uri] != state {
@@ -576,15 +590,45 @@ func (e *Engine) report(uri string, state *watched) {
 	}
 	now := e.now()
 	if !state.last.IsZero() && now.Sub(state.last) < e.coalesce {
+		state.pending = true
+		if state.trailer == nil {
+			wait := e.coalesce - now.Sub(state.last)
+			state.trailer = time.AfterFunc(wait, func() { e.deliverPending(uri, state) })
+		}
 		e.mu.Unlock()
 		return
 	}
+	// This report covers the change that a trailer was waiting for.
+	if state.trailer != nil {
+		state.trailer.Stop()
+		state.trailer = nil
+	}
+	state.pending = false
 	state.last = now
 	e.reports++
 	e.mu.Unlock()
+	e.notify(uri)
+}
 
+// deliverPending sends the trailing report of one coalesce window. A watch that
+// stopped, or a window that another report already covered, sends nothing.
+func (e *Engine) deliverPending(uri string, state *watched) {
+	e.mu.Lock()
+	state.trailer = nil
+	if e.closed || e.watches[uri] != state || !state.pending {
+		e.mu.Unlock()
+		return
+	}
+	state.pending = false
+	state.last = e.now()
+	e.reports++
+	e.mu.Unlock()
+	e.notify(uri)
+}
+
+// notify delivers one report. A notifier bug must not kill the watch goroutine.
+func (e *Engine) notify(uri string) {
 	defer func() {
-		// A notifier bug must not kill the watch goroutine.
 		_ = recover()
 	}()
 	e.notifier.ResourceUpdated(uri)

@@ -64,6 +64,9 @@ collection is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The refusal is logged, and
 the URI is removed from the session again, so the client never believes it is
 watching something the server dropped.
 
+A change that lands inside the 5 s window sends nothing at once. It arrives when
+the window ends, so the last change of a burst is never lost.
+
 ## Mail session model
 
 Every Mail tool call still opens one session and closes it. A watch is the only

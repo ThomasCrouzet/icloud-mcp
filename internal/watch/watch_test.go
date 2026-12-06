@@ -141,6 +141,18 @@ func (r *recorder) reports() []string {
 	return append([]string(nil), r.uris...)
 }
 
+// awaitReport returns the next report, or fails the test when none arrives.
+func awaitReport(t *testing.T, recorder *recorder) string {
+	t.Helper()
+	select {
+	case uri := <-recorder.seen:
+		return uri
+	case <-time.After(2 * time.Second):
+		t.Fatal("no change report")
+		return ""
+	}
+}
+
 // fakeSource is one watch loop a test drives by hand.
 type fakeSource struct {
 	mu      sync.Mutex
@@ -320,6 +332,58 @@ func TestEngineWatchesOneCollectionWhateverTheSpelling(t *testing.T) {
 	}
 	if got := len(engine.Snapshot().Subscriptions); got != MaxSubscriptions-1 {
 		t.Fatalf("subscriptions = %d after the unsubscribe, want %d", got, MaxSubscriptions-1)
+	}
+}
+
+// TestEngineDeliversTheLastChangeOfAWindow proves the trailing edge of the
+// coalesce window: a change that lands inside the window arrives when the
+// window ends, so the last change of a burst is never lost. Every decision
+// reads a fake clock, so the test fixes them instead of racing them.
+func TestEngineDeliversTheLastChangeOfAWindow(t *testing.T) {
+	source := newFakeSource()
+	source.hold = true
+	now := time.Unix(1_800_000_000, 0)
+	engine, recorder := newTestEngine(t, source, func(options *Options) {
+		options.Now = func() time.Time { return now }
+		options.Coalesce = 40 * time.Millisecond
+	})
+	uri := Resource{KindCalendar, "1234/calendars/home/"}.URI()
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	<-source.entered
+
+	// The first change opens the window and arrives at once.
+	source.fire()
+	if got := engine.Snapshot().Notifications; got != 1 {
+		t.Fatalf("notifications after the first change = %d, want 1", got)
+	}
+	if got := awaitReport(t, recorder); got != uri {
+		t.Fatalf("first report = %q, want %q", got, uri)
+	}
+
+	// A change inside the window sends nothing now.
+	now = now.Add(10 * time.Millisecond)
+	source.fire()
+	if got := engine.Snapshot().Notifications; got != 1 {
+		t.Fatalf("notifications inside the window = %d, want 1", got)
+	}
+	// The window ends and the change arrives, so it is not lost.
+	if got := awaitReport(t, recorder); got != uri {
+		t.Fatalf("trailing report = %q, want %q", got, uri)
+	}
+	if got := engine.Snapshot().Notifications; got != 2 {
+		t.Fatalf("notifications after the trailing report = %d, want 2", got)
+	}
+
+	// A change after the window opens a new one and arrives at once.
+	now = now.Add(50 * time.Millisecond)
+	source.fire()
+	if got := engine.Snapshot().Notifications; got != 3 {
+		t.Fatalf("notifications after the next window = %d, want 3", got)
+	}
+	if got := awaitReport(t, recorder); got != uri {
+		t.Fatalf("third report = %q, want %q", got, uri)
 	}
 }
 

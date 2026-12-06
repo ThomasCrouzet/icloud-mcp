@@ -55,7 +55,7 @@ the caller learns why nothing arrives.
 | Resource | Limit |
 |----------|-------|
 | Watches per process | 4 |
-| Reports per resource | one per 5 s at most (coalescing) |
+| Reports per resource | one per 5 s at most (coalescing); the last change of a window arrives at its end |
 | Report content | the resource URI |
 | Calendar polls | one per 120 s per watch, 60 s minimum |
 | Mail sessions | one per watched mailbox |
