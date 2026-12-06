@@ -163,6 +163,8 @@ Name each effect in `ICLOUD_MCP_PERMISSIONS`, a comma-separated list.
 | `mail.mailboxes.write`, `mail.mailboxes.delete` | Create and rename mailboxes; delete an empty mailbox. Both need `mail.read` |
 | `reminders.read`, `reminders.write`, `reminders.delete` | Read, create and update, and delete reminders; also need `ICLOUD_MCP_ENABLE_REMINDERS=true` |
 | `reminders.lists`, `reminders.lists.delete` | Create, rename, and recolor Reminders lists; delete a list after an exact title confirmation and `delete_reminders=true` when it holds reminders. Both need `reminders.read`; `reminders.write` and `reminders.delete` do not imply them |
+| `drive.read`, `drive.write`, `drive.delete` | List and read iCloud Drive, create, write and move items, and delete to the Trash; also need `ICLOUD_MCP_ENABLE_DRIVE=true` |
+| `photos.read`, `photos.write` | List and search photos, read metadata and a thumbnail, and change favorite flags and albums; also need `ICLOUD_MCP_ENABLE_PHOTOS=true` |
 
 Other controls:
 
@@ -181,7 +183,7 @@ Other controls:
 
 ### Configuration reference
 
-The binary reads exactly **21 product environment variables** from its process
+The binary reads exactly **23 product environment variables** from its process
 environment. It does not read `.env` files. [`.env.example`](.env.example)
 lists them. Restart the process after a change.
 
@@ -206,6 +208,8 @@ lists them. Restart the process after a change.
 | `ICLOUD_MCP_ENABLE_MAIL_SEND` | `false` | Compatibility gate; `mail.send` is still needed |
 | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | None | Exact recipient addresses; needed to send |
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Enable Reminders on macOS 14 or later |
+| `ICLOUD_MCP_ENABLE_DRIVE` | `false` | Enable iCloud Drive on macOS 14 or later |
+| `ICLOUD_MCP_ENABLE_PHOTOS` | `false` | Enable Photos on macOS 14 or later |
 | `ICLOUD_MCP_HELPER` | None | Optional absolute path of the macOS helper app, `IcloudMcpHelper.app`; the server also searches its own folder, `/Applications`, and `~/Applications` |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | None | Drafts mailbox for `create_draft`; set `Drafts` for iCloud |
 
@@ -260,7 +264,7 @@ Read the [threat model and reporting policy](SECURITY.md) and the
 <a id="mcp-tools"></a>
 
 The server registers **8 tools with the default read-only profile**, including
-`icloud_capabilities`. It registers **51 when explicit permissions and domain gates enable every capability**.
+`icloud_capabilities`. It registers **67 when explicit permissions and domain gates enable every capability**.
 Disabled tools do not appear in the tool list.
 
 | Domain | Access | Tools |

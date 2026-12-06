@@ -25,7 +25,8 @@ type Preset struct {
 	// MailPermissions join Permissions only when the operator confirmed an
 	// iCloud Mail address. Many Apple IDs have no iCloud Mail.
 	MailPermissions []string
-	// DarwinPermissions are added on macOS, where the Reminders domain runs.
+	// DarwinPermissions are added on macOS, where the Reminders, Drive, and
+	// Photos domains run.
 	DarwinPermissions []string
 	// Contacts and Mail set the domain gates that the tokens need.
 	Contacts bool
@@ -34,6 +35,9 @@ type Preset struct {
 	MailConfirm bool
 	// Reminders sets the Reminders domain gate on macOS.
 	Reminders bool
+	// Drive and Photos set their domain gates on macOS.
+	Drive  bool
+	Photos bool
 	// ReadOnly sets ICLOUD_MCP_READ_ONLY, which removes every effect.
 	ReadOnly bool
 }
@@ -55,11 +59,13 @@ var presetTable = []Preset{
 		Summary:           "Reads, Calendar create and update, Mail drafts when the Mail address is confirmed, and Reminders on macOS.",
 		Permissions:       []string{"calendar.read", "calendar.write", "contacts.read"},
 		MailPermissions:   []string{"mail.read", "mail.drafts"},
-		DarwinPermissions: []string{"reminders.read", "reminders.write"},
+		DarwinPermissions: []string{"reminders.read", "reminders.write", "drive.read", "photos.read"},
 		Contacts:          true,
 		Mail:              true,
 		MailConfirm:       true,
 		Reminders:         true,
+		Drive:             true,
+		Photos:            true,
 	},
 	{
 		Name:    "full",
@@ -75,10 +81,14 @@ var presetTable = []Preset{
 		DarwinPermissions: []string{
 			"reminders.read", "reminders.write", "reminders.delete",
 			"reminders.lists", "reminders.lists.delete",
+			"drive.read", "drive.write", "drive.delete",
+			"photos.read", "photos.write",
 		},
 		Contacts:  true,
 		Mail:      true,
 		Reminders: true,
+		Drive:     true,
+		Photos:    true,
 	},
 }
 
@@ -137,11 +147,29 @@ func (p Preset) PermissionsValue(goos string, mail bool) string {
 // environment for this platform: the preset grants Reminders and at least one
 // Reminders token applies there.
 func (p Preset) RemindersGate(goos string) bool {
-	if !p.Reminders {
+	return p.gate("reminders.", p.Reminders, goos)
+}
+
+// DriveGate reports whether ICLOUD_MCP_ENABLE_DRIVE belongs in the environment
+// for this platform.
+func (p Preset) DriveGate(goos string) bool {
+	return p.gate("drive.", p.Drive, goos)
+}
+
+// PhotosGate reports whether ICLOUD_MCP_ENABLE_PHOTOS belongs in the
+// environment for this platform.
+func (p Preset) PhotosGate(goos string) bool {
+	return p.gate("photos.", p.Photos, goos)
+}
+
+// gate reports whether a domain gate belongs in the environment: the preset
+// granted the domain and at least one of its tokens applies on this platform.
+func (p Preset) gate(prefix string, granted bool, goos string) bool {
+	if !granted {
 		return false
 	}
 	for _, token := range p.platformTokens(goos) {
-		if strings.HasPrefix(token, "reminders.") {
+		if strings.HasPrefix(token, prefix) {
 			return true
 		}
 	}

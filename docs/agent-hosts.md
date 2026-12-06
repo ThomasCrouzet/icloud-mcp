@@ -25,7 +25,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **21** product environment variables:
+Exactly **23** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -48,6 +48,8 @@ Exactly **21** product environment variables:
 | `ICLOUD_MCP_ENABLE_MAIL_SEND` | `false` | Compatibility gate. Send tools require `mail.send`. |
 | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | none | Required if send is on. Use exact addresses or literal `*`. Literal `*` causes a boot warning. Use exact addresses when possible. |
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Reminders reads on macOS 14 or later through the local helper. Writes require `reminders.write` or `reminders.delete`. Needs no Apple ID variable. See [Reminders](reminders.md). |
+| `ICLOUD_MCP_ENABLE_DRIVE` | `false` | iCloud Drive reads on macOS 14 or later through the local helper. Writes and deletes require `drive.write` or `drive.delete`. Needs no Apple ID variable. See [Drive](drive.md). |
+| `ICLOUD_MCP_ENABLE_PHOTOS` | `false` | Photos reads on macOS 14 or later through the local helper. Changes require `photos.write`. Needs no Apple ID variable. See [Photos](photos.md). |
 | `ICLOUD_MCP_HELPER` | none | Optional absolute path of the macOS helper app, `IcloudMcpHelper.app`. Without it the server searches the folder of its binary, `/Applications`, and `~/Applications`. Must name an `.app` bundle. See [macOS helper](macos-helper.md). |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | none | Drafts mailbox for `create_draft`. The server uses it only when no mailbox has SPECIAL-USE `\Drafts`. Set `Drafts` for iCloud. Requires `mail.drafts`. |
 
@@ -68,10 +70,12 @@ with them, but it prevents registration of any effect.
 `contacts.read`, `contacts.write`, `contacts.delete`, `mail.read`,
 `mail.mutate`, `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
 `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
-and `reminders.lists.delete`. A single value `*` means unrestricted.
+`reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
+`photos.read`, and `photos.write`. A single value `*` means unrestricted.
 Calendar values are paths. Contacts values are opaque identifiers or exact
 display names. Mail values are exact mailbox names. Reminders values are list
-identifiers, at most 50 for each action. A delete scope falls back to the write
+identifiers, at most 50 for each action. Drive values are absolute folder paths
+inside the iCloud Drive root. Photos values are album identifiers. A delete scope falls back to the write
 scope, then to the read scope. A write, delete, or mutate
 scope falls back to the domain read scope when unset. The Mail mailbox write
 scope falls back to `mail.mutate`, then to `mail.read`. The Mail mailbox delete
@@ -87,11 +91,14 @@ before network access.
 `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
 `mail.mailboxes.write`, `mail.mailboxes.delete`,
 `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
-and `reminders.lists.delete`.
+`reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
+`photos.read`, and `photos.write`.
 `calendar.collections` adds `create_calendar` and `update_calendar`, and
 `calendar.collections.delete` adds `delete_calendar`. Neither token is implied
 by `calendar.write` or `calendar.delete`: a write permission names existing
 calendars, and creating a calendar is outside such a name.
+`drive.write` and `drive.delete` need `drive.read`, and `photos.write` needs
+`photos.read`. Each Drive or Photos token needs its domain switch.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
 needs `mail.send`. Both mailbox tokens need `mail.read` and the Mail domain
 switch; `ICLOUD_MCP_ENABLE_MAIL_WRITE` neither grants them nor is it required.
@@ -347,7 +354,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 21 product variables.
+for all 23 product variables.
 
 ## Effect confirmation
 

@@ -22,6 +22,8 @@ type contractRuntime struct {
 	calendar, contacts *contractDAVBackend
 	mail               *contractMailBackend
 	reminders          *contractRemindersBackend
+	drive              *fakeDrive
+	photos             *fakePhotos
 	book               string
 	tools              map[string]mcp.Tool
 	freshContacts      bool
@@ -35,7 +37,7 @@ type contractRuntime struct {
 
 func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*contractRuntime)) *contractRuntime {
 	t.Helper()
-	f := &contractRuntime{calendar: newContractDAV(false), contacts: newContractDAV(true), mail: &contractMailBackend{}, reminders: &contractRemindersBackend{}, tools: map[string]mcp.Tool{}}
+	f := &contractRuntime{calendar: newContractDAV(false), contacts: newContractDAV(true), mail: &contractMailBackend{}, reminders: &contractRemindersBackend{}, drive: &fakeDrive{}, photos: &fakePhotos{}, tools: map[string]mcp.Tool{}}
 	calendar := icloud.NewClient(f.calendar, "https://caldav.icloud.com", func(h string) bool { return h == "caldav.icloud.com" })
 	people := contacts.NewClient(f.contacts, "https://contacts.icloud.com", func(h string) bool { return h == "contacts.icloud.com" })
 	// Discover the opaque identifier through the real service. Setup traffic is
@@ -57,7 +59,7 @@ func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*cont
 	s := server.NewMCPServer("contract-dispatch", "test", server.WithToolCapabilities(false), server.WithInputSchemaValidation(), server.WithStrictInputSchemaDefault(), server.WithRecovery(), server.WithToolHandlerMiddleware(RecoverRedactMiddleware(red)))
 	ConfigureMailNumberValidation(s)
 	ConfigureSchemaRefusals(s, red)
-	deps := Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}
+	deps := Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, DriveService: f.drive, PhotosService: f.photos, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}
 	if f.deps != nil {
 		f.deps(&deps)
 	}

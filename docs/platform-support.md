@@ -25,6 +25,9 @@ Definitions:
   smoke job. On `darwin/arm64` the executable is also signed with a Developer ID
   certificate and notarized before packaging. The signed, notarized, and
   stapled `IcloudMcpHelper.app` helper ships in the same archive and bundle.
+  The helper serves Reminders, iCloud Drive, and Photos, so those three domains
+  exist on `darwin/arm64` only. Every other target reports them unavailable and
+  registers none of their tools.
 - **Native executed** means the extracted binary reports the release version,
   fails closed on an empty configuration, completes a synthetic MCP
   initialize and `tools/list` over stdio, and exits cleanly on SIGTERM. The

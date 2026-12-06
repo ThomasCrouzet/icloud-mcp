@@ -55,6 +55,11 @@ public struct RequestRouter: RequestHandling {
         case .listLists, .search, .get, .create, .update, .delete,
              .createList, .updateList, .deleteList:
             break
+        default:
+            throw HelperError.validation(
+                ErrorReason.unknownOp,
+                "unknown op for this domain: \(request.op.rawValue)"
+            )
         }
 
         try requireFullAccess()
@@ -81,7 +86,14 @@ public struct RequestRouter: RequestHandling {
             return try updateList(request.args, abandoned: abandoned)
         case .deleteList:
             return try deleteList(request.args, abandoned: abandoned)
-        case .status, .requestAccess:
+        // An iCloud Drive or Photos operation never reaches this domain: the
+        // first switch above refuses it as an unknown op. The cases stay so the
+        // compiler asks for a decision when an operation is added.
+        case .status, .requestAccess,
+             .listItems, .readFile, .createFolder, .writeFile, .moveItem,
+             .downloadItem, .evictItem,
+             .listAlbums, .searchAssets, .getAsset, .exportAsset, .updateAsset,
+             .createAlbum, .addToAlbum:
             throw HelperError.internalFailure("unreachable operation")
         }
     }

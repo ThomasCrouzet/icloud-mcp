@@ -1,0 +1,505 @@
+import Darwin
+import DomainSupport
+import Foundation
+import HelperCore
+
+/// FileManager implementation of `DriveStore`. Every access is a coordinated
+/// read or write, and every path is checked against the root first, so a
+/// symbolic link cannot move an operation outside the iCloud Drive folder.
+///
+/// The root defaults to `~/Library/Mobile Documents/com~apple~CloudDocs`. The
+/// tests point it at a temporary folder, so they exercise the real file system
+/// without iCloud Drive.
+public final class FileDriveStore: DriveStore, @unchecked Sendable {
+    /// The iCloud Drive folder of the logged-in user.
+    public static var defaultRoot: URL {
+        URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+    }
+
+    private let root: URL
+    private let resolvedRoot: String
+
+    public init(root: URL = FileDriveStore.defaultRoot) {
+        let standardized = root.standardizedFileURL
+        self.root = standardized
+        self.resolvedRoot = Self.realPath(standardized) ?? standardized.resolvingSymlinksInPath().path
+    }
+
+    // MARK: - Root and resolution
+
+    public func isRootAvailable() -> Bool {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory) else {
+            return false
+        }
+        guard isDirectory.boolValue else { return false }
+        return FileManager.default.isReadableFile(atPath: root.path)
+    }
+
+    /// Builds the file URL of a canonical path. It refuses a path that goes
+    /// through a symbolic link, and, when `followLast` is true, a path that
+    /// ends in one. It also refuses a parent that resolves outside the root.
+    private func url(for path: DrivePath, followLast: Bool) throws -> URL {
+        var url = root
+        let components = path.components
+        for (index, component) in components.enumerated() {
+            url.appendPathComponent(component)
+            guard index < components.count - 1 || followLast else { continue }
+            let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey])
+            if values?.isSymbolicLink == true {
+                throw DriveStoreError.symlinkRefused
+            }
+        }
+        let parent = components.isEmpty ? root : url.deletingLastPathComponent()
+        let resolvedParent = Self.realPath(parent) ?? parent.resolvingSymlinksInPath().path
+        guard Self.insideRoot(resolvedParent, root: resolvedRoot) else {
+            throw DriveStoreError.outsideRoot
+        }
+        return url
+    }
+
+    /// Reports whether one absolute path is the root or sits inside it. Both
+    /// values must use the same spelling, so every caller compares real paths.
+    static func insideRoot(_ path: String, root: String) -> Bool {
+        path == root || path.hasPrefix(root + "/")
+    }
+
+    /// The real path of one URL: every symbolic link resolved, in the true
+    /// absolute form, so `/var/x` becomes `/private/var/x`. It returns nil when
+    /// the path does not exist.
+    private static func realPath(_ url: URL) -> String? {
+        guard let resolved = url.path.withCString({ realpath($0, nil) }) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    /// Checks the path of an opened descriptor against the root, so a symbolic
+    /// link that another process puts in place between the path check and the
+    /// open cannot move the read outside the root. `F_GETPATH` reports the real
+    /// path of the open file, which is the same spelling as `resolvedRoot`.
+    private func openedInsideRoot(_ handle: FileHandle) -> Bool {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(handle.fileDescriptor, F_GETPATH, &buffer) >= 0 else { return false }
+        return Self.insideRoot(String(cString: buffer), root: resolvedRoot)
+    }
+
+    // MARK: - Reads
+
+    public func items(at path: DrivePath, limit: Int, after: String?) throws -> [DriveItem] {
+        let directory = try url(for: path, followLast: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) else {
+            throw DriveStoreError.notFound
+        }
+        guard isDirectory.boolValue else {
+            throw DriveStoreError.notDirectory
+        }
+        guard FileManager.default.isReadableFile(atPath: directory.path) else {
+            throw path.isRoot ? DriveStoreError.denied : DriveStoreError.failed("access to the folder is denied")
+        }
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: Self.resourceKeys,
+            options: [.skipsSubdirectoryDescendants],
+            errorHandler: nil
+        ) else {
+            throw DriveStoreError.notDirectory
+        }
+        // The store streams the folder and keeps at most `limit` rows, so a
+        // folder of any size lists in bounded memory. It keeps the smallest
+        // names of the folder, which keeps the `after` cursor exact.
+        var rows: [DriveItem] = []
+        rows.reserveCapacity(limit)
+        for case let child as URL in enumerator {
+            guard let item = record(child, parent: path) else { continue }
+            if let after, item.name <= after { continue }
+            Self.keep(item, in: &rows, limit: limit)
+        }
+        return rows
+    }
+
+    public func item(at path: DrivePath) throws -> DriveItem {
+        let target = try url(for: path, followLast: false)
+        guard FileManager.default.fileExists(atPath: target.path) else {
+            throw DriveStoreError.notFound
+        }
+        let values = try? target.resourceValues(forKeys: Set(Self.resourceKeys))
+        return record(values, name: path.name, path: path.absolute)
+    }
+
+    public func text(at path: DrivePath, maxBytes: Int) throws -> DriveText {
+        let item = try item(at: path)
+        if item.kind == .symlink { throw DriveStoreError.symlinkRefused }
+        guard item.kind == .file else { throw DriveStoreError.notFile }
+        guard item.downloadState != .notDownloaded else {
+            throw DriveStoreError.notDownloaded
+        }
+        let target = try url(for: path, followLast: true)
+        let read = try coordinatedRead(target) { url in
+            let handle: FileHandle
+            do {
+                handle = try FileHandle(forReadingFrom: url)
+            } catch {
+                throw DriveStoreError.notFound
+            }
+            defer { try? handle.close() }
+            guard openedInsideRoot(handle) else {
+                throw DriveStoreError.outsideRoot
+            }
+            do {
+                // One byte above the bound separates a bounded read of a
+                // longer file from an exact read, even when the item reports
+                // no size.
+                return try handle.read(upToCount: maxBytes + 1) ?? Data()
+            } catch {
+                throw DriveStoreError.failed("the file could not be read")
+            }
+        }
+        let truncated = read.count > maxBytes
+        let data = truncated ? Self.trimmedUTF8(Data(read.prefix(maxBytes))) : read
+        guard !data.contains(0) else { throw DriveStoreError.notText }
+        guard let content = String(data: data, encoding: .utf8) else {
+            throw DriveStoreError.notText
+        }
+        let size = item.size ?? data.count
+        return DriveText(
+            path: path.absolute,
+            content: content,
+            size: size,
+            bytes: data.count,
+            truncated: truncated || size > data.count,
+            downloadState: item.downloadState
+        )
+    }
+
+    /// Drops an incomplete UTF-8 sequence at the end of a bounded read, so a
+    /// cut inside a character reports truncated text, not a binary file.
+    private static func trimmedUTF8(_ data: Data) -> Data {
+        let bytes = [UInt8](data)
+        guard let last = bytes.last, last >= 0x80 else { return data }
+        var index = bytes.count - 1
+        var steps = 0
+        while index >= 0, steps < 3, bytes[index] >= 0x80, bytes[index] < 0xC0 {
+            index -= 1
+            steps += 1
+        }
+        guard index >= 0 else { return data }
+        let expected: Int
+        switch bytes[index] {
+        case 0xC0..<0xE0: expected = 2
+        case 0xE0..<0xF0: expected = 3
+        case 0xF0..<0xF8: expected = 4
+        default: return data
+        }
+        guard bytes.count - index < expected else { return data }
+        return Data(bytes[0..<index])
+    }
+
+    // MARK: - Writes
+
+    public func createFolder(at path: DrivePath) throws -> DriveItem {
+        guard !path.isRoot else { throw DriveStoreError.alreadyExists }
+        let target = try url(for: path, followLast: true)
+        if FileManager.default.fileExists(atPath: target.path) {
+            throw DriveStoreError.alreadyExists
+        }
+        let parent = target.deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath: parent.path) else {
+            throw DriveStoreError.notFound
+        }
+        try coordinatedWrite(target, options: []) { url in
+            do {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            } catch {
+                throw DriveStoreError.failed("the folder could not be created")
+            }
+        }
+        return try item(at: path)
+    }
+
+    public func writeFile(at path: DrivePath, content: String, ifModified: String?) throws -> DriveItem {
+        guard !path.isRoot else { throw DriveStoreError.alreadyExists }
+        let target = try url(for: path, followLast: true)
+        let exists = FileManager.default.fileExists(atPath: target.path)
+        if exists {
+            guard let ifModified else { throw DriveStoreError.alreadyExists }
+            let current = try item(at: path)
+            guard let modified = current.modified else {
+                throw DriveStoreError.stale(current: nil)
+            }
+            let token = TimestampText.text(modified)
+            guard token == ifModified else {
+                throw DriveStoreError.stale(current: token)
+            }
+        } else {
+            guard ifModified == nil else { throw DriveStoreError.notFound }
+            let parent = target.deletingLastPathComponent()
+            guard FileManager.default.fileExists(atPath: parent.path) else {
+                throw DriveStoreError.notFound
+            }
+        }
+        let data = Data(content.utf8)
+        try coordinatedWrite(target, options: exists ? .forReplacing : []) { url in
+            do {
+                try data.write(to: url, options: .atomic)
+            } catch {
+                throw DriveStoreError.failed("the file could not be written")
+            }
+        }
+        return try item(at: path)
+    }
+
+    public func move(from source: DrivePath, to destination: DrivePath) throws -> DriveItem {
+        guard !source.isRoot, !destination.isRoot else {
+            throw DriveStoreError.outsideRoot
+        }
+        let origin = try url(for: source, followLast: true)
+        let target = try url(for: destination, followLast: true)
+        guard FileManager.default.fileExists(atPath: origin.path) else {
+            throw DriveStoreError.notFound
+        }
+        if FileManager.default.fileExists(atPath: target.path) {
+            throw DriveStoreError.alreadyExists
+        }
+        let parent = target.deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath: parent.path) else {
+            throw DriveStoreError.notFound
+        }
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinationError: NSError?
+        var failure: DriveStoreError?
+        coordinator.coordinate(
+            writingItemAt: origin,
+            options: .forMoving,
+            writingItemAt: target,
+            options: .forReplacing,
+            error: &coordinationError
+        ) { sourceURL, targetURL in
+            do {
+                try FileManager.default.moveItem(at: sourceURL, to: targetURL)
+            } catch {
+                failure = .failed("the item could not be moved")
+            }
+        }
+        if let failure { throw failure }
+        if coordinationError != nil { throw DriveStoreError.failed("the item could not be moved") }
+        return try item(at: destination)
+    }
+
+    public func remove(at path: DrivePath, recursive: Bool) throws {
+        guard !path.isRoot else { throw DriveStoreError.outsideRoot }
+        // A symbolic link is deleted as a link: the target stays untouched.
+        let target = try url(for: path, followLast: false)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target.path, isDirectory: &isDirectory) else {
+            throw DriveStoreError.notFound
+        }
+        if isDirectory.boolValue, !recursive, holdsEntries(target) {
+            throw DriveStoreError.directoryNotEmpty
+        }
+        try coordinatedWrite(target, options: .forDeleting) { url in
+            do {
+                _ = try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            } catch {
+                throw DriveStoreError.failed("the item could not be moved to the trash")
+            }
+        }
+    }
+
+    /// Reports whether one folder holds at least one entry. A folder that the
+    /// helper cannot read counts as non-empty, so a delete fails closed.
+    private func holdsEntries(_ url: URL) -> Bool {
+        guard let contents = try? FileManager.default.contentsOfDirectory(atPath: url.path) else {
+            return true
+        }
+        return !contents.isEmpty
+    }
+
+    public func download(at path: DrivePath) throws -> DriveItem {
+        let target = try url(for: path, followLast: false)
+        let item = try item(at: path)
+        guard item.downloadState != .notUbiquitous else {
+            throw DriveStoreError.notUbiquitous
+        }
+        do {
+            try FileManager.default.startDownloadingUbiquitousItem(at: target)
+        } catch {
+            throw map(error, path: path)
+        }
+        return try self.item(at: path)
+    }
+
+    public func evict(at path: DrivePath) throws -> DriveItem {
+        let target = try url(for: path, followLast: false)
+        let item = try item(at: path)
+        guard item.downloadState != .notUbiquitous else {
+            throw DriveStoreError.notUbiquitous
+        }
+        do {
+            try FileManager.default.evictUbiquitousItem(at: target)
+        } catch {
+            throw map(error, path: path)
+        }
+        return try self.item(at: path)
+    }
+
+    // MARK: - Records
+
+    private static let resourceKeys: [URLResourceKey] = [
+        .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey,
+        .contentModificationDateKey, .isUbiquitousItemKey,
+        .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey,
+    ]
+
+    /// Suffix of the stand-in file that iCloud keeps for an item that is not
+    /// downloaded. `report.pdf.icloud` is the stand-in of `report.pdf`.
+    private static let placeholderSuffix = ".icloud"
+
+    /// Builds the record of one directory entry from its URL. A hidden entry
+    /// returns nil: it is not part of the listing. An iCloud stand-in returns
+    /// the record of the real name, marked not downloaded.
+    private func record(_ url: URL, parent: DrivePath) -> DriveItem? {
+        var name = url.lastPathComponent.precomposedStringWithCanonicalMapping
+        if name.hasPrefix(".") { return nil }
+        let values = try? url.resourceValues(forKeys: Set(Self.resourceKeys))
+        var kind = Self.kind(values)
+        var size = values?.fileSize
+        var downloadState = Self.downloadState(values)
+        if name.hasSuffix(Self.placeholderSuffix), name.count > Self.placeholderSuffix.count {
+            name = String(name.dropLast(Self.placeholderSuffix.count))
+            kind = .file
+            size = nil
+            downloadState = .notDownloaded
+        }
+        let path = parent.isRoot ? "/" + name : parent.absolute + "/" + name
+        return DriveItem(
+            path: path,
+            name: name,
+            kind: kind,
+            size: size,
+            modified: values?.contentModificationDate,
+            downloadState: downloadState
+        )
+    }
+
+    private func record(_ values: URLResourceValues?, name: String, path: String) -> DriveItem {
+        DriveItem(
+            path: path,
+            name: name,
+            kind: Self.kind(values),
+            size: values?.fileSize,
+            modified: values?.contentModificationDate,
+            downloadState: Self.downloadState(values)
+        )
+    }
+
+    /// Orders two rows the way a listing reports them: by name, then by path.
+    private static func ordered(_ lhs: DriveItem, before rhs: DriveItem) -> Bool {
+        if lhs.name != rhs.name { return lhs.name < rhs.name }
+        return lhs.path < rhs.path
+    }
+
+    /// Inserts one row into the bounded page, dropping the largest name when
+    /// the page is full. The page stays sorted, so the result is the smallest
+    /// `limit` rows of the folder.
+    private static func keep(_ item: DriveItem, in rows: inout [DriveItem], limit: Int) {
+        if rows.count >= limit, let last = rows.last, !ordered(item, before: last) {
+            return
+        }
+        var low = 0
+        var high = rows.count
+        while low < high {
+            let middle = (low + high) / 2
+            if ordered(rows[middle], before: item) {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        rows.insert(item, at: low)
+        if rows.count > limit {
+            rows.removeLast()
+        }
+    }
+
+    private static func kind(_ values: URLResourceValues?) -> DriveKind {
+        guard let values else { return .other }
+        if values.isSymbolicLink == true { return .symlink }
+        if values.isDirectory == true {
+            // A package is a folder that the Finder shows as one item, so a
+            // listing reports it as a file and never walks into it.
+            return values.isPackage == true ? .file : .folder
+        }
+        if values.isRegularFile == true { return .file }
+        return .other
+    }
+
+    private static func downloadState(_ values: URLResourceValues?) -> DriveDownloadState {
+        guard let values, values.isUbiquitousItem == true else { return .notUbiquitous }
+        if values.ubiquitousItemIsDownloading == true { return .downloading }
+        let status = values.ubiquitousItemDownloadingStatus
+        if status == .current { return .current }
+        if status == .downloaded { return .downloaded }
+        return .notDownloaded
+    }
+
+    // MARK: - Coordination
+
+    private func coordinatedRead<Result>(_ url: URL, _ body: (URL) throws -> Result) throws -> Result {
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinationError: NSError?
+        var outcome: Result?
+        var failure: Error?
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
+            do {
+                outcome = try body(readURL)
+            } catch {
+                failure = error
+            }
+        }
+        if let failure { throw failure }
+        if coordinationError != nil { throw DriveStoreError.failed("the file could not be read") }
+        guard let outcome else { throw DriveStoreError.notFound }
+        return outcome
+    }
+
+    private func coordinatedWrite(
+        _ url: URL,
+        options: NSFileCoordinator.WritingOptions,
+        _ body: (URL) throws -> Void
+    ) throws {
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinationError: NSError?
+        var failure: Error?
+        coordinator.coordinate(writingItemAt: url, options: options, error: &coordinationError) { writeURL in
+            do {
+                try body(writeURL)
+            } catch {
+                failure = error
+            }
+        }
+        if let failure { throw failure }
+        if coordinationError != nil { throw DriveStoreError.failed("the item could not be written") }
+    }
+
+    // MARK: - Errors
+
+    private func map(_ error: Error, path: DrivePath) -> DriveStoreError {
+        guard let cocoa = error as? CocoaError else {
+            return .failed("the file system refused the operation")
+        }
+        switch cocoa.code {
+        case .fileReadNoSuchFile, .fileNoSuchFile:
+            return .notFound
+        case .fileWriteFileExists:
+            return .alreadyExists
+        case .fileReadNoPermission, .fileWriteNoPermission:
+            return path.isRoot ? .denied : .failed("access to the item is denied")
+        case .fileReadCorruptFile:
+            return .notText
+        default:
+            return .failed("the file system refused the operation")
+        }
+    }
+}

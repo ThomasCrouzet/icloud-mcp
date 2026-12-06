@@ -7,7 +7,10 @@ import (
 	"io"
 	"time"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/drive"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 )
 
@@ -29,7 +32,7 @@ const helperStatusTimeout = 30 * time.Second
 const helperDevBuildWarning = "development build: the macOS helper check accepts only the ad hoc helper with the cdhash in ICLOUD_MCP_DEV_HELPER_CDHASH, not the team certificate; do not use this binary outside development"
 
 // helpersUsage is the usage line of the helper command.
-const helpersUsage = "usage: icloud-mcp helper authorize [reminders] | icloud-mcp helper status"
+const helpersUsage = "usage: icloud-mcp helper authorize [reminders|photos|drive] | icloud-mcp helper status"
 
 // remindersDevBuild reports a development build that accepts an ad hoc signed
 // helper.
@@ -38,8 +41,8 @@ func remindersDevBuild() bool { return reminders.DevAdhocHelper }
 // helperClient is the part of a domain client that the authorize and status
 // commands use.
 type helperClient interface {
-	RequestAccess(ctx context.Context) (reminders.Status, error)
-	Status(ctx context.Context) (reminders.Status, error)
+	RequestAccess(ctx context.Context) (helperclient.Status, error)
+	Status(ctx context.Context) (helperclient.Status, error)
 }
 
 // helperDomain names one domain that the helper serves and builds its client.
@@ -52,12 +55,31 @@ type helperDomain struct {
 // helperDomains returns the domains that this helper build serves. The
 // authorize and status commands accept these names.
 func helperDomains() []helperDomain {
-	return []helperDomain{{
-		name:      machelper.DomainReminders,
-		supported: reminders.Supported,
-		newClient: func() helperClient { return reminders.NewDefaultClient() },
-	}}
+	return []helperDomain{
+		{
+			name:      machelper.DomainReminders,
+			supported: reminders.Supported,
+			newClient: func() helperClient { return reminders.NewDefaultClient() },
+		},
+		{
+			name:      driveDomain,
+			supported: helperclient.Supported,
+			newClient: func() helperClient { return drive.NewDefaultClient() },
+		},
+		{
+			name:      photosDomain,
+			supported: helperclient.Supported,
+			newClient: func() helperClient { return photos.NewDefaultClient() },
+		},
+	}
 }
+
+// Domain names of the helper command. Each one matches the wire name that the
+// helper serves.
+const (
+	driveDomain  = "drive"
+	photosDomain = "photos"
+)
 
 // runHelperCommand runs "icloud-mcp helper <subcommand> [domain]". It needs no
 // Apple ID configuration.
@@ -122,7 +144,7 @@ func runHelperDomains(ctx context.Context, subcommand string, domains []helperDo
 // helperStatusOutput is the JSON document of one domain.
 type helperStatusOutput struct {
 	Domain string `json:"domain"`
-	reminders.Status
+	helperclient.Status
 }
 
 // helperFailure is the JSON document of a failed authorize or status call.

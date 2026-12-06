@@ -214,8 +214,27 @@ func TestSetupProfiles(t *testing.T) {
 					res := f.call(t, "icloud_capabilities", map[string]any{})
 					var got icloudCapabilitiesResponse
 					decodeResult(t, res, &got)
-					groups := icloudCapabilityGroups{want.calendarRead, want.calendarWrite, want.calendarDelete, want.contactsRead, want.contactsWrite, want.contactsDelete, want.mailRead, want.mailMutate, want.mailTrash, want.mailSend, want.mailReply, want.mailAttachmentsRead, want.mailAttachmentsSend, want.mailDrafts, want.mailMailboxesWrite, want.mailMailboxesDelete}
-					if res.IsError || !slices.Equal(got.Tools, names) || got.ToolCount != len(names) || got.ReadOnly != p.readOnly || got.CapabilityGroups != groups || got.Domains != (icloudDomains{want.CalendarReadEnabled() || want.CalendarWritesEnabled(), want.ContactsEnabled(), want.MailEnabled()}) {
+					groups := icloudCapabilityGroups{
+						CalendarRead: want.calendarRead, CalendarWrite: want.calendarWrite,
+						CalendarDelete: want.calendarDelete,
+						ContactsRead:   want.contactsRead, ContactsWrite: want.contactsWrite,
+						ContactsDelete: want.contactsDelete,
+						MailRead:       want.mailRead, MailMutation: want.mailMutate,
+						MailTrash: want.mailTrash, MailSend: want.mailSend, MailReply: want.mailReply,
+						MailAttachmentsRead: want.mailAttachmentsRead, MailAttachmentsSend: want.mailAttachmentsSend,
+						MailDrafts:         want.mailDrafts,
+						MailMailboxesWrite: want.mailMailboxesWrite, MailMailboxesDelete: want.mailMailboxesDelete,
+						DriveRead: want.driveRead, DriveWrite: want.driveWrite, DriveDelete: want.driveDelete,
+						PhotosRead: want.photosRead, PhotosWrite: want.photosWrite,
+					}
+					domains := icloudDomains{
+						Calendar: want.CalendarReadEnabled() || want.CalendarWritesEnabled(),
+						Contacts: want.ContactsEnabled(),
+						Mail:     want.MailEnabled(),
+						Drive:    want.DriveEnabled(),
+						Photos:   want.PhotosEnabled(),
+					}
+					if res.IsError || !slices.Equal(got.Tools, names) || got.ToolCount != len(names) || got.ReadOnly != p.readOnly || got.CapabilityGroups != groups || got.Domains != domains {
 						t.Fatalf("capabilities disagree: %+v", got)
 					}
 					denied := 0

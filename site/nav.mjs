@@ -18,6 +18,8 @@ export const sidebar = [
     items: [
       { slug: 'macos-helper' },
       { slug: 'reminders' },
+      { slug: 'drive' },
+      { slug: 'photos' },
       { slug: 'change-notifications' },
       { slug: 'mail-network-troubleshooting' },
       { slug: 'platform-support' },

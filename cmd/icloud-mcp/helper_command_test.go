@@ -46,15 +46,29 @@ func testDomain(client helperClient, supported bool) helperDomain {
 	}
 }
 
+// TestHelperDomainsCoverEveryMacDomain proves that the authorize and status
+// commands reach every domain of the helper, not only Reminders.
+func TestHelperDomainsCoverEveryMacDomain(t *testing.T) {
+	names := make(map[string]bool)
+	for _, domain := range helperDomains() {
+		names[domain.name] = true
+	}
+	for _, want := range []string{"reminders", "drive", "photos"} {
+		if !names[want] {
+			t.Fatalf("the helper command omits the %s domain: %v", want, names)
+		}
+	}
+}
+
 func TestHelperCommandUsage(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	for _, args := range [][]string{nil, {"bogus"}, {"authorize", "photos"}, {"authorize", "reminders", "extra"}} {
+	for _, args := range [][]string{nil, {"bogus"}, {"authorize", "calendar"}, {"authorize", "reminders", "extra"}} {
 		stdout.Reset()
 		stderr.Reset()
 		if code := runHelperCommand(args, &stdout, &stderr); code != 2 {
 			t.Fatalf("args %v exit = %d, want 2", args, code)
 		}
-		if !strings.Contains(stderr.String(), "usage: icloud-mcp helper authorize [reminders]") || stdout.Len() != 0 {
+		if !strings.Contains(stderr.String(), "usage: icloud-mcp helper authorize [reminders|photos|drive]") || stdout.Len() != 0 {
 			t.Fatalf("args %v output: stdout=%q stderr=%q", args, stdout.String(), stderr.String())
 		}
 	}

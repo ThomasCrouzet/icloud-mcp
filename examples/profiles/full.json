@@ -7,10 +7,12 @@
         "ICLOUD_PASSWORD": "file:///Users/you/.config/icloud-mcp/password",
         "ICLOUD_MAIL_ADDRESS": "file:///Users/you/.config/icloud-mcp/mail-address",
         "ICLOUD_MCP_READ_ONLY": "false",
-        "ICLOUD_MCP_PERMISSIONS": "calendar.read,calendar.write,calendar.delete,calendar.schedule,calendar.collections,calendar.collections.delete,contacts.read,contacts.write,contacts.delete,mail.read,mail.mutate,mail.trash,mail.send,mail.archive,mail.attachments.read,mail.attachments.send,mail.drafts,mail.mailboxes.write,mail.mailboxes.delete,reminders.read,reminders.write,reminders.delete,reminders.lists,reminders.lists.delete",
+        "ICLOUD_MCP_PERMISSIONS": "calendar.read,calendar.write,calendar.delete,calendar.schedule,calendar.collections,calendar.collections.delete,contacts.read,contacts.write,contacts.delete,mail.read,mail.mutate,mail.trash,mail.send,mail.archive,mail.attachments.read,mail.attachments.send,mail.drafts,mail.mailboxes.write,mail.mailboxes.delete,reminders.read,reminders.write,reminders.delete,reminders.lists,reminders.lists.delete,drive.read,drive.write,drive.delete,photos.read,photos.write",
         "ICLOUD_MCP_ENABLE_CONTACTS": "true",
         "ICLOUD_MCP_ENABLE_MAIL": "true",
         "ICLOUD_MCP_ENABLE_REMINDERS": "true",
+        "ICLOUD_MCP_ENABLE_DRIVE": "true",
+        "ICLOUD_MCP_ENABLE_PHOTOS": "true",
         "ICLOUD_MCP_DRAFTS_MAILBOX": "Drafts",
         "ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS": "recipient@example.invalid",
         "ICLOUD_MCP_DEFAULT_TZ": "Europe/Paris"

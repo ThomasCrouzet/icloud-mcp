@@ -1,14 +1,19 @@
 ---
 name: icloud-mcp
-description: Read and change iCloud Calendar, Contacts, Mail, and macOS Reminders through the icloud-mcp MCP server. Use it for the read-only default, permission tokens, ETag and last-modified preconditions, uncertain write outcomes, idempotency keys, and the recipes that match the built-in prompts.
+description: Read and change iCloud Calendar, Contacts, Mail, iCloud Drive, Photos, and macOS Reminders through the icloud-mcp MCP server. Use it for the read-only default, permission tokens, ETag and last-modified preconditions, uncertain write outcomes, idempotency keys, and the recipes that match the built-in prompts.
 license: MIT
 ---
 
 # iCloud MCP
 
 Use the `icloud-mcp` tools when a task touches iCloud Calendar, Contacts, Mail,
-or macOS Reminders. The server is local and it has no telemetry. It reads only
-its own environment, and it never reads a file in the working directory.
+iCloud Drive, Photos, or macOS Reminders. The server is local and it has no
+telemetry. It reads only its own environment, and it never reads a file in the
+working directory.
+
+The Drive, Photos, and Reminders domains work only on macOS on Apple silicon.
+They use the local signed helper, never the Apple ID credentials. Every other
+target registers none of their tools, even when a permission list names one.
 
 ## Call icloud_capabilities first
 
@@ -33,7 +38,9 @@ Reminders are enabled.
 | Contacts | `list_address_books`, `search_contacts`, `get_contact` | `create_contact`, `update_contact`, `delete_contact` |
 | Mail | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota`, `get_attachment` | `set_message_flags`, `move_message`, `trash_message`, `stage_attachment`, `create_draft`, `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Mail send | | `send_message`, `reply_message` |
-| Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder` |
+| Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
+| iCloud Drive | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `delete_drive_item` |
+| Photos | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 | Global | `icloud_capabilities` | |
 
 `calendar_capabilities` describes the Calendar wire formats. It makes no account
@@ -42,7 +49,7 @@ request.
 ## Permissions
 
 - The default is read-only. No switch grants an effect.
-- `ICLOUD_MCP_PERMISSIONS` names each capability. It accepts these 24 tokens, and
+- `ICLOUD_MCP_PERMISSIONS` names each capability. It accepts these 29 tokens, and
   no other value:
   - Calendar: `calendar.read`, `calendar.write`, `calendar.delete`,
     `calendar.schedule`, `calendar.collections`,
@@ -51,7 +58,12 @@ request.
   - Mail: `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
     `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
     `mail.mailboxes.write`, `mail.mailboxes.delete`.
-  - Reminders: `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`, `reminders.lists.delete`.
+  - Reminders: `reminders.read`, `reminders.write`, `reminders.delete`,
+    `reminders.lists`, `reminders.lists.delete`.
+  - iCloud Drive: `drive.read`, `drive.write`, `drive.delete`. Each one also
+    needs `ICLOUD_MCP_ENABLE_DRIVE=true`.
+  - Photos: `photos.read`, `photos.write`. Both need
+    `ICLOUD_MCP_ENABLE_PHOTOS=true`.
 - A dependent token needs its base. `calendar.schedule` needs `calendar.write` or
   `calendar.delete`. `mail.attachments.read`, `mail.drafts`,
   `mail.mailboxes.write`, and `mail.mailboxes.delete` need `mail.read`.

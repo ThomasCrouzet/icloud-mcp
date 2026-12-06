@@ -1,9 +1,8 @@
 # macOS helper
 
 The macOS helper is one signed app, `IcloudMcpHelper.app`. It serves every
-domain that needs a macOS privacy grant. Today it serves Reminders. Later
-releases add iCloud Drive and Photos to the same app, so a user installs one
-app and grants one permission per domain.
+domain that needs a macOS privacy grant: Reminders, iCloud Drive, and Photos.
+A user installs one app and grants one permission per domain.
 
 The helper works only on macOS 14 or later, in the logged-in user session of
 the Mac that runs `icloud-mcp`. It needs no Apple ID email or app-specific
@@ -60,6 +59,11 @@ On Linux and Windows the helper domains stay unavailable:
    icloud-mcp helper authorize reminders
    ```
 
+   Use `icloud-mcp helper authorize photos` for the Photos prompt. iCloud Drive
+   has no prompt: `icloud-mcp helper authorize drive` prints the instruction,
+   and you enable iCloud Drive for `IcloudMcpHelper` in System Settings,
+   Privacy and Security, Files and Folders.
+
    The command starts the helper with `--request-access`. macOS shows two
    dialogs on the first launch of a downloaded app: the confirmation to open an
    app from the Internet, then the privacy prompt, for example "Allow
@@ -88,6 +92,19 @@ On Linux and Windows the helper domains stay unavailable:
 
 `icloud-mcp reminders authorize` still works and prints a deprecation line on
 stderr. Use `icloud-mcp helper authorize reminders` instead.
+
+The helper serves three domains, each with its own grant:
+
+| Domain | Gate | Grant |
+|--------|------|-------|
+| Reminders | `ICLOUD_MCP_ENABLE_REMINDERS` | Prompt of the authorize command |
+| iCloud Drive | `ICLOUD_MCP_ENABLE_DRIVE` | System Settings, Privacy and Security, Files and Folders |
+| Photos | `ICLOUD_MCP_ENABLE_PHOTOS` | Prompt of the authorize command |
+
+The helper app is not sandboxed, so its `Info.plist` carries the usage strings
+that macOS shows, and the entitlement file holds no App Sandbox key. A Files
+and Folders grant cannot be prompted from the app; the person at the Mac sets
+it once.
 
 The grant is tied to the helper code signature. A new release keeps the same
 Developer ID signature identity. A rebuilt ad hoc helper is a new app for macOS:

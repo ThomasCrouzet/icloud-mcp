@@ -54,6 +54,8 @@ const (
 	confirmEffectsEnvVar        = "ICLOUD_MCP_CONFIRM_EFFECTS"
 	enableContactsEnvVar        = "ICLOUD_MCP_ENABLE_CONTACTS"
 	enableRemindersEnvVar       = "ICLOUD_MCP_ENABLE_REMINDERS"
+	enableDriveEnvVar           = "ICLOUD_MCP_ENABLE_DRIVE"
+	enablePhotosEnvVar          = "ICLOUD_MCP_ENABLE_PHOTOS"
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
 	enableMailWriteEnvVar       = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
 	enableMailSendEnvVar        = "ICLOUD_MCP_ENABLE_MAIL_SEND"
@@ -101,6 +103,12 @@ type Permissions struct {
 	remindersDelete      bool
 	remindersLists       bool
 	remindersListsDelete bool
+
+	driveRead   bool
+	driveWrite  bool
+	driveDelete bool
+	photosRead  bool
+	photosWrite bool
 }
 
 // ParsePermissions parses ICLOUD_MCP_PERMISSIONS. The value is a comma
@@ -171,6 +179,16 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.remindersLists = true
 		case "reminders.lists.delete":
 			permissions.remindersListsDelete = true
+		case "drive.read":
+			permissions.driveRead = true
+		case "drive.write":
+			permissions.driveWrite = true
+		case "drive.delete":
+			permissions.driveDelete = true
+		case "photos.read":
+			permissions.photosRead = true
+		case "photos.write":
+			permissions.photosWrite = true
 		default:
 			return Permissions{}, fmt.Errorf("invalid %s: unknown capability", permissionsEnvVar)
 		}
@@ -227,6 +245,9 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 		p.remindersDelete = false
 		p.remindersLists = false
 		p.remindersListsDelete = false
+		p.driveWrite = false
+		p.driveDelete = false
+		p.photosWrite = false
 	}
 	return p
 }
@@ -288,6 +309,16 @@ type CapabilitySet struct {
 	// need reminders.read, because a list tool names and reads a list.
 	RemindersLists       bool
 	RemindersListsDelete bool
+
+	// Drive and Photos capabilities need ICLOUD_MCP_ENABLE_DRIVE and
+	// ICLOUD_MCP_ENABLE_PHOTOS. Drive reads follow the gate when no explicit
+	// permission list is set; every other token is explicit only.
+	DriveRead   bool
+	DriveWrite  bool
+	DriveDelete bool
+
+	PhotosRead  bool
+	PhotosWrite bool
 }
 
 // Capabilities resolves the effective permissions.
@@ -310,6 +341,12 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		RemindersDelete:      effective.remindersDelete,
 		RemindersLists:       effective.remindersLists && effective.remindersRead,
 		RemindersListsDelete: effective.remindersListsDelete && effective.remindersRead,
+
+		DriveRead:   effective.driveRead,
+		DriveWrite:  effective.driveWrite && effective.driveRead,
+		DriveDelete: effective.driveDelete && effective.driveRead,
+		PhotosRead:  effective.photosRead,
+		PhotosWrite: effective.photosWrite && effective.photosRead,
 	}
 	if readOnly {
 		set.CalendarWrite, set.CalendarDelete = false, false
@@ -320,6 +357,8 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
 		set.RemindersLists, set.RemindersListsDelete = false, false
+		set.DriveWrite, set.DriveDelete = false, false
+		set.PhotosWrite = false
 	}
 	return set
 }
@@ -344,6 +383,16 @@ func (p Permissions) RequestsMail() bool {
 func (p Permissions) RequestsReminders() bool {
 	return p.remindersRead || p.remindersWrite || p.remindersDelete ||
 		p.remindersLists || p.remindersListsDelete
+}
+
+// RequestsDrive reports whether any Drive capability is requested.
+func (p Permissions) RequestsDrive() bool {
+	return p.driveRead || p.driveWrite || p.driveDelete
+}
+
+// RequestsPhotos reports whether any Photos capability is requested.
+func (p Permissions) RequestsPhotos() bool {
+	return p.photosRead || p.photosWrite
 }
 
 // RequestsMailArchive reports whether the explicit Sent-copy capability is requested.
@@ -567,6 +616,14 @@ type Config struct {
 	// macOS session through a signed helper, never the Apple ID credentials.
 	EnableReminders bool
 
+	// EnableDrive is ICLOUD_MCP_ENABLE_DRIVE. iCloud Drive uses the local
+	// macOS session through the same helper.
+	EnableDrive bool
+
+	// EnablePhotos is ICLOUD_MCP_ENABLE_PHOTOS. Photos uses the local macOS
+	// session through the same helper.
+	EnablePhotos bool
+
 	// EnableWatcher is ICLOUD_MCP_ENABLE_WATCHER. It adds the MCP resource
 	// subscriptions that report a change without a content read, and it starts
 	// no connection until a client subscribes. See docs/change-notifications.md.
@@ -604,6 +661,14 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		return nil, err
 	}
 	enableReminders, err := parseBool(enableRemindersEnvVar, lookup(enableRemindersEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	enableDrive, err := parseBool(enableDriveEnvVar, lookup(enableDriveEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	enablePhotos, err := parseBool(enablePhotosEnvVar, lookup(enablePhotosEnvVar))
 	if err != nil {
 		return nil, err
 	}
@@ -726,6 +791,8 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		LogLevel:              parseLogLevel(lookup("ICLOUD_MCP_LOG_LEVEL")),
 		DefaultLocation:       loc,
 		EnableReminders:       enableReminders,
+		EnableDrive:           enableDrive,
+		EnablePhotos:          enablePhotos,
 		EnableWatcher:         enableWatcher,
 	}
 
@@ -815,6 +882,18 @@ func (c *Config) Validate() error {
 		if c.Permissions.RequestsReminders() && !c.EnableReminders {
 			return fmt.Errorf("%s requires %s=true for Reminders capabilities", permissionsEnvVar, enableRemindersEnvVar)
 		}
+		if c.Permissions.RequestsDrive() && !c.EnableDrive {
+			return fmt.Errorf("%s requires %s=true for Drive capabilities", permissionsEnvVar, enableDriveEnvVar)
+		}
+		if c.Permissions.RequestsPhotos() && !c.EnablePhotos {
+			return fmt.Errorf("%s requires %s=true for Photos capabilities", permissionsEnvVar, enablePhotosEnvVar)
+		}
+		if c.Permissions.photosWrite && !c.Permissions.photosRead {
+			return fmt.Errorf("%s requires photos.read for photos.write", permissionsEnvVar)
+		}
+		if (c.Permissions.driveWrite || c.Permissions.driveDelete) && !c.Permissions.driveRead {
+			return fmt.Errorf("%s requires drive.read for drive.write and drive.delete", permissionsEnvVar)
+		}
 		if c.Permissions.RequestsMailArchive() && !c.Permissions.RequestedMailSend() {
 			return fmt.Errorf("%s requires mail.send for mail.archive", permissionsEnvVar)
 		}
@@ -900,6 +979,8 @@ func (c *Config) EffectivePermissions() Permissions {
 	}
 	permissions := DefaultPermissions(c.EnableContacts, c.EnableMail)
 	permissions.remindersRead = c.EnableReminders
+	permissions.driveRead = c.EnableDrive
+	permissions.photosRead = c.EnablePhotos
 	return permissions
 }
 
@@ -907,6 +988,18 @@ func (c *Config) EffectivePermissions() Permissions {
 func (c *Config) RemindersEnabled() bool {
 	set := c.Capabilities()
 	return set.RemindersRead || set.RemindersWrite || set.RemindersDelete
+}
+
+// DriveEnabled reports whether any Drive capability is effective.
+func (c *Config) DriveEnabled() bool {
+	set := c.Capabilities()
+	return set.DriveRead || set.DriveWrite || set.DriveDelete
+}
+
+// PhotosEnabled reports whether any Photos capability is effective.
+func (c *Config) PhotosEnabled() bool {
+	set := c.Capabilities()
+	return set.PhotosRead || set.PhotosWrite
 }
 
 // Capabilities returns the effective capability set.

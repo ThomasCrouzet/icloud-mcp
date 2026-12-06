@@ -16,11 +16,38 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case updateList = "update_list"
     case deleteList = "delete_list"
 
-    /// True for the operations that change reminders or lists.
+    // iCloud Drive operations. A path names an item inside the iCloud Drive
+    // root, never the root itself for a write.
+    case listItems = "list_items"
+    case readFile = "read_file"
+    case createFolder = "create_folder"
+    case writeFile = "write_file"
+    case moveItem = "move_item"
+    case downloadItem = "download_item"
+    case evictItem = "evict_item"
+
+    // Photos operations.
+    case listAlbums = "list_albums"
+    case searchAssets = "search_assets"
+    case getAsset = "get_asset"
+    case exportAsset = "export_asset"
+    case updateAsset = "update_asset"
+    case createAlbum = "create_album"
+    case addToAlbum = "add_to_album"
+
+    /// True for the operations that change user data. One mutation runs at a
+    /// time in the helper.
     public var isMutation: Bool {
         switch self {
-        case .create, .update, .delete, .createList, .updateList, .deleteList: return true
-        case .status, .requestAccess, .listLists, .search, .get: return false
+        case .create, .update, .delete,
+             .createList, .updateList, .deleteList,
+             .createFolder, .writeFile, .moveItem, .evictItem,
+             .updateAsset, .createAlbum, .addToAlbum:
+            return true
+        case .status, .requestAccess, .listLists, .search, .get,
+             .listItems, .readFile, .downloadItem,
+             .listAlbums, .searchAssets, .getAsset, .exportAsset:
+            return false
         }
     }
 }

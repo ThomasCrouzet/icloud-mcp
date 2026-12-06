@@ -24,8 +24,12 @@ type Deps struct {
 	// RemindersService talks to the local macOS helper. It is required only
 	// when a Reminders capability is effective.
 	RemindersService RemindersService
-	Audit            *security.AuditLogger
-	Redactor         *security.Redactor
+	// DriveService and PhotosService talk to the same local helper. Each is
+	// required only when its capability is effective.
+	DriveService  DriveService
+	PhotosService PhotosService
+	Audit         *security.AuditLogger
+	Redactor      *security.Redactor
 
 	// DefaultLocation is the timezone used to interpret start/end values
 	// supplied without an explicit RFC3339 offset (ICLOUD_MCP_DEFAULT_TZ).
@@ -110,6 +114,12 @@ type CapabilityPlan struct {
 	remindersDelete      bool
 	remindersLists       bool
 	remindersListsDelete bool
+
+	driveRead   bool
+	driveWrite  bool
+	driveDelete bool
+	photosRead  bool
+	photosWrite bool
 }
 
 // NewCapabilityPlan applies the global read-only and domain enable gates to
@@ -146,6 +156,8 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
 		set.RemindersLists, set.RemindersListsDelete = false, false
+		set.DriveWrite, set.DriveDelete = false, false
+		set.PhotosWrite = false
 	}
 	return CapabilityPlan{
 		readOnly:       readOnly,
@@ -177,6 +189,14 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		remindersDelete:      set.RemindersDelete,
 		remindersLists:       set.RemindersLists,
 		remindersListsDelete: set.RemindersListsDelete,
+
+		driveRead: set.DriveRead,
+		// A write or delete needs the read token of its domain, so a raw
+		// capability set cannot register only the effects.
+		driveWrite:  set.DriveWrite && set.DriveRead,
+		driveDelete: set.DriveDelete && set.DriveRead,
+		photosRead:  set.PhotosRead,
+		photosWrite: set.PhotosWrite && set.PhotosRead,
 	}
 }
 
@@ -305,6 +325,31 @@ func (p CapabilityPlan) RemindersEnabled() bool {
 	return p.remindersRead || p.RemindersWritesEnabled()
 }
 
+// DriveReadEnabled reports whether Drive read tools are effective.
+func (p CapabilityPlan) DriveReadEnabled() bool { return p.driveRead }
+
+// DriveWriteEnabled reports whether the Drive write tools are effective.
+func (p CapabilityPlan) DriveWriteEnabled() bool { return p.driveWrite }
+
+// DriveDeleteEnabled reports whether delete_drive_item is effective.
+func (p CapabilityPlan) DriveDeleteEnabled() bool { return p.driveDelete }
+
+// DriveEnabled reports whether any Drive capability is effective.
+func (p CapabilityPlan) DriveEnabled() bool {
+	return p.driveRead || p.driveWrite || p.driveDelete
+}
+
+// PhotosReadEnabled reports whether Photos read tools are effective.
+func (p CapabilityPlan) PhotosReadEnabled() bool { return p.photosRead }
+
+// PhotosWriteEnabled reports whether the Photos write tools are effective.
+func (p CapabilityPlan) PhotosWriteEnabled() bool { return p.photosWrite }
+
+// PhotosEnabled reports whether any Photos capability is effective.
+func (p CapabilityPlan) PhotosEnabled() bool {
+	return p.photosRead || p.photosWrite
+}
+
 // RegisteredTools returns a sorted copy of the exact registration manifest.
 func (p CapabilityPlan) RegisteredTools() []string {
 	var names []string
@@ -373,6 +418,21 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	}
 	if p.remindersListsDelete {
 		names = append(names, reminderListDeleteToolNames()...)
+	}
+	if p.driveRead {
+		names = append(names, driveReadToolNames()...)
+	}
+	if p.driveWrite {
+		names = append(names, driveWriteToolNames()...)
+	}
+	if p.driveDelete {
+		names = append(names, driveDeleteToolNames()...)
+	}
+	if p.photosRead {
+		names = append(names, photosReadToolNames()...)
+	}
+	if p.photosWrite {
+		names = append(names, photosWriteToolNames()...)
 	}
 	names = append(names, "icloud_capabilities")
 	sort.Strings(names)
@@ -498,9 +558,16 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	if plan.RemindersEnabled() && isNilDependency(deps.RemindersService) {
 		panic("mcptools: Reminders tools are enabled but Reminders service is nil")
 	}
+	if plan.DriveEnabled() && isNilDependency(deps.DriveService) {
+		panic("mcptools: Drive tools are enabled but Drive service is nil")
+	}
+	if plan.PhotosEnabled() && isNilDependency(deps.PhotosService) {
+		panic("mcptools: Photos tools are enabled but Photos service is nil")
+	}
 	mutationsEnabled := plan.CalendarWritesEnabled() || plan.ContactsWritesEnabled() ||
 		plan.MailMutationsEnabled() || plan.MailTrashEnabled() || plan.MailSendEnabled() || plan.MailDraftsEnabled() ||
-		plan.RemindersWritesEnabled()
+		plan.RemindersWritesEnabled() ||
+		plan.DriveWriteEnabled() || plan.DriveDeleteEnabled() || plan.PhotosWriteEnabled()
 	if mutationsEnabled && deps.Audit == nil {
 		panic("mcptools: enabled mutation tools require a non-nil audit logger")
 	}
@@ -523,6 +590,12 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	if plan.RemindersEnabled() {
 		registered = append(registered, registerReminders(s, deps, plan)...)
+	}
+	if plan.DriveEnabled() {
+		registered = append(registered, registerDrive(s, deps, plan)...)
+	}
+	if plan.PhotosEnabled() {
+		registered = append(registered, registerPhotos(s, deps, plan)...)
 	}
 	s.AddTool(newICloudCapabilitiesTool(plan), icloudCapabilitiesHandler(deps, plan))
 	registered = append(registered, "icloud_capabilities")

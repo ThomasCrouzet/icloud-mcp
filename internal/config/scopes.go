@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const resourceScopesEnvVar = "ICLOUD_MCP_RESOURCE_SCOPES"
@@ -28,6 +30,15 @@ const (
 	// Reminder list scopes name the lists that a list tool may change.
 	ResourceRemindersLists       = "reminders.lists"
 	ResourceRemindersListsDelete = "reminders.lists.delete"
+
+	// Drive scopes name folders inside the iCloud Drive root.
+	ResourceDriveRead   = "drive.read"
+	ResourceDriveWrite  = "drive.write"
+	ResourceDriveDelete = "drive.delete"
+
+	// Photos scopes name albums of the photo library.
+	ResourcePhotosRead  = "photos.read"
+	ResourcePhotosWrite = "photos.write"
 )
 
 var resourceScopeKeys = map[string]bool{
@@ -37,6 +48,8 @@ var resourceScopeKeys = map[string]bool{
 	ResourceMailMailboxesWrite: true, ResourceMailMailboxesDelete: true,
 	ResourceRemindersRead: true, ResourceRemindersWrite: true, ResourceRemindersDelete: true,
 	ResourceRemindersLists: true, ResourceRemindersListsDelete: true,
+	ResourceDriveRead: true, ResourceDriveWrite: true, ResourceDriveDelete: true,
+	ResourcePhotosRead: true, ResourcePhotosWrite: true,
 }
 
 // ResourceScopes is an immutable boot-time resource allowlist. Its zero value
@@ -96,11 +109,20 @@ func ParseResourceScopes(value string) (ResourceScopes, error) {
 			if part == "" || len(part) > 1024 || strings.ContainsAny(part, "\r\n\x00") {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: empty or invalid resource", resourceScopesEnvVar)
 			}
+			if strings.HasPrefix(key, "drive.") {
+				part = normaliseDriveScope(part)
+			}
 			if strings.HasPrefix(key, "calendar.") && !validScopeCalendarPath(part) {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid calendar path", resourceScopesEnvVar)
 			}
 			if strings.HasPrefix(key, "reminders.") && !ValidReminderIdentifier(part) {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid reminder list identifier", resourceScopesEnvVar)
+			}
+			if strings.HasPrefix(key, "drive.") && !ValidDriveScopePath(part) {
+				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid Drive folder path", resourceScopesEnvVar)
+			}
+			if strings.HasPrefix(key, "photos.") && !ValidReminderIdentifier(part) {
+				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid album identifier", resourceScopesEnvVar)
 			}
 			if seen[part] {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: duplicate resource", resourceScopesEnvVar)
@@ -185,6 +207,46 @@ func (s ResourceScopes) Reminders(action string) ([]string, bool) {
 	default:
 		return s.forAction(action)
 	}
+}
+
+// Drive returns the configured folders for one Drive action. Delete falls back
+// to write, and write falls back to read.
+func (s ResourceScopes) Drive(action string) ([]string, bool) {
+	switch action {
+	case ResourceDriveWrite:
+		return s.forAction(action, ResourceDriveRead)
+	case ResourceDriveDelete:
+		return s.forAction(action, ResourceDriveWrite, ResourceDriveRead)
+	default:
+		return s.forAction(action)
+	}
+}
+
+// Photos returns the configured albums for one Photos action. Write falls back
+// to read.
+func (s ResourceScopes) Photos(action string) ([]string, bool) {
+	if action == ResourcePhotosWrite {
+		return s.forAction(action, ResourcePhotosRead)
+	}
+	return s.forAction(action)
+}
+
+// ValidDriveScopePath accepts a Drive folder scope: an absolute path inside
+// the iCloud Drive root, with no parent segment and no scheme.
+func ValidDriveScopePath(value string) bool {
+	return validScopeCalendarPath(value)
+}
+
+// normaliseDriveScope returns the canonical form of one Drive folder scope.
+// The value is Unicode NFC, so a decomposed name matches the NFC path of a
+// tool call, and it carries no trailing slash, because the scope check
+// compares whole components.
+func normaliseDriveScope(value string) string {
+	value = norm.NFC.String(value)
+	for len(value) > 1 && strings.HasSuffix(value, "/") {
+		value = value[:len(value)-1]
+	}
+	return value
 }
 
 // MaxReminderScopeLists is the protocol maximum of list_ids in one search.

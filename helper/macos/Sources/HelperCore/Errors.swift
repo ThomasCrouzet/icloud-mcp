@@ -44,6 +44,26 @@ public enum ErrorReason {
     public static let listExists = "list_exists"
     public static let defaultList = "default_list"
     public static let listNotEmpty = "list_not_empty"
+
+    // iCloud Drive reasons.
+    public static let outsideRoot = "outside_root"
+    public static let symlinkRefused = "symlink_refused"
+    public static let notDirectory = "not_a_directory"
+    public static let alreadyExists = "already_exists"
+    public static let notDownloaded = "not_downloaded"
+    public static let notUbiquitous = "not_ubiquitous"
+    public static let notText = "not_text"
+    public static let rootUnavailable = "root_unavailable"
+    public static let directoryNotEmpty = "directory_not_empty"
+
+    // Photos reasons.
+    public static let albumMissing = "album_missing"
+    public static let assetMissing = "asset_missing"
+    public static let assetNotLocal = "asset_not_local"
+    public static let photosReadOnly = "photos_read_only"
+    /// The library did not confirm a change in time. The change can still
+    /// land, so the client answers outcome_unknown for a mutation.
+    public static let changeUnconfirmed = "change_unconfirmed"
 }
 
 public struct HelperError: Error, Sendable, Equatable {

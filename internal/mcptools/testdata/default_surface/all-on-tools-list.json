@@ -2467,6 +2467,15 @@
                 "contactsWrite": {
                   "type": "boolean"
                 },
+                "driveDelete": {
+                  "type": "boolean"
+                },
+                "driveRead": {
+                  "type": "boolean"
+                },
+                "driveWrite": {
+                  "type": "boolean"
+                },
                 "mailAttachmentsRead": {
                   "type": "boolean"
                 },
@@ -2496,6 +2505,12 @@
                 },
                 "mailTrash": {
                   "type": "boolean"
+                },
+                "photosRead": {
+                  "type": "boolean"
+                },
+                "photosWrite": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -2522,7 +2537,13 @@
                 "contacts": {
                   "type": "boolean"
                 },
+                "drive": {
+                  "type": "boolean"
+                },
                 "mail": {
+                  "type": "boolean"
+                },
+                "photos": {
                   "type": "boolean"
                 }
               },
