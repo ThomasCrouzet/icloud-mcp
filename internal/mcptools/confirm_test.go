@@ -31,8 +31,11 @@ func confirmTestPlan() CapabilityPlan {
 // confirmAnswerHandler is a fake host decision. It records every prompt so a
 // test can prove how often the user was asked.
 type confirmAnswerHandler struct {
-	mu       sync.Mutex
-	action   mcp.ElicitationResponseAction
+	mu     sync.Mutex
+	action mcp.ElicitationResponseAction
+	// content is the form answer of the host. A nil value means the host sent
+	// no form content at all.
+	content  any
 	delay    time.Duration
 	messages []string
 	schemas  []any
@@ -57,7 +60,7 @@ func (h *confirmAnswerHandler) Elicit(ctx context.Context, request mcp.Elicitati
 	h.mu.Lock()
 	h.messages = append(h.messages, request.Params.Message)
 	h.schemas = append(h.schemas, request.Params.RequestedSchema)
-	action, delay := h.action, h.delay
+	action, content, delay := h.action, h.content, h.delay
 	h.mu.Unlock()
 	if delay > 0 {
 		timer := time.NewTimer(delay)
@@ -68,7 +71,7 @@ func (h *confirmAnswerHandler) Elicit(ctx context.Context, request mcp.Elicitati
 			return nil, ctx.Err()
 		}
 	}
-	return &mcp.ElicitationResult{ElicitationResponse: mcp.ElicitationResponse{Action: action}}, nil
+	return &mcp.ElicitationResult{ElicitationResponse: mcp.ElicitationResponse{Action: action, Content: content}}, nil
 }
 
 type confirmRuntimeOptions struct {
@@ -577,6 +580,51 @@ func TestConfirmStateStaysBounded(t *testing.T) {
 	}
 	if store.issueState("fingerprint", time.Minute) != "" {
 		t.Fatal("the state map grew past its bound")
+	}
+}
+
+// TestConfirmRequiresTheTickedBox proves that the form answer alone decides the
+// outcome: an accept that carries an unticked, missing, or non-boolean confirm
+// field is a decline, and only accept plus confirm true runs the effect.
+func TestConfirmRequiresTheTickedBox(t *testing.T) {
+	cases := []struct {
+		name     string
+		content  any
+		wantCode string
+	}{
+		{name: "ticked", content: map[string]any{"confirm": true}, wantCode: ""},
+		{name: "unticked", content: map[string]any{"confirm": false}, wantCode: codeDeclinedByUser},
+		{name: "field-absent", content: map[string]any{"other": "value"}, wantCode: codeDeclinedByUser},
+		{name: "not-boolean", content: map[string]any{"confirm": "true"}, wantCode: codeDeclinedByUser},
+		{name: "no-content", wantCode: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var audit bytes.Buffer
+			handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept, content: tc.content}
+			f := newConfirmRuntime(t, confirmRuntimeOptions{policy: config.ConfirmDestructive, handler: handler, audit: &audit})
+			before := f.counts()
+			res := f.call(t, "delete_event", f.arguments("delete_event", ""))
+			if code := confirmErrorCode(t, res); code != tc.wantCode {
+				t.Fatalf("code = %q, want %q; result %s", code, tc.wantCode, resultText(t, res))
+			}
+			if handler.asked() != 1 {
+				t.Fatalf("user was asked %d times, want 1", handler.asked())
+			}
+			after := f.counts()
+			if tc.wantCode == "" {
+				if f.calendar.mutations != 1 {
+					t.Fatalf("an accepted delete ran %d mutations, want 1", f.calendar.mutations)
+				}
+				return
+			}
+			if !confirmSameCounts(before, after) {
+				t.Fatalf("an unapproved accept changed backend state: %v then %v", before, after)
+			}
+			if !strings.Contains(audit.String(), `"status":"denied"`) {
+				t.Fatalf("an unapproved accept wrote no denied audit record: %q", audit.String())
+			}
+		})
 	}
 }
 

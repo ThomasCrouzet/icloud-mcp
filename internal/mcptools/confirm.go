@@ -379,6 +379,12 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 	}
 	switch answer.Action {
 	case mcp.ElicitationResponseActionAccept:
+		if !confirmApproved(answer.Content) {
+			logConfirmDenied(deps.Audit, name, fingerprint)
+			return confirmErrorResult(deps.Redactor, codeDeclinedByUser,
+				"the confirmation form came back without a ticked confirm field, so the answer counts as a decline",
+				"Do not retry the same call. Ask the user what to change. The server ran no effect."), nil
+		}
 		result, err := next(ctx, req)
 		deps.confirm.record(name, key, fingerprint, confirmOutcomeUncertain(result))
 		return result, err
@@ -398,6 +404,23 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 			"the confirmation answer carried an unsupported action",
 			"Retry the call and answer the prompt with accept, decline, or cancel. The server ran no effect."), nil
 	}
+}
+
+// confirmApproved reports whether an accepted answer also ticked the confirm
+// field of the form. A host that renders the form sends its content, so an
+// unticked box, a missing field, or a value that is not a boolean is not an
+// approval. A host that sends no content shows no box to untick, so its accept
+// stands.
+func confirmApproved(content any) bool {
+	if content == nil {
+		return true
+	}
+	form, ok := content.(map[string]any)
+	if !ok {
+		return false
+	}
+	ticked, ok := form["confirm"].(bool)
+	return ok && ticked
 }
 
 // finishModernAnswer applies the answer of a multi round-trip retry. The state
