@@ -239,12 +239,14 @@ func TestEngineSubscribeStartsOneWatch(t *testing.T) {
 	if !engine.Watching("icloud://calendar/1234/calendars/home/") {
 		t.Fatal("engine does not report the watch")
 	}
-	// A second subscribe of the same resource starts no second watch.
+	// A second subscribe of the same resource starts no second watch. The
+	// subscription list is the deterministic proof: the engine starts one
+	// goroutine for each entry it adds under the lock.
 	if err := engine.Subscribe("icloud://calendar/%2F1234%2Fcalendars%2Fhome%2F"); err != nil {
 		t.Fatalf("Subscribe twice: %v", err)
 	}
-	if got := source.runCount(); got != 1 {
-		t.Fatalf("watch runs = %d, want 1", got)
+	if got := engine.Snapshot().Subscriptions; len(got) != 1 {
+		t.Fatalf("subscriptions = %v, want one", got)
 	}
 
 	source.fire()
@@ -255,6 +257,69 @@ func TestEngineSubscribeStartsOneWatch(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("no change report")
+	}
+}
+
+// TestEngineWatchesOneCollectionWhateverTheSpelling proves that two spellings
+// of one collection share one watch, one subscription slot, and one way out.
+func TestEngineWatchesOneCollectionWhateverTheSpelling(t *testing.T) {
+	const readable = "icloud://calendar/1234/calendars/home/"
+	const expanded = "icloud://calendar/%2F1234%2Fcalendars%2Fhome%2F"
+	const leadingSlash = "icloud://calendar//1234/calendars/home/"
+
+	source := newFakeSource()
+	source.hold = true
+	engine, _ := newTestEngine(t, source)
+
+	if err := engine.Subscribe(readable); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	<-source.entered
+	for _, uri := range []string{expanded, leadingSlash} {
+		if err := engine.Subscribe(uri); err != nil {
+			t.Fatalf("Subscribe(%q): %v", uri, err)
+		}
+	}
+	if got := engine.Snapshot().Subscriptions; len(got) != 1 || got[0] != readable {
+		t.Fatalf("subscriptions = %v, want %q once", got, readable)
+	}
+	for _, uri := range []string{readable, expanded, leadingSlash} {
+		if !engine.Watching(uri) {
+			t.Fatalf("Watching(%q) = false, want the one watch", uri)
+		}
+	}
+	// A second spelling reaches no source: a second watch would start here.
+	select {
+	case <-source.entered:
+		t.Fatal("a second spelling started a second watch")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// One collection takes one of the four slots.
+	for i := 1; i < MaxSubscriptions; i++ {
+		if err := engine.Subscribe(Resource{KindCalendar, "cal" + string(rune('a'+i)) + "/"}.URI()); err != nil {
+			t.Fatalf("Subscribe %d: %v", i, err)
+		}
+		<-source.entered
+	}
+	if err := engine.Subscribe(Resource{KindCalendar, "extra/"}.URI()); !errors.Is(err, ErrTooManySubscriptions) {
+		t.Fatalf("Subscribe beyond the bound = %v, want ErrTooManySubscriptions", err)
+	}
+
+	// Either spelling stops that one watch, and only that one.
+	engine.Unsubscribe(leadingSlash)
+	select {
+	case <-source.exited:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the watch did not stop")
+	}
+	for _, uri := range []string{readable, expanded, leadingSlash} {
+		if engine.Watching(uri) {
+			t.Fatalf("Watching(%q) = true after the unsubscribe", uri)
+		}
+	}
+	if got := len(engine.Snapshot().Subscriptions); got != MaxSubscriptions-1 {
+		t.Fatalf("subscriptions = %d after the unsubscribe, want %d", got, MaxSubscriptions-1)
 	}
 }
 

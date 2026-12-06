@@ -383,6 +383,10 @@ func defaultBackoff(attempt int) time.Duration {
 
 // Subscribe starts the watch of one resource URI. Subscribing to a URI that is
 // already watched changes nothing and reports no error.
+//
+// The watch map is keyed on the canonical URI, so the readable form and the
+// form that a resource template produces name one watch, one subscription
+// slot, and one way out.
 func (e *Engine) Subscribe(uri string) error {
 	resource, err := ParseURI(uri)
 	if err != nil {
@@ -397,12 +401,13 @@ func (e *Engine) Subscribe(uri string) error {
 		e.refuse(RefusalUnsupported)
 		return ErrUnsupported
 	}
+	key := resource.URI()
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()
 		return errors.New("watch: engine is closed")
 	}
-	if _, exists := e.watches[uri]; exists {
+	if _, exists := e.watches[key]; exists {
 		e.mu.Unlock()
 		return nil
 	}
@@ -413,29 +418,40 @@ func (e *Engine) Subscribe(uri string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	state := &watched{resource: resource, cancel: cancel, done: make(chan struct{})}
-	e.watches[uri] = state
+	e.watches[key] = state
 	e.wg.Add(1)
 	e.mu.Unlock()
 
-	e.logger.Info("change watch started", "resource", uri, "kind", string(resource.Kind))
-	go e.run(ctx, uri, state)
+	e.logger.Info("change watch started", "resource", key, "kind", string(resource.Kind))
+	go e.run(ctx, key, state)
 	return nil
 }
 
 // Unsubscribe stops one watch. It does not wait: Close waits, and the watch
 // goroutine removes nothing the caller still needs.
 func (e *Engine) Unsubscribe(uri string) {
+	key := watchKey(uri)
 	e.mu.Lock()
-	state, ok := e.watches[uri]
+	state, ok := e.watches[key]
 	if ok {
-		delete(e.watches, uri)
+		delete(e.watches, key)
 	}
 	e.mu.Unlock()
 	if !ok {
 		return
 	}
 	state.cancel()
-	e.logger.Info("change watch stopped", "resource", uri)
+	e.logger.Info("change watch stopped", "resource", key)
+}
+
+// watchKey returns the map key of one URI. The engine keys on the canonical
+// form, so a spelling the parser accepts reaches the same watch.
+func watchKey(uri string) string {
+	resource, err := ParseURI(uri)
+	if err != nil {
+		return uri
+	}
+	return resource.URI()
 }
 
 // Close stops every watch and waits for its goroutine. It is safe to call more
@@ -487,11 +503,13 @@ func (e *Engine) Snapshot() Snapshot {
 	}
 }
 
-// Watching reports whether one URI is watched now.
+// Watching reports whether one URI is watched now. Any spelling that the
+// parser accepts answers for the one watch of that collection.
 func (e *Engine) Watching(uri string) bool {
+	key := watchKey(uri)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	_, ok := e.watches[uri]
+	_, ok := e.watches[key]
 	return ok
 }
 

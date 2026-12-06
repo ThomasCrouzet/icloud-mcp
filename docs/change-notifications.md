@@ -32,6 +32,12 @@ A notification is one message and one field:
 The notification never carries an event, a message, a subject, or a count. Read
 the collection with the tools so that scopes, redaction, and result limits apply.
 
+Any spelling of one collection names the same watch: the readable form
+`icloud://calendar/1234/calendars/home/`, the encoded form that the template
+produces `icloud://calendar/%2F1234%2Fcalendars%2Fhome%2F`, and the form with a
+second slash `icloud://calendar//1234/calendars/home/` share one watch, one
+subscription slot, and one unsubscribe.
+
 `resources/read` of a change feed returns a pointer, not content:
 
 ```json
