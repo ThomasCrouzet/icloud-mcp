@@ -3,6 +3,23 @@
 This document is Contacts-specific. Calendar uses the separate CalDAV client in
 [CalDAV compatibility](caldav-compatibility.md).
 
+## Contacts tools
+
+Contacts works on macOS and Linux over CardDAV. The domain is optional and has
+12 tools.
+
+- Read: list address books, search contacts, and get one contact.
+- Sync: `get_contact_changes` returns the contacts that changed since a sync
+  token.
+- Write: create, update, and delete contacts. The fields include related
+  names, custom dates, social profiles, the nickname, the job title, a note,
+  and a JPEG or PNG photo.
+- Groups: list, get, create, update, and delete contact groups.
+  `search_contacts` takes a group filter.
+
+The [permission table](agent-hosts.md#permissions-and-tools) names the
+permission that each tool needs.
+
 ## Compatibility summary
 
 | Item | Value |
@@ -103,7 +120,7 @@ it returns or changes the contact.
   a remote reference (`PHOTO;TYPE=PNG;VALUE=uri:https://gateway.icloud.com/...`),
   so a read reports `reference: "remote"` and never the bytes. Inline bytes are
   returned, base64-encoded, only when they fit 200 KiB.
-- A photo write accepts PNG, JPEG, GIF, and WebP as base64 with a declared type.
+- A photo write accepts PNG or JPEG as base64 with a declared type.
   The client refuses a payload above 200 KiB before the request. iCloud accepted
   a written payload of 110,882 bytes and refused 247,731 bytes with 403, so the
   client bound is authoritative.

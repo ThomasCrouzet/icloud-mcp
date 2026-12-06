@@ -3,6 +3,23 @@
 This document covers the optional IMAP read/mutation and SMTP submission
 clients. Mail is independent from Calendar CalDAV and Contacts CardDAV.
 
+## Mail tools
+
+Mail works on macOS and Linux over IMAP and SMTP. The domain is optional and
+has 16 tools.
+
+- Read: list mailboxes, search messages, get one message, get the thread of
+  a message, read an attachment, and read the storage quota.
+- Organize: set flags, move a message, and move a message to Trash.
+- Mailboxes: create, rename, and delete a mailbox. A delete needs an empty
+  mailbox and the exact name as confirmation.
+- Drafts: stage an attachment and create a draft.
+- Send: send a message or a reply, only to the recipients that you list in
+  `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`.
+
+The [permission table](agent-hosts.md#permissions-and-tools) names the
+permission that each tool needs.
+
 ## Apple-documented endpoints
 
 | Protocol | Host | Port | Encryption | Username |

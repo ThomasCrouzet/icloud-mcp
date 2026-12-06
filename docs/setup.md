@@ -152,7 +152,7 @@ server, so an unusable configuration is never printed.
 | Claude Desktop | `claude-desktop` | `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `~/.config/Claude/claude_desktop_config.json` on Linux | `mcpServers` JSON |
 | Hermes Agent | `hermes` | `~/.hermes/config.yaml` | `mcp_servers` YAML |
 | Codex CLI | `codex` | `~/.codex/config.toml` | `[mcp_servers.icloud]` TOML |
-| Cursor | `cursor` | `.cursor/mcp.json` at the project root | `mcpServers` JSON |
+| Grok Build (formerly Cursor) | `cursor` | `.cursor/mcp.json` at the project root | `mcpServers` JSON |
 | VS Code | `vscode` | `~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` when it is set | `mcpServers` JSON with `type: stdio` |
 | Zed | `zed` | `~/.config/zed/settings.json` | `context_servers` JSON |
 | Any other stdio host | `generic` | none | `mcpServers` JSON |

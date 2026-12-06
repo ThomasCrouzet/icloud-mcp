@@ -366,8 +366,9 @@ before another send.
 
 ## Untrusted remote content and output caps
 
-Calendar text, contact fields, mailbox metadata, headers, message bodies, and
-attachment names are untrusted remote data. Prompt-injection labels in tool
+Calendar text, contact fields, mailbox metadata, headers, message bodies,
+attachment names, iCloud Drive file names, and Photos album titles are
+untrusted data. Prompt-injection labels in tool
 descriptions and results are informational. They are not a security boundary.
 
 The implementation therefore restricts data shape and size:

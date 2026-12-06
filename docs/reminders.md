@@ -28,7 +28,8 @@ them.
 `list_reminder_lists` returns the list identifiers. A permission list with only
 `reminders.*` tokens needs no Apple ID email or password. Without
 `ICLOUD_MCP_PERMISSIONS`, the legacy defaults keep Calendar on, so the Calendar
-credentials stay required.
+credentials stay required. Every preset of `icloud-mcp setup` also enables
+Calendar, so a preset always needs the app-specific password.
 
 ## Requirements and limits
 
