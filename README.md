@@ -297,7 +297,8 @@ The [documentation site](https://thomascrouzet.github.io/icloud-mcp/) is built
 from the `docs/` folder.
 
 - **Start:** [Quickstarts](docs/quickstart.md), [Setup](docs/setup.md),
-  [Host integration](docs/agent-hosts.md)
+  [Host integration](docs/agent-hosts.md), [FAQ](docs/faq.md),
+  [Choosing an iCloud MCP server](docs/compare.md), [En francais](docs/fr.md)
 - **Domains:** [Calendar](docs/caldav-compatibility.md),
   [Contacts](docs/carddav-compatibility.md),
   [Mail](docs/mail-compatibility.md), [Reminders](docs/reminders.md),

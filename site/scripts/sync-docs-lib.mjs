@@ -280,6 +280,97 @@ function llmsText(sidebar, pages) {
   return out.join('\n');
 }
 
+// Turn one relative markdown target in a source file into an absolute URL.
+// Generated pages already do this; llms-full.txt starts from the raw sources,
+// so it needs the same mapping without the validation of convertPage.
+function absoluteTarget(sourceRel, target, ctx) {
+  if (/^(https?:|mailto:|<)/.test(target)) return target;
+  if (target.startsWith('#')) return target;
+  const [targetPath, hash] = splitTarget(target);
+  if (!targetPath) return target;
+  const resolved = path.posix.normalize(
+    path.posix.join(path.posix.dirname(sourceRel), targetPath),
+  );
+  if (resolved.startsWith('..') || path.posix.isAbsolute(resolved)) return target;
+  const suffix = hash ? `#${hash}` : '';
+  if (resolved.startsWith('docs/')) {
+    const inner = resolved.slice('docs/'.length);
+    if (inner.endsWith('.md')) {
+      return `${SITE}${BASE}/${inner.replace(/\.md$/, '')}/${suffix}`;
+    }
+    return `${SITE}${BASE}/docs-files/${inner}${suffix}`;
+  }
+  if (!ctx.repoExists(resolved)) return target;
+  const kind = ctx.repoIsDir(resolved) ? 'tree' : 'blob';
+  return `${REPO}/${kind}/${BRANCH}/${resolved}${suffix}`;
+}
+
+// Rewrite inline links outside code spans and fences. The raw sources use
+// relative paths, which do not resolve in a single concatenated file.
+function absoluteLinks(text, sourceRel, ctx) {
+  const out = [];
+  for (const [line, fenced] of scan(text)) {
+    if (fenced) {
+      out.push(line);
+      continue;
+    }
+    out.push(
+      line
+        .split('`')
+        .map((part, index) =>
+          index % 2 === 0
+            ? part.replace(LINK, (match, bang, label, target, title) => {
+                const absolute = absoluteTarget(sourceRel, target, ctx);
+                return absolute === target ? match : `${bang}[${label}](${absolute}${title})`;
+              })
+            : part,
+        )
+        .join('`'),
+    );
+  }
+  return out.join('\n');
+}
+
+// Concatenate the key sources into one plain markdown file for assistants that
+// follow the llms.txt convention. The build reads the repository sources every
+// time, so the file cannot describe an older tool set.
+function llmsFullText(entries, ctx) {
+  const out = [
+    '# icloud-mcp full documentation',
+    '',
+    '> iCloud Calendar, Contacts, and Mail, plus Reminders, iCloud Drive, and Photos on macOS, through one stdio MCP server.',
+    '',
+    `Source: ${REPO}`,
+    `Releases: ${REPO}/releases/latest`,
+    '',
+    'This file concatenates the README, the quickstarts, the permission reference, the security model, and the tool inventory. The build generates it from the repository sources. Do not edit it.',
+    '',
+  ];
+  for (const [rel, text] of entries) {
+    out.push('---', '', absoluteLinks(text.trim(), rel, ctx), '');
+  }
+  return out.join('\n');
+}
+
+// The pages that a machine reader needs to install, configure, and inspect the
+// server. Order follows the reader path. A missing page is skipped here; the
+// sidebar and link checks already reject a missing docs page.
+function llmsFullSources(repoRoot, files) {
+  const paths = [
+    'README.md',
+    'docs/quickstart.md',
+    ...files.filter((file) => file.startsWith('quickstart/') && file.endsWith('.md')).sort(),
+    'docs/agent-hosts.md',
+    'docs/security.md',
+    'docs/architecture.md',
+  ].map((rel) => (rel.startsWith('docs/') || rel === 'README.md' ? rel : `docs/${rel}`));
+  return paths
+    .filter((rel, index) => paths.indexOf(rel) === index)
+    .filter((rel) => existsSync(path.join(repoRoot, rel)))
+    .map((rel) => [rel, readFileSync(path.join(repoRoot, rel), 'utf8')]);
+}
+
+
 export function runSync({ repoRoot, sidebar, seo = {} }) {
   const docsDir = path.join(repoRoot, 'docs');
   const siteDir = path.join(repoRoot, 'site');
@@ -345,5 +436,10 @@ export function runSync({ repoRoot, sidebar, seo = {} }) {
 
   mkdirSync(publicDir, { recursive: true });
   writeFileSync(path.join(publicDir, 'llms.txt'), llmsText(sidebar, pages));
+  const llmsFull = llmsFullText(llmsFullSources(repoRoot, files), ctx);
+  if (!/^[\x09\x0a\x20-\x7e]*$/.test(llmsFull)) {
+    throw new SyncError(['llms-full.txt contains a character outside printable ASCII']);
+  }
+  writeFileSync(path.join(publicDir, 'llms-full.txt'), llmsFull);
   return { slugs: pages.map((page) => page.slug), assets: files.length - markdown.length };
 }

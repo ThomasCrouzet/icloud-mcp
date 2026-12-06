@@ -30,6 +30,12 @@ TABLE_KEY = re.compile(r"^\|\s*`(ICLOUD_[A-Z0-9_]+)`\s*\|", re.MULTILINE)
 PERMISSION_CASE = re.compile(r'case "([a-z][a-z.]+)":')
 SCOPE_ACTION = re.compile(r'Resource\w+\s*=\s*"([a-z][a-z.]+)"')
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+NON_ASCII = re.compile(r"[^\t -~]")
+# The French landing page is the one Markdown file that may hold letters
+# outside ASCII. French without accents is incorrect French. The
+# "public text policy" step in .github/workflows/ci.yml excludes the same path.
+NON_ASCII_LETTER_FILES = {"docs/fr.md"}
+SKIPPED_DIRS = {".git", "bin", "dist", "node_modules", ".astro"}
 COUNT_PATTERNS = (
     (Path("README.md"), re.compile(r"exactly \*\*(\d+) product environment variables\*\*")),
     (Path("docs/agent-hosts.md"), re.compile(r"Exactly \*\*(\d+)\*\* product environment variables")),
@@ -136,7 +142,7 @@ def check_relative_links(root):
     checked = 0
     for path in sorted(root.rglob("*.md")):
         relative = path.relative_to(root)
-        if any(part in {".git", "bin", "dist", "node_modules", ".astro"} for part in relative.parts):
+        if any(part in SKIPPED_DIRS for part in relative.parts):
             continue
         # The site build copies docs/ here. Its links point to site routes.
         if relative.parts[:4] == ("site", "src", "content", "docs"):
@@ -169,6 +175,25 @@ def check_relative_links(root):
     return checked
 
 
+def check_text_policy(root):
+    """Markdown stays ASCII. The listed files may also hold letters."""
+    for path in sorted(root.rglob("*.md")):
+        relative = path.relative_to(root)
+        if any(part in SKIPPED_DIRS for part in relative.parts):
+            continue
+        if relative.parts[:4] == ("site", "src", "content", "docs"):
+            continue
+        letters_allowed = relative.as_posix() in NON_ASCII_LETTER_FILES
+        text = path.read_text(encoding="utf-8")
+        for number, line in enumerate(text.split("\n"), start=1):
+            for char in NON_ASCII.findall(line):
+                if letters_allowed and char.isalpha() and 0x00C0 <= ord(char) <= 0x017F:
+                    continue
+                raise DocsError(
+                    f"{relative}:{number} has the non-ASCII character U+{ord(char):04X}"
+                )
+
+
 def check_release_version(root):
     try:
         server = json.loads(read_text(root, "server.json"))
@@ -190,6 +215,7 @@ def main(argv=None):
         keys = check_env_inventory(root)
         permissions, actions = check_capability_docs(root)
         links = check_relative_links(root)
+        check_text_policy(root)
         version = check_release_version(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)

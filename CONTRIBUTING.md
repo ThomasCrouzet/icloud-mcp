@@ -117,7 +117,8 @@ current. Add a new checked date and keep the old record.
 
 ## Rules
 
-- Use **English ASCII** in tracked files, commits, and tags.
+- Use **English ASCII** in tracked files, commits, and tags. The one exception
+  is `docs/fr.md`, the French landing page, which may contain accented letters.
 - **No em dash** (U+2014). Use commas, colons, or different wording.
 - Do not add automated `Co-Authored-By` trailers to commits or tags.
 - Keep the **13 direct requirements** in `go.mod`. All are runtime

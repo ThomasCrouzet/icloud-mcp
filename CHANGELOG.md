@@ -37,6 +37,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   simulation with fictional data and real tool names.
   `scripts/demo/make_chat_demo.py` builds the SVG with the Python standard
   library only.
+- New docs pages: an FAQ, a comparison of iCloud MCP servers with sourced
+  facts, and a French landing page. `docs/fr.md` is the only Markdown file
+  allowed to hold non-ASCII letters; dashes and smart quotes stay rejected.
+- The docs site build writes `/llms-full.txt` next to `/llms.txt`. It
+  concatenates the README, the quickstarts, the permission reference, the
+  security model, and the tool inventory from the repository sources, so it
+  cannot go stale.
+- The shipped agent skill lists all six Contacts read tools and all six
+  Contacts write and delete tools.
+- The historical Calendar alarm entry now gives the five-alarm limit that the
+  code enforces.
 
 ## [1.9.0] - 2026-12-06
 
@@ -108,7 +119,7 @@ identifier, so macOS asks for Reminders access again once.
 - More Calendar event fields (#292). `create_event` and `update_event` take
   `alarms` with a relative or an absolute trigger, `structured_location`, and
   `availability`, and a read returns the alarms. An update preserves
-  `X-APPLE-TRAVEL-DURATION`. An event holds at most 10 alarms, and no alarm
+  `X-APPLE-TRAVEL-DURATION`. An event holds at most 5 alarms, and no alarm
   action carries remote content.
 - Incremental Calendar sync (#277). `get_calendar_changes` returns the events
   that changed or were deleted since a sealed `sync_token`, with a new token.

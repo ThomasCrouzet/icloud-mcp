@@ -126,7 +126,7 @@ function fixtureRepo() {
   const root = mkdtempSync(path.join(tmpdir(), 'sync-docs-'));
   mkdirSync(path.join(root, 'docs', 'diagrams'), { recursive: true });
   mkdirSync(path.join(root, 'docs', 'decisions'), { recursive: true });
-  writeFileSync(path.join(root, 'README.md'), '# R\n');
+  writeFileSync(path.join(root, 'README.md'), '# R\n\nOverview with [one](docs/one.md).\n');
   writeFileSync(path.join(root, 'docs', 'one.md'), '# One\n\nFirst page. See [two](decisions/0001-x.md) and [r](../README.md).\n');
   writeFileSync(path.join(root, 'docs', 'decisions', '0001-x.md'), '# 0001 X\n\nDecision text.\n');
   writeFileSync(path.join(root, 'docs', 'diagrams', 'x.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -155,6 +155,12 @@ test('runSync writes pages, assets, and llms.txt and keeps the landing page', ()
   assert.match(llms, /^# icloud-mcp\n\n> /);
   assert.ok(llms.includes('- [One](https://thomascrouzet.github.io/icloud-mcp/one/): First page.'));
   assert.ok(!/[^\x09\x0a\x20-\x7e]/.test(llms));
+  const llmsFull = readFileSync(path.join(root, 'site', 'public', 'llms-full.txt'), 'utf8');
+  assert.match(llmsFull, /^# icloud-mcp full documentation\n\n> /);
+  assert.ok(llmsFull.includes('# R'));
+  assert.ok(llmsFull.includes('[one](https://thomascrouzet.github.io/icloud-mcp/one/)'));
+  assert.ok(llmsFull.includes('\n---\n'));
+  assert.ok(!/[^\x09\x0a\x20-\x7e]/.test(llmsFull));
 });
 
 test('runSync fails on a broken link and on an uncovered page', () => {

@@ -8,7 +8,7 @@ import { runSync, SyncError } from './sync-docs-lib.mjs';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 try {
   const result = runSync({ repoRoot, sidebar, seo });
-  console.log(`docs sync: ${result.slugs.length} pages, ${result.assets} assets, llms.txt`);
+  console.log(`docs sync: ${result.slugs.length} pages, ${result.assets} assets, llms.txt, llms-full.txt`);
 } catch (error) {
   if (error instanceof SyncError) {
     console.error(error.message);
