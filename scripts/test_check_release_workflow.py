@@ -919,7 +919,9 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_helper_entitlement_gate_removed(self):
         self.assertRejected(
-            "          codesign -d --entitlements - --xml \"$app\" 2>/dev/null \\\n            | grep -q 'com.apple.security.personal-information.calendars'\n          archs=",
+            "          codesign -d --entitlements - --xml \"$app\" 2>/dev/null \\\n            | grep -q 'com.apple.security.personal-information.calendars'\n"
+            "          codesign -d --entitlements - --xml \"$app\" 2>/dev/null \\\n"
+            "            | grep -q 'com.apple.security.personal-information.photos-library'\n          archs=",
             "          archs=",
             "the gate 'codesign -d --entitlements - --xml \"$app\"' is absent",
         )
