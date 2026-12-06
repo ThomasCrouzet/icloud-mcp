@@ -120,10 +120,11 @@ with a warning, so a missing `secret-tool` cannot block a first run.
 
 - `keychain` reads the macOS Keychain item.
 - `secret-service` reads the Secret Service item.
-- `file:PATH` resolves the path, then reads one regular file of 4 KiB or less
-  with mode 0600 or stricter. The file must belong to you or to root. A
-  symbolic link to that file works, so a Kubernetes or systemd secret mount
-  applies.
+- `file:PATH` requires an absolute path, because the MCP host chooses the
+  working directory. It resolves the path, then reads one regular file of
+  4 KiB or less with mode 0600 or stricter. The file must belong to you or to
+  root. A symbolic link to that file works, so a Kubernetes or systemd secret
+  mount applies.
 
 The variable needs `ICLOUD_EMAIL`, because the Apple ID is the account. It never
 combines with `ICLOUD_PASSWORD`: both set is a boot error. `ICLOUD_PASSWORD`
