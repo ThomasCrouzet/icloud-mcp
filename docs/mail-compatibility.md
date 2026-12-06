@@ -131,8 +131,9 @@ no source in either group stays a candidate. A name below a protected name, with
 the `/` delimiter, inherits the protection, so `INBOX/Archive` is also refused.
 Every other name still needs its scope, and a delete still needs an empty
 mailbox. This name list is a safety net, not a role. It never makes a mailbox a
-Sent or Trash target, because the client still requires the SPECIAL-USE
-attribute for those tools.
+Sent or Trash target: the Trash and move tools require the SPECIAL-USE
+attribute, and `archive_sent` requires a SPECIAL-USE `\Sent` mailbox or the
+well-known `Sent Messages` name that the Sent-copy rule below defines.
 
 `create_mailbox` sends LIST, then one CREATE. It refuses a protected name,
 because that name already belongs to a real mailbox, and a present name returns
@@ -684,10 +685,14 @@ guarantee.
 Strings, numbers, null, arrays, and objects fail before service or network access.
 True requires the separate `mail.archive` permission and Mail send, not Mail mutation.
 
-After local recipient validation, IMAP discovery resolves one selectable SPECIAL-USE
-`\Sent` mailbox. Its name must be valid and allowed by the `mail.archive` resource scope.
-This preflight completes before any SMTP connection. Missing, duplicate, invalid,
-non-selectable, or forbidden Sent targets reject the send without SMTP access.
+After local recipient validation, IMAP discovery resolves one selectable Sent
+mailbox. A SPECIAL-USE `\Sent` mailbox wins. iCloud marks no mailbox with
+`\Sent`, so the client falls back to the well-known iCloud name `Sent Messages`,
+and uses it only when LIST reports it as a selectable mailbox; no environment
+variable sets it. Its name must be valid and allowed by the `mail.archive`
+resource scope. This preflight completes before any SMTP connection. Missing,
+duplicate, invalid, non-selectable, or forbidden Sent targets reject the send
+without SMTP access, and a missing target says that no Sent mailbox was found.
 The client never includes a forbidden mailbox name in the error or audit record.
 
 After definitive SMTP acceptance, one APPEND uses the exact prepared message and
