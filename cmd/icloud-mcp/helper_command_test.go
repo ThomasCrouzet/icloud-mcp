@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -40,9 +41,37 @@ func (f *fakeAuthorizer) Status(ctx context.Context) (reminders.Status, error) {
 // testDomain returns the Reminders domain of a test, with an injected client.
 func testDomain(client helperClient, supported bool) helperDomain {
 	return helperDomain{
-		name:      "reminders",
-		supported: func() bool { return supported },
-		newClient: func() helperClient { return client },
+		name:               "reminders",
+		supported:          func() bool { return supported },
+		newClient:          func() helperClient { return client },
+		newAuthorizeClient: func() helperClient { return client },
+	}
+}
+
+// TestHelperAuthorizeUsesTheAuthorizeClient proves that the authorize command
+// starts the helper with --request-access. The helper refuses the access
+// request of a helper started without it, so the default client can never
+// show the macOS prompt.
+func TestHelperAuthorizeUsesTheAuthorizeClient(t *testing.T) {
+	for _, domain := range helperDomains() {
+		if domain.newAuthorizeClient == nil {
+			t.Fatalf("the %s domain has no authorize client", domain.name)
+		}
+	}
+	plain := &fakeAuthorizer{err: errors.New("plain client used")}
+	authorize := &fakeAuthorizer{status: reminders.Status{Authorization: reminders.AuthorizationFullAccess}}
+	domain := helperDomain{
+		name:               "reminders",
+		supported:          func() bool { return true },
+		newClient:          func() helperClient { return plain },
+		newAuthorizeClient: func() helperClient { return authorize },
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runHelperAuthorize(context.Background(), domain, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr.String())
+	}
+	if plain.requested.Load() != 0 || authorize.requested.Load() != 1 {
+		t.Fatalf("requests: plain %d, authorize %d", plain.requested.Load(), authorize.requested.Load())
 	}
 }
 

@@ -20,7 +20,9 @@ import (
 )
 
 // ProtocolVersion is the only helper protocol version this client speaks.
-const ProtocolVersion = 2
+// The helper app serves one version for every domain, so this value must
+// equal the Reminders client version and HelperEnvelope.version in Swift.
+const ProtocolVersion = 3
 
 const (
 	// MaxRequestBytes bounds one request line, newline included.
@@ -114,6 +116,22 @@ func NewClient(options Options) *Client {
 			RequestAccess: options.RequestAccess,
 		},
 	}
+}
+
+// RequestAccessTimeout bounds the authorize exchange. The helper waits for the
+// person at the Mac, so it needs more time than a normal request.
+const RequestAccessTimeout = 100 * time.Second
+
+// NewAuthorizeClient returns a production client that starts its helper with
+// --request-access. Use it only for the authorize command.
+func NewAuthorizeClient(domain string) *Client {
+	return NewClient(Options{
+		Domain:          domain,
+		Launcher:        machelper.NewLauncher(),
+		Verifier:        machelper.NewVerifier(),
+		RequestAccess:   true,
+		ExchangeTimeout: RequestAccessTimeout,
+	})
 }
 
 // NewDefaultClient returns a client for one domain that uses the production

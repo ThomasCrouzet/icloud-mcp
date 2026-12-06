@@ -154,6 +154,12 @@ func NewDefaultClient() *Client {
 	return &Client{helper: helperclient.NewDefaultClient(Domain)}
 }
 
+// NewAuthorizeClient returns a production client that starts its helper with
+// --request-access. Use it only for the authorize command.
+func NewAuthorizeClient() *Client {
+	return &Client{helper: helperclient.NewAuthorizeClient(Domain)}
+}
+
 // Close releases the socket and token files of this client's helper.
 func (c *Client) Close() {
 	if c != nil && c.helper != nil {

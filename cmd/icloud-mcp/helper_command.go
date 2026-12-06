@@ -50,6 +50,9 @@ type helperDomain struct {
 	name      string
 	supported func() bool
 	newClient func() helperClient
+	// newAuthorizeClient builds a client whose helper starts with
+	// --request-access. The helper refuses the access request otherwise.
+	newAuthorizeClient func() helperClient
 }
 
 // helperDomains returns the domains that this helper build serves. The
@@ -57,19 +60,22 @@ type helperDomain struct {
 func helperDomains() []helperDomain {
 	return []helperDomain{
 		{
-			name:      machelper.DomainReminders,
-			supported: reminders.Supported,
-			newClient: func() helperClient { return reminders.NewDefaultClient() },
+			name:               machelper.DomainReminders,
+			supported:          reminders.Supported,
+			newClient:          func() helperClient { return reminders.NewDefaultClient() },
+			newAuthorizeClient: func() helperClient { return reminders.NewAuthorizeClient() },
 		},
 		{
-			name:      driveDomain,
-			supported: helperclient.Supported,
-			newClient: func() helperClient { return drive.NewDefaultClient() },
+			name:               driveDomain,
+			supported:          helperclient.Supported,
+			newClient:          func() helperClient { return drive.NewDefaultClient() },
+			newAuthorizeClient: func() helperClient { return drive.NewAuthorizeClient() },
 		},
 		{
-			name:      photosDomain,
-			supported: helperclient.Supported,
-			newClient: func() helperClient { return photos.NewDefaultClient() },
+			name:               photosDomain,
+			supported:          helperclient.Supported,
+			newClient:          func() helperClient { return photos.NewDefaultClient() },
+			newAuthorizeClient: func() helperClient { return photos.NewAuthorizeClient() },
 		},
 	}
 }
@@ -165,7 +171,7 @@ func runHelperAuthorize(ctx context.Context, domain helperDomain, stdout, stderr
 	}
 	ctx, cancel := context.WithTimeout(ctx, helperAuthorizeTimeout)
 	defer cancel()
-	client := domain.newClient()
+	client := domain.newAuthorizeClient()
 	if closer, ok := client.(interface{ Close() }); ok {
 		defer closer.Close()
 	}

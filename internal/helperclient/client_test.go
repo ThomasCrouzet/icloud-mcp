@@ -137,7 +137,7 @@ func TestCallWithoutLauncherIsNotDarwin(t *testing.T) {
 
 func TestCallRejectsAProtocolMismatch(t *testing.T) {
 	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
-		return []byte(`{"v":3,"ok":true,"result":{"path":"/a"}}`), nil
+		return []byte(`{"v":99,"ok":true,"result":{"path":"/a"}}`), nil
 	}}
 	client, _ := newTestClient(t, tripper)
 	err := client.Call(context.Background(), "get", nil, false, &sample{})
@@ -149,7 +149,7 @@ func TestCallRejectsAProtocolMismatch(t *testing.T) {
 
 func TestCallRejectsAnUnknownResultField(t *testing.T) {
 	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
-		return []byte(`{"v":2,"ok":true,"result":{"path":"/a","extra":1}}`), nil
+		return []byte(`{"v":3,"ok":true,"result":{"path":"/a","extra":1}}`), nil
 	}}
 	client, _ := newTestClient(t, tripper)
 	err := client.Call(context.Background(), "get", nil, false, &sample{})
