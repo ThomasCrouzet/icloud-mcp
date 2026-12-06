@@ -3,6 +3,10 @@
 Set up `icloud-mcp` for Cursor in about three minutes, with read-only
 Calendar and Contacts access, then ask your first question.
 
+The Cursor app is now named Grok Build. This project has not verified a change
+of the configuration path, so this page keeps the `cursor` host value and the
+`.cursor/mcp.json` file. These steps are not tested on Grok Build.
+
 ## 1. Install the server
 
 On macOS arm64, use Homebrew:

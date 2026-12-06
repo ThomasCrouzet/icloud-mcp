@@ -4,9 +4,84 @@
 [![Latest release](https://img.shields.io/github/v/release/ThomasCrouzet/icloud-mcp)](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest)
 [![MIT license](https://img.shields.io/github/license/ThomasCrouzet/icloud-mcp)](LICENSE)
 
-**icloud-mcp lets an MCP host read, and optionally change, your iCloud
-Calendar, Contacts, and Mail. On a Mac it also serves Reminders, iCloud Drive,
-and Photos. It is one local program with read-only defaults.**
+**iCloud MCP server for AI agents.** Calendar, Contacts, Mail, Reminders,
+iCloud Drive, and Photos for Hermes Agent, Claude Code, and any MCP client.
+
+`icloud-mcp` is one local program with read-only defaults. Calendar, Contacts,
+and Mail work on macOS and Linux. Reminders, iCloud Drive, and Photos need a
+Mac. It also works with Codex CLI, Claude Desktop, and any other MCP host that
+can start a local stdio server.
+
+![Terminal demo: icloud-mcp prints version v1.9.0, shows the setup options, prints a read-only Hermes Agent configuration block, and lists the eight default Calendar tools](docs/assets/demo/icloud-mcp-demo.svg)
+
+The demo shows real output of a 1.9.0 build on Linux, with placeholder values
+and no Apple Account. Read the
+[text transcript of the demo](docs/assets/demo/icloud-mcp-demo.txt).
+
+## Why icloud-mcp
+
+- **One Go binary.** There is no Node.js or Python runtime to install. Your
+  host starts the program as a local process.
+- **Linux works without a Mac.** Calendar, Contacts, and Mail use CalDAV,
+  CardDAV, IMAP, and SMTP. They work the same on macOS and Linux.
+- **A signed helper app, not UI scripting.** On macOS 14 or later, Reminders,
+  iCloud Drive, and Photos go through `IcloudMcpHelper.app`. The app is signed
+  with a Developer ID certificate and notarized by Apple.
+- **Read-only by default.** The default gives the host eight read-only
+  Calendar tools. Each kind of change needs its own permission, and there are
+  29 permissions.
+- **Releases that you can verify.** Each release asset has a SHA-256 checksum
+  and a cosign signature from the release workflow.
+- **Recorded evidence.** The
+  [decision records](https://thomascrouzet.github.io/icloud-mcp/decisions/0001-recurrence-and-invitations/)
+  state what a live iCloud account accepted in each probe. The
+  [compatibility matrix](https://thomascrouzet.github.io/icloud-mcp/compatibility-matrix/)
+  marks each behavior that is not verified.
+
+## Quick install on a Mac
+
+You need an Apple Account with two-factor authentication and an
+[app-specific password](https://support.apple.com/en-us/102654).
+
+```sh
+brew install --cask thomascrouzet/tap/icloud-mcp
+icloud-mcp setup
+```
+
+The first command installs `icloud-mcp` and the helper app. The second command
+asks for your Apple Account email and the app-specific password, checks the
+credential, and stores the password in the macOS Keychain. The default preset
+gives read-only access to Calendar and Contacts.
+
+Then connect your host. Replace the email with your Apple Account email:
+
+```sh
+# Hermes Agent: print the block for ~/.hermes/config.yaml, then paste it
+icloud-mcp config --host hermes --email you@example.com
+
+# Claude Code: write .mcp.json in the current project
+icloud-mcp config --host claude-code --email you@example.com --write
+```
+
+Restart the host after the change. Other hosts have their own guide:
+[Codex CLI](docs/quickstart/codex.md),
+[Claude Desktop](docs/quickstart/claude-desktop.md),
+[VS Code](docs/quickstart/vscode.md),
+[Zed](docs/quickstart/zed.md),
+[Grok Build (formerly Cursor)](docs/quickstart/cursor.md), and
+[any other stdio host](docs/quickstart/generic.md).
+
+**Claude Desktop without a terminal:** download the `darwin-arm64` `.mcpb`
+file from the
+[latest release](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest)
+and open it in Claude Desktop. See
+[Claude Desktop bundle](#claude-desktop-bundle-mcpb).
+
+**Linux:** Calendar, Contacts, and Mail are fully supported on amd64 and
+arm64. Start at
+[Linux or macOS from a release archive](#linux-or-macos-from-a-release-archive).
+
+## How it works
 
 The host starts `icloud-mcp` as a local process and talks to it over stdin and
 stdout (stdio). The program calls iCloud with an app-specific password. It does
@@ -195,7 +270,7 @@ entry into a JSON host file after a backup with a timestamp.
 | Claude Desktop | `claude-desktop` | `claude_desktop_config.json` | [Claude Desktop quickstart](https://thomascrouzet.github.io/icloud-mcp/quickstart/claude-desktop/) |
 | Claude Code | `claude-code` | `.mcp.json` at the project root | [Claude Code quickstart](https://thomascrouzet.github.io/icloud-mcp/quickstart/claude-code/) |
 | VS Code | `vscode` | `~/.copilot/mcp-config.json` | [VS Code quickstart](https://thomascrouzet.github.io/icloud-mcp/quickstart/vscode/) |
-| Cursor | `cursor` | `.cursor/mcp.json` at the project root | [Cursor quickstart](https://thomascrouzet.github.io/icloud-mcp/quickstart/cursor/) |
+| Grok Build (formerly Cursor) | `cursor` | `.cursor/mcp.json` at the project root | [Grok Build quickstart](https://thomascrouzet.github.io/icloud-mcp/quickstart/cursor/) |
 | Zed | `zed` | `~/.config/zed/settings.json` | [Zed quickstart](https://thomascrouzet.github.io/icloud-mcp/quickstart/zed/) |
 | Codex CLI | `codex` | `~/.codex/config.toml` | [Codex CLI quickstart](https://thomascrouzet.github.io/icloud-mcp/quickstart/codex/) |
 | Hermes Agent | `hermes` | `~/.hermes/config.yaml` | [Hermes Agent quickstart](https://thomascrouzet.github.io/icloud-mcp/quickstart/hermes/) |
