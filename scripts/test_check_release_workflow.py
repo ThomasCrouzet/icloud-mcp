@@ -11,6 +11,7 @@ temporary workflow directory and requires the guard to fail.
 import contextlib
 import io
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -232,6 +233,138 @@ class DependabotTests(unittest.TestCase):
         exclusion = '        exclude-patterns:\n          - "dependabot/fetch-metadata"\n'
         self.assertIn(exclusion, config)
         self.assertEqual(self.run_guard(dependabot_config=config.replace(exclusion, "")), 1)
+
+
+class AutoMergePolicyTests(unittest.TestCase):
+    """A 0.x minor update and a pre-release update keep a human decision.
+
+    The classification is a shell step, because a GitHub expression cannot
+    compare the previous version. The tests run that step for the cases the
+    review names.
+    """
+
+    AUTO_MERGE = WORKFLOWS / "dependabot-auto-merge.yml"
+
+    def classifier(self):
+        workflow = guard.load(self.AUTO_MERGE)
+        job = workflow["jobs"]["enable-auto-merge"]
+        step = guard.step_by_name(job, self.AUTO_MERGE.name, guard.UPDATE_CLASS_STEP)
+        self.assertIsNotNone(
+            step, f"the workflow has no step {guard.UPDATE_CLASS_STEP!r}"
+        )
+        self.assertEqual(step.get("id"), "update_class")
+        return step["run"]
+
+    def classify(self, update_type, previous, new):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "output"
+            output.write_text("", encoding="utf-8")
+            environment = {
+                "PATH": "/usr/bin:/bin:/usr/local/bin",
+                "GITHUB_OUTPUT": str(output),
+                "UPDATE_TYPE": update_type,
+                "PREVIOUS_VERSION": previous,
+                "NEW_VERSION": new,
+            }
+            result = subprocess.run(
+                ["bash", "-c", self.classifier()],
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            values = dict(
+                line.split("=", 1)
+                for line in output.read_text(encoding="utf-8").splitlines()
+                if "=" in line
+            )
+        return values
+
+    def auto_merge(self, update_type, previous, new):
+        return self.classify(update_type, previous, new).get("auto_merge")
+
+    def test_a_patch_update_stays_automatic(self):
+        for previous, new in (("1.2.3", "1.2.4"), ("0.7.0", "0.7.1"), ("0.0.5", "0.0.6")):
+            with self.subTest(previous=previous):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-patch", previous, new),
+                    "true",
+                )
+
+    def test_a_minor_update_of_a_stable_dependency_stays_automatic(self):
+        for previous, new in (("1.2.3", "1.3.0"), ("12.0.1", "12.1.0")):
+            with self.subTest(previous=previous):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-minor", previous, new),
+                    "true",
+                )
+
+    def test_a_minor_update_of_a_0x_dependency_needs_a_decision(self):
+        for previous, new in (
+            ("0.7.0", "0.8.0"),
+            ("0.0.5", "0.1.0"),
+            ("v0.9.0", "v0.10.0"),
+        ):
+            with self.subTest(previous=previous, new=new):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-minor", previous, new),
+                    "false",
+                )
+
+    def test_a_minor_update_of_a_pre_release_dependency_needs_a_decision(self):
+        for previous, new in (
+            ("0.9.0-beta.9", "0.9.0-beta.10"),
+            ("1.0.0-rc.1", "1.1.0-rc.2"),
+            ("2.0.0-beta.1", "2.1.0"),
+        ):
+            with self.subTest(previous=previous):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-minor", previous, new),
+                    "false",
+                )
+
+    def test_a_new_pre_release_needs_a_decision(self):
+        self.assertEqual(
+            self.auto_merge("version-update:semver-minor", "1.2.3", "1.3.0-beta.1"),
+            "false",
+        )
+
+    def test_an_unknown_or_absent_version_keeps_the_decision(self):
+        for update_type, previous, new in (
+            ("version-update:semver-major", "1.2.3", "2.0.0"),
+            ("", "1.2.3", "1.3.0"),
+            ("version-update:semver-minor", "", "1.3.0"),
+            ("version-update:semver-minor", "1.2.3", ""),
+        ):
+            with self.subTest(update_type=update_type, previous=previous):
+                self.assertEqual(self.auto_merge(update_type, previous, new), "false")
+
+    def test_both_later_steps_read_the_classification(self):
+        workflow = guard.load(self.AUTO_MERGE)
+        job = workflow["jobs"]["enable-auto-merge"]
+        for name in (guard.AUTO_MERGE_STEP, guard.AUTO_APPROVE_STEP):
+            step = guard.step_by_name(job, self.AUTO_MERGE.name, name)
+            self.assertIsNotNone(step, name)
+            condition = " ".join(str(step.get("if") or "").split())
+            self.assertIn("steps.update_class.outputs.auto_merge == 'true'", condition, name)
+            self.assertNotIn("semver-minor", condition, name)
+
+    def test_a_workflow_without_the_classification_is_rejected(self):
+        text = self.AUTO_MERGE.read_text(encoding="utf-8")
+        self.assertIn(guard.UPDATE_CLASS_STEP, text)
+        with mutated_tree(text, self.AUTO_MERGE.name) as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([root]), 0)
+        broken = text.replace(
+            "        if: steps.update_class.outputs.auto_merge == 'true'\n",
+            "        if: steps.metadata.outputs.update-type == 'version-update:semver-minor'\n",
+        )
+        self.assertNotEqual(broken, text)
+        with mutated_tree(broken, self.AUTO_MERGE.name) as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([root]), 1)
 
 
 class SecretTests(unittest.TestCase):

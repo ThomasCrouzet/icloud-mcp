@@ -83,6 +83,25 @@ AUTO_MERGE_CONDITION = " && ".join(
         "github.event.pull_request.draft == false",
     )
 )
+# A 0.x minor update may break the API, and a pre-release may change without
+# notice, so both keep a human decision. A GitHub expression cannot compare the
+# previous version, so one step classifies the update and both later steps read
+# its output. A missing classification leaves auto-merge off.
+AUTO_MERGE_JOB = "enable-auto-merge"
+UPDATE_CLASS_STEP = "Classify the update"
+AUTO_MERGE_STEP = "Enable auto-merge for an accepted update"
+AUTO_APPROVE_STEP = "Approve configured routine updates"
+AUTO_MERGE_GATE = "steps.update_class.outputs.auto_merge == 'true'"
+AUTO_APPROVE_GATE = "vars.DEPENDABOT_AUTO_APPROVE == 'true' && " + AUTO_MERGE_GATE
+UPDATE_CLASS_REQUIRED = (
+    "set -euo pipefail",
+    "auto_merge=false",
+    "''|0.*|*-*) return 1",
+    "version-update:semver-patch) auto_merge=true ;;",
+    "version-update:semver-minor)",
+    'if stable "$previous" && stable "$new"; then',
+    'echo "auto_merge=$auto_merge" >>"$GITHUB_OUTPUT"',
+)
 # needs.secrets.result names a job, not a secret, so it must not match.
 SECRET_REFERENCE = re.compile(
     r"toJSON\s*\(\s*secrets\s*\)|(?<!needs\.)secrets\s*[.\[]"
@@ -1006,6 +1025,63 @@ def check_cask_template(root, errors):
         errors.append(f"{CASK_TEMPLATE}: depends_on macos must use a bare symbol")
 
 
+def check_auto_merge_policy(label, workflow, errors):
+    """Only a patch or a minor of a stable dependency merges without a human.
+
+    The classifier step is compared by its decisive lines: fail closed by
+    default, a patch stays automatic, and a 0.x or a pre-release version stops
+    the minor rule.
+    """
+    job = jobs(workflow, label).get(AUTO_MERGE_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {AUTO_MERGE_JOB!r} is absent")
+        return
+    step = step_by_name(job, label, UPDATE_CLASS_STEP)
+    if step is None:
+        errors.append(
+            f"{label}: {AUTO_MERGE_JOB} has no step {UPDATE_CLASS_STEP!r}, so a "
+            "0.x minor update or a pre-release update merges without a decision"
+        )
+        return
+    if step.get("id") != "update_class":
+        errors.append(f"{label}: the {UPDATE_CLASS_STEP!r} step must set id: update_class")
+    environment = step.get("env") or {}
+    for name, source in (
+        ("UPDATE_TYPE", "update-type"),
+        ("PREVIOUS_VERSION", "previous-version"),
+        ("NEW_VERSION", "new-version"),
+    ):
+        expected = "${{ steps.metadata.outputs." + source + " }}"
+        if " ".join(str(environment.get(name) or "").split()) != expected:
+            errors.append(
+                f"{label}: the {UPDATE_CLASS_STEP!r} step must read "
+                f"{source} into {name}"
+            )
+    body = "\n".join(logical_lines(step.get("run") or ""))
+    for required in UPDATE_CLASS_REQUIRED:
+        if required not in body:
+            errors.append(f"{label}: the update classification lacks {required!r}")
+    if "semver-minor) auto_merge=true" in body:
+        errors.append(
+            f"{label}: the update classification merges a minor update without "
+            "the version rule"
+        )
+    for name, condition in (
+        (AUTO_MERGE_STEP, AUTO_MERGE_GATE),
+        (AUTO_APPROVE_STEP, AUTO_APPROVE_GATE),
+    ):
+        later = step_by_name(job, label, name)
+        if later is None:
+            errors.append(f"{label}: {AUTO_MERGE_JOB} has no step {name!r}")
+            continue
+        found = " ".join(str(later.get("if") or "").split())
+        if found != condition:
+            errors.append(
+                f"{label}: step {name!r} must run only if {condition!r}, "
+                f"found {found!r}"
+            )
+
+
 def check_tag_guard(label, workflow, errors):
     """The build job must reject a tag that is not an ancestor of main.
 
@@ -1449,6 +1525,10 @@ def main(argv=None):
         for filename, workflow in loaded.items():
             check_cosign_installs(filename, workflow, errors)
             check_fetch_metadata_skip(root, filename, workflow, errors)
+        if "dependabot-auto-merge.yml" in loaded:
+            check_auto_merge_policy(
+                "dependabot-auto-merge.yml", loaded["dependabot-auto-merge.yml"], errors
+            )
     except WorkflowError as exc:
         print(f"release workflow error: {exc}", file=sys.stderr)
         return 1
