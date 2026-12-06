@@ -328,6 +328,24 @@ final class PhotosRouterTests: XCTestCase {
             token: testToken, op: .createAlbum, args: object([("title", .string("Trips"))])
         ))
         XCTAssertEqual(field(result, "album", "title")?.stringValue, "Trips")
+        // The album of the answer is the album that the library created, never
+        // one that a title lookup finds.
+        XCTAssertEqual(field(result, "album", "id")?.stringValue, "ALBUM/1")
+    }
+
+    func testAnUnconfirmedChangeAnswersTheTimeoutCode() {
+        let cases: [(RequestOp, JSONObject)] = [
+            (.createAlbum, object([("title", .string("Trips"))])),
+            (.updateAsset, object([("id", .string("ASSET/1")), ("favorite", .bool(true))])),
+            (.addToAlbum, object([("id", .string("ASSET/1")), ("album_id", .string("ALBUM/1"))])),
+        ]
+        for (op, args) in cases {
+            let library = FakePhotoLibrary()
+            library.failure = .unconfirmed
+            let error = photoError(makeRouter(library), op, args)
+            XCTAssertEqual(error?.code, .timeout, "\(op.rawValue)")
+            XCTAssertEqual(error?.reason, ErrorReason.changeUnconfirmed, "\(op.rawValue)")
+        }
     }
 
     func testAddToAlbumChecksBothIdentifiers() {

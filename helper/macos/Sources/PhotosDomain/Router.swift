@@ -311,6 +311,14 @@ public struct PhotosRouter: Sendable {
                 ErrorReason.fieldTooLarge,
                 "the thumbnail is larger than the export bound"
             )
+        case .unconfirmed:
+            // The helper stops waiting but cannot cancel the change, so it
+            // reports the timeout code. The client turns that into
+            // outcome_unknown for a mutation.
+            return .timeout(
+                ErrorReason.changeUnconfirmed,
+                "the Photos library did not confirm the change in time; read the album or photo again before a retry"
+            )
         case .failed(let message):
             return .internalFailure(message)
         }

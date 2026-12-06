@@ -241,7 +241,9 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             done.signal()
         }
         guard done.wait(timeout: .now() + requestTimeout) == .success else {
-            throw PhotoStoreError.failed("the photo library did not confirm the change in time")
+            // PhotoKit cannot cancel a change that it accepted, so the change
+            // can still commit. The caller must read back before any retry.
+            throw PhotoStoreError.unconfirmed
         }
         if let message = box.failure() {
             throw PhotoStoreError.failed(message)

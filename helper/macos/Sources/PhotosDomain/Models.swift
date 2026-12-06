@@ -226,6 +226,9 @@ public enum PhotoStoreError: Error, Sendable, Equatable {
     case assetNotLocal
     case notAnImage
     case tooLarge
+    /// The library did not confirm a change in time, so the change can still
+    /// land. The client reports outcome_unknown, not a failure.
+    case unconfirmed
     case failed(String)
 }
 

@@ -253,6 +253,60 @@ func TestUpdateFlagsNeedsOneFlag(t *testing.T) {
 	}
 }
 
+func TestAnUnconfirmedChangeIsOutcomeUnknown(t *testing.T) {
+	failure := map[string]any{
+		"code":    "timeout",
+		"reason":  "change_unconfirmed",
+		"message": "the Photos library did not confirm the change in time",
+	}
+	helper := newFakeHelper()
+	for _, op := range []string{OpUpdateAsset, OpCreateAlbum, OpAddToAlbum} {
+		helper.failures[op] = failure
+	}
+	client := newClient(helper)
+	favorite := true
+	calls := map[string]func() error{
+		"update_asset": func() error {
+			_, err := client.UpdateFlags(context.Background(), UpdateArgs{ID: "A/1", Favorite: &favorite})
+			return err
+		},
+		"create_album": func() error {
+			_, err := client.CreateAlbum(context.Background(), "Trips")
+			return err
+		},
+		"add_to_album": func() error {
+			_, err := client.AddToAlbum(context.Background(), "A/1", "B/1")
+			return err
+		},
+	}
+	for name, call := range calls {
+		typed := AsError(call())
+		if typed == nil || typed.Code != CodeOutcomeUnknown {
+			t.Fatalf("%s: err = %v, want outcome_unknown", name, typed)
+		}
+		if typed.Retryable {
+			t.Fatalf("%s: an unconfirmed change must not be retryable", name)
+		}
+	}
+}
+
+func TestATimedOutReadStaysATimeout(t *testing.T) {
+	helper := newFakeHelper()
+	helper.failures[OpExportAsset] = map[string]any{
+		"code":    "timeout",
+		"reason":  "work_timeout",
+		"message": "the request took too long",
+	}
+	_, err := newClient(helper).Export(context.Background(), "A/1", 512)
+	typed := AsError(err)
+	if typed == nil || typed.Code != CodeTimeout {
+		t.Fatalf("err = %v, want timeout", typed)
+	}
+	if !typed.Retryable {
+		t.Fatal("a timed out read must stay retryable")
+	}
+}
+
 func TestListAlbumsBoundsTheResult(t *testing.T) {
 	helper := newFakeHelper()
 	helper.replies[OpListAlbums] = AlbumsResult{Albums: []Album{

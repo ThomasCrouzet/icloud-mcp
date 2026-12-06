@@ -52,6 +52,15 @@ Global read-only removes every write tool. `photos.write` needs
 A search returns `next_offset` when the limit cut the result. Pass it back as
 `offset` for the next page. Results are ordered by creation date, newest first.
 
+## Changes
+
+A write tool answers after PhotoKit confirms the change. When the library does
+not confirm within 8 seconds, the call returns `outcome_unknown` with reason
+`unconfirmed`, because PhotoKit cannot cancel a change that it accepted: the
+change can still land after the answer. Read the albums or the photo again
+before a retry, and never repeat `create_photo_album` on a guess, because a
+repeat creates a second album with the same title.
+
 ## Sensitive data
 
 Location is opt-in. `search_photos` and `get_photo_metadata` return no location
@@ -103,6 +112,7 @@ Photos uses the public codes and adds `details.reason`. See
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `validation` | `invalid_field` | A date has no offset, a media type is unknown, or a flag is missing. |
+| `outcome_unknown` | `unconfirmed` | The library did not confirm the change in time. Read the albums or the photo again before a retry. |
 
 ## Known limits
 
