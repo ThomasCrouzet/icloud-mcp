@@ -107,9 +107,9 @@ the credential, and stores the password in the macOS Keychain, in the Linux
 Secret Service, or in a file with mode `0600`. The default preset gives
 read-only access to Calendar and Contacts. Setup then prints the host
 configuration for the preset, the Mail answer, and the password store that
-you chose. Setup does not edit the YAML file of Hermes Agent: answer no to
-the write question, and paste the printed block into `~/.hermes/config.yaml`.
-See the [setup guide](docs/setup.md).
+you chose. Setup does not write a YAML or TOML host file and asks no write
+question there: it prints the file location with the block. Paste the block
+into `~/.hermes/config.yaml`. See the [setup guide](docs/setup.md).
 
 Restart the host after the change. Then ask: "Call `icloud_capabilities`,
 then `list_calendars`." The first call must show `readOnly` as true and 14

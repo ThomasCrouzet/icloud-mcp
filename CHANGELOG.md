@@ -12,6 +12,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   recorded the invitation, and a local `PARTSTAT` change sent no reply and
   returned no delivery status (#281 #275).
 
+### Fixed
+- Interactive `icloud-mcp setup` no longer asks to write a host file that the
+  writer would refuse. Hermes (YAML) and Codex (TOML) keep the printed block,
+  and setup prints the file location to paste it into (#313).
+
 ## [1.9.0] - 2026-12-06
 
 This minor release exposes more of iCloud and shortens the first run. It adds

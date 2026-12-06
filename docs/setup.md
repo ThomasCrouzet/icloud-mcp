@@ -24,7 +24,7 @@ Apple ID, then the app-specific password without echo
   -> capability preset, then the iCloud Mail address
   -> password storage
   -> read-only diagnostic of the selected domains
-  -> host configuration, with an offer to write the file
+  -> host configuration, with a write offer for a JSON host file
 ```
 
 The exit status is 0 on success, 1 when the credential check or the diagnostic
@@ -193,6 +193,9 @@ Other flags: `--preset`, `--permissions`, `--credential-source`,
 `--write` refuses a YAML or TOML host: Hermes and Codex keep the printed block
 for you to paste. A merge without a parser could corrupt those files, and this
 project adds no parser dependency for it.
+
+Interactive setup asks the write question only for a JSON host. For Hermes and
+Codex it prints the block with the file location, and the block stays a paste.
 
 A host without a documented file, such as `generic`, always prints the block.
 

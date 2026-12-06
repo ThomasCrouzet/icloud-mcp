@@ -193,6 +193,29 @@ func TestWriteHostFileNeedsAPathAndATimestamp(t *testing.T) {
 	}
 }
 
+// TestHostFileWritableMatchesTheWriter keeps the question gate and the write
+// step on one definition: a format is offered only when this test proves that
+// the writer accepts it.
+func TestHostFileWritableMatchesTheWriter(t *testing.T) {
+	for _, host := range Hosts() {
+		generated := Generated{Host: host, Entry: Entry{Name: "icloud", Command: "/usr/local/bin/icloud-mcp"}}
+		path := filepath.Join(t.TempDir(), "host-config")
+		_, _, err := writeHostBlock(generated, path, fixedClock)
+		if HostFileWritable(host.Format) {
+			if err != nil {
+				t.Fatalf("%s: the writer refused a format that the question offers: %v", host.Name, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Fatalf("%s: the writer accepted a format that the question skips", host.Name)
+		}
+		if !strings.Contains(err.Error(), "paste") {
+			t.Fatalf("%s: refusal = %v, want the paste instruction", host.Name, err)
+		}
+	}
+}
+
 func TestReadHostFileReportsAMissingFile(t *testing.T) {
 	data, err := ReadHostFile(filepath.Join(t.TempDir(), "absent.json"))
 	if err != nil {
