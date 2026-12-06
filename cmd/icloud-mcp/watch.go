@@ -198,7 +198,7 @@ func (w *changeWatch) readCalendarResource(_ context.Context, request mcp.ReadRe
 
 func (w *changeWatch) readMailResource(_ context.Context, request mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
 	return w.readResource(request.Params.URI, watch.KindMail,
-		"Call list_messages on this mailbox, or check its flags, to read what changed. Keep the UIDVALIDITY that the call returns.")
+		"Call search_messages on this mailbox, or check its flags, to read what changed. Keep the UIDVALIDITY that the call returns.")
 }
 
 // readResource answers one resources/read of a change feed. The answer is a
