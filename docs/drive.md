@@ -97,6 +97,10 @@ file that is in iCloud only returns `unavailable` with reason
 `not_downloaded`: call `download_drive_item` first, then read again. A binary
 file returns reason `not_text`.
 
+`write_drive_file` sends the whole text in one request line, and the server and
+the helper accept 2 MiB there, so a 262,144-byte text fits even when every byte
+escapes to six bytes.
+
 ## Conflict and write rules
 
 `get_drive_item` returns `modified`, a UTC timestamp with milliseconds. A

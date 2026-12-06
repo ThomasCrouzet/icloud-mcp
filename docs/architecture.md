@@ -318,7 +318,7 @@ domain. Before it
 sends the token, the client checks the socket owner and mode, the peer uid, and
 the peer code signature against the designated requirement. The helper checks
 the peer uid, the client code signature from the peer audit token, and then the
-token. Requests are at most 64 KiB, replies at most 1 MiB. A refused
+token. Requests are at most 2 MiB, replies at most 1 MiB. A refused
 connection or a `bad_token` reply means that the helper did not run the
 request, so the client starts a new helper and sends the request once more. A
 create, update, or delete
@@ -504,7 +504,7 @@ responses in each session.
 | Calendar | Search range: 366 days. Results: 400 total, 2,500 per calendar, and 10,000 materialized across calendars. Recurrence: 2,000 expansions, 100k steps per series, and 250k steps per search. Rate: 60 reads and 20 writes per minute. Concurrency: 4 reads and 2 writes. |
 | Contacts | 100 books. 100 summaries. 2000 cards scanned. Rate: 60 reads and 20 writes per minute. Concurrency: 4. |
 | Mail | Rate: 60 reads, 20 mutations, and 20 sends per minute. Semaphores: 2 reads, 1 mutation, and 1 send. No mutation or send retry. |
-| Reminders | 500 lists. Search: 200 results (default 50), 50 list ids, 256-byte text, 366-day due range. Title 1,024 bytes, notes 32 KiB, url 2,048 bytes. Helper request 64 KiB, reply 1 MiB, exchange 15 s, EventKit work 10 s, idle exit 60 s. No rate limiter: no network request leaves the Mac. |
+| Reminders | 500 lists. Search: 200 results (default 50), 50 list ids, 256-byte text, 366-day due range. Title 1,024 bytes, notes 32 KiB, url 2,048 bytes. Helper request 2 MiB, reply 1 MiB, exchange 15 s, EventKit work 10 s, idle exit 60 s. No rate limiter: no network request leaves the Mac. |
 | Writes | No automatic replay of Calendar PUT/DELETE, Contacts writes, IMAP mutations, SMTP, or Reminders writes after dispatch. Ambiguous outcomes use `outcome_unknown`. |
 
 The server discovers Calendar and Contacts when first used in each domain.

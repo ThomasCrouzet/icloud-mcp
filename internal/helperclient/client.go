@@ -25,8 +25,12 @@ import (
 const ProtocolVersion = 3
 
 const (
-	// MaxRequestBytes bounds one request line, newline included.
-	MaxRequestBytes = 64 << 10
+	// MaxRequestBytes bounds one request line, newline included. A JSON
+	// escape grows one content byte to six bytes (\u0001), so the frame holds
+	// the largest write of any domain after escaping: 256 KiB of control
+	// characters need 1.5 MiB. It must stay above the worst case of every
+	// domain's largest field, and the Swift helper declares the same value.
+	MaxRequestBytes = 2 << 20
 	// MaxResponseBytes bounds one response line, newline included.
 	MaxResponseBytes = machelper.MaxResponseBytes
 	// TokenHexLength is the length of the hex encoded 32-byte token.
@@ -316,7 +320,11 @@ func encodeRequest(token, domain, op string, args any) ([]byte, error) {
 		return nil, &Error{Code: CodeInternal, Message: "macOS helper request encoding failed"}
 	}
 	if buffer.Len() > MaxRequestBytes {
-		return nil, &Error{Code: CodePayloadTooLarge, Reason: "request_too_large", Message: "the macOS helper request exceeds 64 KiB"}
+		return nil, &Error{
+			Code:    CodePayloadTooLarge,
+			Reason:  "request_too_large",
+			Message: fmt.Sprintf("the macOS helper request exceeds %d bytes; shorten the text", MaxRequestBytes),
+		}
 	}
 	return buffer.Bytes(), nil
 }
