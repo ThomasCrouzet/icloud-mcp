@@ -202,7 +202,7 @@ identifier, so macOS asks for Reminders access again once.
   link once (#299).
 
 ### Notes
-- Upgrade from 1.8.0 or earlier: macOS asks for Reminders access once more,
+- Upgrade from 1.5.0 or earlier: macOS asks for Reminders access once more,
   for `IcloudMcpHelper.app`, and it asks for Photos and iCloud Drive access on
   the first call of each domain. An `icloud-mcp helper authorize` run triggers
   a grant without a tool call (#298 #274).
