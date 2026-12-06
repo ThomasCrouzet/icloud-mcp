@@ -81,7 +81,9 @@ reconnecting. The fallback takes its first `STATUS` snapshot before the first
 `IDLE`, so a change that arrives during the refusals is still reported.
 
 The fallback compares `MESSAGES` and `UIDNEXT`, so a deletion and an addition
-that keep the count still move the marker.
+that keep the count still move the marker. A `STATUS` reply without `UIDNEXT`
+keeps the watch: it compares the count alone and treats the marker as unknown,
+because RFC 9051 lets a server report only the items it maintains.
 
 ### Lifecycle and audit
 

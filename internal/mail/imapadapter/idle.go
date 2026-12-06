@@ -119,7 +119,7 @@ func (s *Session) pollChanges(ctx context.Context, mailbox string, baseline *Mai
 			if err != nil {
 				return err
 			}
-			if current != previous {
+			if stateChanged(previous, current) {
 				previous = current
 				changed()
 			}
@@ -127,7 +127,9 @@ func (s *Session) pollChanges(ctx context.Context, mailbox string, baseline *Mai
 	}
 }
 
-// MailboxState returns the two change markers of one mailbox.
+// MailboxState returns the two change markers of one mailbox. UIDNext is zero
+// when the server did not report it: a UID starts at one, so zero cannot be a
+// real value.
 func (s *Session) MailboxState(name string) (MailboxState, error) {
 	if name == "" || boundedString(name) != nil {
 		return MailboxState{}, &Error{Kind: ErrorProtocol}
@@ -136,7 +138,11 @@ func (s *Session) MailboxState(name string) (MailboxState, error) {
 	if err != nil {
 		return MailboxState{}, classify(err, false)
 	}
-	if data == nil || data.NumMessages == nil || data.UIDNext == 0 {
+	// A missing MESSAGES leaves nothing to compare, so the reply is unusable. A
+	// missing UIDNEXT is not a failure: RFC 9051 makes STATUS return the items
+	// that the server has, and one restart per poll would cost a session for
+	// nothing. The watch keeps the count and treats UIDNEXT as unknown.
+	if data == nil || data.NumMessages == nil {
 		return MailboxState{}, &Error{Kind: ErrorProtocol}
 	}
 	return MailboxState{Messages: *data.NumMessages, UIDNext: uint32(data.UIDNext)}, nil
@@ -146,6 +152,20 @@ func (s *Session) MailboxState(name string) (MailboxState, error) {
 type MailboxState struct {
 	Messages uint32
 	UIDNext  uint32
+}
+
+// stateChanged reports whether one STATUS reply moved past another. An unknown
+// UIDNext is left out of the comparison, so a server that omits it neither
+// reports a change that did not happen nor restarts the watch.
+//
+// shortcut: while UIDNEXT stays unknown, a deletion and an addition that keep
+// the count stay hidden; upgrade when a server without UIDNEXT appears, since
+// iCloud sends it.
+func stateChanged(previous, current MailboxState) bool {
+	if current.Messages != previous.Messages {
+		return true
+	}
+	return current.UIDNext != 0 && previous.UIDNext != 0 && current.UIDNext != previous.UIDNext
 }
 
 // idleOnce runs one IDLE window: it stops before refresh, reports each change,

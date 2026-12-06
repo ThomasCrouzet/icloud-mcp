@@ -29,6 +29,9 @@ type idleScript struct {
 	// statusMessages is the MESSAGES value of every STATUS reply.
 	statusMessages int
 	statusUIDNext  int
+	// noStatusUIDNext omits UIDNEXT from every STATUS reply, as a server that
+	// does not maintain it does.
+	noStatusUIDNext bool
 }
 
 func (s *idleScript) serve(conn net.Conn) {
@@ -80,10 +83,15 @@ func (s *idleScript) serve(conn net.Conn) {
 		case "STATUS":
 			s.mu.Lock()
 			s.statusUIDNext++
+			messages := s.statusMessages % 10
+			uidNext := s.statusUIDNext % 10
+			noUIDNext := s.noStatusUIDNext
 			s.mu.Unlock()
-			reply := "* STATUS \"INBOX\" (MESSAGES " + string(rune('0'+s.statusMessages%10)) +
-				" UIDNEXT " + string(rune('0'+s.statusUIDNext%10)) + ")\r\n"
-			if !write(reply + tag + " OK status\r\n") {
+			items := "MESSAGES " + string(rune('0'+messages))
+			if !noUIDNext {
+				items += " UIDNEXT " + string(rune('0'+uidNext))
+			}
+			if !write("* STATUS \"INBOX\" (" + items + ")\r\n" + tag + " OK status\r\n") {
 				return
 			}
 		case "IDLE":
@@ -172,6 +180,87 @@ func startIdleWatch(t *testing.T, script *idleScript) (changed chan struct{}, st
 			t.Error("the watch did not stop")
 		}
 		_ = session.Close()
+	}
+}
+
+func TestMailboxStateKeepsAnUnknownUIDNext(t *testing.T) {
+	script := &idleScript{statusMessages: 3, noStatusUIDNext: true}
+	clientConn, serverConn := net.Pipe()
+	go script.serve(serverConn)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	session, err := NewWatchSession(ctx, clientConn, "person@example.test", "app-password")
+	if err != nil {
+		t.Fatalf("watch session: %v", err)
+	}
+	defer func() { _ = session.Close() }()
+	state, err := session.MailboxState("INBOX")
+	if err != nil {
+		t.Fatalf("MailboxState = %v, want the reply accepted", err)
+	}
+	if state.Messages != 3 || state.UIDNext != 0 {
+		t.Fatalf("MailboxState = %+v, want three messages and an unknown UIDNEXT", state)
+	}
+}
+
+func TestPollingFallbackSurvivesAStatusReplyWithoutUIDNext(t *testing.T) {
+	previous := pollInterval
+	pollInterval = 20 * time.Millisecond
+	t.Cleanup(func() { pollInterval = previous })
+
+	script := &idleScript{refuseIdle: true, statusMessages: 3, noStatusUIDNext: true}
+	clientConn, serverConn := net.Pipe()
+	go script.serve(serverConn)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	session, err := NewWatchSession(ctx, clientConn, "person@example.test", "app-password")
+	if err != nil {
+		t.Fatalf("watch session: %v", err)
+	}
+	defer func() { _ = session.Close() }()
+
+	changed := make(chan struct{}, 4)
+	done := make(chan error, 1)
+	go func() {
+		done <- session.IdleWatch(ctx, "INBOX", time.Minute, func() {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		})
+	}()
+	// The baseline STATUS arrives first. A reply without UIDNEXT must not end
+	// the watch there.
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(script.sent(), "STATUS") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no STATUS before the fallback: %s", script.sent())
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("the watch ended on a STATUS reply without UIDNEXT: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	// The message count still moves, so the fallback still reports the change.
+	script.mu.Lock()
+	script.statusMessages = 5
+	script.mu.Unlock()
+	select {
+	case <-changed:
+	case err := <-done:
+		t.Fatalf("the watch ended without a change: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no change report without UIDNEXT; commands:\n%s", script.sent())
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("IdleWatch = %v, want the cancellation", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch did not stop")
 	}
 }
 
