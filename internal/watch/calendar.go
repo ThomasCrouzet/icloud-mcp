@@ -3,6 +3,7 @@ package watch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -67,6 +68,16 @@ type calendarProgress struct {
 // empty reports whether the watch has nothing to resume from.
 func (p calendarProgress) empty() bool {
 	return p.token == "" && p.continuation == ""
+}
+
+// Verify refuses a calendar identifier that cannot name a calendar, before any
+// network access. Existence needs the account, so the first poll proves it, and
+// the engine ends the watch when the calendar is gone.
+func (s *CalendarSource) Verify(id string) error {
+	if err := icloud.ValidateCalendarPath(CalendarPath(id)); err != nil {
+		return fmt.Errorf("watch: %w", err)
+	}
+	return nil
 }
 
 // Watch polls calendarPath until ctx ends. The first call takes a baseline, so

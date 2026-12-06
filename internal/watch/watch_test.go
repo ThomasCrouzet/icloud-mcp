@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 )
 
 func TestParseURI(t *testing.T) {
@@ -214,7 +215,7 @@ func (s *fakeSource) watchedID() string {
 	return s.lastID
 }
 
-func newTestEngine(t *testing.T, source *fakeSource, options ...func(*Options)) (*Engine, *recorder) {
+func newTestEngine(t *testing.T, source Source, options ...func(*Options)) (*Engine, *recorder) {
 	t.Helper()
 	recorder := newRecorder()
 	settings := Options{
@@ -459,6 +460,106 @@ func TestEngineRefusesUnreachableResources(t *testing.T) {
 	}
 	if len(snapshot.Subscriptions) != 0 {
 		t.Fatalf("refused subscriptions = %+v", snapshot.Subscriptions)
+	}
+}
+
+// permanentSource answers the same permanent error every run, which is what a
+// calendar that was deleted answers.
+type permanentSource struct {
+	mu   sync.Mutex
+	runs int
+	err  error
+}
+
+func (s *permanentSource) Watch(context.Context, string, func()) error {
+	s.mu.Lock()
+	s.runs++
+	s.mu.Unlock()
+	return s.err
+}
+
+func (s *permanentSource) runCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runs
+}
+
+// TestEngineEndsTheWatchOfAVanishedCalendar proves a subscription to a calendar
+// that disappears stops: the engine makes a bounded number of attempts, sends
+// one last report, and frees the slot instead of polling a dead calendar for
+// the life of the process.
+func TestEngineEndsTheWatchOfAVanishedCalendar(t *testing.T) {
+	source := &permanentSource{err: icloud.NewError(icloud.CodeNotFound, 404, "calendar is gone", nil)}
+	engine, recorder := newTestEngine(t, source)
+	uri := Resource{KindCalendar, "1234/calendars/home/"}.URI()
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && engine.Watching(uri) {
+		time.Sleep(2 * time.Millisecond)
+	}
+	if engine.Watching(uri) {
+		t.Fatalf("the watch of a missing calendar is still running after %d runs", source.runCount())
+	}
+	if got := source.runCount(); got != maxWatchFailures {
+		t.Fatalf("source runs = %d, want %d bounded attempts", got, maxWatchFailures)
+	}
+	reports := recorder.reports()
+	if len(reports) != 1 || reports[0] != uri {
+		t.Fatalf("reports = %v, want one last report of %q", reports, uri)
+	}
+	// The slot is free again.
+	for i := 0; i < MaxSubscriptions; i++ {
+		if err := engine.Subscribe(Resource{KindCalendar, "cal" + string(rune('a'+i)) + "/"}.URI()); err != nil {
+			t.Fatalf("Subscribe %d after the ended watch: %v", i, err)
+		}
+	}
+}
+
+// TestEngineKeepsTheWatchOnATransientError proves the bound applies to
+// permanent errors only: a dropped connection restarts the watch as before.
+func TestEngineKeepsTheWatchOnATransientError(t *testing.T) {
+	source := &permanentSource{err: icloud.NewError(icloud.CodeUnavailable, 503, "service unavailable", nil)}
+	engine, _ := newTestEngine(t, source)
+	uri := Resource{KindCalendar, "1234/calendars/home/"}.URI()
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && source.runCount() < 2*maxWatchFailures {
+		time.Sleep(2 * time.Millisecond)
+	}
+	if !engine.Watching(uri) {
+		t.Fatalf("the watch of an unavailable calendar stopped after %d runs", source.runCount())
+	}
+	if got := engine.Snapshot().Subscriptions; len(got) != 1 {
+		t.Fatalf("subscriptions = %v, want the watch to survive", got)
+	}
+}
+
+// TestEngineRefusesACalendarPathThatCannotNameACalendar proves the source
+// pre-check: a path the calendar client would refuse is refused at subscribe
+// time, so it never takes a slot and never polls.
+func TestEngineRefusesACalendarPathThatCannotNameACalendar(t *testing.T) {
+	changes := newFakeCalendarChanges()
+	engine, _ := newTestEngine(t, &CalendarSource{Changes: changes})
+	for _, uri := range []string{
+		"icloud://calendar/1234/../calendars/home/",
+		"icloud://calendar/1234/%2E%2E/calendars/home/",
+	} {
+		if err := engine.Subscribe(uri); err == nil {
+			t.Fatalf("Subscribe(%q) was accepted", uri)
+		}
+		if engine.Watching(uri) {
+			t.Fatalf("Subscribe(%q) started a watch", uri)
+		}
+	}
+	if paths, _, _ := changes.snapshot(); len(paths) != 0 {
+		t.Fatalf("a refused calendar path reached the service: %v", paths)
+	}
+	if got := engine.Snapshot().Refusals[RefusalInvalid]; got != 2 {
+		t.Fatalf("invalid refusals = %d, want 2", got)
 	}
 }
 

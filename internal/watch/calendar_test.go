@@ -210,14 +210,16 @@ func TestCalendarSourceResumesTheChangeSetWhenThePageBudgetEnds(t *testing.T) {
 	_, tokens, continuations := changes.snapshot()
 	// The tick after the page budget ends reads the rest of the same change
 	// set: it sends the continuation the budget kept and no sync token. A
-	// baseline here would hide every change the pages did not reach.
-	last := len(continuations) - 1
-	if last < maxCalendarPagesPerTick {
-		t.Fatalf("calls = %v, want one call after the page budget", continuations)
+	// baseline here would hide every change the pages did not reach. The
+	// sequence of calls up to that one does not depend on timing: a baseline,
+	// then the pages of the one change set.
+	next := maxCalendarPagesPerTick + 1
+	if len(continuations) <= next {
+		t.Fatalf("calls = %d, want at least %d", len(continuations), next+1)
 	}
-	if continuations[last] == "" || tokens[last] != "" {
+	if continuations[next] == "" || tokens[next] != "" {
 		t.Fatalf("call after the page budget = token %q continuation %q, want the continuation alone",
-			tokens[last], continuations[last])
+			tokens[next], continuations[next])
 	}
 	baselines := 0
 	for index := range tokens {
