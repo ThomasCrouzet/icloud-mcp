@@ -16,7 +16,16 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
     private(set) var calls: [String] = []
     private let lock = NSLock()
 
+    var accessRequests = 0
+    var grantOnRequest = false
+
     func isRootAvailable() -> Bool { rootAvailable }
+
+    func requestRootAccess() -> Bool {
+        accessRequests += 1
+        if grantOnRequest { rootAvailable = true }
+        return rootAvailable
+    }
 
     func items(at path: DrivePath, limit: Int, after: String?) throws -> [DriveItem] {
         note("items")
@@ -159,10 +168,26 @@ final class DriveRouterTests: XCTestCase {
         XCTAssertEqual(store.count("items"), 0)
     }
 
-    func testRequestAccessExplainsTheSystemSetting() {
-        let error = routerError(makeRouter(FakeDriveStore()), .requestAccess)
+    func testRequestAccessNeedsTheRequestAccessFlag() {
+        let store = FakeDriveStore()
+        let error = routerError(makeRouter(store), .requestAccess)
         XCTAssertEqual(error?.code, .authorization)
         XCTAssertEqual(error?.reason, ErrorReason.notAllowed)
+        XCTAssertEqual(store.accessRequests, 0)
+    }
+
+    func testRequestAccessReadsTheRootAndReportsTheGrant() throws {
+        let store = FakeDriveStore()
+        store.rootAvailable = false
+        store.grantOnRequest = true
+        let router = DriveRouter(
+            store: store,
+            context: DomainContext(helperVersion: "test", macOSVersion: "14.0.0", allowRequestAccess: true)
+        )
+        let result = try router.handle(Request(token: testToken, domain: DriveDomain.domainName, op: .requestAccess))
+        XCTAssertEqual(store.accessRequests, 1)
+        guard case .object(let object) = result else { return XCTFail("result is not an object") }
+        XCTAssertEqual(object["authorization"], .string("full_access"))
     }
 
     func testUnknownFieldIsRefused() {

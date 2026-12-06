@@ -32,10 +32,14 @@ public struct DriveRouter: Sendable {
             return statusResult()
         case .requestAccess:
             try request.args.rejectUnknown(allowed: [])
-            throw HelperError.authorization(
-                ErrorReason.notAllowed,
-                "macOS grants iCloud Drive access in System Settings, not by a prompt: open Privacy and Security, Files and Folders, and enable iCloud Drive for IcloudMcpHelper"
-            )
+            guard context.allowRequestAccess else {
+                throw HelperError.authorization(
+                    ErrorReason.notAllowed,
+                    "the helper was not started with --request-access"
+                )
+            }
+            _ = store.requestRootAccess()
+            return statusResult()
         case .listItems, .get, .readFile, .createFolder, .writeFile,
              .moveItem, .delete, .downloadItem, .evictItem:
             break

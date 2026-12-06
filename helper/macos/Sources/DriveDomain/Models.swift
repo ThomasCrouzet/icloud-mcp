@@ -122,6 +122,10 @@ public enum DriveStoreError: Error, Sendable, Equatable {
 public protocol DriveStore: Sendable {
     /// True when the helper can enumerate the root.
     func isRootAvailable() -> Bool
+    /// Enumerates the root once so macOS shows the iCloud Drive prompt, then
+    /// reports whether the helper can read the root. Only the authorize
+    /// command calls it.
+    func requestRootAccess() -> Bool
     func items(at path: DrivePath, limit: Int, after: String?) throws -> [DriveItem]
     func item(at path: DrivePath) throws -> DriveItem
     func text(at path: DrivePath, maxBytes: Int) throws -> DriveText

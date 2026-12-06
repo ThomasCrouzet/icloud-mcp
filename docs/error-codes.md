@@ -133,7 +133,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `authorization` | `root_unavailable` | The helper cannot list the iCloud Drive folder. Grant iCloud Drive access to `IcloudMcpHelper` in System Settings, Privacy and Security, Files and Folders. |
 | `authorization` | `tcc_denied` | macOS refused the folder. Same fix. |
 | `authorization` | `out_of_scope` | The path is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The server refused the call before the helper. |
-| `authorization` | `not_allowed` | The helper got `request_access` for Drive. macOS grants this access in System Settings, not by a prompt. |
+| `authorization` | `not_allowed` | The helper got `request_access` but was not started with `--request-access`. Only `icloud-mcp helper authorize` may ask macOS for access. |
 | `unavailable` | `not_downloaded` | The file is in iCloud only. Run `download_drive_item`, then read it again. |
 | `unavailable` | `not_text` | The file is binary, not UTF-8, or corrupt. |
 | `conflict` | `already_exists` | The item exists, and a replace needs the `modified` token from `get_drive_item`. |

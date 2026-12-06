@@ -28,6 +28,12 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
 
     // MARK: - Root and resolution
 
+    public func requestRootAccess() -> Bool {
+        // access(2) never shows the privacy prompt; reading the folder does.
+        _ = try? FileManager.default.contentsOfDirectory(atPath: root.path)
+        return isRootAvailable()
+    }
+
     public func isRootAvailable() -> Bool {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory) else {

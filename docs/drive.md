@@ -16,11 +16,11 @@ from `tools/list`, and `icloud_capabilities` reports no Drive domain.
 
 1. Install the signed helper, as [macOS helper](macos-helper.md) describes.
 2. Grant access once, in the user session, at the Mac:
-   `icloud-mcp helper authorize drive`. macOS grants iCloud Drive access in
-   System Settings, not by a prompt, so the command prints the instructions
-   and returns.
-   Open System Settings, Privacy and Security, Files and Folders, and enable
-   iCloud Drive for `IcloudMcpHelper`.
+   `icloud-mcp helper authorize drive`. The helper reads the iCloud Drive
+   folder once, and macOS asks "IcloudMcpHelper would like to access files in
+   your iCloud Drive". Accept it. iCloud Drive must be on for this Mac
+   (System Settings, Apple Account, iCloud, iCloud Drive). To change the
+   answer later, use System Settings, Privacy and Security, Files and Folders.
 3. Set `ICLOUD_MCP_ENABLE_DRIVE=true`, or name the Drive tokens in
    `ICLOUD_MCP_PERMISSIONS`. The gate alone grants reads only.
 4. Optional: restrict the folders with `ICLOUD_MCP_RESOURCE_SCOPES`.

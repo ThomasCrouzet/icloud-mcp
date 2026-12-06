@@ -34,7 +34,9 @@ public struct DriveDomain: DomainHandling {
         }
     }
 
-    public func isInteractive(_ op: RequestOp) -> Bool { false }
+    /// The access request reads the root, and macOS holds that read until the
+    /// person at the Mac answers the iCloud Drive prompt.
+    public func isInteractive(_ op: RequestOp) -> Bool { op == .requestAccess }
 
     public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         guard DriveDomain.operations.contains(request.op) else {

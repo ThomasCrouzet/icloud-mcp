@@ -59,10 +59,11 @@ On Linux and Windows the helper domains stay unavailable:
    icloud-mcp helper authorize reminders
    ```
 
-   Use `icloud-mcp helper authorize photos` for the Photos prompt. iCloud Drive
-   has no prompt: `icloud-mcp helper authorize drive` prints the instruction,
-   and you enable iCloud Drive for `IcloudMcpHelper` in System Settings,
-   Privacy and Security, Files and Folders.
+   Use `icloud-mcp helper authorize photos` for the Photos prompt and
+   `icloud-mcp helper authorize drive` for the iCloud Drive prompt. The Drive
+   prompt needs iCloud Drive on for this Mac. To change an answer later, use
+   System Settings, Privacy and Security (Reminders, Photos, or Files and
+   Folders).
 
    The command starts the helper with `--request-access`. macOS shows two
    dialogs on the first launch of a downloaded app: the confirmation to open an
