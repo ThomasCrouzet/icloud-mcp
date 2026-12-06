@@ -18,6 +18,7 @@ export const sidebar = [
     items: [
       { slug: 'macos-helper' },
       { slug: 'reminders' },
+      { slug: 'change-notifications' },
       { slug: 'mail-network-troubleshooting' },
       { slug: 'platform-support' },
     ],
