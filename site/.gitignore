@@ -7,3 +7,4 @@ src/content/docs/*
 !src/content/docs/index.mdx
 public/docs-files/
 public/llms.txt
+public/llms-full.txt

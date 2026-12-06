@@ -35,7 +35,7 @@ Reminders are enabled.
 | Domain | Read tools | Write tools |
 |---|---|---|
 | Calendar | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event`, `create_calendar`, `update_calendar`, `delete_calendar` |
-| Contacts | `list_address_books`, `search_contacts`, `get_contact` | `create_contact`, `update_contact`, `delete_contact` |
+| Contacts | `list_address_books`, `search_contacts`, `get_contact`, `get_contact_changes`, `list_contact_groups`, `get_contact_group` | `create_contact`, `update_contact`, `delete_contact`, `create_contact_group`, `update_contact_group`, `delete_contact_group` |
 | Mail | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota`, `get_attachment` | `set_message_flags`, `move_message`, `trash_message`, `stage_attachment`, `create_draft`, `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Mail send | | `send_message`, `reply_message` |
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
