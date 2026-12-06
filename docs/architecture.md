@@ -3,14 +3,17 @@
 ## Overview
 
 `icloud-mcp` is one stdio MCP server for Apple/iCloud Calendar, Contacts,
-Mail, and, on macOS only, Reminders. Any MCP-compatible host can run it as a child process. It uses JSON-RPC on
-stdin and stdout. It reads configuration only from the process environment. The
+Mail, and, on macOS only, Reminders, iCloud Drive, and Photos. Any
+MCP-compatible host can run it as a child process. It uses JSON-RPC on stdin
+and stdout. It reads configuration only from the process environment. The
 build produces one release artifact.
 
 The server does not embed or prefer a model vendor or agent product. Every
 domain capability is composable: Calendar, Contacts, Mail read, Mail mutation,
-Mail send, and Reminders. A domain is registered only when the effective configuration
-grants at least one of its capabilities.
+Mail send, Reminders, iCloud Drive, and Photos. A domain is registered only
+when the effective configuration grants at least one of its capabilities.
+
+![Protocol boundaries: an MCP host starts one icloud-mcp process over stdio. A capability plan selects the tools. Separate Calendar, Contacts, IMAP, and SMTP clients use fixed destinations, and results pass through redaction and a size limit. The macOS helper is not shown.](diagrams/architecture.svg)
 
 The protocol boundary is narrow:
 
@@ -18,15 +21,25 @@ The protocol boundary is narrow:
 - Contacts uses CardDAV over HTTPS.
 - Mail reads and mutations use IMAP over implicit TLS.
 - Mail send uses authenticated SMTP submission with mandatory STARTTLS.
-- Reminders, on macOS only, use one local Unix socket to a separate signed
-  helper app. The helper owns EventKit and the macOS privacy grant.
+- Reminders, iCloud Drive, and Photos, on macOS only, use one local Unix socket
+  to a separate signed helper app, `IcloudMcpHelper.app`. The helper owns
+  EventKit, PhotoKit, the iCloud Drive folder access, and the macOS privacy
+  grants.
 
 The server does not use a private Apple API or browser automation. The Go
-process does not link a local Apple framework or read a synced database. Its
-only external executables are darwin-only: `/usr/bin/open` starts the
-Reminders helper, `/usr/bin/codesign` checks the helper signature, and
-`/usr/bin/getconf` returns the private per-user temporary directory. It
-does not use a plugin or runtime-downloaded code.
+process does not link a local Apple framework or read a synced database. It
+runs these external executables only, each with fixed arguments:
+
+- On macOS, for the helper domains, in `internal/machelper`: `/usr/bin/open`
+  starts the macOS helper, `/usr/bin/codesign` checks the helper signature, and
+  `/usr/bin/getconf` returns the private per-user temporary directory.
+- At boot, only when `ICLOUD_MCP_CREDENTIAL_SOURCE` names a system store, in
+  `internal/config`: `/usr/bin/security` reads the macOS Keychain item, and
+  `secret-tool` reads the Linux Secret Service item.
+- In the `setup` command only, in `internal/onboard`: the same two tools store
+  the password.
+
+It does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
@@ -516,7 +529,7 @@ dependency, add its justification here.
 | `github.com/emersion/go-smtp` | `v0.26.0` | SMTP + STARTTLS |
 | `github.com/emersion/go-sasl` | `v0.0.0-20241020182733-b788ff22d5a6` | SASL PLAIN after STARTTLS |
 | `golang.org/x/text` | `v0.44.0` | RFC 5051-compatible Unicode collation for local Contacts matching |
-| `golang.org/x/sys` | `v0.50.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the Reminders helper check. New in the build, linked into the macOS binary only. |
+| `golang.org/x/sys` | `v0.50.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the macOS helper check. New in the build, linked into the macOS binary only. |
 | `github.com/santhosh-tekuri/jsonschema/v6` | `v6.0.3` | Names the failed arguments of an input schema refusal. Tests check published schemas and actual outputs. The MCP SDK already links it. |
 
 ## Hand-rolled DAV boundaries

@@ -1,6 +1,6 @@
 # Change notifications
 
-An agent cannot learn that a message, an event, or a contact changed without
+An agent cannot learn that a message or an event changed without
 polling a read tool and comparing results. `ICLOUD_MCP_ENABLE_WATCHER=true` adds
 MCP resource subscriptions: the server reports that one collection changed, and
 the agent reads the change with the tool it already has.

@@ -24,8 +24,8 @@ MCPB manifest version `0.4`, `server.type` `binary`, and this command:
 ${__dirname}/server/icloud-mcp
 ```
 
-The macOS arm64 bundle also carries the signed and notarized Reminders helper
-app. Its files sit under `server/`, next to the executable:
+The macOS arm64 bundle also carries the signed and notarized macOS helper
+app, which serves Reminders, iCloud Drive, and Photos. Its files sit under `server/`, next to the executable:
 
 ```text
 server/IcloudMcpHelper.app/Contents/Info.plist

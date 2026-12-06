@@ -1,7 +1,7 @@
 # CardDAV / iCloud compatibility
 
 This document is Contacts-specific. Calendar uses the separate CalDAV client in
-[caldav-compatibility.md](caldav-compatibility.md).
+[CalDAV compatibility](caldav-compatibility.md).
 
 ## Compatibility summary
 

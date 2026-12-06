@@ -11,7 +11,7 @@ updates:
       - "go"
     # Group minor and patch updates to reduce the number of pull requests.
     # Use a separate pull request for each major update. Check it against the
-    # dependency policy in README: 10 direct dependencies, with written reasons
+    # dependency policy in README: 13 direct dependencies, with written reasons
     # for each addition.
     groups:
       go-patches:

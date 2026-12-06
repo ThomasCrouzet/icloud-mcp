@@ -4,10 +4,15 @@
 connects its standard input and output to JSON-RPC. The binary reads only its
 process environment. It does not read `.env` files or host configuration files.
 
+This page is the configuration reference: every environment variable, the
+permission tokens, resource scopes, example profiles, diagnostics, and effect
+confirmation. For a first install, start with the [quickstarts](quickstart.md)
+or the [setup guide](setup.md).
+
 ## Common setup
 
 1. Run `icloud-mcp setup`. It checks the credential, stores the password, and
-   prints or writes the host block. See [setup.md](setup.md).
+   prints or writes the host block. See the [setup guide](setup.md).
 2. Give the host the absolute path to `icloud-mcp`.
 3. Pass each required environment variable as a string.
 4. Use stdio as the transport.
@@ -30,7 +35,7 @@ Exactly **23** product environment variables:
 | Variable | Default | Contract |
 |----------|---------|----------|
 | `ICLOUD_EMAIL` | none | Required Calendar/Contacts identity. `file://` supported (regular file, <=4 KiB, mode 0600+). |
-| `ICLOUD_MCP_CREDENTIAL_SOURCE` | none | Where the server reads the app-specific password instead of `ICLOUD_PASSWORD`: `keychain` (macOS), `secret-service` (Linux), or `file:PATH`. Needs `ICLOUD_EMAIL` as the account. Never combined with `ICLOUD_PASSWORD`. See [setup.md](setup.md#credential-storage). |
+| `ICLOUD_MCP_CREDENTIAL_SOURCE` | none | Where the server reads the app-specific password instead of `ICLOUD_PASSWORD`: `keychain` (macOS), `secret-service` (Linux), or `file:PATH`. Needs `ICLOUD_EMAIL` as the account. Never combined with `ICLOUD_PASSWORD`. See [credential storage](setup.md#credential-storage). |
 | `ICLOUD_PASSWORD` | none | Calendar/Contacts app-specific password, or Mail fallback when no separate Mail password is set. `file://` as above. |
 | `ICLOUD_MCP_READ_ONLY` | `false` | Global mutation kill switch. |
 | `ICLOUD_MCP_PERMISSIONS` | reads only | Optional comma-separated capability list. Name every effect. |
@@ -129,8 +134,9 @@ values use `info`.
 Enabled domains start independently. Calendar and Contacts discovery runs on the
 first call for that domain. A temporary Calendar outage does not stop Mail or
 Contacts. Mail-only operation does not require Calendar credentials or Calendar
-discovery. Reminders start no helper at boot: the first Reminders tool call or
-`icloud_capabilities` starts it on demand.
+discovery. The macOS helper domains start no helper at boot. The first tool
+call of a helper domain starts it on demand, and so does `icloud_capabilities`
+when Reminders is on.
 
 Use `-version` to print the version. The optional
 `-health 127.0.0.1:port` flag serves `/healthz` and `/status` on loopback. Both
@@ -315,8 +321,8 @@ Host field names differ. Use the host's custom stdio server option.
 `icloud-mcp config --host <name> --preset <preset>` prints the exact block for
 this binary, and `--write` merges it into the documented JSON file after a
 timestamped backup. It supports `claude-code`, `claude-desktop`, `hermes`,
-`codex`, `cursor`, `vscode`, `zed`, and `generic`. See
-[setup.md](setup.md#host-configuration-generator) for the file locations, the
+`codex`, `cursor`, `vscode`, `zed`, and `generic`. See the
+[host configuration generator](setup.md#host-configuration-generator) for the file locations, the
 formats, and the reason a YAML or TOML file stays a paste.
 
 The following JSON object shows the required process configuration:
@@ -369,8 +375,17 @@ granted, and the confirmation only gates its effect.
 | `all` | every tool that is not declared read-only |
 
 Under `destructive`, these mutations run without a prompt, because their
-annotations declare `destructiveHint=false`: `create_event`, `create_contact`,
-`create_reminder`, `set_message_flags`, `stage_attachment`, and `create_draft`.
+annotations declare `destructiveHint=false`:
+
+| Domain | Mutations without a prompt under `destructive` |
+|--------|-----------------------------------------------|
+| Calendar | `create_event`, `create_calendar` |
+| Contacts | `create_contact`, `create_contact_group` |
+| Mail | `set_message_flags`, `stage_attachment`, `create_draft`, `create_mailbox`, `rename_mailbox` |
+| Reminders | `create_reminder`, `create_reminder_list` |
+| iCloud Drive | `create_drive_folder`, `download_drive_item`, `evict_drive_item` |
+| Photos | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+
 Select `all` to ask before each of them.
 
 The server asks once per covered call, using the MCP elicitation feature. The
@@ -481,7 +496,7 @@ identify each tool set.
   because CardDAV reports no data for it. Match it against your own snapshot.
 - Known update results stay for 15 minutes. Uncertain results stay until process
   exit. See the [update contract](architecture.md#update-idempotency).
-- Match the structured `code` field. See [error-codes.md](error-codes.md).
+- Match the structured `code` field. See the [error codes](error-codes.md).
 - Obey `retry_after_seconds` for `rate_limited` and `unavailable` errors.
 - After an `outcome_unknown` update, read the resource before you select a new key.
 - If the update cache is full, keep the key and wait for capacity.

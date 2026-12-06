@@ -88,8 +88,9 @@ On Linux and Windows the helper domains stay unavailable:
    This prints `helper_version`, `macos_version`, and `authorization` for each
    domain. It never asks for access.
 
-5. Configure the server for the domain you want. See
-   [Reminders](reminders.md) for the Reminders tools and limits.
+5. Configure the server for the domain you want. See [Reminders](reminders.md),
+   [iCloud Drive](drive.md), and [Photos](photos.md) for the tools and limits
+   of each domain.
 
 `icloud-mcp reminders authorize` still works and prints a deprecation line on
 stderr. Use `icloud-mcp helper authorize reminders` instead.

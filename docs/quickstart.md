@@ -32,7 +32,8 @@ brew install --cask thomascrouzet/tap/icloud-mcp
 ```
 
 The first install adds the tap. The cask links `icloud-mcp` into
-`/opt/homebrew/bin` and installs the Reminders helper in `/Applications`.
+`/opt/homebrew/bin` and installs the macOS helper, `IcloudMcpHelper.app`, in `/Applications`. The helper
+serves Reminders, iCloud Drive, and Photos. See [macOS helper](macos-helper.md).
 
 ### Release archive, Linux or macOS
 
@@ -108,6 +109,14 @@ effect yourself when you need more. A token never replaces a domain gate.
 | Create or delete mailboxes | `mail.mailboxes.write`, `mail.mailboxes.delete` | needs `mail.read` |
 | Read reminders | `reminders.read` | `ICLOUD_MCP_ENABLE_REMINDERS=true` on macOS 14 or later |
 | Write or delete reminders | `reminders.write`, `reminders.delete` | the same gate |
+| Create, rename, or delete reminder lists | `reminders.lists`, `reminders.lists.delete` | the same gate, and `reminders.read` |
+| Read iCloud Drive files | `drive.read` | `ICLOUD_MCP_ENABLE_DRIVE=true` on macOS 14 or later |
+| Write or delete iCloud Drive files | `drive.write`, `drive.delete` | the same gate, and `drive.read` |
+| Read photos | `photos.read` | `ICLOUD_MCP_ENABLE_PHOTOS=true` on macOS 14 or later |
+| Change favorites and albums | `photos.write` | the same gate, and `photos.read` |
+
+Reminders, iCloud Drive, and Photos also need one macOS grant each. Run
+`icloud-mcp helper authorize` once at the Mac. See [macOS helper](macos-helper.md).
 
 `ICLOUD_MCP_READ_ONLY=true` removes every effect, even from a list that names
 one. The [host integration](agent-hosts.md#supported-profiles) page has complete
@@ -133,7 +142,7 @@ profile files.
 | `authorization` on a call | The token or the domain gate is missing. A domain switch alone never grants an effect. |
 | `confirmation_unsupported` | `ICLOUD_MCP_CONFIRM_EFFECTS` is on, and the host has no elicitation. Set it to `off`, or use a host with elicitation. |
 | Mail fails while Calendar works | The network blocks IMAP or SMTP. See [Mail network troubleshooting](mail-network-troubleshooting.md). |
-| `helper_not_found` for Reminders | The helper app is not next to the binary. See [macOS helper](macos-helper.md). |
+| `helper_not_found` for Reminders, iCloud Drive, or Photos | The server did not find `IcloudMcpHelper.app` at `ICLOUD_MCP_HELPER`, if set, or next to the binary, in `/Applications`, or in `~/Applications`. See [macOS helper](macos-helper.md). |
 | No prompt in the host command list | The prompt needs the tools of its domain. Enable Calendar read, Mail read, or Reminders read. `capture_task` needs `reminders.write`. |
 | `invalid params` when a prompt runs | An argument is outside its bound. See [prompts](prompts.md). |
 

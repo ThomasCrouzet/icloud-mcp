@@ -117,13 +117,22 @@ Read errors report only `not_found`, `permission_denied`, `not_regular`,
 `unreadable`. They never report the path. Outside the optional macOS helper
 domains, the server does not access the disk after boot.
 
+`ICLOUD_MCP_CREDENTIAL_SOURCE` is the second boot-time secret path. With
+`file:PATH`, the server reads the password from an absolute path with the same
+file checks. With `keychain`, the server runs `/usr/bin/security
+find-generic-password` once at boot. With `secret-service`, it runs
+`secret-tool lookup` once at boot; `secret-tool` is found on `PATH`, because
+distributions install it in different places. Each
+command has fixed arguments apart from the Apple ID, a 10-second limit, and
+the password arrives on stdout, never in the arguments. See
+[credential storage](setup.md#credential-storage).
+
 ## macOS helper boundary
 
 The macOS helper domains are off by default and work only in a darwin build.
 The Go process never links EventKit, PhotoKit, or a file provider. A separate
 signed helper app holds the macOS privacy grants and talks to the server over
-one Unix socket. These darwin-only exceptions apply, in `internal/reminders`,
-`internal/drive`, `internal/photos`, and `internal/helperclient`:
+one Unix socket. These darwin-only exceptions apply, in `internal/machelper`:
 
 - `/usr/bin/open` starts the helper through LaunchServices, so macOS charges
   the grant to the helper bundle. `/usr/bin/codesign` checks the peer process
@@ -569,4 +578,4 @@ and unknown arguments.
 Errors exclude raw HTTP, XML, IMAP, SMTP, and MIME data. They also exclude
 identity, password, secret file path, and recipient policy values.
 
-Agent-facing examples and retry policy: [error-codes.md](error-codes.md).
+Agent-facing examples and retry policy: [error codes and retry semantics](error-codes.md).

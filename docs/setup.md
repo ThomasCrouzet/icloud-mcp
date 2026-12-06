@@ -84,6 +84,11 @@ Shipped profile files use the same presets:
 [assistant](../examples/profiles/assistant.json), and
 [full](../examples/profiles/full.json).
 
+On macOS, `assistant` and `full` enable Reminders, iCloud Drive, and Photos.
+These domains use the signed helper app and one macOS grant each. Run
+`icloud-mcp helper authorize` once at the Mac, then check the result with
+`icloud-mcp helper status`. See [macOS helper](macos-helper.md).
+
 ## Credential storage
 
 The password goes to one of three stores. The generated host configuration
@@ -202,7 +207,7 @@ env ICLOUD_EMAIL=owner@example.com ICLOUD_MCP_CREDENTIAL_SOURCE=keychain \
 ```
 
 The diagnostic makes bounded read-only account requests. See
-[agent-hosts.md](agent-hosts.md#authenticated-diagnostics) for the exit status
+[authenticated diagnostics](agent-hosts.md#authenticated-diagnostics) for the exit status
 and the limits.
 
 ## What setup does not do

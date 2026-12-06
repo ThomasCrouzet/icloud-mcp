@@ -21,4 +21,4 @@ State the affected domain and capability gate. Name any protocol change.
 - [ ] No secret, app-specific password, token, certificate, or live account data is included.
 - [ ] The change keeps the fixed egress allowlists and the per-domain client boundaries.
 - [ ] The change keeps global read-only precedence and independent capability gates.
-- [ ] The change adds no `os/exec`, telemetry, disk write, or private Apple API.
+- [ ] The change adds no telemetry or private Apple API, and no `os/exec` or disk write outside the exceptions that CONTRIBUTING.md lists.

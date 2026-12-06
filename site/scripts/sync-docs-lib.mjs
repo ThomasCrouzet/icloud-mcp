@@ -247,7 +247,7 @@ function llmsText(sidebar, pages) {
   const out = [
     '# icloud-mcp',
     '',
-    '> iCloud Calendar, Contacts, and Mail, plus optional macOS Reminders, through one stdio MCP server.',
+    '> iCloud Calendar, Contacts, and Mail, plus Reminders, iCloud Drive, and Photos on macOS, through one stdio MCP server.',
     '',
     `Source: ${REPO}`,
     `Releases: ${REPO}/releases/latest`,
