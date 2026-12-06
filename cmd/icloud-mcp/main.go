@@ -331,16 +331,16 @@ func timeoutMiddlewareWithLimit(d, graceDuration time.Duration, slots chan struc
 			ctx, cancel := context.WithTimeout(ctx, d)
 			defer cancel()
 			if ctx.Err() != nil {
-				return toolTimeoutResult(req.Params.Name), nil
+				return toolQueuedTimeoutResult(), nil
 			}
 			select {
 			case slots <- struct{}{}:
 			case <-ctx.Done():
-				return toolTimeoutResult(req.Params.Name), nil
+				return toolQueuedTimeoutResult(), nil
 			}
 			if ctx.Err() != nil {
 				<-slots
-				return toolTimeoutResult(req.Params.Name), nil
+				return toolQueuedTimeoutResult(), nil
 			}
 			type outcome struct {
 				res *mcp.CallToolResult
@@ -371,6 +371,14 @@ func timeoutMiddlewareWithLimit(d, graceDuration time.Duration, slots chan struc
 			}
 		}
 	}
+}
+
+// toolQueuedTimeoutResult answers a call whose deadline expired before its
+// handler started: either the context was already done, or every handler slot
+// stayed busy. Nothing ran, so the call is safe to retry and it gets no
+// reconciliation guidance.
+func toolQueuedTimeoutResult() *mcp.CallToolResult {
+	return mcp.NewToolResultError(`{"code":"timeout","message":"tool deadline exceeded before the call started","retryable":true}`)
 }
 
 func toolTimeoutResult(toolName string) *mcp.CallToolResult {

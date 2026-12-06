@@ -446,3 +446,48 @@ func TestLazyDomainHelpers(t *testing.T) {
 		t.Fatalf("startupDomainStatus(false) = %q", got)
 	}
 }
+
+// A call that arrives with a done context, or that waits for a handler slot
+// until its deadline, runs no handler. It must get a retryable timeout without
+// reconciliation guidance, even when the tool is a mutation.
+func TestQueuedCallGetsRetryableTimeoutWithoutReconciliation(t *testing.T) {
+	var calls atomic.Int32
+	slots := make(chan struct{}, 1)
+	h := timeoutMiddlewareWithLimit(time.Second, time.Millisecond, slots)(func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		calls.Add(1)
+		return mcp.NewToolResultText("ran"), nil
+	})
+	var request mcp.CallToolRequest
+	request.Params.Name = "delete_drive_item"
+
+	assertQueued := func(t *testing.T, res *mcp.CallToolResult, err error) {
+		t.Helper()
+		payload := timeoutPayload(t, res)
+		if payload["code"] != "timeout" || payload["retryable"] != true {
+			t.Fatalf("queued call payload = %v, want a retryable timeout", payload)
+		}
+		if _, present := payload["reconciliation"]; present {
+			t.Fatalf("queued call claims a mutation may have run: %v", payload)
+		}
+	}
+
+	t.Run("done-context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		res, err := h(ctx, request)
+		assertQueued(t, res, err)
+	})
+
+	t.Run("waiting-for-slot", func(t *testing.T) {
+		slots <- struct{}{}
+		defer func() { <-slots }()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Millisecond)
+		defer cancel()
+		res, err := h(ctx, request)
+		assertQueued(t, res, err)
+	})
+
+	if calls.Load() != 0 {
+		t.Fatalf("queued calls ran a handler %d times", calls.Load())
+	}
+}
