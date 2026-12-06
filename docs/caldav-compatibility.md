@@ -504,10 +504,12 @@ unreviewed mutation of an object that could produce one.
   local computation over `search_events` results.
 - The schedule inbox returns an empty `calendar-availability` and advertises no
   `VAVAILABILITY` component set, so availability periods are unsupported.
-- Accepting or declining an invitation is deferred: the reply needs an
-  invitation from a second controlled account, which the probe did not have.
-  See [decision 0005](decisions/0005-invitation-replies.md) for the recorded
-  facts, the intended ETag-only design, and the re-entry conditions.
+- Accepting or declining an external invitation is a no-go over CalDAV. iCloud
+  Mail received the test iMIP message, but CalDAV created no schedule-inbox item
+  and no calendar object, and the organizer received no reply. A local
+  `PARTSTAT` change sends nothing and returns no scheduling status. See
+  [probe 0007](research/0007-icloud-invitation-reply-probe-20261206.md) and
+  [decision 0005](decisions/0005-invitation-replies.md).
 
 ## Parser and result limits
 
