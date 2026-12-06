@@ -6,8 +6,11 @@ signed [macOS helper](macos-helper.md). The helper uses PhotoKit, and it owns
 the Photos grant. The server never reads a photo file and never contacts
 iCloud.
 
-On Linux and Windows the domain stays unavailable: `icloud_capabilities`
-reports no Photos domain, and its tools are absent from `tools/list`.
+On Linux and Windows the domain reads nothing. The capability plan has no
+platform switch, so an explicit `ICLOUD_MCP_ENABLE_PHOTOS` gate and its tokens
+still register the tools, as they do for Reminders: every call returns
+`unavailable` with reason `not_darwin`. Without the gate the tools are absent
+from `tools/list`, and `icloud_capabilities` reports no Photos domain.
 
 ## Setup
 
