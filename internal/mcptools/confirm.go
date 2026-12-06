@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -75,10 +76,13 @@ var alwaysConfirmToolNames = []string{"send_message", "reply_message"}
 
 // confirmTextFieldNames lists the arguments that identify the target of an
 // effect. Their values come from the tool call arguments only. The summary
-// quotes them and caps their length.
+// quotes them and caps their length. A move names both ends, so "from" and
+// "to" are here beside "destination", and a delete names the item it removes.
 var confirmTextFieldNames = []string{
-	"calendar", "address_book", "list", "mailbox", "uid", "subject",
-	"summary", "title", "display_name", "mode", "operation", "destination",
+	"calendar", "address_book", "list", "mailbox", "uid", "uid_validity", "id",
+	"list_id", "path", "from", "to", "destination", "name", "new_name",
+	"confirm_name", "album_id", "filename", "title", "summary", "display_name",
+	"subject", "mode", "operation",
 }
 
 // confirmCountFieldNames lists the container arguments. The summary reports how
@@ -536,21 +540,22 @@ func buildConfirmMessage(name string, args map[string]any) string {
 			parts = append(parts, value)
 		}
 	}
-	// Counts and sizes come first so a long caller value can never hide how
-	// many recipients a send reaches.
+	// Counts come first so a long caller value can never hide how many
+	// recipients a send reaches. The quoted values follow, then the sizes, so a
+	// long body cannot push the subject out of the prompt.
 	for _, field := range confirmCountFieldNames {
 		if count, ok := confirmItemCount(args[field]); ok {
 			add(fmt.Sprintf("%s=%d", field, count))
 		}
 	}
+	for _, field := range confirmTextFieldNames {
+		if value, ok := confirmFieldValue(args[field]); ok {
+			add(field + "=" + confirmQuote(value))
+		}
+	}
 	for _, field := range confirmSizeFieldNames {
 		if value, ok := args[field].(string); ok && value != "" {
 			add(fmt.Sprintf("%s=%d bytes", field, len(value)))
-		}
-	}
-	for _, field := range confirmTextFieldNames {
-		if value, ok := args[field].(string); ok && value != "" {
-			add(field + "=" + confirmQuote(value))
 		}
 	}
 	message := "Confirm " + name + " on iCloud."
@@ -563,15 +568,30 @@ func buildConfirmMessage(name string, args map[string]any) string {
 	return boundedUTF8(message, maxConfirmMessageBytes)
 }
 
-func confirmItemCount(value any) (int, bool) {
+// confirmFieldValue renders one identifying argument. A Mail identity arrives
+// as text for a mailbox and as a number for a UID, so a whole number is quoted
+// like a text value and a fraction names nothing.
+func confirmFieldValue(value any) (string, bool) {
 	switch typed := value.(type) {
-	case []any:
-		return len(typed), true
 	case string:
-		if typed == "" {
-			return 0, false
+		return typed, typed != ""
+	case float64:
+		if typed != float64(int64(typed)) {
+			return "", false
 		}
-		return 1, true
+		return strconv.FormatInt(int64(typed), 10), true
+	case int:
+		return strconv.Itoa(typed), true
+	}
+	return "", false
+}
+
+// confirmItemCount reports how many entries a container argument holds. Only an
+// array counts: a string argument that happens to be named "to" is a path or a
+// name, and the summary quotes it instead.
+func confirmItemCount(value any) (int, bool) {
+	if items, ok := value.([]any); ok {
+		return len(items), true
 	}
 	return 0, false
 }

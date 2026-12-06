@@ -298,6 +298,13 @@ that it read from iCloud into a confirmation prompt, so remote data cannot
 address the person who answers. Each argument value is quoted, kept on one line,
 and capped. The complete message is capped at 512 bytes.
 
+The prompt also names what the effect acts on, so a person never approves a
+blind delete: the item path or identity for a delete, both ends of a move, the
+mailbox, list, album, or calendar that receives a change, and the subject of a
+message. One prompt quotes at most six values. Recipient and attachment counts
+come first, then the quoted identifiers, then the size of a long body, so a long
+value cannot hide how many people a send reaches or what it targets.
+
 On protocol `2026-07-28` and later the server returns one `input_required`
 result that carries an `elicitation/create` request and an opaque
 `requestState`. The server generates that state at random and binds it to those
