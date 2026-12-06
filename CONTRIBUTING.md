@@ -134,10 +134,10 @@ current. Add a new checked date and keep the old record.
   - The credential source in `internal/config` (`secretsource_darwin.go`,
     `secretsource_linux.go`). It runs `/usr/bin/security` or `secret-tool`
     once at boot to read the stored password.
-  - The `setup` and `config` commands in `internal/onboard`. They run the same
-    two tools to store the password, and they write the host file and the
-    password file that the operator asks for. Their `os/exec` files are
-    `store_darwin.go` and `store_linux.go`.
+  - The password store in `internal/onboard`. The `setup` command runs the
+    same two tools to store the password. The `setup` and `config` commands
+    write the host file and the password file that the operator asks for. The
+    `os/exec` files are `store_darwin.go` and `store_linux.go`.
 
   The CI AST guard (`scripts/guards/network_guard.go.txt`) allows `os/exec` in
   those six files only.

@@ -142,7 +142,7 @@ profile files.
 | `authorization` on a call | The token or the domain gate is missing. A domain switch alone never grants an effect. |
 | `confirmation_unsupported` | `ICLOUD_MCP_CONFIRM_EFFECTS` is on, and the host has no elicitation. Set it to `off`, or use a host with elicitation. |
 | Mail fails while Calendar works | The network blocks IMAP or SMTP. See [Mail network troubleshooting](mail-network-troubleshooting.md). |
-| `helper_not_found` for Reminders, iCloud Drive, or Photos | The server did not find `IcloudMcpHelper.app` next to the binary, in `/Applications`, or in `~/Applications`. See [macOS helper](macos-helper.md). |
+| `helper_not_found` for Reminders, iCloud Drive, or Photos | The server did not find `IcloudMcpHelper.app` at `ICLOUD_MCP_HELPER`, if set, or next to the binary, in `/Applications`, or in `~/Applications`. See [macOS helper](macos-helper.md). |
 | No prompt in the host command list | The prompt needs the tools of its domain. Enable Calendar read, Mail read, or Reminders read. `capture_task` needs `reminders.write`. |
 | `invalid params` when a prompt runs | An argument is outside its bound. See [prompts](prompts.md). |
 

@@ -24,7 +24,8 @@ hides every prompt from a configuration without a read domain, and it hides
 `daily_brief` follows the domains that are on. With Calendar read and Mail read
 only, it carries two steps instead of three. `schedule_meeting` asks for a change
 only in a process that also grants `calendar.write`, and `capture_task` drafts
-one `create_reminder` call. The other three prompts are read recipes.
+one `create_reminder` call. `daily_brief`, `plan_week`, and `triage_inbox` are
+read recipes.
 
 ## Prompt reference
 

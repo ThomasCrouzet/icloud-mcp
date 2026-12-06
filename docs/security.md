@@ -118,8 +118,11 @@ Read errors report only `not_found`, `permission_denied`, `not_regular`,
 domains, the server does not access the disk after boot.
 
 `ICLOUD_MCP_CREDENTIAL_SOURCE` is the second boot-time secret path. With
-`keychain`, the server runs `/usr/bin/security find-generic-password` once at
-boot. With `secret-service`, it runs `secret-tool lookup` once at boot. Each
+`file:PATH`, the server reads the password from an absolute path with the same
+file checks. With `keychain`, the server runs `/usr/bin/security
+find-generic-password` once at boot. With `secret-service`, it runs
+`secret-tool lookup` once at boot; `secret-tool` is found on `PATH`, because
+distributions install it in different places. Each
 command has fixed arguments apart from the Apple ID, a 10-second limit, and
 the password arrives on stdout, never in the arguments. See
 [credential storage](setup.md#credential-storage).
