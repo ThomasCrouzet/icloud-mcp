@@ -16,7 +16,7 @@ import (
 const secretToolName = "secret-tool"
 
 // secretServiceLabel is the human-readable label of the stored item.
-const secretServiceLabel = "icloud-mcp app-specific password"
+const secretServiceLabel = "icloud-mcp app-specific password" //nolint:gosec // G101: a label, not a credential value.
 
 // SecretServiceStore keeps the app-specific password in the Secret Service
 // through secret-tool.

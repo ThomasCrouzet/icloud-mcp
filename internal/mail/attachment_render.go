@@ -325,6 +325,9 @@ func scaleImage(source image.Image, longEdge int) *image.RGBA {
 					n++
 				}
 			}
+			// Each sample contributes at most 0xffff, so the mean is at most
+			// 0xffff and the shifted value fits uint8.
+			//nolint:gosec // G115: the sample bound above keeps each value in uint8.
 			out.SetRGBA(x, y, color.RGBA{R: uint8(r / n >> 8), G: uint8(g / n >> 8), B: uint8(b / n >> 8), A: 0xff})
 		}
 	}

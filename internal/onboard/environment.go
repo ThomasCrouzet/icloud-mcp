@@ -13,7 +13,7 @@ import (
 // same names, and scripts/check_docs.py compares them with .env.example.
 const (
 	envEmail              = "ICLOUD_EMAIL"
-	envCredentialSource   = "ICLOUD_MCP_CREDENTIAL_SOURCE"
+	envCredentialSource   = "ICLOUD_MCP_CREDENTIAL_SOURCE" //nolint:gosec // G101: a variable name, not a credential value.
 	envReadOnly           = "ICLOUD_MCP_READ_ONLY"
 	envPermissions        = "ICLOUD_MCP_PERMISSIONS"
 	envContacts           = "ICLOUD_MCP_ENABLE_CONTACTS"

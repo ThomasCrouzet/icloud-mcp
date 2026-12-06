@@ -40,7 +40,7 @@ const (
 )
 
 // syncTokenRecovery is the fixed recovery rule for an invalid sync token.
-const syncTokenRecovery = "Call get_calendar_changes without sync_token to take a new baseline, then do one full search_events read."
+const syncTokenRecovery = "Call get_calendar_changes without sync_token to take a new baseline, then do one full search_events read." //nolint:gosec // G101: caller advice text, not a credential value.
 
 // syncPageAdvice tells the caller how to read the rest of a truncated page.
 const syncPageAdvice = "The change set is larger than one page. Call get_calendar_changes again with this continuation and the same calendar to read the next page; do not send sync_token with a continuation."
@@ -495,6 +495,7 @@ func xmlEscape(value string) string {
 	return out.String()
 }
 
+//nolint:gosec // G101: a protocol body, not a credential value.
 const propfindSyncTokenBody = `<?xml version="1.0" encoding="UTF-8"?>
 <D:propfind xmlns:D="DAV:">
   <D:prop>
