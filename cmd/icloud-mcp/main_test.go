@@ -364,7 +364,7 @@ func TestDomainStatusAndRateLimitsHelpers(t *testing.T) {
 		t.Fatalf("domainStatus(false) = %q", got)
 	}
 	calendar := icloud.NewGuardedService(&icloud.MockService{}, 0, 0)
-	limits := collectRateLimits(calendar, nil, nil)
+	limits := collectRateLimits(calendar, nil, nil, nil)
 	if _, ok := limits["calendar"]; !ok {
 		t.Fatalf("collectRateLimits missing calendar: %#v", limits)
 	}
@@ -431,7 +431,7 @@ func TestDoctorRejectsUnknownFormatWithoutNetwork(t *testing.T) {
 }
 
 func TestLazyDomainHelpers(t *testing.T) {
-	limits := collectRateLimits(nil, nil, nil)
+	limits := collectRateLimits(nil, nil, nil, nil)
 	if len(limits) != 0 {
 		t.Fatalf("collectRateLimits without domains = %#v", limits)
 	}

@@ -24,6 +24,9 @@ type RemindersService interface {
 	Create(ctx context.Context, args reminders.CreateArgs) (reminders.Reminder, error)
 	Update(ctx context.Context, args reminders.UpdateArgs) (reminders.Reminder, error)
 	Delete(ctx context.Context, args reminders.DeleteArgs) (reminders.DeleteResult, error)
+	CreateList(ctx context.Context, args reminders.ListArgs) (reminders.ListMutationResult, error)
+	UpdateList(ctx context.Context, args reminders.ListUpdateArgs) (reminders.ListMutationResult, error)
+	DeleteList(ctx context.Context, args reminders.DeleteListArgs) (reminders.DeleteListResult, error)
 }
 
 const remindersIDPattern = `^[A-Za-z0-9._:@+=/-]{1,256}$`
@@ -48,6 +51,15 @@ func registerReminders(s *server.MCPServer, deps Deps, plan CapabilityPlan) []st
 	if plan.RemindersDeleteEnabled() {
 		s.AddTool(newDeleteReminderTool(), deleteReminderHandler(deps))
 		names = append(names, "delete_reminder")
+	}
+	if plan.RemindersListsEnabled() {
+		s.AddTool(newCreateReminderListTool(), createReminderListHandler(deps))
+		s.AddTool(newUpdateReminderListTool(), updateReminderListHandler(deps))
+		names = append(names, reminderListToolNames()...)
+	}
+	if plan.RemindersListsDeleteEnabled() {
+		s.AddTool(newDeleteReminderListTool(), deleteReminderListHandler(deps))
+		names = append(names, reminderListDeleteToolNames()...)
 	}
 	return names
 }
@@ -84,6 +96,15 @@ func remindersStringProperty(description string, maxLength int, nullable bool) m
 
 func remindersEditableProperties(nullable bool) map[string]any {
 	priority := map[string]any{"type": "integer", "minimum": 0, "maximum": 9, "description": "EventKit priority: 0 none, 1 high, 5 medium, 9 low"}
+	alarms := map[string]any{
+		"type":        []string{"array", "null"},
+		"maxItems":    reminders.MaxAlarms,
+		"description": "Alarms that replace every stored alarm; JSON null clears them. At most 5",
+		"items":       remindersAlarmSchema(),
+	}
+	recurrence := remindersRecurrenceSchema()
+	recurrence["type"] = []string{"object", "null"}
+	recurrence["description"] = "Recurrence rule that replaces the stored one; JSON null clears it"
 	return map[string]any{
 		"title":         map[string]any{"type": "string", "minLength": 1, "maxLength": reminders.MaxTitleBytes, "description": "Single-line title; at most 1,024 UTF-8 bytes"},
 		"notes":         remindersStringProperty("Notes; at most 32 KiB; tab and line feed allowed", reminders.MaxNotesBytes, nullable),
@@ -92,7 +113,102 @@ func remindersEditableProperties(nullable bool) map[string]any {
 		"due":           remindersStringProperty("Due date: YYYY-MM-DD for all-day, or an RFC 3339 date-time with offset", 40, nullable),
 		"due_time_zone": remindersStringProperty("IANA time zone of a timed due date; empty means floating", reminders.MaxTimeZoneBytes, nullable),
 		"start":         remindersStringProperty("Start date: YYYY-MM-DD or an RFC 3339 date-time with offset. The caller owns it: a write that omits start keeps the current value", 40, nullable),
-		"completed":     map[string]any{"type": "boolean", "description": "Completion state"},
+		"completed":     map[string]any{"type": "boolean", "description": "Completion state; false clears the completion date"},
+		"location":      remindersStringProperty("Free-text place of the reminder; at most 1,024 bytes", reminders.MaxLocationBytes, nullable),
+		"completion_date": remindersStringProperty(
+			"Completion instant, RFC 3339 with offset; marks the reminder complete. JSON null clears it",
+			40, nullable,
+		),
+		"alarms":        alarms,
+		"notify_at_due": map[string]any{"type": "boolean", "description": "Add one absolute alarm at the due time. A create with a timed due notifies by default; a proximity or relative alarm list excludes it"},
+		"recurrence":    recurrence,
+	}
+}
+
+// remindersAlarmSchema is one alarm of the replace list.
+func remindersAlarmSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"description":          "One alarm: absolute, relative_seconds, or proximity with location",
+		"properties": map[string]any{
+			"absolute": map[string]any{
+				"type": "string", "maxLength": 40,
+				"description": "Fire at this RFC 3339 date-time with offset",
+			},
+			"relative_seconds": map[string]any{
+				"type":    "integer",
+				"minimum": -reminders.MaxRelativeAlarmSeconds, "maximum": reminders.MaxRelativeAlarmSeconds,
+				"description": "Seconds from the due value; a negative value fires before it",
+			},
+			"proximity": map[string]any{
+				"type": "string", "enum": []string{reminders.AlarmProximityEnter, reminders.AlarmProximityLeave},
+				"description": "Fire when the person enters or leaves the location",
+			},
+			"location": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"description":          "Place of a proximity alarm",
+				"required":             []string{"title", "latitude", "longitude"},
+				"properties": map[string]any{
+					"title":     map[string]any{"type": "string", "minLength": 1, "maxLength": reminders.MaxTitleBytes, "description": "Place name; at most 1,024 bytes"},
+					"latitude":  map[string]any{"type": "number", "minimum": -90, "maximum": 90, "description": "Latitude in degrees"},
+					"longitude": map[string]any{"type": "number", "minimum": -180, "maximum": 180, "description": "Longitude in degrees"},
+					"radius_m":  map[string]any{"type": "integer", "minimum": 1, "maximum": reminders.MaxAlarmRadiusMeters, "description": "Geofence radius in meters"},
+				},
+			},
+		},
+	}
+}
+
+// remindersRecurrenceSchema is one EventKit recurrence rule.
+func remindersRecurrenceSchema() map[string]any {
+	weekday := map[string]any{
+		"type": "string", "enum": []string{"MO", "TU", "WE", "TH", "FR", "SA", "SU"},
+	}
+	numbers := func(high int, description string) map[string]any {
+		return map[string]any{
+			"type": "array", "maxItems": high, "description": description,
+			"items": map[string]any{"type": "integer", "minimum": 1, "maximum": high},
+		}
+	}
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"description":          "Recurrence rule; EventKit replaces the stored rule",
+		"required":             []string{"frequency"},
+		"properties": map[string]any{
+			"frequency": map[string]any{
+				"type":        "string",
+				"enum":        []string{reminders.RecurrenceDaily, reminders.RecurrenceWeekly, reminders.RecurrenceMonthly, reminders.RecurrenceYearly},
+				"description": "daily, weekly, monthly, or yearly. EventKit has no hourly frequency",
+			},
+			"interval": map[string]any{
+				"type": "integer", "minimum": 1, "maximum": reminders.MaxRecurrenceInterval,
+				"default": 1, "description": "Repeat every N periods",
+			},
+			"days_of_week": map[string]any{
+				"type": "array", "maxItems": 7, "items": weekday,
+				"description": "ISO weekday codes; pairs with set_positions",
+			},
+			"set_positions": map[string]any{
+				"type": "array", "maxItems": 7,
+				"items":       map[string]any{"type": "integer", "minimum": -reminders.MaxSetPosition, "maximum": reminders.MaxSetPosition},
+				"description": "One position for each days_of_week entry, for example -1 with FR for the last Friday of the month",
+			},
+			"days_of_month":  numbers(31, "Days of the month, 1 to 31"),
+			"months_of_year": numbers(12, "Months of the year, 1 to 12"),
+			"weeks_of_year":  numbers(53, "Weeks of the year, 1 to 53"),
+			"days_of_year":   numbers(366, "Days of the year, 1 to 366"),
+			"end": map[string]any{
+				"type": []string{"object", "null"}, "additionalProperties": false,
+				"description": "Stop after count occurrences or at until; at most one of them",
+				"properties": map[string]any{
+					"until": map[string]any{"type": "string", "maxLength": 40, "description": "Last instant, RFC 3339 with offset"},
+					"count": map[string]any{"type": "integer", "minimum": 1, "maximum": reminders.MaxRecurrenceEndCount, "description": "Number of occurrences"},
+				},
+			},
+		},
 	}
 }
 
@@ -147,7 +263,7 @@ func newUpdateReminderTool() mcp.Tool {
 	properties["id"] = remindersIDProperty("Reminder identifier from search_reminders or get_reminder")
 	properties["if_last_modified"] = map[string]any{"type": "string", "pattern": remindersTimestampPattern, "maxLength": 24, "description": "last_modified value from the latest read; a changed reminder returns conflict"}
 	return remindersTool("update_reminder",
-		"Changes fields of one reminder only when its last_modified still equals if_last_modified. JSON null clears notes, url, due, due_time_zone, or start. An omitted start keeps its value. An all-day due returns due and start as YYYY-MM-DD. The check runs right before the save. When another write took part in the save, the result is conflict and the reminder stays as EventKit stored it: re-read it before a retry."+remindersUntrusted,
+		"Changes fields of one reminder only when its last_modified still equals if_last_modified. JSON null clears notes, url, due, due_time_zone, start, location, completion_date, alarms, or recurrence. An omitted start keeps its value. An all-day due returns due and start as YYYY-MM-DD. alarms replaces every stored alarm; notify_at_due adds one alarm at the due time and keeps the others; recurrence replaces the stored rule. The result shows the values the store kept. The check runs right before the save. When another write took part in the save, the result is conflict and the reminder stays as EventKit stored it: re-read it before a retry."+remindersUntrusted,
 		false, true, false, remindersSchema([]string{"id", "if_last_modified"}, properties))
 }
 
@@ -235,6 +351,14 @@ func remindersErrorResult(red *security.Redactor, context string, err error) *mc
 func remindersAudit(deps Deps, tool, resource, status string) {
 	if deps.Audit != nil {
 		deps.Audit.LogDomainMutation(tool, "reminders", "reminder", resource, status)
+	}
+}
+
+// remindersListAudit records a reminder list mutation. The resource token
+// hashes the list identifier; no identifier or title reaches the record.
+func remindersListAudit(deps Deps, tool, resource, status string) {
+	if deps.Audit != nil {
+		deps.Audit.LogDomainMutation(tool, "reminders", "reminder_list", resource, status)
 	}
 }
 
@@ -332,6 +456,37 @@ func (a remindersArgs) priority() (*int, error) {
 	return &value, nil
 }
 
+// alarms returns the alarm list of the request. A JSON null and an absent
+// field both mean no alarm list, so a create keeps the default behaviour.
+func (a remindersArgs) alarms() (*[]reminders.Alarm, error) {
+	raw, ok := a["alarms"]
+	if !ok || a.null("alarms") {
+		return nil, nil
+	}
+	parsed, err := reminders.ParseAlarms(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &parsed, nil
+}
+
+// recurrence returns the rule of the request. present is false when the
+// field is absent; a JSON null returns present true and no rule.
+func (a remindersArgs) recurrence() (*reminders.Recurrence, bool, error) {
+	raw, ok := a["recurrence"]
+	if !ok {
+		return nil, false, nil
+	}
+	if a.null("recurrence") {
+		return nil, true, nil
+	}
+	rule, err := reminders.ParseRecurrence(raw)
+	if err != nil {
+		return nil, true, err
+	}
+	return rule, true, nil
+}
+
 func (a remindersArgs) precondition() (string, error) {
 	value, present, err := a.string("if_last_modified")
 	if err != nil {
@@ -370,11 +525,19 @@ func editableField(key, value string) error {
 		if value != "" && !reminders.ValidTimeZone(value) {
 			return fmt.Errorf("due_time_zone must be an IANA time zone name or empty")
 		}
+	case "location":
+		if !reminders.ValidLocation(value) {
+			return fmt.Errorf("location must be single-line text of at most 1024 bytes")
+		}
+	case "completion_date":
+		if !reminders.ValidCompletionDate(value) {
+			return fmt.Errorf("completion_date must be an RFC 3339 date-time with offset")
+		}
 	}
 	return nil
 }
 
-var remindersEditableKeys = []string{"title", "notes", "url", "due", "due_time_zone", "start"}
+var remindersEditableKeys = []string{"title", "notes", "url", "due", "due_time_zone", "start", "location", "completion_date"}
 
 // --- scope ---
 
@@ -519,7 +682,8 @@ func getReminderHandler(deps Deps) server.ToolHandlerFunc {
 func createReminderHandler(deps Deps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		const tool = "create_reminder"
-		args, err := parseRemindersArgs(req, "list_id", "title", "notes", "url", "priority", "due", "due_time_zone", "start", "completed")
+		args, err := parseRemindersArgs(req, "list_id", "title", "notes", "url", "priority", "due", "due_time_zone", "start", "completed",
+			"location", "completion_date", "alarms", "notify_at_due", "recurrence")
 		deny := func(message string) (*mcp.CallToolResult, error) {
 			remindersAudit(deps, tool, "", "denied")
 			return remindersValidation(deps.Redactor, message), nil
@@ -550,6 +714,12 @@ func createReminderHandler(deps Deps) server.ToolHandlerFunc {
 		}
 		input.Title = *values["title"]
 		input.Notes, input.URL, input.Due, input.DueTimeZone, input.Start = values["notes"], values["url"], values["due"], values["due_time_zone"], values["start"]
+		if location := values["location"]; location != nil && *location != "" {
+			input.Location = location
+		}
+		if completion := values["completion_date"]; completion != nil && *completion != "" {
+			input.CompletionDate = completion
+		}
 		if input.DueTimeZone != nil && *input.DueTimeZone != "" {
 			if input.Due == nil {
 				return deny("due_time_zone requires due")
@@ -563,6 +733,25 @@ func createReminderHandler(deps Deps) server.ToolHandlerFunc {
 		}
 		if input.Completed, err = args.boolean("completed"); err != nil {
 			return deny(err.Error())
+		}
+		if input.Alarms, err = args.alarms(); err != nil {
+			return deny(err.Error())
+		}
+		recurrence, recurrencePresent, err := args.recurrence()
+		if err != nil {
+			return deny(err.Error())
+		}
+		if recurrencePresent {
+			input.Recurrence = recurrence
+		}
+		if input.NotifyAtDue, err = args.boolean("notify_at_due"); err != nil {
+			return deny(err.Error())
+		}
+		if input.NotifyAtDue != nil && *input.NotifyAtDue && input.Alarms != nil {
+			return deny("notify_at_due cannot be combined with alarms")
+		}
+		if input.Completed != nil && !*input.Completed && values["completion_date"] != nil {
+			return deny("completion_date contradicts completed false")
 		}
 		if !remindersScopeAllows(deps.ResourceScopes, config.ResourceRemindersWrite, input.ListID) {
 			remindersAudit(deps, tool, input.ListID, "denied")
@@ -584,7 +773,8 @@ func createReminderHandler(deps Deps) server.ToolHandlerFunc {
 func updateReminderHandler(deps Deps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		const tool = "update_reminder"
-		args, err := parseRemindersArgs(req, "id", "if_last_modified", "title", "notes", "url", "priority", "due", "due_time_zone", "start", "completed")
+		args, err := parseRemindersArgs(req, "id", "if_last_modified", "title", "notes", "url", "priority", "due", "due_time_zone", "start", "completed",
+			"location", "completion_date", "alarms", "notify_at_due", "recurrence")
 		deny := func(resource, message string) (*mcp.CallToolResult, error) {
 			remindersAudit(deps, tool, resource, "denied")
 			return remindersValidation(deps.Redactor, message), nil
@@ -602,13 +792,18 @@ func updateReminderHandler(deps Deps) server.ToolHandlerFunc {
 		fields := map[string]*reminders.Field[string]{
 			"title": &input.Title, "notes": &input.Notes, "url": &input.URL, "due": &input.Due,
 			"due_time_zone": &input.DueTimeZone, "start": &input.Start,
+			"location": &input.Location, "completion_date": &input.CompletionDate,
 		}
 		for _, key := range remindersEditableKeys {
+			target, known := fields[key]
+			if !known {
+				return deny(input.ID, "unknown editable field")
+			}
 			if args.null(key) {
 				if key == "title" {
 					return deny(input.ID, "title cannot be cleared")
 				}
-				*fields[key] = reminders.Clear[string]()
+				*target = reminders.Clear[string]()
 				continue
 			}
 			value, present, err := args.string(key)
@@ -621,7 +816,7 @@ func updateReminderHandler(deps Deps) server.ToolHandlerFunc {
 			if err := editableField(key, value); err != nil {
 				return deny(input.ID, err.Error())
 			}
-			*fields[key] = reminders.Value(value)
+			*target = reminders.Value(value)
 		}
 		if input.DueTimeZone.Set && !input.DueTimeZone.Null && input.DueTimeZone.Value != "" && input.Due.Set {
 			if input.Due.Null {
@@ -644,6 +839,42 @@ func updateReminderHandler(deps Deps) server.ToolHandlerFunc {
 		}
 		if completed != nil {
 			input.Completed = reminders.Value(*completed)
+		}
+		if _, present := args["alarms"]; present {
+			if args.null("alarms") {
+				input.Alarms = reminders.Clear[[]reminders.Alarm]()
+			} else {
+				values, err := reminders.ParseAlarms(args["alarms"])
+				if err != nil {
+					return deny(input.ID, err.Error())
+				}
+				input.Alarms = reminders.Value(values)
+			}
+		}
+		recurrence, recurrencePresent, err := args.recurrence()
+		if err != nil {
+			return deny(input.ID, err.Error())
+		}
+		if recurrencePresent {
+			if recurrence == nil {
+				input.Recurrence = reminders.Clear[reminders.Recurrence]()
+			} else {
+				input.Recurrence = reminders.Value(*recurrence)
+			}
+		}
+		notifyAtDue, err := args.boolean("notify_at_due")
+		if err != nil {
+			return deny(input.ID, err.Error())
+		}
+		if notifyAtDue != nil {
+			input.NotifyAtDue = reminders.Value(*notifyAtDue)
+			if *notifyAtDue && input.Alarms.Set && !input.Alarms.Null {
+				return deny(input.ID, "notify_at_due cannot be combined with alarms")
+			}
+		}
+		if input.Completed.Set && !input.Completed.Null && !input.Completed.Value &&
+			input.CompletionDate.Set && !input.CompletionDate.Null {
+			return deny(input.ID, "completion_date contradicts completed false")
 		}
 		if !input.HasChanges() {
 			return deny(input.ID, "update_reminder needs at least one field to change")
@@ -718,4 +949,224 @@ func remindersMutationScope(ctx context.Context, deps Deps, tool, action, id, la
 		return remindersOutOfScope(deps.Redactor, label)
 	}
 	return nil
+}
+
+// --- reminder lists ---
+
+const remindersColorPattern = `^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$`
+
+func remindersColorProperty(description string) map[string]any {
+	return map[string]any{
+		"type": "string", "maxLength": 9, "pattern": remindersColorPattern,
+		"description": description,
+	}
+}
+
+func newCreateReminderListTool() mcp.Tool {
+	return remindersTool("create_reminder_list",
+		"Creates one Reminders list in the default Reminders account, with an optional hex color. Requires the reminders.lists permission. Call list_reminder_lists to read the new identifier.",
+		false, false, false, remindersSchema([]string{"title"}, map[string]any{
+			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": reminders.MaxTitleBytes, "description": "List title; at most 1,024 UTF-8 bytes and not blank"},
+			"color": remindersColorProperty("Hex color #RRGGBB or #RRGGBBAA. A list title that the account already uses is refused."),
+		}))
+}
+
+func newUpdateReminderListTool() mcp.Tool {
+	return remindersTool("update_reminder_list",
+		"Renames or recolors one Reminders list. Requires the reminders.lists permission. Supply title or color. The result carries the stored color and color_applied: iCloud can keep the old color of a calDAV list."+remindersUntrusted,
+		false, true, false, remindersSchema([]string{"id"}, map[string]any{
+			"id":    remindersIDProperty("List identifier from list_reminder_lists"),
+			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": reminders.MaxTitleBytes, "description": "New list title; at most 1,024 UTF-8 bytes and not blank"},
+			"color": remindersColorProperty("New hex color #RRGGBB or #RRGGBBAA"),
+		}))
+}
+
+func newDeleteReminderListTool() mcp.Tool {
+	return remindersTool("delete_reminder_list",
+		"Deletes one Reminders list and, only with delete_reminders=true, every reminder in it. Requires the reminders.lists.delete permission and the exact current title in confirm_name. The default list is refused. Obtain human confirmation before deletion."+remindersUntrusted,
+		false, true, true, remindersSchema([]string{"id", "confirm_name"}, map[string]any{
+			"id":               remindersIDProperty("List identifier from list_reminder_lists"),
+			"confirm_name":     map[string]any{"type": "string", "minLength": 1, "maxLength": reminders.MaxTitleBytes, "description": "Exact current list title, as list_reminder_lists reports it. A mismatch refuses the delete."},
+			"delete_reminders": map[string]any{"type": "boolean", "default": false, "description": "Allow deleting a list that still holds reminders"},
+		}))
+}
+
+type reminderListResponse struct {
+	Success      bool           `json:"success"`
+	List         reminders.List `json:"list"`
+	ColorApplied bool           `json:"color_applied"`
+}
+
+type reminderListDeleteResponse struct {
+	Success          bool   `json:"success"`
+	Deleted          bool   `json:"deleted"`
+	ID               string `json:"id"`
+	Title            string `json:"title"`
+	DeletedReminders int    `json:"deleted_reminders"`
+}
+
+func createReminderListHandler(deps Deps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "create_reminder_list"
+		const label = "creating reminder list"
+		args, err := parseRemindersArgs(req, "title", "color")
+		deny := func(message string) (*mcp.CallToolResult, error) {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, message), nil
+		}
+		if err != nil {
+			return deny(err.Error())
+		}
+		title, present, err := args.string("title")
+		if err != nil || !present {
+			return deny(`required parameter "title" not found`)
+		}
+		if !reminders.ValidListTitle(title) {
+			return deny("title must be non-blank single-line text of at most 1024 bytes")
+		}
+		input := reminders.ListArgs{Title: title}
+		if _, present := args["color"]; present && !args.null("color") {
+			color, _, err := args.string("color")
+			if err != nil {
+				return deny("color must be a string")
+			}
+			if err := reminders.ParseListColor(color); err != nil {
+				return deny(err.Error())
+			}
+			input.Color = &color
+		}
+		// A reminders.lists scope names existing lists, so it cannot
+		// authorize a new one. Refuse instead of creating a list outside the
+		// operator allowlist.
+		if _, restricted := remindersScope(deps.ResourceScopes, config.ResourceRemindersLists); restricted {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersOutOfScope(deps.Redactor, label), nil
+		}
+		if err := remindersContextError(ctx); err != nil {
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		result, err := deps.RemindersService.CreateList(ctx, input)
+		if err != nil {
+			remindersListAudit(deps, tool, "", remindersAuditStatus(err))
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		remindersListAudit(deps, tool, result.List.ID, "success")
+		return writeJSON(deps.Redactor, reminderListResponse{
+			Success: true, List: result.List, ColorApplied: result.ColorApplied,
+		}), nil
+	}
+}
+
+func updateReminderListHandler(deps Deps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "update_reminder_list"
+		const label = "updating reminder list"
+		args, err := parseRemindersArgs(req, "id", "title", "color")
+		if err != nil {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, err.Error()), nil
+		}
+		input := reminders.ListUpdateArgs{}
+		if input.ID, err = args.identifier("id", true); err != nil {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, err.Error()), nil
+		}
+		deny := func(message string) (*mcp.CallToolResult, error) {
+			remindersListAudit(deps, tool, input.ID, "denied")
+			return remindersValidation(deps.Redactor, message), nil
+		}
+		if title, present, err := args.string("title"); err != nil {
+			return deny("title must be a string")
+		} else if present {
+			if !reminders.ValidListTitle(title) {
+				return deny("title must be non-blank single-line text of at most 1024 bytes")
+			}
+			input.Title = reminders.Value(title)
+		}
+		if _, present := args["color"]; present && !args.null("color") {
+			color, _, err := args.string("color")
+			if err != nil {
+				return deny("color must be a string")
+			}
+			if err := reminders.ParseListColor(color); err != nil {
+				return deny(err.Error())
+			}
+			input.Color = reminders.Value(color)
+		}
+		if !input.HasChanges() {
+			return deny("update_reminder_list needs at least one field: title or color")
+		}
+		if !remindersScopeAllows(deps.ResourceScopes, config.ResourceRemindersLists, input.ID) {
+			remindersListAudit(deps, tool, input.ID, "denied")
+			return remindersOutOfScope(deps.Redactor, label), nil
+		}
+		if err := remindersContextError(ctx); err != nil {
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		result, err := deps.RemindersService.UpdateList(ctx, input)
+		if err != nil {
+			remindersListAudit(deps, tool, input.ID, remindersAuditStatus(err))
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		remindersListAudit(deps, tool, input.ID, "success")
+		return writeJSON(deps.Redactor, reminderListResponse{
+			Success: true, List: result.List, ColorApplied: result.ColorApplied,
+		}), nil
+	}
+}
+
+func deleteReminderListHandler(deps Deps) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		const tool = "delete_reminder_list"
+		const label = "deleting reminder list"
+		args, err := parseRemindersArgs(req, "id", "confirm_name", "delete_reminders")
+		if err != nil {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, err.Error()), nil
+		}
+		input := reminders.DeleteListArgs{}
+		if input.ID, err = args.identifier("id", true); err != nil {
+			remindersListAudit(deps, tool, "", "denied")
+			return remindersValidation(deps.Redactor, err.Error()), nil
+		}
+		deny := func(message string) (*mcp.CallToolResult, error) {
+			remindersListAudit(deps, tool, input.ID, "denied")
+			return remindersValidation(deps.Redactor, message), nil
+		}
+		confirm, present, err := args.string("confirm_name")
+		if err != nil || !present {
+			return deny(`required parameter "confirm_name" not found`)
+		}
+		if !reminders.ValidListTitle(confirm) {
+			return deny("confirm_name must be the exact current list title, as list_reminder_lists reports it")
+		}
+		input.ConfirmName = confirm
+		flag, err := args.boolean("delete_reminders")
+		if err != nil {
+			return deny("delete_reminders must be a boolean")
+		}
+		if flag != nil {
+			input.DeleteReminders = *flag
+		}
+		if !remindersScopeAllows(deps.ResourceScopes, config.ResourceRemindersListsDelete, input.ID) {
+			remindersListAudit(deps, tool, input.ID, "denied")
+			return remindersOutOfScope(deps.Redactor, label), nil
+		}
+		if err := remindersContextError(ctx); err != nil {
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		result, err := deps.RemindersService.DeleteList(ctx, input)
+		if err != nil {
+			remindersListAudit(deps, tool, input.ID, remindersAuditStatus(err))
+			return remindersErrorResult(deps.Redactor, label, err), nil
+		}
+		remindersListAudit(deps, tool, input.ID, "success")
+		return writeJSON(deps.Redactor, reminderListDeleteResponse{
+			Success:          true,
+			Deleted:          result.Deleted,
+			ID:               result.ID,
+			Title:            result.Title,
+			DeletedReminders: result.DeletedReminders,
+		}), nil
+	}
 }

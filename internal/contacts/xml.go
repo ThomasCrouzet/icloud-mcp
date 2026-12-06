@@ -40,6 +40,7 @@ type davProp struct {
 	ResourceType           *resourceType      `xml:"resourcetype"`
 	SupportedAddressData   *supportedData     `xml:"urn:ietf:params:xml:ns:carddav supported-address-data"`
 	MaxResourceSize        string             `xml:"urn:ietf:params:xml:ns:carddav max-resource-size"`
+	SyncToken              string             `xml:"sync-token"`
 	GetETags               []string           `xml:"getetag"`
 	AddressData            limitedAddressData `xml:"urn:ietf:params:xml:ns:carddav address-data"`
 }
@@ -254,6 +255,9 @@ func successfulProp(response multiStatusResponse) *davProp {
 		}
 		if prop.MaxResourceSize != "" {
 			merged.MaxResourceSize = prop.MaxResourceSize
+		}
+		if prop.SyncToken != "" {
+			merged.SyncToken = prop.SyncToken
 		}
 		if len(prop.GetETags) > 0 {
 			merged.GetETags = append(merged.GetETags, prop.GetETags...)

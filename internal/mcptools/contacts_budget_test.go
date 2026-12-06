@@ -8,6 +8,8 @@ import (
 )
 
 type budgetContactsService struct {
+	contacts.Service
+
 	books     []contacts.AddressBook
 	cards     int
 	bytes     int64

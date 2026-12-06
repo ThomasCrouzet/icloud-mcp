@@ -15,6 +15,10 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/synctoken"
 )
 
+// contractPhotoBase64 is a minimal PNG-signature payload used by the Contacts
+// photo contract fixtures.
+const contractPhotoBase64 = "iVBORw0KGgoAAAAAAAAAAA=="
+
 const contractCalendar = "/cal/allowed/"
 const contractBookPath = "/books/main/"
 const contractETag = `"v1"`
@@ -83,7 +87,8 @@ func newContractDAV(card bool) *contractDAVBackend {
 	b.collections[contractCalendar] = "Synthetic"
 	b.collections[contractBookPath] = "Synthetic"
 	if card {
-		b.objects[contractBookPath+"opaque.vcf"] = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:contact\r\nFN:Synthetic Person\r\nN:Person;Synthetic;;;\r\nEMAIL:reply@example.invalid\r\nTEL:+331234\r\nNOTE:Original notes\r\nEND:VCARD\r\n"
+		b.objects[contractBookPath+"opaque.vcf"] = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:contact\r\nFN:Synthetic Person\r\nN:Person;Synthetic;;;\r\nEMAIL:reply@example.invalid\r\nTEL:+331234\r\nNOTE:Original notes\r\nPHOTO;ENCODING=b;TYPE=PNG:" + contractPhotoBase64 + "\r\nEND:VCARD\r\n"
+		b.objects[contractBookPath+"opaque-group.vcf"] = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:group\r\nFN:Synthetic Group\r\nN:Synthetic Group;;;;\r\nX-ADDRESSBOOKSERVER-KIND:group\r\nX-ADDRESSBOOKSERVER-MEMBER:urn:uuid:contact\r\nEND:VCARD\r\n"
 	} else {
 		b.objects[contractCalendar+"event.ics"] = strings.ReplaceAll("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Contract fixture//EN\nBEGIN:VEVENT\nUID:event\nDTSTAMP:20260701T000000Z\nDTSTART:20260701T100000Z\nDTEND:20260701T110000Z\nSUMMARY:Synthetic event\nLOCATION:Room\nDESCRIPTION:Original notes\nSTATUS:CONFIRMED\nTRANSP:OPAQUE\nRRULE:FREQ=DAILY;COUNT=2\nEND:VEVENT\nEND:VCALENDAR\n", "\n", "\r\n")
 	}
@@ -154,6 +159,8 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 				rows += contractRow(extra, props)
 			}
 			return response(207, contractMulti(rows)), nil
+		case contractBookPath:
+			return response(207, contractMulti(contractRow(contractBookPath, `<D:sync-token>contract-sync-1</D:sync-token>`))), nil
 		case "/books/":
 			props := `<D:resourcetype><D:collection/><A:addressbook/></D:resourcetype><D:displayname>Synthetic</D:displayname><A:supported-address-data><A:address-data-type content-type="text/vcard" version="3.0"/></A:supported-address-data>`
 			rows := contractRow(contractBookPath, props)
@@ -203,7 +210,16 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 				if !strings.HasPrefix(key, path) {
 					continue
 				}
-				rows.WriteString(contractRow(key, `<D:getetag>`+contractEscape(contractETag)+`</D:getetag><C:calendar-data>`+contractEscape(b.objects[key])+`</C:calendar-data>`))
+				property := "C:calendar-data"
+				if b.card {
+					property = "A:address-data"
+				}
+				rows.WriteString(contractRow(key, `<D:getetag>`+contractEscape(contractETag)+`</D:getetag><`+property+`>`+contractEscape(b.objects[key])+`</`+property+`>`))
+			}
+			if b.card {
+				// CardDAV reports a removed member by href only, with no
+				// address data.
+				rows.WriteString(`<D:response><D:href>` + contractBookPath + `gone.vcf</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response>`)
 			}
 			rows.WriteString(`<D:sync-token>` + contractSyncNext + `</D:sync-token>`)
 			return response(207, contractMulti(rows.String())), nil

@@ -380,6 +380,8 @@ func classifyDAVError(resp *davResponse, create bool) error {
 			return newError(CodeConflict, resp.Status, "the contact UID conflicts with an existing contact")
 		case "valid-address-data":
 			return newError(CodeValidation, resp.Status, "the server rejected the vCard data")
+		case "valid-sync-token":
+			return newError(CodeSyncTokenInvalid, resp.Status, "the sync token expired or is unknown to the server; request a new baseline")
 		case "max-resource-size":
 			return newError(CodePayloadTooLarge, resp.Status, "the contact exceeds the server resource limit")
 		}

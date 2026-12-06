@@ -12,6 +12,9 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case create
     case update
     case delete
+    case createList = "create_list"
+    case updateList = "update_list"
+    case deleteList = "delete_list"
 
     // iCloud Drive operations. A path names an item inside the iCloud Drive
     // root, never the root itself for a write.
@@ -37,6 +40,7 @@ public enum RequestOp: String, Sendable, CaseIterable {
     public var isMutation: Bool {
         switch self {
         case .create, .update, .delete,
+             .createList, .updateList, .deleteList,
              .createFolder, .writeFile, .moveItem, .evictItem,
              .updateAsset, .createAlbum, .addToAlbum:
             return true
@@ -64,9 +68,11 @@ public struct Request: Sendable, Equatable {
 }
 
 /// Envelope codec. Unknown fields are rejected at the envelope and at the
-/// argument level. Version 2 adds the domain field.
+/// argument level. Version 2 added the domain field; version 3 added the
+/// alarm, recurrence, location, and completion fields and the list
+/// operations.
 public enum Envelope {
-    public static let version = 2
+    public static let version = 3
     public static let tokenLength = 64
     public static let maxDomainBytes = 64
 

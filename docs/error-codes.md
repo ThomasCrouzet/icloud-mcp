@@ -26,6 +26,7 @@ Contacts, Mail, and Reminders use the same public codes.
 | `not_found` | no | The resource is gone. List resources again if necessary. |
 | `conflict` | no | The create UID exists or the resource state conflicts. Key conflicts, a full cache, and a calendar that changed during a `delete_calendar` preflight also use this code. See the recovery rules below. |
 | `concurrent_modification` | no | Re-read with `get_*`, then patch with fresh `etag`. |
+| `sync_token_invalid` | no | The CardDAV sync token is not one this process sealed for that address book, or the server no longer accepts it. Call `get_contact_changes` again without `sync_token` to take a new baseline. |
 | `rate_limited` | yes | For reads, wait `retry_after_seconds` (default 5) before retry. For keyed updates, use the recovery rules below. |
 | `timeout` | no (tool deadline) | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts`, `search_messages`, `search_events`, `find_free_slots`, `list_mailboxes`, and `get_message` also return this code when the client cancels the request; they return no data and keep no cursor. If the request context is already done when the tool starts, they make no request to iCloud. Argument, scope, and cursor errors keep priority over it. |
 | `unavailable` | yes | For reads, wait `retry_after_seconds` (default 2) before retry. For keyed updates, use the recovery rules below. |
@@ -112,10 +113,12 @@ Reminders errors use the public codes above and add `details.reason`. A
 | `validation` | `unknown_domain` | The request names a domain that this helper build does not serve. Install the helper from the same release as the binary. |
 | `conflict` | `stale` | `if_last_modified` does not match, or another write took part in the save. The reminder stays as EventKit stored it. Re-read it, then retry with its new `last_modified`. |
 | `not_found` | `missing`, `list_missing` | The reminder or list does not exist, for example after a full sync. |
+| `validation` | `list_exists` | Another list of the same source uses this title. Choose another title. |
+| `validation` | `default_list`, `list_not_empty` | The default list cannot be deleted. A list that still holds reminders needs `delete_reminders=true`. |
 | `validation` | `unknown_field`, `missing_field`, `invalid_field`, `field_too_large` | The helper refused an argument. The server checks the same rules first, so this is rare. |
 | `payload_too_large` | `request_too_large`, `response_too_large`, `too_many_results` | Narrow the search or shorten the text. |
 | `timeout` | `deadline`, `read_timeout`, `work_timeout` | A read, or a write before dispatch, ran out of the tool deadline or a helper bound. Retry later. A write never gets this code after dispatch: it gets `outcome_unknown`. |
-| `protocol_error` | `bad_response` | The helper reply does not match protocol version 2. |
+| `protocol_error` | `bad_response` | The helper reply does not match protocol version 3. |
 | `protocol_error` | `helper_version_mismatch` | The helper speaks another protocol version, for example the old `IcloudMcpReminders.app`. Install `IcloudMcpHelper.app` from the same release as the binary. |
 | `outcome_unknown` | `unconfirmed` | A create, update, or delete lost its reply after dispatch: a client timeout, a helper `timeout` reply (the helper cannot stop EventKit work that ran out of time), a closed connection, or a reply that is too large or not valid. The write can have happened. Not retryable. The client never repeats it. Read the reminder, or search for a created one, before a retry. |
 

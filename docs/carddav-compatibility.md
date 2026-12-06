@@ -10,8 +10,10 @@ This document is Contacts-specific. Calendar uses the separate CalDAV client in
 | Protocol | CardDAV over HTTPS |
 | Endpoints | `contacts.icloud.com` and `p[0-9]{1,3}-contacts.icloud.com:443` |
 | Authentication | HTTP Basic with `ICLOUD_EMAIL` and `ICLOUD_PASSWORD` |
-| Reads | vCard 3.0 and 4.0; PHOTO bytes omitted |
-| Writes | vCard 3.0 with strong `If-Match`; vCard 4.0 and groups are read-only |
+| Reads | vCard 3.0 and 4.0; inline PHOTO up to 200 KiB on request |
+| Writes | vCard 3.0 with strong `If-Match`; vCard 4.0 is read-only |
+| Groups | Apple group cards; vCard 4.0 groups are read-only |
+| Change tracking | DAV sync-collection, level 1, with a sealed sync token |
 | Search | Server prefilter plus local re-filter; digit-normalized phone matching |
 | Limits | 100 books; 2,000 cards per search; 60 reads and 20 writes per minute |
 
@@ -87,15 +89,35 @@ it returns or changes the contact.
 - Create includes VERSION, PRODID, UID, FN, and N.
 - A caller can provide `client_uid`. Otherwise, the client generates a
   UUIDv4-compatible UID with `crypto/rand`.
-- Results do not contain PHOTO bytes, raw vCards, or raw extension values. Full
-  contact reads set `hasPhoto` when a PHOTO property is present.
-- Thus, a caller can detect an avatar without image bytes.
+- Results do not contain raw vCards or raw extension values. Summaries omit
+  PHOTO bytes. A full contact read sets `hasPhoto` when a PHOTO property is
+  present, so a caller can detect an avatar without image bytes.
+- Typed values carry an Apple label. A standard label is stored as
+  `itemN.X-ABLabel:_$!<Home>!$_` and a custom label as plain text. The client
+  keeps both forms and writes the standard form back.
+- A full contact read returns the typed emails, phones, URLs, postal addresses,
+  related names, other dates, social profiles, and instant-message handles, with
+  their labels, plus organization, department, title, nickname, birthday,
+  show-as, and notes.
+- PHOTO reads report the declared type and size. iCloud stores a written photo as
+  a remote reference (`PHOTO;TYPE=PNG;VALUE=uri:https://gateway.icloud.com/...`),
+  so a read reports `reference: "remote"` and never the bytes. Inline bytes are
+  returned, base64-encoded, only when they fit 200 KiB.
+- A photo write accepts PNG, JPEG, GIF, and WebP as base64 with a declared type.
+  The client refuses a payload above 200 KiB before the request. iCloud accepted
+  a written payload of 110,882 bytes and refused 247,731 bytes with 403, so the
+  client bound is authoritative.
 - A vCard 3.0 update modifies the full decoded object, preserving PHOTO and
   unknown properties that fit the resource limit.
+- Every written line is folded at 75 octets, as RFC 6350 section 3.2 asks. A
+  fold never splits a UTF-8 sequence, so each line stays valid UTF-8, and it
+  never leaves a backslash at the end of a line, because that backslash would
+  escape the fold. Reading a folded value returns the original text. The
+  resource-size check counts the folded bytes, including the fold terminators.
 - vCard 4.0 objects are read-only. This rule prevents a silent downgrade through
   the 3.0 encoder.
-- Apple group cards are readable and excluded from search by default. The server
-  rejects group mutation.
+- Apple group cards are excluded from search by default. `include_groups` adds
+  them as summaries with `isGroup: true`.
 - The result includes a birthday only when it is a valid `YYYY-MM-DD` value.
   Unsupported forms produce `unsupportedFields: ["birthday"]` without the raw
   value.
@@ -109,6 +131,61 @@ Modeled contact detail can include these fields:
 - ETag and address-book identifier.
 
 Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
+
+## Contact groups
+
+- A group is a separate vCard 3.0 card with `X-ADDRESSBOOKSERVER-KIND:group` and
+  one `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:<uid>` per member. A group card
+  contains no contact data.
+- `list_contact_groups` reads the group cards only and reports the stored member
+  count, so it reads no member contact.
+- `get_contact_group` resolves members to contact UIDs and display names with one
+  bounded any-of UID query, up to 100 members.
+- A member whose contact was deleted stays in the stored group. iCloud keeps that
+  dangling member, so the client keeps it too: the member is hidden from
+  `members` and counted in `danglingMembers`, and an update preserves it.
+- A caller cannot add a member UID that does not resolve to a contact in the same
+  address book. The client refuses it with `validation` before the write.
+- A vCard 4.0 group is read-only. A group mutation writes the group card only and
+  never a member contact.
+- `update_contact_group` without `name`, `add_members`, or `remove_members`
+  returns the stored group state and sends no write. `delete_contact_group` follows a full GET and a strong
+  conditional DELETE.
+- A create sends `If-None-Match: *`. An update and a delete need a strong
+  `If-Match`. `etag=*` is rejected.
+
+## Change tracking
+
+- `get_contact_changes` without `sync_token` sends a `Depth: 0` PROPFIND for
+  `DAV:sync-token`, then returns a baseline token and no change.
+- A sealed token is an HMAC-SHA256 envelope bound to the address-book identifier
+  and to the running process. A restart invalidates every token, and a token
+  from another book or another process is refused with `sync_token_invalid`.
+  The Calendar domain uses the same envelope, so one shared implementation
+  seals both.
+- A change read sends a sync-collection REPORT with `sync-level` 1, the server
+  token, and `getetag` plus `address-data`. The server answers 207 with a new
+  root `sync-token`.
+- A removed resource comes back as a response with a bare
+  `HTTP/1.1 404 Not Found` and no data, so a deletion reports the resource name
+  and no UID.
+- When the server omits `address-data`, the client resolves up to 25 changed
+  resources with one bounded GET each. A GET that answers 404 marks the resource
+  deleted. A resource beyond that count is counted in `unresolved`.
+- A server `valid-sync-token` precondition, returned as 403 or 412, becomes
+  `sync_token_invalid`. The caller takes a new baseline.
+- A page holds at most 200 changes in resource-name order. A page that leaves
+  changes behind sets `truncated`, returns `continuation` instead of a token,
+  and warns the caller. The continuation repeats the report from the token the
+  read started from and skips the resources already delivered, so no change is
+  lost or repeated. The last page returns the sealed token of the first report.
+- A continuation is a second kind of sealed value. It carries the first server
+  token, the token the first report returned, and the last delivered resource
+  name. It is bound to the same address book as a token, a token never opens as
+  a continuation, and a continuation never opens as a token.
+- A change set above 4,000 responses in one report fails closed with
+  `payload_too_large`, because a page cannot bound itself before it reads the
+  whole set. A report also stays inside the 32 MiB response budget.
 
 ## Search behavior
 
@@ -262,6 +339,9 @@ sends no new CardDAV mutation. See the
 |----------|-------|
 | Address books | 100 |
 | Search summaries | 100, default 50 |
+| Group members | 100 |
+| Sync changes per report | 1,000 |
+| Sync GET resolutions per report | 25 |
 | Cards scanned per search | 2,000 |
 | Aggregate search REPORT | 32 MiB |
 | One vCard | 1 MiB and 10,000 properties |
@@ -271,6 +351,8 @@ sends no new CardDAV mutation. See the
 | Query/email/phone | 256/320/64 bytes |
 | Display name/general text/notes | 500/500/4,000 bytes |
 | Emails/phones/URLs/addresses | 10/10/5/5 |
+| Photo payload | 200 KiB |
+| Related names/other dates/social profiles/IMPP | 10 each |
 | Concurrent DAV requests | 4 |
 | Read/write rates | 60/20 per minute, bursts 10/3 |
 

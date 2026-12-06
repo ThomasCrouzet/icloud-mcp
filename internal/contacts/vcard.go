@@ -3,11 +3,13 @@ package contacts
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/emersion/go-vcard"
 )
@@ -367,11 +369,70 @@ func encodeCard(card vcard.Card, serverMax int64) ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
+const (
+	// foldOctets is the content octets of one line, as RFC 6350 section 3.2
+	// sets it: the octet limit excludes the CRLF terminator.
+	foldOctets = 75
+
+	// foldContinuationOctets is the content octets of a continuation line. Its
+	// leading space counts against the same limit.
+	foldContinuationOctets = foldOctets - 1
+)
+
+// foldCardLines folds every line longer than 75 octets, as RFC 6350 section 3.2
+// asks. Reading unfolds a fold back to the original value, so the card keeps
+// its meaning. A fold never splits a UTF-8 sequence, because a parser that
+// rejects a partial sequence rejects the whole card, and it never leaves a
+// backslash at the end of a line, because that backslash would escape the fold.
+func foldCardLines(encoded []byte) []byte {
+	lines := bytes.Split(encoded, []byte("\r\n"))
+	var out bytes.Buffer
+	for index, line := range lines {
+		if index > 0 {
+			out.WriteString("\r\n")
+		}
+		out.Write(foldLine(line))
+	}
+	return out.Bytes()
+}
+
+func foldLine(line []byte) []byte {
+	if len(line) <= foldOctets {
+		return line
+	}
+	var out bytes.Buffer
+	remaining := line
+	width := foldOctets
+	for len(remaining) > width {
+		cut := width
+		// A continuation may start only at a rune boundary.
+		for cut > 0 && !utf8.RuneStart(remaining[cut]) {
+			cut--
+		}
+		if cut > 0 && remaining[cut-1] == '\\' {
+			cut--
+		}
+		if cut == 0 {
+			break
+		}
+		out.Write(remaining[:cut])
+		out.WriteString("\r\n ")
+		remaining = remaining[cut:]
+		width = foldContinuationOctets
+	}
+	out.Write(remaining)
+	return out.Bytes()
+}
+
 // encodeNewCard encodes a created contact and rewrites N, ADR and ORG with
 // escape-aware structured values, because go-vcard does not escape embedded
 // semicolons in compound properties.
 func encodeNewCard(input *CreateContactInput, uid string, serverMax int64) ([]byte, error) {
-	encoded, err := encodeCard(newV3Card(input, uid), 0)
+	card, err := newV3Card(input, uid)
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := encodeCard(card, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -386,15 +447,16 @@ func encodeNewCard(input *CreateContactInput, uid string, serverMax int64) ([]by
 			address.Locality, address.Region, address.PostalCode, address.Country,
 		}))
 	}
-	rewritten := rewriteStructuredLines(encoded, nameValue, escapeTextValue(input.Organization), addressValues)
+	rewritten := rewriteStructuredLines(encoded, nameValue, escapeStructuredComponents([]string{input.Organization, input.Department}), addressValues)
+	folded := foldCardLines(rewritten)
 	limit := int64(maxCardBytes)
 	if serverMax > 0 && serverMax < limit {
 		limit = serverMax
 	}
-	if int64(len(rewritten)) > limit {
+	if int64(len(folded)) > limit {
 		return nil, newError(CodePayloadTooLarge, 0, "the encoded contact exceeds its resource limit")
 	}
-	return rewritten, nil
+	return folded, nil
 }
 
 // rewriteStructuredLines replaces the value of N, ORG and ADR lines while
@@ -446,7 +508,7 @@ func escapeStructuredComponents(components []string) string {
 // structuredPatchProperties builds escape-aware raw properties for a patch
 // that changes a compound property. go-vcard joins components with unescaped
 // semicolons, so these replacements are constructed directly.
-func structuredPatchProperties(patch ContactPatch) map[string][]rawProperty {
+func structuredPatchProperties(patch ContactPatch, card vcard.Card) map[string][]rawProperty {
 	properties := make(map[string][]rawProperty)
 	if patch.Name != nil {
 		value := escapeStructuredComponents([]string{
@@ -455,26 +517,34 @@ func structuredPatchProperties(patch ContactPatch) map[string][]rawProperty {
 		})
 		properties[vcard.FieldName] = []rawProperty{{name: vcard.FieldName, value: value, raw: []byte("N:" + value + "\r\n")}}
 	}
-	if patch.Organization != nil {
-		value := escapeTextValue(*patch.Organization)
+	if patch.Organization != nil || patch.Department != nil {
+		company := ""
+		department := ""
+		if components, err := structuredComponents(firstCardValue(card, vcard.FieldOrganization)); err == nil {
+			if len(components) > 0 {
+				company = components[0]
+			}
+			if len(components) > 1 {
+				department = components[1]
+			}
+		}
+		if patch.Organization != nil {
+			company = *patch.Organization
+		}
+		if patch.Department != nil {
+			department = *patch.Department
+		}
+		value := escapeStructuredComponents([]string{company, department})
 		properties[vcard.FieldOrganization] = []rawProperty{{name: vcard.FieldOrganization, value: value, raw: []byte("ORG:" + value + "\r\n")}}
 	}
-	if patch.Addresses != nil {
-		var addresses []rawProperty
-		for _, address := range *patch.Addresses {
-			value := escapeStructuredComponents([]string{
-				address.PostOfficeBox, address.ExtendedAddress, address.StreetAddress,
-				address.Locality, address.Region, address.PostalCode, address.Country,
-			})
-			header := "ADR:"
-			if address.Type != "" {
-				header = "ADR;TYPE=" + address.Type + ":"
-			}
-			addresses = append(addresses, rawProperty{name: vcard.FieldAddress, value: value, raw: []byte(header + value + "\r\n")})
-		}
-		properties[vcard.FieldAddress] = addresses
-	}
 	return properties
+}
+
+func firstCardValue(card vcard.Card, name string) string {
+	if field := firstField(card, name); field != nil {
+		return field.Value
+	}
+	return ""
 }
 
 func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, serverMax int64) ([]byte, error) {
@@ -486,12 +556,20 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 		return nil, err
 	}
 	names := patchedPropertyNames(patch)
-	structured := structuredPatchProperties(patch)
+	structured := structuredPatchProperties(patch, card)
+	labelled, err := labelledPatchProperties(patch)
+	if err != nil {
+		return nil, err
+	}
 	canonicalNames := make([]string, 0, len(names))
 	for _, name := range names {
-		if _, handled := structured[name]; !handled {
-			canonicalNames = append(canonicalNames, name)
+		if _, handled := structured[name]; handled {
+			continue
 		}
+		if _, handled := labelled[name]; handled {
+			continue
+		}
+		canonicalNames = append(canonicalNames, name)
 	}
 	replacements, err := canonicalProperties(patched, canonicalNames)
 	if err != nil {
@@ -500,14 +578,36 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 	for name, properties := range structured {
 		replacements[name] = properties
 	}
-	assignedGroups, orphanGroups, err := planGroupBindings(raw, replacements, names)
+	// A labelled replacement plans group binding from its value property only,
+	// so a byte-identical value keeps its original group and label companion.
+	plan := make(map[string][]rawProperty, len(replacements)+len(labelled))
+	for name, properties := range replacements {
+		plan[name] = properties
+	}
+	for name, items := range labelled {
+		values := make([]rawProperty, len(items))
+		for index := range items {
+			values[index] = items[index].property
+		}
+		plan[name] = values
+	}
+	assignedGroups, orphanGroups, err := planGroupBindings(raw, plan, names)
 	if err != nil {
 		return nil, err
 	}
-	selected := make(map[string]bool, len(names))
-	for _, name := range names {
-		selected[name] = true
+	selected := selectedNames(names)
+	// A kept group with no caller label keeps its stored label companion. Any
+	// other replaced group must not leave its companion behind.
+	keptLabels := make(map[string]bool)
+	for name, items := range labelled {
+		for index := range items {
+			if group := assignedGroups[name][index]; group != "" && items[index].label == "" {
+				keptLabels[group] = true
+			}
+		}
 	}
+	dropGroups := replacedLabelGroups(raw, selected, keptLabels)
+	allocator := newGroupAllocator(raw)
 	emitted := make(map[string]bool, len(names))
 	var output bytes.Buffer
 	emitReplacements := func(name string) {
@@ -517,33 +617,60 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 		}
 		emitted[name] = true
 	}
+	emitLabelled := func(name string) {
+		for index, item := range labelled[name] {
+			group := assignedGroups[name][index]
+			if item.label != "" && group == "" {
+				group = allocator.take()
+			}
+			_, _ = output.Write(renderGroupedProperty(item.property, group))
+			if item.label != "" {
+				labelValue := encodeAppleLabel(item.label)
+				label := rawProperty{
+					name:  appleLabelField,
+					group: group,
+					value: labelValue,
+					raw:   []byte(appleLabelField + ":" + labelValue + "\r\n"),
+				}
+				_, _ = output.Write(renderGroupedProperty(label, group))
+			}
+		}
+		emitted[name] = true
+	}
+	emit := func(name string) {
+		if _, ok := labelled[name]; ok {
+			emitLabelled(name)
+			return
+		}
+		emitReplacements(name)
+	}
 	for index, property := range raw.properties {
 		if index == len(raw.properties)-1 {
 			for _, name := range names {
 				if !emitted[name] {
-					emitReplacements(name)
+					emit(name)
 				}
 			}
 		}
 		if !selected[property.name] {
-			if property.group != "" && orphanGroups[property.group] {
+			if property.group != "" && (orphanGroups[property.group] || property.name == appleLabelField && dropGroups[property.group]) {
 				continue
 			}
 			_, _ = output.Write(property.raw)
 			continue
 		}
 		if !emitted[property.name] {
-			emitReplacements(property.name)
+			emit(property.name)
 		}
 	}
+	encoded := foldCardLines(output.Bytes())
 	limit := int64(maxCardBytes)
 	if serverMax > 0 && serverMax < limit {
 		limit = serverMax
 	}
-	if int64(output.Len()) > limit {
+	if int64(len(encoded)) > limit {
 		return nil, newError(CodePayloadTooLarge, 0, "the encoded contact exceeds its resource limit")
 	}
-	encoded := output.Bytes()
 	if _, version, _, err := decodeRawCard(encoded); err != nil {
 		return nil, err
 	} else if version != "3.0" {
@@ -638,15 +765,21 @@ func patchedPropertyNames(patch ContactPatch) []string {
 	}{
 		{patch.DisplayName != nil, vcard.FieldFormattedName},
 		{patch.Name != nil, vcard.FieldName},
-		{patch.Organization != nil, vcard.FieldOrganization},
+		{patch.Organization != nil || patch.Department != nil, vcard.FieldOrganization},
 		{patch.Title != nil, vcard.FieldTitle},
 		{patch.Nickname != nil, vcard.FieldNickname},
 		{patch.Birthday != nil, vcard.FieldBirthday},
+		{patch.ShowAs != nil, appleShowAsField},
 		{patch.Notes != nil, vcard.FieldNote},
 		{patch.Emails != nil, vcard.FieldEmail},
 		{patch.Phones != nil, vcard.FieldTelephone},
 		{patch.Addresses != nil, vcard.FieldAddress},
 		{patch.URLs != nil, vcard.FieldURL},
+		{patch.IMPP != nil, imppField},
+		{patch.RelatedNames != nil, appleRelatedNamesField},
+		{patch.OtherDates != nil, appleDateField},
+		{patch.SocialProfiles != nil, appleSocialProfileField},
+		{patch.Photo != nil || patch.RemovePhoto, vcard.FieldPhoto},
 	}
 	for _, field := range fields {
 		if field.present {
@@ -818,8 +951,9 @@ func cardSummary(view cardView, addressBook, etag string) ContactSummary {
 	if components, err := structuredComponents(view.firstValue(vcard.FieldOrganization)); err == nil && len(components) > 0 {
 		organization = truncateUTF8(components[0], maxTextBytes)
 	}
-	emails, emailTruncation := modeledTypedValues(view.card[vcard.FieldEmail], maxEmails, maxEmailBytes, "emails")
-	phones, phoneTruncation := modeledTypedValues(view.card[vcard.FieldTelephone], maxPhones, maxPhoneBytes, "phones")
+	labels := view.groupLabels()
+	emails, emailTruncation := modeledTypedValues(view.card[vcard.FieldEmail], labels, maxEmails, maxEmailBytes, "emails")
+	phones, phoneTruncation := modeledTypedValues(view.card[vcard.FieldTelephone], labels, maxPhones, maxPhoneBytes, "phones")
 	return ContactSummary{
 		AddressBook:     addressBook,
 		UID:             uid,
@@ -834,6 +968,7 @@ func cardSummary(view cardView, addressBook, etag string) ContactSummary {
 }
 
 func cardDetail(view cardView, version, addressBook, etag string) *Contact {
+	labels := view.groupLabels()
 	detail := &Contact{
 		ContactSummary: cardSummary(view, addressBook, etag),
 		Version:        version,
@@ -841,11 +976,35 @@ func cardDetail(view cardView, version, addressBook, etag string) *Contact {
 		Nickname:       truncateUTF8(decodeTextValue(view.firstValue(vcard.FieldNickname)), maxTextBytes),
 		HasPhoto:       len(view.card[vcard.FieldPhoto]) > 0,
 	}
-	addresses, addressTruncation := modeledAddresses(view.card[vcard.FieldAddress])
-	urls, urlTruncation := modeledTypedValues(view.card[vcard.FieldURL], maxURLs, maxURLBytes, "urls")
+	if components, err := structuredComponents(view.firstValue(vcard.FieldOrganization)); err == nil && len(components) > 1 {
+		detail.Department = truncateUTF8(components[1], maxTextBytes)
+	}
+	if showAs, present := modeledShowAs(firstField(view.card, appleShowAsField)); present {
+		// An unrecognized X-ABShowAs value keeps the field name only, so a
+		// caller never receives an unmodeled raw value.
+		if showAs == "" {
+			detail.UnsupportedFields = append(detail.UnsupportedFields, "showAs")
+		} else {
+			detail.ShowAs = showAs
+		}
+	}
+	addresses, addressTruncation := modeledAddresses(view.card[vcard.FieldAddress], labels)
+	urls, urlTruncation := modeledTypedValues(view.card[vcard.FieldURL], labels, maxURLs, maxURLBytes, "urls")
+	impp, imppTruncation := modeledTypedValues(view.card[imppField], labels, maxIMPP, maxTextBytes, "impp")
+	relatedNames, relatedTruncation := modeledRelatedNames(view.card[appleRelatedNamesField], labels)
+	socialProfiles, socialTruncation := modeledSocialProfiles(view.card[appleSocialProfileField], labels)
+	dates, datesTruncation, datesUnsupported := modeledOtherDates(view.card[appleDateField], labels)
 	detail.Addresses = addresses
 	detail.URLs = urls
-	detail.TruncatedFields = appendFieldTruncation(detail.TruncatedFields, addressTruncation, urlTruncation)
+	detail.IMPP = impp
+	detail.RelatedNames = relatedNames
+	detail.SocialProfiles = socialProfiles
+	detail.OtherDates = dates
+	if datesUnsupported {
+		detail.UnsupportedFields = append(detail.UnsupportedFields, "otherDates")
+	}
+	detail.TruncatedFields = appendFieldTruncation(detail.TruncatedFields,
+		addressTruncation, urlTruncation, imppTruncation, relatedTruncation, socialTruncation, datesTruncation)
 	detail.Notes = truncateUTF8(decodeTextValue(view.firstValue(vcard.FieldNote)), maxNotesBytes)
 	if rawName := view.firstValue(vcard.FieldName); rawName != "" {
 		if components, err := structuredComponents(rawName); err == nil && len(components) == 5 {
@@ -860,13 +1019,27 @@ func cardDetail(view cardView, version, addressBook, etag string) *Contact {
 	}
 	birthday := view.card.Value(vcard.FieldBirthday)
 	if birthday != "" {
-		if validateBirthday(birthday) == nil {
+		if validateDate(birthday) == nil {
 			detail.Birthday = birthday
 		} else {
 			detail.UnsupportedFields = append(detail.UnsupportedFields, "birthday")
 		}
 	}
+	if photo, _ := decodeInlinePhoto(firstField(view.card, vcard.FieldPhoto)); photo != nil {
+		detail.Photo = photo
+		if photo.Reference == "inline" && photo.SHA256 == "" {
+			detail.UnsupportedFields = append(detail.UnsupportedFields, "photo")
+		}
+	}
 	return detail
+}
+
+// firstField returns the first decoded field of a property, or nil.
+func firstField(card vcard.Card, name string) *vcard.Field {
+	if fields := card[name]; len(fields) > 0 {
+		return fields[0]
+	}
+	return nil
 }
 
 // FieldTruncation reports bounded, field-level completeness metadata. It never
@@ -886,7 +1059,7 @@ func appendFieldTruncation(target []FieldTruncation, items ...FieldTruncation) [
 	return target
 }
 
-func modeledTypedValues(fields []*vcard.Field, maxCount, maxBytes int, fieldName string) ([]TypedValue, FieldTruncation) {
+func modeledTypedValues(fields []*vcard.Field, labels map[string]string, maxCount, maxBytes int, fieldName string) ([]TypedValue, FieldTruncation) {
 	truncation := FieldTruncation{Field: fieldName}
 	if len(fields) > maxCount {
 		truncation.Omitted = len(fields) - maxCount
@@ -904,12 +1077,16 @@ func modeledTypedValues(fields []*vcard.Field, maxCount, maxBytes int, fieldName
 		if len(field.Value) > maxBytes {
 			truncation.ValueTruncated = true
 		}
-		values = append(values, TypedValue{Type: valueType, Value: truncateUTF8(field.Value, maxBytes)})
+		values = append(values, TypedValue{
+			Type:  valueType,
+			Label: fieldLabel(labels, field.Group),
+			Value: truncateUTF8(field.Value, maxBytes),
+		})
 	}
 	return values, truncation
 }
 
-func modeledAddresses(fields []*vcard.Field) ([]PostalAddress, FieldTruncation) {
+func modeledAddresses(fields []*vcard.Field, labels map[string]string) ([]PostalAddress, FieldTruncation) {
 	truncation := FieldTruncation{Field: "addresses"}
 	if len(fields) > maxAddresses {
 		truncation.Omitted = len(fields) - maxAddresses
@@ -928,7 +1105,7 @@ func modeledAddresses(fields []*vcard.Field) ([]PostalAddress, FieldTruncation) 
 		if types := field.Params.Types(); len(types) > 0 {
 			valueType = truncateUTF8(types[0], maxTypeBytes)
 		}
-		address := PostalAddress{Type: valueType}
+		address := PostalAddress{Type: valueType, Label: fieldLabel(labels, field.Group)}
 		parts := []*string{
 			&address.PostOfficeBox, &address.ExtendedAddress, &address.StreetAddress,
 			&address.Locality, &address.Region, &address.PostalCode, &address.Country,
@@ -974,7 +1151,7 @@ func readableETag(etag string) string {
 	return ""
 }
 
-func newV3Card(input *CreateContactInput, uid string) vcard.Card {
+func newV3Card(input *CreateContactInput, uid string) (vcard.Card, error) {
 	card := make(vcard.Card)
 	card.SetValue(vcard.FieldVersion, "3.0")
 	card.SetValue(vcard.FieldProductID, "-//icloud-mcp//Contacts//EN")
@@ -990,11 +1167,41 @@ func newV3Card(input *CreateContactInput, uid string) vcard.Card {
 	setSingle(card, vcard.FieldNickname, input.Nickname)
 	setSingle(card, vcard.FieldBirthday, input.Birthday)
 	setSingle(card, vcard.FieldNote, input.Notes)
-	setTypedValues(card, vcard.FieldEmail, input.Emails)
-	setTypedValues(card, vcard.FieldTelephone, input.Phones)
-	setAddresses(card, input.Addresses)
-	setTypedValues(card, vcard.FieldURL, input.URLs)
-	return card
+	if input.ShowAs == "company" {
+		card.SetValue(appleShowAsField, "COMPANY")
+	}
+	groups := &groupAllocator{next: 1}
+	setLabelledTypedValues(card, vcard.FieldEmail, input.Emails, groups)
+	setLabelledTypedValues(card, vcard.FieldTelephone, input.Phones, groups)
+	setLabelledAddresses(card, input.Addresses, groups)
+	setLabelledTypedValues(card, vcard.FieldURL, input.URLs, groups)
+	setLabelledTypedValues(card, imppField, input.IMPP, groups)
+	var relatedNames []TypedValue
+	for _, related := range input.RelatedNames {
+		relatedNames = append(relatedNames, TypedValue{Label: related.Label, Value: related.Value})
+	}
+	setLabelledTypedValues(card, appleRelatedNamesField, relatedNames, groups)
+	var dates []TypedValue
+	for _, date := range input.OtherDates {
+		dates = append(dates, TypedValue{Type: date.Type, Label: date.Label, Value: date.Date})
+	}
+	setLabelledTypedValues(card, appleDateField, dates, groups)
+	var profiles []TypedValue
+	for _, profile := range input.SocialProfiles {
+		profiles = append(profiles, TypedValue(profile))
+	}
+	setLabelledTypedValues(card, appleSocialProfileField, profiles, groups)
+	if input.Photo != nil {
+		data, mimeType, err := decodePhotoInput(input.Photo)
+		if err != nil {
+			return nil, err
+		}
+		card.Add(vcard.FieldPhoto, &vcard.Field{
+			Value:  base64.StdEncoding.EncodeToString(data),
+			Params: vcard.Params{"ENCODING": []string{"b"}, "TYPE": []string{photoTypeLabel(mimeType)}},
+		})
+	}
+	return card, nil
 }
 
 func applyPatch(card vcard.Card, patch ContactPatch) error {
@@ -1019,17 +1226,27 @@ func applyPatch(card vcard.Card, patch ContactPatch) error {
 	if patch.Notes != nil {
 		setSingle(card, vcard.FieldNote, *patch.Notes)
 	}
+	if patch.RemovePhoto {
+		delete(card, vcard.FieldPhoto)
+	}
+	if patch.ShowAs != nil {
+		if *patch.ShowAs == "" {
+			delete(card, appleShowAsField)
+		} else {
+			card.SetValue(appleShowAsField, "COMPANY")
+		}
+	}
 	if patch.Emails != nil {
-		setTypedValues(card, vcard.FieldEmail, *patch.Emails)
+		setLabelledTypedValues(card, vcard.FieldEmail, *patch.Emails, nil)
 	}
 	if patch.Phones != nil {
-		setTypedValues(card, vcard.FieldTelephone, *patch.Phones)
+		setLabelledTypedValues(card, vcard.FieldTelephone, *patch.Phones, nil)
 	}
 	if patch.Addresses != nil {
-		setAddresses(card, *patch.Addresses)
+		setLabelledAddresses(card, *patch.Addresses, nil)
 	}
 	if patch.URLs != nil {
-		setTypedValues(card, vcard.FieldURL, *patch.URLs)
+		setLabelledTypedValues(card, vcard.FieldURL, *patch.URLs, nil)
 	}
 	if strings.TrimSpace(card.Value(vcard.FieldFormattedName)) == "" {
 		name := structuredNameFromCard(card)
@@ -1062,23 +1279,35 @@ func setName(card vcard.Card, name StructuredName) {
 	})
 }
 
-func setTypedValues(card vcard.Card, key string, values []TypedValue) {
+// setLabelledTypedValues replaces a repeated property and gives every labelled
+// value its own Apple item group with an X-ABLabel companion.
+func setLabelledTypedValues(card vcard.Card, key string, values []TypedValue, groups *groupAllocator) {
 	delete(card, key)
 	for _, value := range values {
 		field := &vcard.Field{Value: value.Value}
 		if value.Type != "" {
 			field.Params = vcard.Params{vcard.ParamType: []string{value.Type}}
 		}
+		if value.Label != "" && groups != nil {
+			field.Group = groups.take()
+			card.Add(key, field)
+			card.Add(appleLabelField, &vcard.Field{Group: field.Group, Value: appleLabelValue(value.Label)})
+			continue
+		}
 		card.Add(key, field)
 	}
 }
 
-func setAddresses(card vcard.Card, values []PostalAddress) {
+// setLabelledAddresses replaces ADR values and keeps each caller label.
+func setLabelledAddresses(card vcard.Card, values []PostalAddress, groups *groupAllocator) {
 	delete(card, vcard.FieldAddress)
 	for _, value := range values {
 		field := &vcard.Field{}
 		if value.Type != "" {
 			field.Params = vcard.Params{vcard.ParamType: []string{value.Type}}
+		}
+		if value.Label != "" && groups != nil {
+			field.Group = groups.take()
 		}
 		card.AddAddress(&vcard.Address{
 			Field:           field,
@@ -1090,6 +1319,9 @@ func setAddresses(card vcard.Card, values []PostalAddress) {
 			PostalCode:      value.PostalCode,
 			Country:         value.Country,
 		})
+		if field.Group != "" {
+			card.Add(appleLabelField, &vcard.Field{Group: field.Group, Value: appleLabelValue(value.Label)})
+		}
 	}
 }
 

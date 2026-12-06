@@ -201,14 +201,14 @@ func TestClientHelperClosesEarly(t *testing.T) {
 func TestClientRejectsMalformedResponses(t *testing.T) {
 	cases := map[string][]byte{
 		"not json":       []byte("nope\n"),
-		"old helper":     []byte(`{"v":1,"ok":true,"result":{}}` + "\n"),
-		"newer helper":   []byte(`{"v":3,"ok":true,"result":{}}` + "\n"),
-		"unknown field":  []byte(`{"v":2,"ok":true,"result":{"lists":[],"truncated":false},"extra":1}` + "\n"),
-		"result unknown": []byte(`{"v":2,"ok":true,"result":{"lists":[],"truncated":false,"x":1}}` + "\n"),
-		"missing ok":     []byte(`{"v":2,"result":{}}` + "\n"),
-		"no error":       []byte(`{"v":2,"ok":false}` + "\n"),
-		"bad utf8":       []byte("{\"v\":2,\"ok\":true,\"result\":{\"lists\":[{\"id\":\"\xff\"}]}}\n"),
-		"trailing":       []byte(`{"v":2,"ok":true,"result":{"lists":[],"truncated":false}} {}` + "\n"),
+		"old helper":     []byte(`{"v":2,"ok":true,"result":{}}` + "\n"),
+		"newer helper":   []byte(`{"v":4,"ok":true,"result":{}}` + "\n"),
+		"unknown field":  []byte(`{"v":3,"ok":true,"result":{"lists":[],"truncated":false},"extra":1}` + "\n"),
+		"result unknown": []byte(`{"v":3,"ok":true,"result":{"lists":[],"truncated":false,"x":1}}` + "\n"),
+		"missing ok":     []byte(`{"v":3,"result":{}}` + "\n"),
+		"no error":       []byte(`{"v":3,"ok":false}` + "\n"),
+		"bad utf8":       []byte("{\"v\":3,\"ok\":true,\"result\":{\"lists\":[{\"id\":\"\xff\"}]}}\n"),
+		"trailing":       []byte(`{"v":3,"ok":true,"result":{"lists":[],"truncated":false}} {}` + "\n"),
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {

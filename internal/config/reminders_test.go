@@ -144,3 +144,79 @@ func TestRemindersResourceScopes(t *testing.T) {
 		}
 	}
 }
+
+// TestRemindersListsTokens proves the list lifecycle tokens and their
+// dependencies: both need reminders.read, and no reminder token implies them.
+func TestRemindersListsTokens(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("ICLOUD_MCP_ENABLE_REMINDERS", "true")
+	t.Setenv("ICLOUD_MCP_PERMISSIONS", "reminders.read,reminders.lists,reminders.lists.delete")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := CapabilitySet{RemindersRead: true, RemindersLists: true, RemindersListsDelete: true}
+	if set := cfg.Capabilities(); set != want {
+		t.Fatalf("capabilities = %+v, want %+v", set, want)
+	}
+
+	// Without reminders.read the list tokens grant nothing.
+	t.Setenv("ICLOUD_MCP_PERMISSIONS", "reminders.lists,reminders.lists.delete")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if set := cfg.Capabilities(); set != (CapabilitySet{}) {
+		t.Fatalf("list tokens without read = %+v, want empty", set)
+	}
+
+	// A reminder write or delete token does not grant a list tool.
+	t.Setenv("ICLOUD_MCP_PERMISSIONS", "reminders.read,reminders.write,reminders.delete")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if set := cfg.Capabilities(); set.RemindersLists || set.RemindersListsDelete {
+		t.Fatalf("reminder tokens granted a list capability: %+v", set)
+	}
+
+	// Global read-only removes both.
+	t.Setenv("ICLOUD_MCP_READ_ONLY", "true")
+	t.Setenv("ICLOUD_MCP_PERMISSIONS", "reminders.read,reminders.lists,reminders.lists.delete")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if set := cfg.Capabilities(); set != (CapabilitySet{RemindersRead: true}) {
+		t.Fatalf("read-only list capabilities = %+v", set)
+	}
+}
+
+// TestRemindersListsScopes proves the two list scope actions and the delete
+// fallback.
+func TestRemindersListsScopes(t *testing.T) {
+	scopes, err := ParseResourceScopes("reminders.lists=L1;reminders.lists.delete=L2")
+	if err != nil {
+		t.Fatalf("ParseResourceScopes: %v", err)
+	}
+	if lists, ok := scopes.Reminders(ResourceRemindersLists); !ok || lists[0] != "L1" {
+		t.Fatalf("list scope = %v %v", lists, ok)
+	}
+	if del, ok := scopes.Reminders(ResourceRemindersListsDelete); !ok || del[0] != "L2" {
+		t.Fatalf("list delete scope = %v %v", del, ok)
+	}
+	scopes, err = ParseResourceScopes("reminders.lists=L1")
+	if err != nil {
+		t.Fatalf("ParseResourceScopes: %v", err)
+	}
+	if del, ok := scopes.Reminders(ResourceRemindersListsDelete); !ok || del[0] != "L1" {
+		t.Fatalf("list delete scope falls back to lists: %v %v", del, ok)
+	}
+	scopes, err = ParseResourceScopes("reminders.read=L1")
+	if err != nil {
+		t.Fatalf("ParseResourceScopes: %v", err)
+	}
+	if _, ok := scopes.Reminders(ResourceRemindersLists); ok {
+		t.Fatal("a reminder read scope restricts the list scope")
+	}
+}

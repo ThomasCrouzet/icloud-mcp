@@ -4,14 +4,23 @@ export const sidebar = [
   {
     label: 'Start',
     items: [
+      { slug: 'quickstart' },
+      { slug: 'setup' },
+      { label: 'Quickstarts', items: [{ autogenerate: { directory: 'quickstart' } }] },
       { slug: 'agent-hosts' },
+      { slug: 'prompts' },
+      { slug: 'agent-skill' },
       { slug: 'demo/read-only-transcript' },
     ],
   },
   {
     label: 'Guides',
     items: [
+      { slug: 'macos-helper' },
       { slug: 'reminders' },
+      { slug: 'drive' },
+      { slug: 'photos' },
+      { slug: 'change-notifications' },
       { slug: 'mail-network-troubleshooting' },
       { slug: 'platform-support' },
     ],

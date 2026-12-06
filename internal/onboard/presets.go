@@ -80,6 +80,7 @@ var presetTable = []Preset{
 		},
 		DarwinPermissions: []string{
 			"reminders.read", "reminders.write", "reminders.delete",
+			"reminders.lists", "reminders.lists.delete",
 			"drive.read", "drive.write", "drive.delete",
 			"photos.read", "photos.write",
 		},

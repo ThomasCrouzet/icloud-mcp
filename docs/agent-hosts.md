@@ -25,7 +25,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **22** product environment variables:
+Exactly **23** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -40,6 +40,7 @@ Exactly **22** product environment variables:
 | `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA zone for offset-less Calendar inputs and recurring-write fallback. |
 | `ICLOUD_MCP_ENABLE_CONTACTS` | `false` | Contacts reads. Writes require `contacts.write` or `contacts.delete`. |
 | `ICLOUD_MCP_ENABLE_MAIL` | `false` | Mail reads. Requires a Mail address and password. |
+| `ICLOUD_MCP_ENABLE_WATCHER` | `false` | Opt-in change notifications through MCP resource subscriptions. Reports the URI of a changed calendar or mailbox and no content. Needs Calendar or Mail reads. See [change notifications](change-notifications.md). |
 | `ICLOUD_MAIL_ADDRESS` | none | Full IMAP/SMTP address when Mail is on. `file://` as above. |
 | `ICLOUD_MAIL_FROM` | `ICLOUD_MAIL_ADDRESS` | Optional sender for From and `MAIL FROM`, such as an iCloud+ custom-domain address. Login stays on `ICLOUD_MAIL_ADDRESS`. ASCII only. `file://` as above; an empty file is an error. |
 | `ICLOUD_MAIL_PASSWORD` | `ICLOUD_PASSWORD` | Optional dedicated Mail app password. `file://` as above. |
@@ -68,9 +69,9 @@ with them, but it prevents registration of any effect.
 `;`. Actions are `calendar.read`, `calendar.write`, `calendar.delete`,
 `contacts.read`, `contacts.write`, `contacts.delete`, `mail.read`,
 `mail.mutate`, `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
-`reminders.read`, `reminders.write`, `reminders.delete`, `drive.read`,
-`drive.write`, `drive.delete`, `photos.read`, and `photos.write`. A single value
-`*` means unrestricted.
+`reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
+`reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
+`photos.read`, and `photos.write`. A single value `*` means unrestricted.
 Calendar values are paths. Contacts values are opaque identifiers or exact
 display names. Mail values are exact mailbox names. Reminders values are list
 identifiers, at most 50 for each action. Drive values are absolute folder paths
@@ -89,8 +90,9 @@ before network access.
 `mail.read`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`,
 `mail.attachments.read`, `mail.attachments.send`, `mail.drafts`,
 `mail.mailboxes.write`, `mail.mailboxes.delete`,
-`reminders.read`, `reminders.write`, `reminders.delete`, `drive.read`,
-`drive.write`, `drive.delete`, `photos.read`, and `photos.write`.
+`reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
+`reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
+`photos.read`, and `photos.write`.
 `calendar.collections` adds `create_calendar` and `update_calendar`, and
 `calendar.collections.delete` adds `delete_calendar`. Neither token is implied
 by `calendar.write` or `calendar.delete`: a write permission names existing
@@ -107,7 +109,13 @@ enabled domains. Name every effect. The Mail write and send flags do not add
 one. Global read-only still removes every mutation and send tool.
 `calendar.collections` cannot be combined with a `calendar.write` resource
 scope. That scope lists existing calendars, so it cannot authorize a new one,
-and `create_calendar` refuses before any request.
+and `create_calendar` refuses before any request. `reminders.lists` adds
+`create_reminder_list` and `update_reminder_list`, and
+`reminders.lists.delete` adds `delete_reminder_list`. Both need
+`reminders.read`; `reminders.write` and `reminders.delete` neither imply them
+nor are implied by them. A `reminders.lists` resource scope names existing
+lists, so `create_reminder_list` refuses under that scope. A
+`reminders.lists.delete` scope falls back to `reminders.lists`.
 
 `calendar.schedule` is a separate operator grant for group-scheduled mutations.
 It requires `calendar.write` or `calendar.delete` and still needs the per-call
@@ -346,7 +354,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 22 product variables.
+for all 23 product variables.
 
 ## Effect confirmation
 
@@ -463,6 +471,14 @@ identify each tool set.
   `idempotency_key` alias as the resource UID.
 - For `update_event` and `update_contact`, use `idempotency_key` with a strong
   `etag`.
+- For a Contact group, read `list_contact_groups` or `get_contact_group` first,
+  then send a strong `etag` to `update_contact_group` or `delete_contact_group`.
+  A group write changes only the group card, never a member contact.
+- Keep the `syncToken` from `get_contact_changes` and send it back unchanged. It
+  is process-local: after a restart, call the tool without `sync_token` to take a
+  new baseline. Never edit or store it for another address book.
+- A deleted entry in `get_contact_changes` carries only `resource` and no `uid`,
+  because CardDAV reports no data for it. Match it against your own snapshot.
 - Known update results stay for 15 minutes. Uncertain results stay until process
   exit. See the [update contract](architecture.md#update-idempotency).
 - Match the structured `code` field. See [error-codes.md](error-codes.md).
@@ -478,16 +494,16 @@ still enforces permissions, ETag preconditions, and allowlists on every call.
 - With `ICLOUD_MCP_CONFIRM_EFFECTS` set, the server requests the confirmation
   itself, before the effect. See [effect confirmation](#effect-confirmation).
 - Treat `destructiveHint=true` as a request for explicit confirmation. This
-  includes `update_event`, `update_contact`, `update_reminder`, every delete,
-  move, trash, and send tool, because a call can clear, replace, remove, or
-  permanently deliver data.
+  includes `update_event`, `update_contact`, `update_contact_group`,
+  `update_reminder`, every delete, move, trash, and send tool, because a call can
+  clear, replace, remove, or permanently deliver data.
 - `destructiveHint=false` marks additive creates and the reversible flag delta.
 - `idempotentHint=false` means a repeated call can have an additional effect.
   Calendar and Contact updates change `SEQUENCE`, `DTSTAMP`, ETag, or
   synchronization state. A repeated conditional write can also fail with
   `concurrent_modification`.
-- `delete_event` and `delete_contact` are idempotent in outcome: the resource
-  stays absent. A repeated call can still return `not_found` or an ETag
+- `delete_event`, `delete_contact`, and `delete_contact_group` are idempotent in
+  outcome: the resource stays absent. A repeated call can still return `not_found` or an ETag
   precondition error.
 - `send_message` and `reply_message` are never automatically retried, and their
   `idempotency_key` is process-local and time-bounded.

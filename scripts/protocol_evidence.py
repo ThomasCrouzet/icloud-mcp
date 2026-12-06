@@ -31,8 +31,10 @@ CALENDAR_READS = {
     "icloud_capabilities",
 }
 CALENDAR_WRITES = {"create_event", "update_event", "delete_event"}
-CONTACT_READS = {"list_address_books", "search_contacts", "get_contact"}
-CONTACT_WRITES = {"create_contact", "update_contact", "delete_contact"}
+CONTACT_READS = {"list_address_books", "search_contacts", "get_contact",
+                 "get_contact_changes", "list_contact_groups", "get_contact_group"}
+CONTACT_WRITES = {"create_contact", "update_contact", "delete_contact",
+                  "create_contact_group", "update_contact_group", "delete_contact_group"}
 MAIL_READS = {"list_mailboxes", "search_messages", "get_message", "get_thread", "get_mail_quota"}
 MAIL_WRITES = {"set_message_flags", "move_message", "trash_message", "send_message", "reply_message"}
 

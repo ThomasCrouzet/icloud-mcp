@@ -106,7 +106,7 @@ final class LimitsTests: XCTestCase {
         XCTAssertEqual(returned.first.flatMap { field($0, "id") }, .string("L000"))
         XCTAssertEqual(
             JSONWriter.encode(returned[0]),
-            "{\"id\":\"L000\",\"title\":\"List 000\",\"source_title\":\"iCloud\",\"source_type\":\"caldav\",\"allows_modify\":true,\"is_default\":true}"
+            "{\"id\":\"L000\",\"title\":\"List 000\",\"source_title\":\"iCloud\",\"source_type\":\"caldav\",\"allows_modify\":true,\"is_default\":true,\"color\":null}"
         )
 
         let exact = makeRouter(FakeStore(lists: Array(lists.prefix(500))))

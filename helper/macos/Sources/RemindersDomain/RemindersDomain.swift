@@ -16,7 +16,11 @@ public struct RemindersDomain: DomainHandling {
     }
 
     /// The operations that this domain serves.
-    public static let operations: Set<RequestOp> = [.status, .requestAccess, .listLists, .search, .get, .create, .update, .delete]
+    public static let operations: Set<RequestOp> = [
+        .status, .requestAccess, .listLists, .search, .get,
+        .create, .update, .delete,
+        .createList, .updateList, .deleteList,
+    ]
 
     public func isMutation(_ op: RequestOp) -> Bool {
         op.isMutation

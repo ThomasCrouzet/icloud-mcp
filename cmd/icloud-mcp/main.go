@@ -203,7 +203,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 	}
 
 	// 5. MCP server.
-	s := newMCPServer(red, plan)
+	s := newMCPServer(red, plan, resourceSubscriptionOptions(cfg)...)
 	healthEnabled := healthAddr != ""
 	mcptools.RegisterUnified(s, mcptools.Deps{
 		Service:          calendarService,
@@ -225,6 +225,19 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		CalendarScheduleExplicit: cfg.Permissions.ExplicitCalendarSchedule(),
 	}, plan)
 
+	// 5b. Change notifications (#279). Off by default. The engine starts no
+	// connection and opens no timer until a client subscribes, so a host that
+	// never subscribes pays nothing.
+	var changeWatcher *changeWatch
+	if cfg.EnableWatcher {
+		watcher, watchErr := newChangeWatchForServer(s, cfg, calendarService, mailService)
+		if watchErr != nil {
+			return fmt.Errorf("change notification startup failed: %w", watchErr)
+		}
+		defer watcher.Close()
+		changeWatcher = watcher
+	}
+
 	// 6. Optional healthcheck (off by default).
 	if healthEnabled {
 		domains := map[string]health.DomainStatus{
@@ -241,8 +254,11 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if plan.PhotosEnabled() {
 			domains["photos"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
+		if changeWatcher != nil {
+			domains["watcher"] = health.DomainStatus{Status: startupDomainStatus(true)}
+		}
 		h, err := health.Start(healthAddr, version, domains, func() any {
-			return collectRateLimits(guardedCalendar, contactsService, mailService)
+			return collectRateLimits(guardedCalendar, contactsService, mailService, changeWatcher)
 		})
 		if err != nil {
 			return fmt.Errorf("healthcheck startup failed: %w", err)
@@ -277,8 +293,8 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 // newMCPServer builds the MCP server for one effective capability plan. The
 // initialize instructions come from that plan, so a host never reads a domain
 // claim that the registration omitted.
-func newMCPServer(red *security.Redactor, plan mcptools.CapabilityPlan) *server.MCPServer {
-	s := server.NewMCPServer("icloud-mcp", version,
+func newMCPServer(red *security.Redactor, plan mcptools.CapabilityPlan, extra ...server.ServerOption) *server.MCPServer {
+	options := []server.ServerOption{
 		server.WithToolCapabilities(false),
 		server.WithInputSchemaValidation(),
 		server.WithStrictInputSchemaDefault(),
@@ -289,7 +305,11 @@ func newMCPServer(red *security.Redactor, plan mcptools.CapabilityPlan) *server.
 		server.WithInstructions(plan.Instructions()),
 		server.WithToolHandlerMiddleware(timeoutMiddleware(toolTimeout)),
 		server.WithToolHandlerMiddleware(mcptools.RecoverRedactMiddleware(red)),
-	)
+	}
+	// A caller adds the capabilities that depend on this configuration, such as
+	// the resource subscription support of the change watcher.
+	options = append(options, extra...)
+	s := server.NewMCPServer("icloud-mcp", version, options...)
 	mcptools.ConfigureMailNumberValidation(s)
 	mcptools.ConfigureSchemaRefusals(s, red)
 	return s
@@ -408,7 +428,7 @@ type rateLimitReporter interface {
 	RateLimitStatus() map[string]any
 }
 
-func collectRateLimits(calendar *icloud.GuardedService, contactsService contacts.Service, mailService maildomain.Service) map[string]any {
+func collectRateLimits(calendar *icloud.GuardedService, contactsService contacts.Service, mailService maildomain.Service, changeWatcher *changeWatch) map[string]any {
 	out := map[string]any{}
 	if calendar != nil {
 		out["calendar"] = calendar.RateLimitStatus()
@@ -418,6 +438,9 @@ func collectRateLimits(calendar *icloud.GuardedService, contactsService contacts
 	}
 	if reporter, ok := mailService.(rateLimitReporter); ok {
 		out["mail"] = reporter.RateLimitStatus()
+	}
+	if changeWatcher != nil {
+		out["watcher"] = changeWatcher.Snapshot()
 	}
 	return out
 }

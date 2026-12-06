@@ -64,6 +64,18 @@ file support claim. A host that cannot guarantee Unix mode bits should pass
 short-lived environment values from its own secret store and accept the host's
 threat model.
 
+## Notes decision record
+
+The reasoned no-go for Apple Notes is recorded in
+[decision 0008](decisions/0008-apple-notes-no-go.md). Apple publishes no Notes
+framework, the AppleScript dictionary needs a second privacy grant for arbitrary
+automation, the local database is a private format, and legacy IMAP notes cover
+only notes that were never upgraded.
+
+Notes stays out of scope. The decision reopens when Apple ships a public Notes
+framework, a stable App Intents or Shortcuts surface that reads and writes notes
+without an interactive choice, or a documented account-wide protocol.
+
 ## Windows decision record
 
 The reasoned no-go is recorded in

@@ -13,6 +13,16 @@ public enum Limits {
     public static let maxListIDs = 50
     public static let maxPriority = 9
     public static let maxDueRangeDays = 366
+    public static let maxLocationBytes = 1024
+    public static let maxAlarms = 5
+    /// One year in seconds. A relative alarm offset stays inside this bound.
+    public static let maxRelativeAlarmSeconds = 31_536_000
+    public static let maxRadiusMeters = 10_000
+    public static let maxRecurrenceInterval = 999
+    public static let maxRecurrenceEndCount = 999
+    public static let maxSetPosition = 5
+    public static let maxColorBytes = 9
+    public static let maxListTitleBytes = 1024
     public static let readTimeoutSeconds: TimeInterval = 5
     public static let eventKitBudgetSeconds: TimeInterval = 10
     public static let idleExitSeconds: TimeInterval = 60

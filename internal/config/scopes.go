@@ -27,6 +27,9 @@ const (
 	ResourceRemindersRead   = "reminders.read"
 	ResourceRemindersWrite  = "reminders.write"
 	ResourceRemindersDelete = "reminders.delete"
+	// Reminder list scopes name the lists that a list tool may change.
+	ResourceRemindersLists       = "reminders.lists"
+	ResourceRemindersListsDelete = "reminders.lists.delete"
 
 	// Drive scopes name folders inside the iCloud Drive root.
 	ResourceDriveRead   = "drive.read"
@@ -44,6 +47,7 @@ var resourceScopeKeys = map[string]bool{
 	ResourceMailRead: true, ResourceMailMutate: true, ResourceMailArchive: true,
 	ResourceMailMailboxesWrite: true, ResourceMailMailboxesDelete: true,
 	ResourceRemindersRead: true, ResourceRemindersWrite: true, ResourceRemindersDelete: true,
+	ResourceRemindersLists: true, ResourceRemindersListsDelete: true,
 	ResourceDriveRead: true, ResourceDriveWrite: true, ResourceDriveDelete: true,
 	ResourcePhotosRead: true, ResourcePhotosWrite: true,
 }
@@ -189,13 +193,17 @@ func (s ResourceScopes) Contacts(action string) ([]string, bool) {
 }
 
 // Reminders returns the configured list identifiers for one Reminders action.
-// Delete falls back to write, and write falls back to read.
+// Delete falls back to write, and write falls back to read. A list scope does
+// not fall back to a reminder scope: the list tools own their own names, and a
+// reminder write scope cannot authorize a new list.
 func (s ResourceScopes) Reminders(action string) ([]string, bool) {
 	switch action {
 	case ResourceRemindersWrite:
 		return s.forAction(action, ResourceRemindersRead)
 	case ResourceRemindersDelete:
 		return s.forAction(action, ResourceRemindersWrite, ResourceRemindersRead)
+	case ResourceRemindersListsDelete:
+		return s.forAction(action, ResourceRemindersLists)
 	default:
 		return s.forAction(action)
 	}

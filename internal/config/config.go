@@ -59,6 +59,7 @@ const (
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
 	enableMailWriteEnvVar       = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
 	enableMailSendEnvVar        = "ICLOUD_MCP_ENABLE_MAIL_SEND"
+	enableWatcherEnvVar         = "ICLOUD_MCP_ENABLE_WATCHER"
 	mailAddressEnvVar           = "ICLOUD_MAIL_ADDRESS"
 	mailFromEnvVar              = "ICLOUD_MAIL_FROM"
 	draftsMailboxEnvVar         = "ICLOUD_MCP_DRAFTS_MAILBOX"
@@ -97,9 +98,11 @@ type Permissions struct {
 	mailMailboxesWrite  bool
 	mailMailboxesDelete bool
 
-	remindersRead   bool
-	remindersWrite  bool
-	remindersDelete bool
+	remindersRead        bool
+	remindersWrite       bool
+	remindersDelete      bool
+	remindersLists       bool
+	remindersListsDelete bool
 
 	driveRead   bool
 	driveWrite  bool
@@ -172,6 +175,10 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.remindersWrite = true
 		case "reminders.delete":
 			permissions.remindersDelete = true
+		case "reminders.lists":
+			permissions.remindersLists = true
+		case "reminders.lists.delete":
+			permissions.remindersListsDelete = true
 		case "drive.read":
 			permissions.driveRead = true
 		case "drive.write":
@@ -236,6 +243,8 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 		p.mailMailboxesDelete = false
 		p.remindersWrite = false
 		p.remindersDelete = false
+		p.remindersLists = false
+		p.remindersListsDelete = false
 		p.driveWrite = false
 		p.driveDelete = false
 		p.photosWrite = false
@@ -296,6 +305,11 @@ type CapabilitySet struct {
 	RemindersWrite  bool
 	RemindersDelete bool
 
+	// Reminder list lifecycle capabilities are explicit tokens only. Both
+	// need reminders.read, because a list tool names and reads a list.
+	RemindersLists       bool
+	RemindersListsDelete bool
+
 	// Drive and Photos capabilities need ICLOUD_MCP_ENABLE_DRIVE and
 	// ICLOUD_MCP_ENABLE_PHOTOS. Drive reads follow the gate when no explicit
 	// permission list is set; every other token is explicit only.
@@ -322,7 +336,11 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		MailMailboxesWrite:  effective.mailMailboxesWrite && effective.mailRead,
 		MailMailboxesDelete: effective.mailMailboxesDelete && effective.mailRead,
 
-		RemindersRead: effective.remindersRead, RemindersWrite: effective.remindersWrite, RemindersDelete: effective.remindersDelete,
+		RemindersRead:        effective.remindersRead,
+		RemindersWrite:       effective.remindersWrite,
+		RemindersDelete:      effective.remindersDelete,
+		RemindersLists:       effective.remindersLists && effective.remindersRead,
+		RemindersListsDelete: effective.remindersListsDelete && effective.remindersRead,
 
 		DriveRead:   effective.driveRead,
 		DriveWrite:  effective.driveWrite && effective.driveRead,
@@ -338,6 +356,7 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		set.MailAttachmentsSend, set.MailDrafts = false, false
 		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
+		set.RemindersLists, set.RemindersListsDelete = false, false
 		set.DriveWrite, set.DriveDelete = false, false
 		set.PhotosWrite = false
 	}
@@ -362,7 +381,8 @@ func (p Permissions) RequestsMail() bool {
 
 // RequestsReminders reports whether any Reminders capability is requested.
 func (p Permissions) RequestsReminders() bool {
-	return p.remindersRead || p.remindersWrite || p.remindersDelete
+	return p.remindersRead || p.remindersWrite || p.remindersDelete ||
+		p.remindersLists || p.remindersListsDelete
 }
 
 // RequestsDrive reports whether any Drive capability is requested.
@@ -603,6 +623,11 @@ type Config struct {
 	// EnablePhotos is ICLOUD_MCP_ENABLE_PHOTOS. Photos uses the local macOS
 	// session through the same helper.
 	EnablePhotos bool
+
+	// EnableWatcher is ICLOUD_MCP_ENABLE_WATCHER. It adds the MCP resource
+	// subscriptions that report a change without a content read, and it starts
+	// no connection until a client subscribes. See docs/change-notifications.md.
+	EnableWatcher bool
 }
 
 // Load reads the configuration from the environment, resolves any file://
@@ -644,6 +669,10 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		return nil, err
 	}
 	enablePhotos, err := parseBool(enablePhotosEnvVar, lookup(enablePhotosEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	enableWatcher, err := parseBool(enableWatcherEnvVar, lookup(enableWatcherEnvVar))
 	if err != nil {
 		return nil, err
 	}
@@ -764,6 +793,7 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		EnableReminders:       enableReminders,
 		EnableDrive:           enableDrive,
 		EnablePhotos:          enablePhotos,
+		EnableWatcher:         enableWatcher,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -927,6 +957,16 @@ func (c *Config) Validate() error {
 	}
 	if requestedSend && !policy.Configured() {
 		return fmt.Errorf("%s is required when mail send is requested", smtpAllowedRecipientsEnvVar)
+	}
+	if c.EnableWatcher {
+		// A subscription reports a change of a collection that the caller can
+		// already read. Without a read capability it would watch nothing, so a
+		// wrong combination fails at boot instead of silently reporting no
+		// change.
+		set := c.Capabilities()
+		if !set.CalendarRead && !set.MailRead {
+			return fmt.Errorf("%s requires Calendar or Mail reads", enableWatcherEnvVar)
+		}
 	}
 	return nil
 }

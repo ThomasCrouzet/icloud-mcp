@@ -109,9 +109,11 @@ type CapabilityPlan struct {
 	mailMailboxesWrite  bool
 	mailMailboxesDelete bool
 
-	remindersRead   bool
-	remindersWrite  bool
-	remindersDelete bool
+	remindersRead        bool
+	remindersWrite       bool
+	remindersDelete      bool
+	remindersLists       bool
+	remindersListsDelete bool
 
 	driveRead   bool
 	driveWrite  bool
@@ -153,6 +155,7 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		set.MailAttachmentsSend, set.MailDrafts = false, false
 		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
+		set.RemindersLists, set.RemindersListsDelete = false, false
 		set.DriveWrite, set.DriveDelete = false, false
 		set.PhotosWrite = false
 	}
@@ -181,9 +184,11 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		mailMailboxesWrite:  set.MailRead && set.MailMailboxesWrite,
 		mailMailboxesDelete: set.MailRead && set.MailMailboxesDelete,
 
-		remindersRead:   set.RemindersRead,
-		remindersWrite:  set.RemindersWrite,
-		remindersDelete: set.RemindersDelete,
+		remindersRead:        set.RemindersRead,
+		remindersWrite:       set.RemindersWrite,
+		remindersDelete:      set.RemindersDelete,
+		remindersLists:       set.RemindersLists,
+		remindersListsDelete: set.RemindersListsDelete,
 
 		driveRead: set.DriveRead,
 		// A write or delete needs the read token of its domain, so a raw
@@ -301,10 +306,23 @@ func (p CapabilityPlan) RemindersWriteEnabled() bool { return p.remindersWrite }
 // RemindersDeleteEnabled reports whether delete_reminder is effective.
 func (p CapabilityPlan) RemindersDeleteEnabled() bool { return p.remindersDelete }
 
+// RemindersListsEnabled reports whether create_reminder_list and
+// update_reminder_list are effective. Both need the reminders.lists token.
+func (p CapabilityPlan) RemindersListsEnabled() bool { return p.remindersLists }
+
+// RemindersListsDeleteEnabled reports whether delete_reminder_list is
+// effective. It needs the reminders.lists.delete token.
+func (p CapabilityPlan) RemindersListsDeleteEnabled() bool { return p.remindersListsDelete }
+
+// RemindersWritesEnabled reports whether any Reminders mutation is effective.
+func (p CapabilityPlan) RemindersWritesEnabled() bool {
+	return p.remindersWrite || p.remindersDelete || p.remindersLists || p.remindersListsDelete
+}
+
 // RemindersEnabled reports whether any Reminders capability is effective.
 // It is false for every configuration without ICLOUD_MCP_ENABLE_REMINDERS.
 func (p CapabilityPlan) RemindersEnabled() bool {
-	return p.remindersRead || p.remindersWrite || p.remindersDelete
+	return p.remindersRead || p.RemindersWritesEnabled()
 }
 
 // DriveReadEnabled reports whether Drive read tools are effective.
@@ -354,10 +372,10 @@ func (p CapabilityPlan) RegisteredTools() []string {
 		names = append(names, contactsReadToolNames()...)
 	}
 	if p.contactsWrite {
-		names = append(names, "create_contact", "update_contact")
+		names = append(names, "create_contact", "update_contact", "create_contact_group", "update_contact_group")
 	}
 	if p.contactsDelete {
-		names = append(names, "delete_contact")
+		names = append(names, "delete_contact", "delete_contact_group")
 	}
 	if p.mailRead {
 		names = append(names, mailReadToolNames()...)
@@ -395,6 +413,12 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	if p.remindersDelete {
 		names = append(names, "delete_reminder")
 	}
+	if p.remindersLists {
+		names = append(names, reminderListToolNames()...)
+	}
+	if p.remindersListsDelete {
+		names = append(names, reminderListDeleteToolNames()...)
+	}
 	if p.driveRead {
 		names = append(names, driveReadToolNames()...)
 	}
@@ -411,6 +435,27 @@ func (p CapabilityPlan) RegisteredTools() []string {
 		names = append(names, photosWriteToolNames()...)
 	}
 	names = append(names, "icloud_capabilities")
+	sort.Strings(names)
+	return names
+}
+
+// RegisteredPrompts returns a sorted copy of the exact prompt manifest. A prompt
+// appears only when every tool it can name is effective, so a host never shows a
+// command that would call an absent tool.
+func (p CapabilityPlan) RegisteredPrompts() []string {
+	var names []string
+	if p.CalendarReadEnabled() || p.RemindersReadEnabled() || p.MailReadEnabled() {
+		names = append(names, promptDailyBrief)
+	}
+	if p.CalendarReadEnabled() {
+		names = append(names, promptPlanWeek, promptScheduleMeeting)
+	}
+	if p.MailReadEnabled() {
+		names = append(names, promptTriageInbox)
+	}
+	if p.RemindersWriteEnabled() {
+		names = append(names, promptCaptureTask)
+	}
 	sort.Strings(names)
 	return names
 }
@@ -440,11 +485,24 @@ func calendarCollectionDeleteToolNames() []string {
 }
 
 func contactsReadToolNames() []string {
-	return []string{"list_address_books", "search_contacts", "get_contact"}
+	return []string{
+		"list_address_books", "search_contacts", "get_contact",
+		"list_contact_groups", "get_contact_group", "get_contact_changes",
+	}
 }
 
 func remindersReadToolNames() []string {
 	return []string{"list_reminder_lists", "search_reminders", "get_reminder"}
+}
+
+// reminderListToolNames lists the reminders.lists tools.
+func reminderListToolNames() []string {
+	return []string{"create_reminder_list", "update_reminder_list"}
+}
+
+// reminderListDeleteToolNames lists the reminders.lists.delete tool.
+func reminderListDeleteToolNames() []string {
+	return []string{"delete_reminder_list"}
 }
 
 func mailReadToolNames() []string {
@@ -508,7 +566,7 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	mutationsEnabled := plan.CalendarWritesEnabled() || plan.ContactsWritesEnabled() ||
 		plan.MailMutationsEnabled() || plan.MailTrashEnabled() || plan.MailSendEnabled() || plan.MailDraftsEnabled() ||
-		plan.RemindersWriteEnabled() || plan.RemindersDeleteEnabled() ||
+		plan.RemindersWritesEnabled() ||
 		plan.DriveWriteEnabled() || plan.DriveDeleteEnabled() || plan.PhotosWriteEnabled()
 	if mutationsEnabled && deps.Audit == nil {
 		panic("mcptools: enabled mutation tools require a non-nil audit logger")
@@ -541,6 +599,13 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	s.AddTool(newICloudCapabilitiesTool(plan), icloudCapabilitiesHandler(deps, plan))
 	registered = append(registered, "icloud_capabilities")
+	// Prompts are text recipes: they follow the same plan as the tools, so a
+	// recipe never names a tool that this process did not register.
+	prompts := registerPrompts(s, plan)
+	sort.Strings(prompts)
+	if expected := plan.RegisteredPrompts(); !slices.Equal(prompts, expected) {
+		panic(fmt.Sprintf("mcptools: prompt manifest mismatch: got %v, want %v", prompts, expected))
+	}
 	// One wrapper covers the whole registered surface. It derives coverage from
 	// the tool annotations, so a tool added later cannot skip the confirmation.
 	// A second pass on the same server panics, so the wrapper cannot stack.

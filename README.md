@@ -40,7 +40,8 @@ You need:
 <a id="get-started"></a>
 
 This first run gives the host read-only Calendar access. Pick one install
-method.
+method. Each host has a three-minute page with its exact file:
+[quickstarts](https://thomascrouzet.github.io/icloud-mcp/quickstart/).
 
 ### Install with Homebrew (macOS Apple Silicon)
 
@@ -161,6 +162,7 @@ Name each effect in `ICLOUD_MCP_PERMISSIONS`, a comma-separated list.
 | `mail.drafts` | Stage attachments and create drafts |
 | `mail.mailboxes.write`, `mail.mailboxes.delete` | Create and rename mailboxes; delete an empty mailbox. Both need `mail.read` |
 | `reminders.read`, `reminders.write`, `reminders.delete` | Read, create and update, and delete reminders; also need `ICLOUD_MCP_ENABLE_REMINDERS=true` |
+| `reminders.lists`, `reminders.lists.delete` | Create, rename, and recolor Reminders lists; delete a list after an exact title confirmation and `delete_reminders=true` when it holds reminders. Both need `reminders.read`; `reminders.write` and `reminders.delete` do not imply them |
 | `drive.read`, `drive.write`, `drive.delete` | List and read iCloud Drive, create, write and move items, and delete to the Trash; also need `ICLOUD_MCP_ENABLE_DRIVE=true` |
 | `photos.read`, `photos.write` | List and search photos, read metadata and a thumbnail, and change favorite flags and albums; also need `ICLOUD_MCP_ENABLE_PHOTOS=true` |
 
@@ -173,13 +175,15 @@ Other controls:
   `calendar.read`, `calendar.write`, `calendar.delete`, `contacts.read`,
   `contacts.write`, `contacts.delete`, `mail.read`, `mail.mutate`,
   `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
-  `reminders.read`, `reminders.write`, and `reminders.delete`. A scope limits a permission. It never grants one.
+  `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
+  and `reminders.lists.delete`. A scope limits a permission. It never grants
+  one.
 - Sending mail needs an exact recipient list. The value `*` allows any
   recipient and logs a warning.
 
 ### Configuration reference
 
-The binary reads exactly **22 product environment variables** from its process
+The binary reads exactly **23 product environment variables** from its process
 environment. It does not read `.env` files. [`.env.example`](.env.example)
 lists them. Restart the process after a change.
 
@@ -196,6 +200,7 @@ lists them. Restart the process after a change.
 | `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA time zone for times without an offset |
 | `ICLOUD_MCP_ENABLE_CONTACTS` | `false` | Enable Contacts reads |
 | `ICLOUD_MCP_ENABLE_MAIL` | `false` | Enable Mail reads |
+| `ICLOUD_MCP_ENABLE_WATCHER` | `false` | Opt-in change notifications: resource subscriptions that report a changed calendar or mailbox, URI only; needs Calendar or Mail reads |
 | `ICLOUD_MAIL_ADDRESS` | None | Full iCloud Mail address; needed when Mail is on |
 | `ICLOUD_MAIL_FROM` | `ICLOUD_MAIL_ADDRESS` | Sender address, for example an iCloud+ custom domain |
 | `ICLOUD_MAIL_PASSWORD` | `ICLOUD_PASSWORD` | Separate Mail app-specific password |
@@ -259,7 +264,7 @@ Read the [threat model and reporting policy](SECURITY.md) and the
 <a id="mcp-tools"></a>
 
 The server registers **8 tools with the default read-only profile**, including
-`icloud_capabilities`. It registers **58 when explicit permissions and domain gates enable every capability**.
+`icloud_capabilities`. It registers **67 when explicit permissions and domain gates enable every capability**.
 Disabled tools do not appear in the tool list.
 
 | Domain | Access | Tools |
@@ -274,6 +279,7 @@ Disabled tools do not appear in the tool list.
 | Mail | Send | `send_message`, `reply_message` |
 | Reminders | Read | `list_reminder_lists`, `search_reminders`, `get_reminder` |
 | Reminders | Write | `create_reminder`, `update_reminder`, `delete_reminder` |
+| Reminders | Lists | `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
 
 Run `icloud-mcp -doctor` to check your connection. It only reads. It never
 creates, changes, or sends anything. Tool errors carry a JSON `code`. See the
@@ -317,7 +323,10 @@ from the `docs/` folder.
 
 | Guide | Contents |
 |---|---|
+| [Quickstarts](https://thomascrouzet.github.io/icloud-mcp/quickstart/) | Install to first call, for each host |
 | [Host integration](https://thomascrouzet.github.io/icloud-mcp/agent-hosts/) | Profiles, all settings, dates, health checks |
+| [Prompts](https://thomascrouzet.github.io/icloud-mcp/prompts/) | Daily brief, week plan, inbox triage, meeting, and task prompts |
+| [Agent skill](https://thomascrouzet.github.io/icloud-mcp/agent-skill/) | Skill file for hosts that load Agent Skills |
 | [Reminders](https://thomascrouzet.github.io/icloud-mcp/reminders/) | Helper app setup, limits |
 | [Architecture](https://thomascrouzet.github.io/icloud-mcp/architecture/) | Boundaries, tool inventory, limits |
 | [Security implementation](https://thomascrouzet.github.io/icloud-mcp/security/) | Allowlists, redaction, audit |

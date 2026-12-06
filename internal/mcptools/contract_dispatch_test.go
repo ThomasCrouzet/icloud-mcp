@@ -11,6 +11,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/contacts"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/synctoken"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -21,6 +22,8 @@ type contractRuntime struct {
 	calendar, contacts *contractDAVBackend
 	mail               *contractMailBackend
 	reminders          *contractRemindersBackend
+	drive              *fakeDrive
+	photos             *fakePhotos
 	book               string
 	tools              map[string]mcp.Tool
 	freshContacts      bool
@@ -34,7 +37,7 @@ type contractRuntime struct {
 
 func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*contractRuntime)) *contractRuntime {
 	t.Helper()
-	f := &contractRuntime{calendar: newContractDAV(false), contacts: newContractDAV(true), mail: &contractMailBackend{}, reminders: &contractRemindersBackend{}, tools: map[string]mcp.Tool{}}
+	f := &contractRuntime{calendar: newContractDAV(false), contacts: newContractDAV(true), mail: &contractMailBackend{}, reminders: &contractRemindersBackend{}, drive: &fakeDrive{}, photos: &fakePhotos{}, tools: map[string]mcp.Tool{}}
 	calendar := icloud.NewClient(f.calendar, "https://caldav.icloud.com", func(h string) bool { return h == "caldav.icloud.com" })
 	people := contacts.NewClient(f.contacts, "https://contacts.icloud.com", func(h string) bool { return h == "contacts.icloud.com" })
 	// Discover the opaque identifier through the real service. Setup traffic is
@@ -56,7 +59,7 @@ func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*cont
 	s := server.NewMCPServer("contract-dispatch", "test", server.WithToolCapabilities(false), server.WithInputSchemaValidation(), server.WithStrictInputSchemaDefault(), server.WithRecovery(), server.WithToolHandlerMiddleware(RecoverRedactMiddleware(red)))
 	ConfigureMailNumberValidation(s)
 	ConfigureSchemaRefusals(s, red)
-	deps := Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}
+	deps := Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, DriveService: f.drive, PhotosService: f.photos, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}
 	if f.deps != nil {
 		f.deps(&deps)
 	}
@@ -113,6 +116,11 @@ func (f *contractRuntime) call(t *testing.T, name string, args map[string]any) *
 
 type contractBusinessFixture struct{ base, values map[string]any }
 
+// contractSealedSyncToken and contractSealedCursor are placeholders that the
+// runtime replaces with a value sealed for its own synthetic address book.
+const contractSealedSyncToken = "$sealed-sync-token"
+const contractSealedCursor = "$sealed-sync-cursor"
+
 func contractBusinessFixtures() map[string]contractBusinessFixture {
 	identity := func() map[string]any { return map[string]any{"mailbox": "INBOX", "uid_validity": 9, "uid": 2} }
 	book := map[string]any{"address_book": "$book", "uid": "contact"}
@@ -124,7 +132,7 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		map[string]any{"trigger": "20270310T070000Z"},
 	}
 	fields := map[string]any{"location": "New room", "notes": "New notes", "alarm_minutes_before": 10, "alarms_minutes": "5,15", "all_day": true, "rrule": "FREQ=DAILY;COUNT=2", "recurrence_frequency": "daily", "recurrence_interval": 2, "recurrence_count": 2, "recurrence_until": "2026-07-10T10:00:00Z", "recurrence_by_day": "WE,TH", "recurrence_exceptions": "2026-07-02T10:00:00Z", "status": "TENTATIVE", "transparency": "TRANSPARENT", "url": "https://example.invalid/event", "timezone": "Europe/Paris", "client_uid": "created", "idempotency_key": "created"}
-	contact := map[string]any{"display_name": "New synthetic", "name": map[string]any{"familyName": "Family", "givenName": "Given", "additionalName": "Middle", "honorificPrefix": "Dr", "honorificSuffix": "Jr"}, "organization": "Synthetic Org", "title": "Engineer", "nickname": "Nick", "birthday": "2000-01-02", "notes": "Synthetic notes", "emails": []any{map[string]any{"type": "work", "value": "reply@example.invalid"}}, "phones": []any{map[string]any{"type": "work", "value": "+331234"}}, "addresses": []any{map[string]any{"type": "work", "postOfficeBox": "PO", "extendedAddress": "Unit", "streetAddress": "Street", "locality": "City", "region": "Region", "postalCode": "12345", "country": "Country"}}, "urls": []any{map[string]any{"type": "work", "value": "https://example.invalid/contact"}}, "client_uid": "created", "idempotency_key": "created"}
+	contact := map[string]any{"display_name": "New synthetic", "name": map[string]any{"familyName": "Family", "givenName": "Given", "additionalName": "Middle", "honorificPrefix": "Dr", "honorificSuffix": "Jr"}, "organization": "Synthetic Org", "department": "Research", "title": "Engineer", "nickname": "Nick", "birthday": "2000-01-02", "show_as": "company", "notes": "Synthetic notes", "emails": []any{map[string]any{"type": "work", "label": "home", "value": "reply@example.invalid"}}, "phones": []any{map[string]any{"type": "work", "label": "mobile", "value": "+331234"}}, "addresses": []any{map[string]any{"type": "work", "label": "home", "postOfficeBox": "PO", "extendedAddress": "Unit", "streetAddress": "Street", "locality": "City", "region": "Region", "postalCode": "12345", "country": "Country"}}, "urls": []any{map[string]any{"type": "work", "label": "homePage", "value": "https://example.invalid/contact"}}, "related_names": []any{map[string]any{"label": "friend", "value": "Related synthetic"}}, "other_dates": []any{map[string]any{"type": "anniversary", "label": "anniversary", "date": "2015-06-20"}}, "social_profiles": []any{map[string]any{"type": "twitter", "label": "twitter", "value": "https://twitter.example/synthetic"}}, "impp": []any{map[string]any{"type": "work", "label": "im", "value": "xmpp:synthetic@example.invalid"}}, "photo": map[string]any{"mime_type": "image/png", "data_base64": contractPhotoBase64}, "client_uid": "created", "idempotency_key": "created"}
 	return map[string]contractBusinessFixture{
 		"icloud_capabilities": {map[string]any{}, nil}, "calendar_capabilities": {map[string]any{}, nil}, "list_calendars": {map[string]any{}, nil}, "list_address_books": {map[string]any{}, nil}, "list_mailboxes": {map[string]any{}, nil},
 		"create_event":         {event, contractMerge(fields, map[string]any{"alarms": alarmsFixture, "structured_location": pin, "travel_duration": "PT45M"})},
@@ -135,19 +143,25 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		"delete_event":         {map[string]any{"calendar": contractCalendar, "uid": "event"}, map[string]any{"dry_run": true, "etag": contractETag, "scope": "occurrence", "recurrence_id": "2026-07-02T10:00:00Z", "acknowledge_scheduling": true}},
 		"search_events":        {when, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "uid": "event", "query": "Synthetic", "limit": 1, "offset": 1, "all_day": false, "status": "CONFIRMED", "busy_only": true, "include_cancelled": true, "compact": true, "expand_recurrence": false, "cursor": "start"}},
 		"find_free_slots":      {map[string]any{"start": when["start"], "end": when["end"], "duration_minutes": 60}, map[string]any{"calendar": contractCalendar, "calendars": contractCalendar, "timezone": "Europe/Paris", "working_hours_start": "09:00", "working_hours_end": "17:00", "days_of_week": "wed,thu", "buffer_before_minutes": 15, "buffer_after_minutes": 15, "include_all_day_busy": false, "limit": 2}},
-		"get_contact":          {book, nil}, "create_contact": {map[string]any{"address_book": "$book", "display_name": "New synthetic"}, contact},
-		"update_contact":    {map[string]any{"address_book": "$book", "uid": "contact", "display_name": "Changed"}, contractMerge(contractOmit(contact, "client_uid"), map[string]any{"etag": contractETag, "idempotency_key": "update-key"})},
-		"delete_contact":    {book, map[string]any{"etag": contractETag, "dry_run": true}},
-		"search_contacts":   {map[string]any{}, map[string]any{"address_book": "$book", "query": "Synthetic", "email": "reply", "phone": "1234", "include_groups": true, "limit": 1, "cursor": "start"}},
-		"get_message":       {identity(), map[string]any{"max_body_bytes": 4, "allow_html_fallback": true}},
-		"search_messages":   {map[string]any{"mailbox": "INBOX"}, map[string]any{"query": "Synthetic", "from": "reply", "to": "fixture", "subject": "Synthetic", "since": "2026-07-01", "before": "2026-07-03", "unseen_only": true, "flagged_only": true, "before_uid": 3, "uid_validity": 9, "limit": 1}},
-		"set_message_flags": {contractMerge(identity(), map[string]any{"operation": "add", "flags": []any{"seen"}, "color": "blue"}), map[string]any{"expected_modseq": 42}},
-		"get_thread":        {identity(), nil},
-		"get_mail_quota":    {map[string]any{}, nil},
-		"create_mailbox":    {map[string]any{"name": "Work"}, nil},
-		"rename_mailbox":    {map[string]any{"name": "Projects", "new_name": "Work"}, nil},
-		"delete_mailbox":    {map[string]any{"name": "Projects", "confirm_name": "Projects"}, nil},
-		"move_message":      {contractMerge(identity(), map[string]any{"destination": "Archive"}), nil}, "trash_message": {identity(), nil},
+		"get_contact":          {book, map[string]any{"include_photo": true}}, "create_contact": {map[string]any{"address_book": "$book", "display_name": "New synthetic"}, contact},
+		"update_contact":       {map[string]any{"address_book": "$book", "uid": "contact", "display_name": "Changed"}, contractMerge(contractOmit(contact, "client_uid"), map[string]any{"etag": contractETag, "idempotency_key": "update-key", "remove_photo": false})},
+		"delete_contact":       {book, map[string]any{"etag": contractETag, "dry_run": true}},
+		"search_contacts":      {map[string]any{}, map[string]any{"address_book": "$book", "query": "Synthetic", "email": "reply", "phone": "1234", "include_groups": true, "limit": 1, "cursor": "start"}},
+		"list_contact_groups":  {map[string]any{}, map[string]any{"address_book": "$book"}},
+		"get_contact_group":    {map[string]any{"address_book": "$book", "uid": "group"}, nil},
+		"create_contact_group": {map[string]any{"address_book": "$book", "name": "Synthetic Group", "member_uids": []any{"contact"}}, map[string]any{"client_uid": "created-group"}},
+		"update_contact_group": {map[string]any{"address_book": "$book", "uid": "group", "name": "Renamed Group"}, map[string]any{"etag": contractETag, "add_members": []any{"contact"}, "remove_members": []any{"contact"}}},
+		"delete_contact_group": {map[string]any{"address_book": "$book", "uid": "group"}, map[string]any{"etag": contractETag, "dry_run": false}},
+		"get_contact_changes":  {map[string]any{"address_book": "$book"}, map[string]any{"sync_token": contractSealedSyncToken, "continuation": contractSealedCursor}},
+		"get_message":          {identity(), map[string]any{"max_body_bytes": 4, "allow_html_fallback": true}},
+		"search_messages":      {map[string]any{"mailbox": "INBOX"}, map[string]any{"query": "Synthetic", "from": "reply", "to": "fixture", "subject": "Synthetic", "since": "2026-07-01", "before": "2026-07-03", "unseen_only": true, "flagged_only": true, "before_uid": 3, "uid_validity": 9, "limit": 1}},
+		"set_message_flags":    {contractMerge(identity(), map[string]any{"operation": "add", "flags": []any{"seen"}, "color": "blue"}), map[string]any{"expected_modseq": 42}},
+		"get_thread":           {identity(), nil},
+		"get_mail_quota":       {map[string]any{}, nil},
+		"create_mailbox":       {map[string]any{"name": "Work"}, nil},
+		"rename_mailbox":       {map[string]any{"name": "Projects", "new_name": "Work"}, nil},
+		"delete_mailbox":       {map[string]any{"name": "Projects", "confirm_name": "Projects"}, nil},
+		"move_message":         {contractMerge(identity(), map[string]any{"destination": "Archive"}), nil}, "trash_message": {identity(), nil},
 		"send_message":    {map[string]any{"to": []any{"recipient@example.invalid"}, "body": "Synthetic outgoing body"}, map[string]any{"cc": []any{"copy@example.invalid"}, "bcc": []any{"reply@example.invalid"}, "subject": "Synthetic subject", "idempotency_key": "send-key", "archive_sent": true}},
 		"reply_message":   {contractMerge(identity(), map[string]any{"body": "Synthetic reply body"}), map[string]any{"mode": "reply_all", "idempotency_key": "reply-key"}},
 		"create_calendar": {map[string]any{"name": "New synthetic calendar"}, map[string]any{"color": "#1F6FEB", "order": 4}},
@@ -207,6 +221,24 @@ func (f *contractRuntime) arguments(name, property string) map[string]any {
 		if text, ok := value.(string); ok && text == "$book" {
 			args[key] = f.book
 		}
+	}
+	if text, ok := args["sync_token"].(string); ok && text == contractSealedSyncToken {
+		sealed, err := synctoken.Seal(f.book, contractSyncBaseline)
+		if err != nil {
+			panic(err)
+		}
+		args["sync_token"] = sealed
+	}
+	if text, ok := args["continuation"].(string); ok && text == contractSealedCursor {
+		sealed, err := synctoken.SealCursor(f.book, synctoken.Cursor{
+			From:  contractSyncBaseline,
+			To:    contractSyncNext,
+			After: "/books/main/0.vcf",
+		})
+		if err != nil {
+			panic(err)
+		}
+		args["continuation"] = sealed
 	}
 	return args
 }
