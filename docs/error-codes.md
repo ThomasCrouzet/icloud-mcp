@@ -137,6 +137,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `conflict` | `stale` | The item changed since it was read. Read it again and retry with its new `modified`. |
 | `not_found` | `missing` | The item or its parent folder does not exist. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
+| `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, or the text above 256 KiB. |
 | `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch. Read the item again before a retry. |
 
@@ -156,7 +157,7 @@ surface.
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
-| `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch. Read the album or photo again before a retry. |
+| `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
 
 ## Mail doctor diagnostics (unreleased)
 
