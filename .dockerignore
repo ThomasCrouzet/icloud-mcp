@@ -1,0 +1,17 @@
+# The introspection image needs the Go module and its source only.
+.git
+.github
+docs
+examples
+helper
+site
+skills
+build
+dist
+binaries
+native-smoke
+coverage.out
+*.tar.gz
+*.mcpb
+*.sig
+*.pem

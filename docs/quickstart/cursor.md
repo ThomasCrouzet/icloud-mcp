@@ -1,7 +1,12 @@
-# Quickstart: Cursor
+# Quickstart: Grok Build (formerly Cursor)
 
 Set up `icloud-mcp` for Cursor in about three minutes, with read-only
 Calendar and Contacts access, then ask your first question.
+
+Grok Build is the new name of the Cursor app. This project has not verified a
+change of the configuration path, so this page keeps the Cursor name in the
+steps, the `cursor` host value, and the `.cursor/mcp.json` file. These steps
+are not tested on Grok Build.
 
 ## 1. Install the server
 

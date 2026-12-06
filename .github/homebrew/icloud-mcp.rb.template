@@ -18,7 +18,7 @@ cask "icloud-mcp" do
 
   url "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-darwin-arm64.tar.gz"
   name "icloud-mcp"
-  desc "MCP server for iCloud Calendar, Reminders, Contacts and Mail"
+  desc "MCP server for iCloud Calendar, Contacts, Mail, Reminders, Drive and Photos"
   homepage "https://thomascrouzet.github.io/icloud-mcp/"
 
   livecheck do

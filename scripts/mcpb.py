@@ -281,7 +281,8 @@ def manifest_for(target, version, allow_untested_windows=False):
         "display_name": "icloud-mcp",
         "version": normalized,
         "description": (
-            "stdio MCP for iCloud Calendar (CalDAV), with optional Contacts and Mail."
+            "iCloud Calendar, Contacts, Mail, plus Reminders, Drive, and Photos "
+            "on macOS. Read-only by default."
         ),
         "long_description": (
             "Use one native Go process for iCloud Calendar, optional Contacts, "

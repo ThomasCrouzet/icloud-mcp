@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 956 505" width="956" height="505" xml:space="preserve" role="img" aria-labelledby="t d">
+<title id="t">icloud-mcp terminal demo</title>
+<desc id="d">Four commands run in a terminal: icloud-mcp -version prints v1.9.0, setup --help lists the setup options, config --host hermes prints a read-only Hermes Agent block, and a tools/list request returns the eight default Calendar tools.</desc>
+<style>text{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:14px;fill:#c9d1d9;white-space:pre}.p{fill:#3fb950}.c{fill:#f0f6fc}.k{fill:#8b949e}.s{visibility:hidden}.s,.o,.m{animation-duration:27.80s;animation-iteration-count:infinite;animation-timing-function:step-end}@keyframes s0{0%{visibility:hidden}0.00%{visibility:visible}10.96%{visibility:hidden}}#s0{animation-name:s0}@keyframes m0_0{0%,0.00%{transform:translateX(0);animation-timing-function:steps(21)}1.71%,100%{transform:translateX(180.4px)}}#m0_0{animation-name:m0_0}@keyframes o0_0{0%{visibility:hidden}3.15%{visibility:inherit}}#o0_0{animation-name:o0_0}@keyframes s1{0%{visibility:hidden}10.96%{visibility:visible}35.11%{visibility:hidden}}#s1{animation-name:s1}@keyframes m1_0{0%,10.96%{transform:translateX(0);animation-timing-function:steps(25)}13.02%,100%{transform:translateX(214.0px)}}#m1_0{animation-name:m1_0}@keyframes o1_0{0%{visibility:hidden}14.46%{visibility:inherit}}#o1_0{animation-name:o1_0}@keyframes s2{0%{visibility:hidden}35.11%{visibility:visible}61.20%{visibility:hidden}}#s2{animation-name:s2}@keyframes m2_0{0%,35.11%{transform:translateX(0);animation-timing-function:steps(94)}43.39%,100%{transform:translateX(793.6px)}}#m2_0{animation-name:m2_0}@keyframes o2_0{0%{visibility:hidden}44.83%{visibility:inherit}}#o2_0{animation-name:o2_0}@keyframes s3{0%{visibility:hidden}61.20%{visibility:visible}100.00%{visibility:hidden}}#s3{animation-name:s3}@keyframes m3_0{0%,61.20%{transform:translateX(0);animation-timing-function:steps(79)}68.12%,100%{transform:translateX(667.6px)}}#m3_0{animation-name:m3_0}@keyframes m3_1{0%,69.56%{transform:translateX(0);animation-timing-function:steps(101)}78.47%,100%{transform:translateX(852.4px)}}#m3_1{animation-name:m3_1}@keyframes m3_2{0%,79.91%{transform:translateX(0);animation-timing-function:steps(75)}86.47%,100%{transform:translateX(634.0px)}}#m3_2{animation-name:m3_2}@keyframes o3_2{0%{visibility:hidden}87.91%{visibility:inherit}}#o3_2{animation-name:o3_2}@media (prefers-reduced-motion:reduce){.s,.o,.m{animation:none}.m{display:none}.l{visibility:visible}}</style>
+<rect width="956" height="505" rx="10" fill="#0d1117"/>
+<rect width="956" height="30" rx="10" fill="#161b22"/>
+<rect y="20" width="956" height="10" fill="#161b22"/>
+<circle cx="20" cy="15" r="6" fill="#484f58"/><circle cx="40" cy="15" r="6" fill="#484f58"/><circle cx="60" cy="15" r="6" fill="#484f58"/>
+<text x="478" y="20" text-anchor="middle" class="k">icloud-mcp v1.9.0</text>
+<g id="s0" class="s">
+<text x="20" y="52" class="p">$</text>
+<text x="36.8" y="52" class="c" textLength="159.6">icloud-mcp -version</text>
+<rect id="m0_0" class="m" x="19" y="38" width="180.4" height="19" fill="#0d1117"/>
+<g id="o0_0" class="o">
+<text x="20" y="71">v1.9.0</text>
+</g>
+</g>
+<g id="s1" class="s">
+<text x="20" y="52" class="p">$</text>
+<text x="36.8" y="52" class="c" textLength="193.2">icloud-mcp setup --help</text>
+<rect id="m1_0" class="m" x="19" y="38" width="214.0" height="19" fill="#0d1117"/>
+<g id="o1_0" class="o">
+<text x="20" y="71">usage: icloud-mcp setup [options]</text>
+<text x="20" y="109">Guided first run. It asks for the Apple ID and an app-specific password, checks</text>
+<text x="20" y="128">the credential with a read-only Calendar probe, stores the password, runs the</text>
+<text x="20" y="147">diagnostic, and offers a host configuration.</text>
+<text x="20" y="185">Options:</text>
+<text x="20" y="204">  --email APPLE_ID              Apple ID. Default ICLOUD_EMAIL.</text>
+<text x="20" y="223">  --preset NAME                 read-only (default), assistant, full, custom.</text>
+<text x="20" y="242">  --permissions TOKENS          Capability tokens of the custom preset.</text>
+<text x="20" y="261">  --mail-address ADDRESS        iCloud Mail address. It adds the Mail capability</text>
+<text x="20" y="280">                                to the read-only and assistant presets. Leave it</text>
+<text x="20" y="299">                                empty when the Apple ID has no iCloud Mail.</text>
+<text x="20" y="318">  --smtp-allowed-recipients L   Exact recipients. Required by mail.send.</text>
+<text x="20" y="337">  --default-tz ZONE             IANA zone for ICLOUD_MCP_DEFAULT_TZ.</text>
+<text x="20" y="356">  --store NAME                  auto (default), keychain, secret-service, file.</text>
+<text x="20" y="375">  --password-file PATH          Password file path of the file store.</text>
+<text x="20" y="394">  --host NAME                   Print this host configuration.</text>
+<text x="20" y="413">  --command PATH                Server binary path. Default this binary.</text>
+<text x="20" y="432">  --write                       Write the host file when the host documents one.</text>
+<text x="20" y="451">  --non-interactive             Use only flags and the environment. The</text>
+<text x="20" y="470">                                password is the first line of standard input.</text>
+</g>
+</g>
+<g id="s2" class="s">
+<text x="20" y="52" class="p">$</text>
+<text x="36.8" y="52" class="c" textLength="772.8">icloud-mcp config --host hermes --email demo@example.com --command /usr/local/bin/icloud-mcp</text>
+<rect id="m2_0" class="m" x="19" y="38" width="793.6" height="19" fill="#0d1117"/>
+<g id="o2_0" class="o">
+<text x="20" y="71">mcp_servers:</text>
+<text x="20" y="90">  icloud:</text>
+<text x="20" y="109">    command: &quot;/usr/local/bin/icloud-mcp&quot;</text>
+<text x="20" y="128">    args: []</text>
+<text x="20" y="147">    env:</text>
+<text x="20" y="166">      ICLOUD_EMAIL: &quot;demo@example.com&quot;</text>
+<text x="20" y="185">      ICLOUD_MCP_CREDENTIAL_SOURCE: &quot;file:/home/demo/.config/icloud-mcp/password&quot;</text>
+<text x="20" y="204">      ICLOUD_MCP_ENABLE_CONTACTS: &quot;true&quot;</text>
+<text x="20" y="223">      ICLOUD_MCP_ENABLE_MAIL: &quot;false&quot;</text>
+<text x="20" y="242">      ICLOUD_MCP_PERMISSIONS: &quot;calendar.read,contacts.read&quot;</text>
+<text x="20" y="261">      ICLOUD_MCP_READ_ONLY: &quot;true&quot;</text>
+<text x="20" y="299">Hermes reads this file at start. An unquoted YAML boolean fails host validation, so every value stays quoted.</text>
+<text x="20" y="337">Documented file: /home/demo/.hermes/config.yaml</text>
+</g>
+</g>
+<g id="s3" class="s l">
+<text x="20" y="52" class="p">$</text>
+<text x="36.8" y="52" class="k" textLength="646.8"># Start the server with placeholder values. Send initialize, then tools/list.</text>
+<rect id="m3_0" class="m" x="19" y="38" width="667.6" height="19" fill="#0d1117"/>
+<text x="20" y="71" class="p">$</text>
+<text x="36.8" y="71" class="c" textLength="831.6">export ICLOUD_EMAIL=demo@example.com ICLOUD_PASSWORD=file://$PWD/password ICLOUD_MCP_READ_ONLY=true</text>
+<rect id="m3_1" class="m" x="19" y="57" width="852.4" height="19" fill="#0d1117"/>
+<text x="20" y="90" class="p">$</text>
+<text x="36.8" y="90" class="c" textLength="613.2">icloud-mcp &lt; tools-list.jsonl 2&gt;/dev/null | jq -r &#x27;.result.tools[]?.name&#x27;</text>
+<rect id="m3_2" class="m" x="19" y="76" width="634.0" height="19" fill="#0d1117"/>
+<g id="o3_2" class="o">
+<text x="20" y="109">calendar_capabilities</text>
+<text x="20" y="128">find_free_slots</text>
+<text x="20" y="147">get_calendar_changes</text>
+<text x="20" y="166">get_event</text>
+<text x="20" y="185">icloud_capabilities</text>
+<text x="20" y="204">list_calendars</text>
+<text x="20" y="223">search_events</text>
+<text x="20" y="242">validate_event</text>
+</g>
+</g>
+</svg>

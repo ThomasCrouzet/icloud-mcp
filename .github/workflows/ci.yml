@@ -1083,6 +1083,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       actions: write
+      attestations: write
       contents: write
       id-token: write
     steps:
@@ -1155,6 +1156,17 @@ jobs:
               --output-certificate "${f}.pem" \
               "$f"
           done
+
+      - name: Attest the build provenance of the release assets
+        # Bind each published asset to this run, the commit, and the event that
+        # started it. A user checks a download with:
+        # gh attestation verify <file> -R ThomasCrouzet/icloud-mcp
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/icloud-mcp-${{ github.ref_name }}-*.tar.gz
+            dist/icloud-mcp-${{ github.ref_name }}-*.mcpb
+            dist/icloud-mcp-${{ github.ref_name }}-checksums.txt
 
       - name: Create GitHub Release with checksums and signatures
         env:

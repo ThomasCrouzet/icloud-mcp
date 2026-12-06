@@ -273,6 +273,14 @@ cosign verify-blob \
   bundle.mcpb
 ```
 
+Starting with the release after 1.9.0, each bundle also has a GitHub build
+provenance attestation. The 1.9.0 bundles have no attestation. Check a later
+bundle with the GitHub CLI:
+
+```bash
+gh attestation verify bundle.mcpb -R ThomasCrouzet/icloud-mcp
+```
+
 ## Status
 
 Checked on 2026-11-09. The client installation row was checked on 2026-12-04.

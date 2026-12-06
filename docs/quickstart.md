@@ -12,7 +12,7 @@ from the download to the first answer.
 | Claude Desktop | `claude-desktop` | `claude_desktop_config.json` | [Claude Desktop](quickstart/claude-desktop.md) |
 | Hermes Agent | `hermes` | `~/.hermes/config.yaml` | [Hermes Agent](quickstart/hermes.md) |
 | Codex CLI | `codex` | `~/.codex/config.toml` | [Codex CLI](quickstart/codex.md) |
-| Cursor | `cursor` | `.cursor/mcp.json` | [Cursor](quickstart/cursor.md) |
+| Grok Build (formerly Cursor) | `cursor` | `.cursor/mcp.json` | [Grok Build](quickstart/cursor.md) |
 | VS Code | `vscode` | `~/.copilot/mcp-config.json` | [VS Code](quickstart/vscode.md) |
 | Zed | `zed` | `~/.config/zed/settings.json` | [Zed](quickstart/zed.md) |
 | Any other stdio host | `generic` | none | [Any stdio host](quickstart/generic.md) |
@@ -53,6 +53,14 @@ cosign verify-blob \
   "icloud-mcp-$VERSION-$PLATFORM.tar.gz"
 tar -xzf "icloud-mcp-$VERSION-$PLATFORM.tar.gz"
 sudo install -m 0755 icloud-mcp /usr/local/bin/icloud-mcp
+```
+
+Starting with the release after 1.9.0, each archive, each MCPB bundle, and the
+checksums file also has a GitHub build provenance attestation. The 1.9.0 assets have no
+attestation. Check a later download with the GitHub CLI:
+
+```bash
+gh attestation verify "icloud-mcp-$VERSION-$PLATFORM.tar.gz" -R ThomasCrouzet/icloud-mcp
 ```
 
 The binary path is `/usr/local/bin/icloud-mcp`. Replace the Homebrew path of a

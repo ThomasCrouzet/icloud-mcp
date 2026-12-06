@@ -1,0 +1,55 @@
+$ icloud-mcp -version
+v1.9.0
+
+$ icloud-mcp setup --help
+usage: icloud-mcp setup [options]
+
+Guided first run. It asks for the Apple ID and an app-specific password, checks
+the credential with a read-only Calendar probe, stores the password, runs the
+diagnostic, and offers a host configuration.
+
+Options:
+  --email APPLE_ID              Apple ID. Default ICLOUD_EMAIL.
+  --preset NAME                 read-only (default), assistant, full, custom.
+  --permissions TOKENS          Capability tokens of the custom preset.
+  --mail-address ADDRESS        iCloud Mail address. It adds the Mail capability
+                                to the read-only and assistant presets. Leave it
+                                empty when the Apple ID has no iCloud Mail.
+  --smtp-allowed-recipients L   Exact recipients. Required by mail.send.
+  --default-tz ZONE             IANA zone for ICLOUD_MCP_DEFAULT_TZ.
+  --store NAME                  auto (default), keychain, secret-service, file.
+  --password-file PATH          Password file path of the file store.
+  --host NAME                   Print this host configuration.
+  --command PATH                Server binary path. Default this binary.
+  --write                       Write the host file when the host documents one.
+  --non-interactive             Use only flags and the environment. The
+                                password is the first line of standard input.
+
+$ icloud-mcp config --host hermes --email demo@example.com --command /usr/local/bin/icloud-mcp
+mcp_servers:
+  icloud:
+    command: "/usr/local/bin/icloud-mcp"
+    args: []
+    env:
+      ICLOUD_EMAIL: "demo@example.com"
+      ICLOUD_MCP_CREDENTIAL_SOURCE: "file:/home/demo/.config/icloud-mcp/password"
+      ICLOUD_MCP_ENABLE_CONTACTS: "true"
+      ICLOUD_MCP_ENABLE_MAIL: "false"
+      ICLOUD_MCP_PERMISSIONS: "calendar.read,contacts.read"
+      ICLOUD_MCP_READ_ONLY: "true"
+
+Hermes reads this file at start. An unquoted YAML boolean fails host validation, so every value stays quoted.
+
+Documented file: /home/demo/.hermes/config.yaml
+
+$ # Start the server with placeholder values. Send initialize, then tools/list.
+$ export ICLOUD_EMAIL=demo@example.com ICLOUD_PASSWORD=file://$PWD/password ICLOUD_MCP_READ_ONLY=true
+$ icloud-mcp < tools-list.jsonl 2>/dev/null | jq -r '.result.tools[]?.name'
+calendar_capabilities
+find_free_slots
+get_calendar_changes
+get_event
+icloud_capabilities
+list_calendars
+search_events
+validate_event

@@ -57,7 +57,7 @@ def write_release(root, version=VERSION, changelog="", packages=None, remotes=No
         "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
         "name": NAME,
         "title": "icloud-mcp",
-        "description": "stdio MCP for iCloud Calendar (CalDAV), with optional Contacts and Mail.",
+        "description": "iCloud Calendar, Contacts, Mail, plus Reminders, Drive, and Photos on macOS. Read-only by default.",
         "repository": {"url": "https://github.com/ThomasCrouzet/icloud-mcp", "source": "github"},
         "version": version,
     }
