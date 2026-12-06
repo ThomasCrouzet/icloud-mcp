@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -54,6 +55,9 @@ func ParseCredentialSource(value string) (CredentialSource, error) {
 		path := strings.TrimPrefix(value, credentialSourceFilePrefix)
 		if path == "" {
 			return CredentialSource{}, fmt.Errorf("invalid %s: file path is empty", credentialSourceEnvVar)
+		}
+		if !filepath.IsAbs(path) {
+			return CredentialSource{}, fmt.Errorf("invalid %s: file path must be absolute", credentialSourceEnvVar)
 		}
 		if hasDotDotSegment(path) {
 			return CredentialSource{}, fmt.Errorf("invalid %s: file path must not contain '..'", credentialSourceEnvVar)

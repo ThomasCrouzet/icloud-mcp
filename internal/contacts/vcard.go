@@ -507,8 +507,10 @@ func escapeStructuredComponents(components []string) string {
 
 // structuredPatchProperties builds escape-aware raw properties for a patch
 // that changes a compound property. go-vcard joins components with unescaped
-// semicolons, so these replacements are constructed directly.
-func structuredPatchProperties(patch ContactPatch, card vcard.Card) map[string][]rawProperty {
+// semicolons, so these replacements are constructed directly. An unchanged
+// component is read from the wire value, like the read path, because the
+// decoder has already unescaped its own copy.
+func structuredPatchProperties(patch ContactPatch, view cardView) map[string][]rawProperty {
 	properties := make(map[string][]rawProperty)
 	if patch.Name != nil {
 		value := escapeStructuredComponents([]string{
@@ -520,7 +522,7 @@ func structuredPatchProperties(patch ContactPatch, card vcard.Card) map[string][
 	if patch.Organization != nil || patch.Department != nil {
 		company := ""
 		department := ""
-		if components, err := structuredComponents(firstCardValue(card, vcard.FieldOrganization)); err == nil {
+		if components, err := structuredComponents(view.firstValue(vcard.FieldOrganization)); err == nil {
 			if len(components) > 0 {
 				company = components[0]
 			}
@@ -534,17 +536,14 @@ func structuredPatchProperties(patch ContactPatch, card vcard.Card) map[string][
 		if patch.Department != nil {
 			department = *patch.Department
 		}
-		value := escapeStructuredComponents([]string{company, department})
-		properties[vcard.FieldOrganization] = []rawProperty{{name: vcard.FieldOrganization, value: value, raw: []byte("ORG:" + value + "\r\n")}}
+		// A cleared ORG leaves no property, like every other cleared single
+		// field.
+		if company != "" || department != "" {
+			value := escapeStructuredComponents([]string{company, department})
+			properties[vcard.FieldOrganization] = []rawProperty{{name: vcard.FieldOrganization, value: value, raw: []byte("ORG:" + value + "\r\n")}}
+		}
 	}
 	return properties
-}
-
-func firstCardValue(card vcard.Card, name string) string {
-	if field := firstField(card, name); field != nil {
-		return field.Value
-	}
-	return ""
 }
 
 func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, serverMax int64) ([]byte, error) {
@@ -556,7 +555,7 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 		return nil, err
 	}
 	names := patchedPropertyNames(patch)
-	structured := structuredPatchProperties(patch, card)
+	structured := structuredPatchProperties(patch, newCardView(card, raw))
 	labelled, err := labelledPatchProperties(patch)
 	if err != nil {
 		return nil, err
@@ -1162,7 +1161,11 @@ func newV3Card(input *CreateContactInput, uid string) (vcard.Card, error) {
 	}
 	card.SetValue(vcard.FieldFormattedName, display)
 	setName(card, input.Name)
-	setSingle(card, vcard.FieldOrganization, input.Organization)
+	// encodeNewCard rewrites the ORG value, so a department without an
+	// organization still needs the property present to keep its place.
+	if input.Organization != "" || input.Department != "" {
+		card.SetValue(vcard.FieldOrganization, input.Organization)
+	}
 	setSingle(card, vcard.FieldTitle, input.Title)
 	setSingle(card, vcard.FieldNickname, input.Nickname)
 	setSingle(card, vcard.FieldBirthday, input.Birthday)

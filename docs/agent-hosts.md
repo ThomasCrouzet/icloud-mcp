@@ -84,9 +84,13 @@ inside the iCloud Drive root. Photos values are album identifiers. A delete scop
 scope, then to the read scope. A write, delete, or mutate
 scope falls back to the domain read scope when unset. The Mail mailbox write
 scope falls back to `mail.mutate`, then to `mail.read`. The Mail mailbox delete
-scope falls back to the mailbox write scope first. Ambiguous or stale
-Contacts names fail closed. Unknown, duplicate, empty, or malformed entries fail
-before network access.
+scope falls back to the mailbox write scope first. The Reminders list scopes
+are the exception: `reminders.lists` falls back to no other scope, and
+`reminders.lists.delete` falls back to `reminders.lists` only. A
+`reminders.read` or `reminders.write` scope therefore does not restrict
+`update_reminder_list` or `delete_reminder_list`; name the two list scopes to
+restrict them. Ambiguous or stale Contacts names fail closed. Unknown,
+duplicate, empty, or malformed entries fail before network access.
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read`, `calendar.write`,
 `calendar.delete`, `calendar.schedule`, `calendar.collections`,
@@ -99,9 +103,10 @@ before network access.
 `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
 `photos.read`, and `photos.write`.
 `calendar.collections` adds `create_calendar` and `update_calendar`, and
-`calendar.collections.delete` adds `delete_calendar`. Neither token is implied
-by `calendar.write` or `calendar.delete`: a write permission names existing
-calendars, and creating a calendar is outside such a name.
+`calendar.collections.delete` adds `delete_calendar`. Both need
+`calendar.read`. Neither token is implied by `calendar.write` or
+`calendar.delete`: a write permission names existing calendars, and creating a
+calendar is outside such a name.
 `drive.write` and `drive.delete` need `drive.read`, and `photos.write` needs
 `photos.read`. Each Drive or Photos token needs its domain switch.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
