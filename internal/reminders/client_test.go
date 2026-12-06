@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders/reminderstest"
 )
@@ -264,10 +265,12 @@ func TestClientHelperErrorsAreBoundedAndClassified(t *testing.T) {
 	requireCode(t, err, reminders.CodeAuthorization, reminders.ReasonTCCDenied)
 }
 
+// TestClientRefusesOversizedRequest checks the shared request frame: a line
+// above it fails before any byte reaches the helper.
 func TestClientRefusesOversizedRequest(t *testing.T) {
 	helper := reminderstest.NewHelper(t, statusReply)
 	client, _, _ := reminderstest.NewClient(helper, 0)
-	notes := strings.Repeat("\n", reminders.MaxNotesBytes)
+	notes := strings.Repeat("\n", helperclient.MaxRequestBytes)
 	_, err := client.Create(context.Background(), reminders.CreateArgs{ListID: "L1", Title: "x", Notes: &notes})
 	requireCode(t, err, reminders.CodePayloadTooLarge, "request_too_large")
 	if helper.Requests() != 0 {

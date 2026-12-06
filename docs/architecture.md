@@ -111,8 +111,8 @@ not change a successful discovery cache.
 | `internal/mail/imapadapter` | Narrow beta go-imap boundary and decode-time protocol guard |
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
 | `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
-| `internal/reminders` | Helper protocol v3 client for the Reminders domain: strict response decoder, retry and outcome rules |
-| `internal/helperclient` | Shared helper wire client for the Drive and Photos domains: request line, response decoder, retry and outcome rules |
+| `internal/reminders` | Reminders domain of the helper: operations, arguments, bounds, and result checks |
+| `internal/helperclient` | Shared helper wire client for the Reminders, Drive, and Photos domains: request line, response decoder, retry and outcome rules |
 | `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
 | `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |
 | `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |

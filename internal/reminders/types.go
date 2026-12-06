@@ -143,6 +143,21 @@ type SearchResult struct {
 	Truncated bool       `json:"truncated"`
 }
 
+// Check normalizes every returned reminder and verifies its dates and its
+// bounds, so a helper bug cannot reach a caller.
+func (r *SearchResult) Check() error {
+	for index := range r.Reminders {
+		r.Reminders[index].normalize()
+		if err := r.Reminders[index].checkDates(); err != nil {
+			return err
+		}
+		if err := r.Reminders[index].checkDepth(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CreateArgs are the create arguments. Optional pointer fields are omitted
 // when nil.
 type CreateArgs struct {
@@ -241,6 +256,16 @@ type getArgs struct {
 
 type reminderResult struct {
 	Reminder Reminder `json:"reminder"`
+}
+
+// Check normalizes the returned reminder and verifies its dates and its
+// bounds, so a helper bug cannot reach a caller.
+func (r *reminderResult) Check() error {
+	r.Reminder.normalize()
+	if err := r.Reminder.checkDates(); err != nil {
+		return err
+	}
+	return r.Reminder.checkDepth()
 }
 
 // ValidTitle accepts 1 to 1,024 bytes of UTF-8 text on one line that is not

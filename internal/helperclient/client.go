@@ -154,6 +154,14 @@ func (c *Client) Close() {
 	c.endpoint = Endpoint{}
 }
 
+// ResultChecker is a decoded result that checks and normalizes its values. A
+// domain type implements it to refuse a result that its own contract does not
+// allow. A failure counts as a protocol failure: a mutation reports
+// outcome_unknown, and a read protocol_error.
+type ResultChecker interface {
+	Check() error
+}
+
 // Call sends one request and decodes its result into out. mutation marks a
 // request that changes user data: an unconfirmed exchange then returns
 // outcome_unknown instead of a retryable failure.
@@ -171,7 +179,10 @@ func (c *Client) Call(ctx context.Context, op string, args any, mutation bool, o
 	for attempt := 0; ; attempt++ {
 		result, retry, err := c.exchange(ctx, endpoint, op, args, mutation)
 		if err == nil {
-			decodeErr := decodeStrict(result, out)
+			decodeErr := DecodeStrict(result, out)
+			if checked, ok := out.(ResultChecker); ok && decodeErr == nil {
+				decodeErr = checked.Check()
+			}
 			if decodeErr != nil {
 				if mutation {
 					return outcomeUnknown("the macOS helper result is not valid; read the item again before a retry")
@@ -329,9 +340,9 @@ func encodeRequest(token, domain, op string, args any) ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
-// decodeStrict decodes one JSON value and rejects unknown fields and trailing
-// data.
-func decodeStrict(data []byte, target any) error {
+// DecodeStrict decodes one JSON value and rejects unknown fields and trailing
+// data. A domain uses it on a raw result that it parses itself.
+func DecodeStrict(data []byte, target any) error {
 	if !utf8.Valid(data) {
 		return fmt.Errorf("invalid UTF-8")
 	}
@@ -354,13 +365,16 @@ func decodeStrict(data []byte, target any) error {
 // or the typed helper error of a failure.
 func decodeResponse(line []byte) (json.RawMessage, error) {
 	var envelope response
-	if err := decodeStrict(line, &envelope); err != nil {
+	if err := DecodeStrict(line, &envelope); err != nil {
 		return nil, protocolError(ReasonBadResponse, "the macOS helper response is not a valid envelope")
 	}
 	if envelope.V != ProtocolVersion {
 		return nil, protocolError(
 			ReasonHelperVersionMismatch,
-			"macOS helper protocol mismatch: this client speaks version 2; install the current IcloudMcpHelper.app",
+			fmt.Sprintf(
+				"macOS helper protocol mismatch: this client speaks version %d; install the current IcloudMcpHelper.app",
+				ProtocolVersion,
+			),
 		)
 	}
 	if envelope.OK == nil {
