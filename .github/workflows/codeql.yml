@@ -3,10 +3,10 @@ name: CodeQL
 # CodeQL scans the Go server for code-scanning alerts. The workflow runs on
 # every pull request to main, on every push to main, once a week, and on demand.
 #
-# The job holds one write: security-events, for the SARIF upload. Nothing
-# else is writable. contents is read for the checkout. The workflow keeps its analysis on
-# Go only: the Swift helper needs a macOS runner, and the site and scripts do
-# not carry the server trust boundary.
+# The job holds one write: security-events, for the SARIF upload. Nothing else
+# is writable. contents is read for the checkout. The analysis covers Go only:
+# the Swift helper needs a macOS runner, and the site and scripts do not carry
+# the server trust boundary.
 
 on:
   pull_request:
@@ -19,7 +19,7 @@ on:
 
 concurrency:
   group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -52,18 +52,16 @@ jobs:
 
       - name: Build the Go packages
         # Manual build mode makes CodeQL read the compiler invocations of this
-        # step. Keep it equal to the build the CI workflow performs for the
-        # packages under analysis.
-        run: go build ./...
+        # step. The darwin build adds the macOS-only files, such as the helper
+        # peer verification in internal/machelper.
+        run: |
+          CGO_ENABLED=0 GOOS=linux go build ./...
+          CGO_ENABLED=0 GOOS=darwin go build ./...
 
       - name: Analyze
-        # A pull request from a fork or from Dependabot gets a read-only token,
-        # so the SARIF upload cannot succeed there. The condition skips that
-        # step instead of failing the pull request.
-        if: >-
-          github.event_name != 'pull_request' ||
-          (github.event.pull_request.head.repo.full_name == github.repository &&
-          github.actor != 'dependabot[bot]')
+        # A pull request from a fork cannot upload results. The analysis still
+        # runs there, without the upload, instead of failing the pull request.
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:go
+          upload: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'always' || 'never' }}
