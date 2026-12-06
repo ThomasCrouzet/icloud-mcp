@@ -32,6 +32,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   writer would refuse. Hermes (YAML) and Codex (TOML) keep the printed block,
   and setup prints the file location to paste it into (#313).
 
+### Documentation
+- The README shows an animated chat demo near the top. The demo is a
+  simulation with fictional data and real tool names.
+  `scripts/demo/make_chat_demo.py` builds the SVG with the Python standard
+  library only.
+
 ## [1.9.0] - 2026-12-06
 
 This minor release exposes more of iCloud and shortens the first run. It adds
