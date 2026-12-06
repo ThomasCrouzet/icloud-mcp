@@ -16,6 +16,11 @@ The program calls iCloud with an app-specific password. Calendar, Contacts,
 and Mail work on macOS and Linux. Reminders, iCloud Drive, and Photos need a
 Mac.
 
+![Simulated chat with an agent that uses icloud-mcp. The agent finds a free evening with search_events and find_free_slots, books a dinner with create_event, adds a reminder with create_reminder, and saves a mail draft with create_draft. It does not send the mail, because the mail.send permission is not granted. Then update_reminder completes the reminder.](docs/assets/demo/icloud-mcp-chat-demo.svg)
+
+The chat is a simulation with fictional data. The tool names and the
+`mail.send` permission are real. The reminder tools need a Mac.
+
 Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>
 
 ## Why icloud-mcp
