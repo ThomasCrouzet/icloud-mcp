@@ -45,7 +45,7 @@ Every change needs an explicit permission. See
   supported. See [Platform support](#platform-support).
 - For Reminders, iCloud Drive, and Photos: macOS 14 or later, and the signed
   release binary with its helper app. These three domains need no Apple
-  Account password.
+  Account password, but every preset also enables Calendar, which needs one.
 
 ## Install
 
@@ -176,7 +176,7 @@ These domains use the signed helper app, `IcloudMcpHelper.app`. The
 the Mac, in your logged-in session:
 
 ```sh
-icloud-mcp helper authorize    # or: helper authorize reminders, photos, drive
+icloud-mcp helper authorize    # or one domain: helper authorize reminders|photos|drive
 icloud-mcp helper status       # prints each grant and asks for nothing
 ```
 
@@ -249,9 +249,10 @@ Platforms: macOS and Linux. Protocol: CalDAV. 13 tools.
 - Sync: `get_calendar_changes` returns the events that changed or were
   deleted since a sync token.
 - Write: create, update, and delete events. An event can have alarms, a
-  structured location, and an availability value.
+  recurrence rule, a structured location, and an availability value.
 - Calendars: create, update, and delete a calendar. A delete needs the exact
-  calendar name as confirmation.
+  calendar name as confirmation. With `delete_events=true`, it also deletes
+  every event in the calendar.
 - Local checks: `validate_event` and `calendar_capabilities` use no network.
 - Not available: replies to invitations.
 
@@ -309,8 +310,8 @@ Platform: macOS 14 or later, through the helper app. 9 tools.
 - Write: create a folder, write a file, move or rename an item, and remove
   the local copy of an item.
 - Delete: move an item to the Trash after an exact name confirmation.
-- Limits: a text read returns at most 256 KiB, and a file above 4 MiB is
-  refused. A path cannot leave the iCloud Drive folder or go through a
+- Limits: a text read returns at most 256 KiB, a file above 4 MiB is refused,
+  and a write carries at most 256 KiB. A path cannot leave the iCloud Drive folder or go through a
   symbolic link.
 - Not available: public share links.
 
@@ -609,7 +610,7 @@ dependencies. [go.mod](go.mod) has the versions.
 | `github.com/teambition/rrule-go` | Bounded recurrence expansion with timezone preservation |
 | `golang.org/x/time` | Independent domain rate limiters |
 | `golang.org/x/text` | RFC 5051-compatible Unicode collation for local Contacts matching; already present transitively |
-| `golang.org/x/sys` | macOS socket peer credentials and process lookup for the Reminders helper check; linked into the macOS binary only |
+| `golang.org/x/sys` | macOS socket peer credentials and process lookup for the macOS helper check; linked into the macOS binary only |
 | `github.com/emersion/go-vcard` | vCard 3.0 and 4.0 reads and 3.0 writes |
 | `github.com/emersion/go-imap/v2` | IMAP through the narrow `internal/mail/imapadapter` boundary |
 | `github.com/emersion/go-message` | MIME parsing and bounded plain-text handling |
