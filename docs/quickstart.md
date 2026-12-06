@@ -41,7 +41,7 @@ platform from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/r
 Then verify and extract:
 
 ```bash
-VERSION=v1.5.0          # the release tag you downloaded
+VERSION=v1.9.0          # the release tag you downloaded
 PLATFORM=linux-arm64    # or linux-amd64, darwin-arm64
 shasum -a 256 -c --ignore-missing "icloud-mcp-$VERSION-checksums.txt"
 cosign verify-blob \

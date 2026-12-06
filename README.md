@@ -63,7 +63,7 @@ your platform from the
 Verify them, then extract the archive:
 
 ```sh
-VERSION=v1.5.0          # the release tag you downloaded
+VERSION=v1.9.0          # the release tag you downloaded
 PLATFORM=darwin-arm64   # or linux-amd64, linux-arm64
 shasum -a 256 -c --ignore-missing "icloud-mcp-$VERSION-checksums.txt"
 cosign verify-blob \

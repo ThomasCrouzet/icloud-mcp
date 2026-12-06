@@ -37,7 +37,7 @@ cp -R skills/icloud-mcp ~/.claude/skills/icloud-mcp
 From a release tag, without a checkout:
 
 ```bash
-VERSION=v1.5.0   # the release you installed
+VERSION=v1.9.0   # the release you installed
 mkdir -p ~/.claude/skills/icloud-mcp
 curl -fsSL "https://raw.githubusercontent.com/ThomasCrouzet/icloud-mcp/$VERSION/skills/icloud-mcp/SKILL.md" \
   -o ~/.claude/skills/icloud-mcp/SKILL.md
