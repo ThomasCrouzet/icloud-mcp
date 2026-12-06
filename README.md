@@ -254,7 +254,8 @@ Platforms: macOS and Linux. Protocol: CalDAV. 13 tools.
   calendar name as confirmation. With `delete_events=true`, it also deletes
   every event in the calendar.
 - Local checks: `validate_event` and `calendar_capabilities` use no network.
-- Not available: replies to invitations.
+- Not available: replies to invitations. iCloud Mail accepts an external
+  invitation, but CalDAV does not record it and sends no reply (decision 0005).
 
 Details: [CalDAV compatibility](https://thomascrouzet.github.io/icloud-mcp/caldav-compatibility/).
 
