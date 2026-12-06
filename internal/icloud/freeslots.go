@@ -370,14 +370,6 @@ func clipWorkingHours(free []Interval, opts FreeSlotOptions, loc *time.Location)
 	return MergeIntervals(out), nil
 }
 
-// nextLocalCivilDay returns local midnight of the calendar day after day.
-// day is expected to be a local midnight; progression uses civil date
-// arithmetic so spring-forward (23h) and fall-back (25h) days are correct.
-func nextLocalCivilDay(day time.Time, loc *time.Location) time.Time {
-	lt := day.In(loc)
-	return time.Date(lt.Year(), lt.Month(), lt.Day()+1, 0, 0, 0, 0, loc)
-}
-
 func intersect(a, b Interval) Interval {
 	start := a.Start
 	if b.Start.After(start) {

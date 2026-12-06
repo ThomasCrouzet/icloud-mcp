@@ -59,13 +59,30 @@ nothing arrives when the subscription was refused.
 | Mail reconnect | exponential backoff from 1 s to 30 s with jitter |
 | Mail polling fallback | `STATUS` every 60 s after two `IDLE` refusals on one session |
 
-A subscription is refused when the domain read capability is off or when the
-collection is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The refusal is logged, and
-the URI is removed from the session again, so the client never believes it is
-watching something the server dropped.
+A subscription is refused when the domain read capability is off, when the
+collection is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or when a calendar path
+cannot name a calendar. The refusal is logged, and the URI is removed from the
+session again, so the client never believes it is watching something the server
+dropped. Existence needs the account, so a calendar watch proves it on its first
+poll.
+
+A watched calendar that the account no longer serves, which is a calendar that
+was deleted or one the account may no longer read, ends its watch after three
+consecutive permanent failures. The server sends one last report, writes one
+`change watch ended` line, and frees the slot for another subscription. A
+transient failure never ends a watch: it restarts with the bounded backoff.
 
 A change that lands inside the 5 s window sends nothing at once. It arrives when
 the window ends, so the last change of a burst is never lost.
+
+A calendar watch continues from the sync token of its last good poll. A poll that
+fails keeps that token, so the next poll reports every change the failed one did
+not deliver. One poll reads at most four pages of a change set; a longer one
+continues on the next poll from the continuation it kept. When the token can no
+longer deliver the change set, which is an expired token or a change set above
+the sync response limit, the watch takes a new baseline and sends one report
+first: a change may have landed where the old token would have found it, so read
+the calendar again.
 
 ## Mail session model
 
@@ -75,7 +92,8 @@ tool path and consumes no read rate token, because a watch is not a tool call.
 
 A watch writes no audit record. An audit record describes a mutation. The
 session lifecycle appears as structured stderr lines (`change watch started`,
-`change watch restarting`, `change watch stopped`) and in the health check.
+`change watch restarting`, `change watch stopped`, `change watch ended`) and in
+the health check.
 
 ## Reporting the state
 
