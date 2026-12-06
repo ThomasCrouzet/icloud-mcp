@@ -56,6 +56,29 @@ func TestParseCredentialSource(t *testing.T) {
 	}
 }
 
+// TestLoadFromShortStoredSecretNamesTheCredentialSource proves that a short
+// secret from a store is reported against ICLOUD_MCP_CREDENTIAL_SOURCE, not
+// against ICLOUD_PASSWORD, which a store keeps unset.
+func TestLoadFromShortStoredSecretNamesTheCredentialSource(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "password")
+	writeCredential(t, path, "short\n", 0o600)
+
+	_, err := LoadFrom(credentialEnv(readOnlyIdentity("file:" + path)))
+	if err == nil {
+		t.Fatal("a short stored secret was accepted")
+	}
+	if !strings.Contains(err.Error(), credentialSourceEnvVar) {
+		t.Fatalf("error = %v, want it to name %s", err, credentialSourceEnvVar)
+	}
+	if strings.Contains(err.Error(), passwordEnvVar) {
+		t.Fatalf("error = %v names %s, which is unset", err, passwordEnvVar)
+	}
+	if strings.Contains(err.Error(), directory) {
+		t.Fatalf("error leaked the credential path: %v", err)
+	}
+}
+
 // TestParseCredentialSourceRefusesARelativePath proves that a file: source
 // names an absolute path, because the MCP host chooses the working directory.
 func TestParseCredentialSourceRefusesARelativePath(t *testing.T) {
