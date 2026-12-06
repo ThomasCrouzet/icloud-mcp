@@ -6,6 +6,217 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-06
+
+This minor release exposes more of iCloud and shortens the first run. It adds
+the iCloud Drive and Photos domains on macOS, calendar and contact collection
+management, incremental sync for Calendar and Contacts, Mail threads, flags,
+mailboxes, and quota, and Reminders alarms, recurrence, and lists. One signed
+helper app, `IcloudMcpHelper.app`, serves Reminders, iCloud Drive, and Photos.
+Three commands, `icloud-mcp setup`, `icloud-mcp config --host`, and
+`icloud-mcp helper authorize`, replace hand-copied configuration. The release
+also adds five MCP prompts, an agent skill, per-host quickstarts, opt-in
+change notifications, and opt-in confirmation of effects. The complete surface
+grows from 33 to 67 tools, and the product variables grow from 17 to 23. Read
+Notes before you upgrade: the helper app has a new name and a new bundle
+identifier, so macOS asks for Reminders access again once.
+
+### Added
+- Optional iCloud Drive reads on macOS 14 or later (#282).
+  `ICLOUD_MCP_ENABLE_DRIVE=true` with `drive.read` registers
+  `list_drive_items`, `get_drive_item`, `read_drive_file`, and
+  `download_drive_item`. A path is canonicalized inside the iCloud Drive
+  folder: `..`, a symbolic link, and an item outside the root are refused. A
+  text read is limited to 256 KiB and a file to 4 MiB, and a path outside
+  `ICLOUD_MCP_RESOURCE_SCOPES` is refused before the helper. An item that is
+  in iCloud only reports `not_downloaded` until `download_drive_item` fetches
+  it. Linux and Windows report `unavailable`.
+- Optional iCloud Drive writes and delete (#283). `drive.write` registers
+  `create_drive_folder`, `write_drive_file`, `move_drive_item`, and
+  `evict_drive_item`. `drive.delete` registers `delete_drive_item`. A replace
+  needs the `modified` token of `get_drive_item` and returns `conflict` with
+  reason `stale` when the item changed since the read. A folder that holds
+  entries needs `recursive: true` for a Trash move. One move writes one audit
+  record for each end. A lost reply returns `outcome_unknown`, and the server
+  never repeats the call.
+- Optional Photos reads on macOS 14 or later (#284).
+  `ICLOUD_MCP_ENABLE_PHOTOS=true` with `photos.read` registers
+  `list_photo_albums`, `search_photos`, `get_photo_metadata`, and
+  `export_photo_jpeg`. Search takes a date range, an album, a media type, and
+  a favorite or hidden flag; PhotoKit has no search by person, scene, or text.
+  Location metadata stays out of an answer that does not ask for it. The
+  helper never downloads a full original, so an asset that is in iCloud only
+  reports `asset_not_local`. An exported thumbnail is downscaled to at most
+  128 KiB.
+- Three Photos write tools (#297). `photos.write` registers `update_photo` for
+  the favorite and hidden flags, `create_photo_album`, and
+  `add_photos_to_album`. ADR 0009 defers caption, keyword, and rating edits,
+  metadata edits, import, and delete. Those tools stay absent from
+  `tools/list`.
+- One signed helper app replaces the Reminders helper (#298).
+  `IcloudMcpHelper.app`, with bundle identifier
+  `io.github.thomascrouzet.icloud-mcp.helper`, serves Reminders, iCloud Drive,
+  and Photos over one private Unix socket, at protocol version 3. The helper
+  checks the client code signature from the peer audit token before it reads a
+  request, and the client checks the helper signature and the pinned cdhash.
+  The helper refuses a request for a domain that the launching client did not
+  enable. It asks macOS for one privacy grant per domain, on the first call of
+  that domain, and never at install.
+- `icloud-mcp helper authorize [reminders|photos|drive]` asks for one grant and
+  prints the status (#298). The first `authorize` waits for the macOS dialogs
+  for the whole authorize budget, so the first launch of a quarantined copy
+  completes in one run (#274). `icloud-mcp reminders authorize` stays as an
+  alias.
+- Calendar collection lifecycle (#291). `calendar.collections` registers
+  `create_calendar` and `update_calendar`. `calendar.collections.delete`
+  registers `delete_calendar`. Neither token follows from `calendar.write` or
+  `calendar.delete`. `delete_calendar` needs an exact `confirm_name`, rechecks
+  the collection CTag, and refuses to delete the last calendar that holds
+  events. `list_calendars` returns the collection order next to the color.
+- More Calendar event fields (#292). `create_event` and `update_event` take
+  `alarms` with a relative or an absolute trigger, `structured_location`, and
+  `availability`, and a read returns the alarms. An update preserves
+  `X-APPLE-TRAVEL-DURATION`. An event holds at most 10 alarms, and no alarm
+  action carries remote content.
+- Incremental Calendar sync (#277). `get_calendar_changes` returns the events
+  that changed or were deleted since a sealed `sync_token`, with a new token.
+  A call without a token returns the current token only, so a first call never
+  dumps a collection. A large change set pages with a continuation cursor. A
+  token that this process did not seal, or that iCloud no longer accepts,
+  returns `sync_token_invalid` with a recovery rule.
+- Contact groups (#280). `list_contact_groups`, `get_contact_group`,
+  `create_contact_group`, `update_contact_group`, and
+  `delete_contact_group` cover the iCloud group vCard, whose members are
+  `X-ADDRESSBOOKSERVER-MEMBER` entries. `search_contacts` takes a group filter,
+  and a member that does not resolve fails closed.
+- Full contact fields and photo write (#295). Related names, custom dates,
+  social profiles, instant messaging, the company card flag, nickname,
+  phonetic names, department, job title, and note are first-class on read and
+  write. `photo` takes JPEG or PNG within the iCloud limits, and `null`
+  removes it. A written vCard folds its lines at 75 octets.
+- Incremental Contacts sync (#277). `get_contact_changes` follows the
+  `get_calendar_changes` contract, including the sealed cursor for a large
+  change set.
+- Mail threads (#278). `get_thread` returns the ordered conversation of a
+  message, with bounded metadata and no bodies. iCloud advertises
+  `THREAD=REFERENCES`; the client-side pass on `Message-ID`, `References`, and
+  `In-Reply-To` keeps a broken, a missing, or a cyclic header inside one
+  answer.
+- Mail flags, mailboxes, and quota (#296). `set_message_flags` takes the Apple
+  Mail flag color bits and the `$Forwarded`, `$Junk`, and `$NotJunk` keywords.
+  `mail.mailboxes.write` registers `create_mailbox` and `rename_mailbox`, and
+  `mail.mailboxes.delete` registers `delete_mailbox`, which needs an empty
+  mailbox and an exact `confirm_name`. A special-use mailbox is never renamed
+  or deleted. `get_mail_quota` returns the storage used and the limit through
+  `GETQUOTA`.
+- More Reminders fields (#289). `create_reminder` and `update_reminder` take
+  `alarms`, `recurrence`, `notify_at_due`, `location`, and `completion_date`,
+  and a read returns their full values. An input carries at most 10 alarms.
+  `if_last_modified` stays mandatory on update.
+- Reminders list lifecycle (#290). `reminders.lists` registers
+  `create_reminder_list` and `update_reminder_list`. `reminders.lists.delete`
+  registers `delete_reminder_list`, which needs an exact `confirm_title` and,
+  for a list that holds reminders, `delete_reminders=true`. A scoped profile
+  cannot delete an unscoped list, and the default list is never deleted.
+- `icloud-mcp setup` (#299). The command asks for the Apple ID and an
+  app-specific password without echo, checks the credential with a read-only
+  Calendar call before it saves anything, takes a capability preset, stores
+  the password, runs the diagnostic, and offers the host block.
+  `--non-interactive` reads the flags and the first line of standard input.
+- Capability presets (#299). `read-only`, `assistant`, `full`, and `custom`
+  come from one Go table that setup, the generator, and the documentation
+  share. Each preset also sets the domain gates its tokens need. The release
+  ships `examples/profiles/read-only.json`, `assistant.json`, and `full.json`.
+- `ICLOUD_MCP_CREDENTIAL_SOURCE` (#299). `keychain`, `secret-service`, or
+  `file:PATH` keeps the password out of the host environment. It needs
+  `ICLOUD_EMAIL` and is never combined with `ICLOUD_PASSWORD`.
+- `icloud-mcp config --host <name>` (#300). The command prints the
+  configuration block of Claude Code, Claude Desktop, Hermes Agent, Codex CLI,
+  Cursor, VS Code, or Zed for the current binary path and the chosen preset.
+  `--write` backs up the host file and replaces it. The block carries no
+  secret.
+- Five MCP prompts (#301): `daily_brief`, `plan_week`, `triage_inbox`,
+  `schedule_meeting`, and `capture_task`. A prompt is listed only when every
+  tool it needs is enabled.
+- An Agent Skill at `skills/icloud-mcp/SKILL.md` (#302). It covers the
+  read-before-write rules, `outcome_unknown`, cursors, idempotency keys,
+  untrusted remote text, and one recipe per prompt. A test fails when the
+  skill names a tool that does not exist.
+- Per-host quickstarts (#303). The site has one page per host: Claude Code,
+  Claude Desktop, Codex, Cursor, Hermes, VS Code, Zed, and a generic page. The
+  README points to them and keeps three install paths.
+- Opt-in change notifications (#279). `ICLOUD_MCP_ENABLE_WATCHER=true`
+  advertises MCP resource subscriptions for `icloud://calendar/<path>` and
+  `icloud://mail/<mailbox>`, and sends `notifications/resources/updated` when
+  that collection changed. A report carries the URI only. The limits are four
+  subscriptions, one report per collection per 5 s, a Calendar poll every
+  120 s, and one IMAP IDLE session per watched mailbox, re-issued every
+  25 min. The setting adds no tool and no capability.
+- Opt-in confirmation of effects (#285). `ICLOUD_MCP_CONFIRM_EFFECTS` takes
+  `off`, `destructive`, or `all`. The server sends one MCP elicitation request
+  with a bounded summary before an effect, and runs it only on accept. A host
+  that declares no elicitation capability fails closed with
+  `confirmation_unsupported`. A late answer gives `confirmation_timeout`, and
+  a decline or a cancel returns `declined_by_user` or `canceled_by_user` and
+  runs nothing.
+
+### Changed
+- The macOS helper app is `IcloudMcpHelper.app` (#298). The Homebrew cask
+  removes `/Applications/IcloudMcpReminders.app` on upgrade. A manual copy in
+  `~/Applications` stays for you to remove.
+- The server keeps reading `ICLOUD_MCP_REMINDERS_HELPER` and
+  `IcloudMcpReminders.app` for one release and prints a deprecation warning
+  (#298).
+- `ICLOUD_MCP_HELPER` names the helper app. The server also searches its own
+  folder, `/Applications`, and `~/Applications` (#298).
+- The complete surface has 67 tools. The default read-only profile has 8, one
+  more than before, because `calendar_capabilities` joins the Calendar read
+  group (#291).
+- The product environment variables are now 23 (#279 #282 #284 #285 #298
+  #299).
+- The new tokens are `calendar.collections`, `calendar.collections.delete`,
+  `mail.mailboxes.write`, `mail.mailboxes.delete`, `reminders.lists`,
+  `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
+  `photos.read`, and `photos.write` (#280 #282 #283 #284 #289 #290 #291 #296
+  #297).
+- A group update needs a strong ETag, and a concurrent change returns
+  `conflict` (#280).
+
+### Security
+- The confirmation prompt is the only path to an effect when
+  `ICLOUD_MCP_CONFIRM_EFFECTS` is on. The server never falls back to running
+  the effect (#285).
+- A confirmation answer is single use: an expired, a replayed, or a mismatched
+  `requestState` fails with `confirmation_invalid` and no effect (#285).
+- Sync tokens are sealed with a process-local key. A token from another
+  process or another collection is refused, and the token carries no account
+  identifier (#277).
+- A Drive or Photos path cannot leave its root and cannot go through a
+  symbolic link. Every read has a size bound, and every mutation audit record
+  carries the HMAC resource token, never a raw path (#282 #283 #284).
+- A password can stay out of the host environment through the keychain or the
+  Secret Service, and `setup` reads it from standard input, so it never
+  appears in a process list (#299).
+- `setup` refuses a credential source combination before it reads a secret,
+  and it accepts a symbolic link to a credential file after it resolves the
+  link once (#299).
+
+### Notes
+- Upgrade from 1.8.0 or earlier: macOS asks for Reminders access once more,
+  for `IcloudMcpHelper.app`, and it asks for Photos and iCloud Drive access on
+  the first call of each domain. An `icloud-mcp helper authorize` run triggers
+  a grant without a tool call (#298 #274).
+- `ICLOUD_MCP_CONFIRM_EFFECTS` and `ICLOUD_MCP_ENABLE_WATCHER` are off by
+  default. Neither changes a tool list while it is off (#279 #285).
+- The release records the live evidence behind the new decisions: the IMAP
+  capability probe and the IDLE probe in `docs/research`, and decisions 0005
+  to 0010 in `docs/decisions` (#276 #279).
+- These decisions defer a feature with no code: invitation replies (#281,
+  ADR 0005), CalDAV tasks (#294, ADR 0006), Apple Notes (#286, ADR 0007), and
+  the Photos writes outside albums and flags (#297, ADR 0009).
+- Mail send from a custom-domain alias stays out, because the release has no
+  SMTP proof for it (#296).
+
 ## [1.5.0] - 2026-12-05
 
 This minor release makes the Reminders domain work from the release assets.
