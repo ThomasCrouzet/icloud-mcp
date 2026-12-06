@@ -29,13 +29,18 @@ body:
       label: Capability gate
       description: Name the gate that the change needs.
       options:
-        - Calendar (always enabled)
+        - Calendar read
+        - Calendar write, delete, or scheduling
         - Contacts read
-        - Contacts write
+        - Contacts write or delete
         - Mail read
-        - Mail mutation
-        - Mail send
-        - Global read-only interaction
+        - Mail mutation, trash, archive, or mailboxes
+        - Mail send, drafts, or attachments
+        - Reminders (macOS helper)
+        - iCloud Drive (macOS helper)
+        - Photos (macOS helper)
+        - Change notifications
+        - New permission token
         - No new gate
     validations:
       required: true
@@ -44,7 +49,7 @@ body:
     attributes:
       label: Protocol and scope
       description: Name the protocol and any new network destination or credential.
-      placeholder: CalDAV, CardDAV, IMAP, or SMTP. Use existing destinations only.
+      placeholder: CalDAV, CardDAV, IMAP, SMTP, or a public Apple framework through the signed macOS helper. Use existing destinations only.
     validations:
       required: true
   - type: textarea
@@ -58,8 +63,18 @@ body:
     id: scope_check
     attributes:
       label: Scope check
+      description: |
+        The server uses public Apple interfaces only: CalDAV, CardDAV, IMAP,
+        and SMTP on the existing iCloud hosts, and public macOS frameworks
+        (EventKit, Photos, the iCloud Drive folder) through the signed helper
+        app. These domains stay out: Apple Notes (decision 0008), Find My,
+        Hide My Email, Keychain passwords, Messages, and Health.
       options:
-        - label: This request does not add Reminders, Notes, Photos, Drive, Messages, Find My, Keychain, or Home support.
+        - label: This request uses a public Apple protocol or framework, not a private API or browser automation.
           required: true
-        - label: This request does not add a private Apple API, EventKit, browser automation, or a new network destination.
+        - label: This request adds no new network destination and no new credential.
+          required: true
+        - label: Any macOS-only part of this request runs through the signed helper app, not the server binary.
+          required: true
+        - label: This request does not add Apple Notes, Find My, Hide My Email, Keychain passwords, Messages, or Health.
           required: true
