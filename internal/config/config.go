@@ -57,6 +57,7 @@ const (
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
 	enableMailWriteEnvVar       = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
 	enableMailSendEnvVar        = "ICLOUD_MCP_ENABLE_MAIL_SEND"
+	enableWatcherEnvVar         = "ICLOUD_MCP_ENABLE_WATCHER"
 	mailAddressEnvVar           = "ICLOUD_MAIL_ADDRESS"
 	mailFromEnvVar              = "ICLOUD_MAIL_FROM"
 	draftsMailboxEnvVar         = "ICLOUD_MCP_DRAFTS_MAILBOX"
@@ -565,6 +566,11 @@ type Config struct {
 	// EnableReminders is ICLOUD_MCP_ENABLE_REMINDERS. Reminders use the local
 	// macOS session through a signed helper, never the Apple ID credentials.
 	EnableReminders bool
+
+	// EnableWatcher is ICLOUD_MCP_ENABLE_WATCHER. It adds the MCP resource
+	// subscriptions that report a change without a content read, and it starts
+	// no connection until a client subscribes. See docs/change-notifications.md.
+	EnableWatcher bool
 }
 
 // Load reads the configuration from the environment, resolves any file://
@@ -598,6 +604,10 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		return nil, err
 	}
 	enableReminders, err := parseBool(enableRemindersEnvVar, lookup(enableRemindersEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	enableWatcher, err := parseBool(enableWatcherEnvVar, lookup(enableWatcherEnvVar))
 	if err != nil {
 		return nil, err
 	}
@@ -716,6 +726,7 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		LogLevel:              parseLogLevel(lookup("ICLOUD_MCP_LOG_LEVEL")),
 		DefaultLocation:       loc,
 		EnableReminders:       enableReminders,
+		EnableWatcher:         enableWatcher,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -867,6 +878,16 @@ func (c *Config) Validate() error {
 	}
 	if requestedSend && !policy.Configured() {
 		return fmt.Errorf("%s is required when mail send is requested", smtpAllowedRecipientsEnvVar)
+	}
+	if c.EnableWatcher {
+		// A subscription reports a change of a collection that the caller can
+		// already read. Without a read capability it would watch nothing, so a
+		// wrong combination fails at boot instead of silently reporting no
+		// change.
+		set := c.Capabilities()
+		if !set.CalendarRead && !set.MailRead {
+			return fmt.Errorf("%s requires Calendar or Mail reads", enableWatcherEnvVar)
+		}
 	}
 	return nil
 }

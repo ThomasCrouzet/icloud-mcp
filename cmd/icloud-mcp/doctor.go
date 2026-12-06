@@ -11,6 +11,8 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/contacts"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/mail/imapadapter"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/watch"
 )
 
 const doctorProbeTimeout = 10 * time.Second
@@ -29,6 +31,9 @@ type doctorDomain struct {
 	SpecialUse     bool     `json:"specialUse,omitempty"`
 	AddressBooks   int      `json:"addressBooks,omitempty"`
 	SupportedVCard []string `json:"supportedVCard,omitempty"`
+	// WatchLimits states the change-notification bounds in force. It is set
+	// only on the watcher entry, which makes no network request.
+	WatchLimits string `json:"watchLimits,omitempty"`
 }
 
 type doctorReport struct {
@@ -59,6 +64,7 @@ func runDoctorWithProbe(cfg *config.Config, format string, stdout io.Writer, pro
 		}
 		report.Domains = append(report.Domains, domain)
 	}
+	report.Domains = append(report.Domains, doctorWatchDomain(cfg))
 	if format == "json" {
 		encoder := json.NewEncoder(stdout)
 		encoder.SetIndent("", "  ")
@@ -81,10 +87,31 @@ func runDoctorWithProbe(cfg *config.Config, format string, stdout io.Writer, pro
 			if domain.AddressBooks > 0 {
 				line += fmt.Sprintf(" address_books=%d", domain.AddressBooks)
 			}
+			if domain.WatchLimits != "" {
+				line += " " + domain.WatchLimits
+			}
 			_, _ = fmt.Fprintln(stdout, line)
 		}
 	}
 	return status
+}
+
+// doctorWatchDomain reports the change-notification configuration. It reads no
+// account data and makes no network request: the watcher starts its first
+// connection only when a client subscribes.
+func doctorWatchDomain(cfg *config.Config) doctorDomain {
+	if cfg == nil || !cfg.EnableWatcher {
+		return doctorDomain{Domain: "watcher", Status: "disabled"}
+	}
+	return doctorDomain{
+		Domain:    "watcher",
+		Status:    "ready",
+		CheckedAt: time.Now().UTC().Format(time.RFC3339),
+		WatchLimits: fmt.Sprintf("max_subscriptions=%d calendar_poll_s=%d mail_idle_refresh_s=%d",
+			watch.MaxSubscriptions,
+			int(watch.DefaultCalendarInterval/time.Second),
+			int(imapadapter.DefaultIdleRefresh/time.Second)),
+	}
 }
 
 func configuredCapabilities(cfg *config.Config) map[string]bool {

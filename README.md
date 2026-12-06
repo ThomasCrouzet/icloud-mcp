@@ -181,7 +181,7 @@ Other controls:
 
 ### Configuration reference
 
-The binary reads exactly **20 product environment variables** from its process
+The binary reads exactly **21 product environment variables** from its process
 environment. It does not read `.env` files. [`.env.example`](.env.example)
 lists them. Restart the process after a change.
 
@@ -198,6 +198,7 @@ lists them. Restart the process after a change.
 | `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA time zone for times without an offset |
 | `ICLOUD_MCP_ENABLE_CONTACTS` | `false` | Enable Contacts reads |
 | `ICLOUD_MCP_ENABLE_MAIL` | `false` | Enable Mail reads |
+| `ICLOUD_MCP_ENABLE_WATCHER` | `false` | Opt-in change notifications: resource subscriptions that report a changed calendar or mailbox, URI only; needs Calendar or Mail reads |
 | `ICLOUD_MAIL_ADDRESS` | None | Full iCloud Mail address; needed when Mail is on |
 | `ICLOUD_MAIL_FROM` | `ICLOUD_MAIL_ADDRESS` | Sender address, for example an iCloud+ custom domain |
 | `ICLOUD_MAIL_PASSWORD` | `ICLOUD_PASSWORD` | Separate Mail app-specific password |

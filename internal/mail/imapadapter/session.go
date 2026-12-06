@@ -44,6 +44,10 @@ type Session struct {
 	once          sync.Once
 	authenticated bool
 	bounded       bool
+	// changes reports that the server sent unilateral mailbox data. It is nil
+	// unless a watch session asked for it, and it holds at most one pending
+	// signal so a burst of events coalesces.
+	changes chan struct{}
 }
 
 // NewSession authenticates using the address local part first, then retries
@@ -51,6 +55,13 @@ type Session struct {
 // rejects the local part with an uncoded NO while accepting the full email
 // address with the same app-specific password.
 func NewSession(ctx context.Context, conn net.Conn, address, password string) (*Session, error) {
+	return newSession(ctx, conn, address, password, false)
+}
+
+// newSession is the one authentication path. watch installs the unilateral
+// data observer that IdleWatch reads; every other caller gets none, so a tool
+// call allocates no channel it never reads.
+func newSession(ctx context.Context, conn net.Conn, address, password string, watch bool) (*Session, error) {
 	deadline, bounded := ctx.Deadline()
 	clamped := &deadlineConn{Conn: conn, deadline: deadline}
 	if bounded {
@@ -60,10 +71,20 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 		}
 	}
 	guarded := newGuardedConn(clamped)
-	client := imapclient.New(guarded, &imapclient.Options{
+	options := &imapclient.Options{
 		WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader},
-	})
-	s := &Session{client: client, conn: guarded, guard: guarded, ctx: ctx, done: make(chan struct{}), bounded: bounded}
+	}
+	var changes chan struct{}
+	if watch {
+		changes = make(chan struct{}, 1)
+		options.UnilateralDataHandler = &imapclient.UnilateralDataHandler{
+			Mailbox: func(*imapclient.UnilateralDataMailbox) { noteChange(changes) },
+			Expunge: func(uint32) { noteChange(changes) },
+			Fetch:   func(*imapclient.FetchMessageData) { noteChange(changes) },
+		}
+	}
+	client := imapclient.New(guarded, options)
+	s := &Session{client: client, conn: guarded, guard: guarded, ctx: ctx, done: make(chan struct{}), bounded: bounded, changes: changes}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -105,6 +126,16 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 		Quota:      caps.Has(imap.CapQuota),
 	}
 	return s, nil
+}
+
+// noteChange coalesces one unilateral event. The handler runs on the go-imap
+// reader goroutine, so it must never block: a second event before the watcher
+// reads the first changes nothing that a caller can observe.
+func noteChange(changes chan struct{}) {
+	select {
+	case changes <- struct{}{}:
+	default:
+	}
 }
 
 // waitGreeting waits for the server greeting. Tests replace it to make the
