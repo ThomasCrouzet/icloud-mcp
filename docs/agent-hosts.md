@@ -84,9 +84,13 @@ inside the iCloud Drive root. Photos values are album identifiers. A delete scop
 scope, then to the read scope. A write, delete, or mutate
 scope falls back to the domain read scope when unset. The Mail mailbox write
 scope falls back to `mail.mutate`, then to `mail.read`. The Mail mailbox delete
-scope falls back to the mailbox write scope first. Ambiguous or stale
-Contacts names fail closed. Unknown, duplicate, empty, or malformed entries fail
-before network access.
+scope falls back to the mailbox write scope first. The Reminders list scopes
+are the exception: `reminders.lists` falls back to no other scope, and
+`reminders.lists.delete` falls back to `reminders.lists` only. A
+`reminders.read` or `reminders.write` scope therefore does not restrict
+`update_reminder_list` or `delete_reminder_list`; name the two list scopes to
+restrict them. Ambiguous or stale Contacts names fail closed. Unknown,
+duplicate, empty, or malformed entries fail before network access.
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read`, `calendar.write`,
 `calendar.delete`, `calendar.schedule`, `calendar.collections`,
