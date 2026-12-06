@@ -384,17 +384,39 @@ func toolTimeoutResult(toolName string) *mcp.CallToolResult {
 }
 
 // The read-only registration gate removes every effectful tool, including SMTP.
-// Derive this set from the manifest so new mutations cannot miss timeout guidance.
+// Derive this set from the full manifest so new mutations cannot miss timeout
+// guidance.
 var mutationToolNames = func() []string {
-	all := mcptools.NewCapabilityPlan(false, true, true, true, true).RegisteredTools()
-	reads := mcptools.NewCapabilityPlan(true, true, true, true, true).RegisteredTools()
-	remindersAll := config.CapabilitySet{RemindersRead: true, RemindersWrite: true, RemindersDelete: true}
-	all = append(all, mcptools.NewCapabilityPlanFromConfig(false, remindersAll).RegisteredTools()...)
-	reads = append(reads, mcptools.NewCapabilityPlanFromConfig(true, remindersAll).RegisteredTools()...)
-	all = slices.DeleteFunc(all, func(name string) bool { return slices.Contains(reads, name) })
-	slices.Sort(all)
-	return slices.Compact(all)
+	all := mcptools.NewCapabilityPlanFromConfig(false, allCapabilities()).RegisteredTools()
+	reads := mcptools.NewCapabilityPlanFromConfig(true, allCapabilities()).RegisteredTools()
+	names := slices.DeleteFunc(all, func(name string) bool { return slices.Contains(reads, name) })
+	names = append(names, effectfulReadToolNames...)
+	slices.Sort(names)
+	return names
 }()
+
+// effectfulReadToolNames names the tools that a read token registers and that
+// still change state: download_drive_item writes a local copy on the Mac. The
+// registered read-only annotation is false for each of them, and
+// TestProtocolTimeoutRegisteredManifest fails if this list is incomplete.
+var effectfulReadToolNames = []string{"download_drive_item"}
+
+// allCapabilities grants every capability token, so the plan built from it
+// holds every tool this process can register.
+func allCapabilities() config.CapabilitySet {
+	return config.CapabilitySet{
+		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
+		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
+		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
+		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+		MailMailboxesWrite: true, MailMailboxesDelete: true,
+		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+		RemindersLists: true, RemindersListsDelete: true,
+		DriveRead: true, DriveWrite: true, DriveDelete: true,
+		PhotosRead: true, PhotosWrite: true,
+	}
+}
 
 // newDriveService builds the production iCloud Drive client. Tests replace it.
 var newDriveService = func() mcptools.DriveService { return drive.NewDefaultClient() }
