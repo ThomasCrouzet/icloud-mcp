@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -489,5 +491,43 @@ func TestQueuedCallGetsRetryableTimeoutWithoutReconciliation(t *testing.T) {
 
 	if calls.Load() != 0 {
 		t.Fatalf("queued calls ran a handler %d times", calls.Load())
+	}
+}
+
+// An unknown positional argument must name the valid subcommands and fail,
+// instead of falling through to the stdio server, which waits on stdin.
+func TestUnknownSubcommandPrintsUsageAndFails(t *testing.T) {
+	for _, name := range []string{"doctor", "stup"} {
+		var stdout, stderr bytes.Buffer
+		code, handled := runSubcommand([]string{name}, os.Stdin, &stdout, &stderr)
+		if !handled || code != 2 {
+			t.Fatalf("%s: code=%d handled=%t, want 2 and handled", name, code, handled)
+		}
+		usage := stderr.String()
+		if !strings.Contains(usage, name) {
+			t.Fatalf("%s: error does not name the argument: %q", name, usage)
+		}
+		for _, form := range []string{"helper", "reminders", "setup", "config"} {
+			if !strings.Contains(usage, form) {
+				t.Fatalf("%s: error does not name the %s form: %q", name, form, usage)
+			}
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("%s: unknown subcommand wrote to stdout: %q", name, stdout.String())
+		}
+	}
+}
+
+// No argument keeps the stdio server path, and a known form is handled.
+func TestSubcommandDispatchKeepsTheDefaultForm(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code, handled := runSubcommand(nil, os.Stdin, &stdout, &stderr); handled || code != 0 {
+		t.Fatalf("no argument: code=%d handled=%t, want the stdio server", code, handled)
+	}
+	if code, handled := runSubcommand([]string{"config"}, os.Stdin, &stdout, &stderr); !handled || code != 2 {
+		t.Fatalf("config: code=%d handled=%t, want a handled configuration usage error", code, handled)
+	}
+	if stderr.Len() == 0 {
+		t.Fatal("an incomplete config command printed no usage")
 	}
 }

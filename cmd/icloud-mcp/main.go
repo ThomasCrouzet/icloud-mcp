@@ -81,17 +81,8 @@ func main() {
 	}
 	// Subcommands run before the configuration load: setup creates the
 	// configuration that a later boot reads.
-	if flag.NArg() > 0 {
-		switch flag.Arg(0) {
-		case "helper":
-			os.Exit(runHelperCommand(flag.Args()[1:], os.Stdout, os.Stderr))
-		case "reminders":
-			os.Exit(runRemindersCommand(flag.Args()[1:], os.Stdout, os.Stderr))
-		case "setup":
-			os.Exit(runSetupCommand(flag.Args()[1:], os.Stdin, os.Stdout, os.Stderr))
-		case "config":
-			os.Exit(runConfigCommand(flag.Args()[1:], os.Stdout, os.Stderr))
-		}
+	if code, handled := runSubcommand(flag.Args(), os.Stdin, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
 	}
 
 	auditFormat, err := security.ParseAuditFormat(*auditFormatFlag)
@@ -125,6 +116,32 @@ func main() {
 	if err != nil {
 		log.Printf("server failed: %s", newBootRedactor(cfg).Redact(err.Error()))
 		os.Exit(1)
+	}
+}
+
+// subcommandUsage names every form the binary accepts and the default form.
+const subcommandUsage = "usage: icloud-mcp [flags] [helper|reminders|setup|config] [arguments]; with no subcommand it serves MCP on stdio"
+
+// runSubcommand runs one subcommand and reports whether args named one. An
+// unknown first argument is an error: it prints the valid forms and returns 2
+// instead of falling through to the stdio server, which would wait on stdin
+// without a message.
+func runSubcommand(args []string, stdin *os.File, stdout, stderr io.Writer) (int, bool) {
+	if len(args) == 0 {
+		return 0, false
+	}
+	switch args[0] {
+	case "helper":
+		return runHelperCommand(args[1:], stdout, stderr), true
+	case "reminders":
+		return runRemindersCommand(args[1:], stdout, stderr), true
+	case "setup":
+		return runSetupCommand(args[1:], stdin, stdout, stderr), true
+	case "config":
+		return runConfigCommand(args[1:], stdout, stderr), true
+	default:
+		_, _ = fmt.Fprintf(stderr, "icloud-mcp: %q is not a subcommand\n%s\n", args[0], subcommandUsage)
+		return 2, true
 	}
 }
 
