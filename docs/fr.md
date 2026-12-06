@@ -33,7 +33,7 @@ décrit [ThomasCrouzet/icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp).
   la même façon sur un serveur Linux et sur un Mac.
 - **Lecture seule par défaut.** Le premier lancement ne peut rien modifier.
 - **Une application auxiliaire signée.** Sur un Mac, les rappels, iCloud Drive
-  et Photos passent par `IcloudMcpHelper.app`, signée et notarisée par Apple.
+  et Photos passent par `IcloudMcpHelper.app`, signée avec un certificat Developer ID et notarisée par Apple.
   Le serveur n'automatise aucune interface et n'utilise aucune API privée.
 - **Des versions vérifiables.** Chaque fichier d'une version a une somme
   SHA-256 et une signature cosign.

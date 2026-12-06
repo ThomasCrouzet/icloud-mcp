@@ -187,7 +187,7 @@ def check_text_policy(root):
         text = path.read_text(encoding="utf-8")
         for number, line in enumerate(text.split("\n"), start=1):
             for char in NON_ASCII.findall(line):
-                if letters_allowed and char.isalpha():
+                if letters_allowed and char.isalpha() and 0x00C0 <= ord(char) <= 0x017F:
                     continue
                 raise DocsError(
                     f"{relative}:{number} has the non-ASCII character U+{ord(char):04X}"
