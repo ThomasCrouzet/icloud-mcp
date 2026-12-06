@@ -32,7 +32,7 @@ Contacts, Mail, and Reminders use the same public codes.
 | `unavailable` | yes | For reads, wait `retry_after_seconds` (default 2) before retry. For keyed updates, use the recovery rules below. |
 | `partial_failure` | no | Inspect warnings; do not assume full success. |
 | `protocol_error` | no | The library or server has a protocol gap. CONDSTORE flags are one example. Stored Calendar event data that iCalendar cannot encode for a write is another. A Mail command that the tool deadline or a cancel ends reports `timeout`, not this code. |
-| `payload_too_large` | no | Narrow read queries, ranges, or calendar selections. For a write result that exceeds the limit, read the resource before another update. |
+| `payload_too_large` | no | Narrow read queries, ranges, or calendar selections: use a cursor, a smaller `limit`, or a smaller `max_body_bytes` or `max_text_bytes`. For a write result that exceeds the limit, read the resource before another update. |
 | `sync_token_invalid` | no | The sync token is malformed, was not issued by this process, belongs to another collection, or iCloud no longer accepts it. Follow `details.recovery`: call the same change tool without a token to take a new baseline, then do one full read. |
 | `outcome_unknown` | no | The mutation might already have succeeded. Follow `reconciliation`. Read the resource before choosing a new update key. |
 | `internal_error` | no | Report the failure with redacted logs. If a mutation was possible, read the resource before another update. |

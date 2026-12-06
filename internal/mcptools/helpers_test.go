@@ -50,3 +50,29 @@ func TestErrResult_OutcomeUnknownIncludesReconciliation(t *testing.T) {
 		t.Fatalf("audit status = %q", status)
 	}
 }
+
+// TestStructuredOrTextKeepsTheTextFormAtTheWireBudget: the duplicate text copy
+// must not push a result above the wire budget. The text form carries the same
+// JSON and is the form every host reads, so it is the copy that stays.
+func TestStructuredOrTextKeepsTheTextFormAtTheWireBudget(t *testing.T) {
+	small := `{"body":"` + strings.Repeat("b", 146<<10) + `"}`
+	both := structuredOrText(small)
+	if both.StructuredContent == nil || len(both.Content) != 1 {
+		t.Fatalf("a result within the budget lost a copy: structured=%v content=%d", both.StructuredContent != nil, len(both.Content))
+	}
+	if resultWireBytes(both) > MaxResultBytes {
+		t.Fatalf("paired result size = %d, want at most %d", resultWireBytes(both), MaxResultBytes)
+	}
+
+	large := `{"body":"` + strings.Repeat("b", 500<<10) + `"}`
+	single := structuredOrText(large)
+	if single.StructuredContent != nil {
+		t.Fatal("duplicate text copy kept above the wire budget")
+	}
+	if len(single.Content) != 1 || resultWireBytes(single) > MaxResultBytes {
+		t.Fatalf("reduced result content=%d size=%d", len(single.Content), resultWireBytes(single))
+	}
+	if resultText(t, single) != large {
+		t.Fatal("reduced result lost the text form")
+	}
+}

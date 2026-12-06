@@ -54,8 +54,8 @@ stronger isolation.
   limits. Mail list and
   search operations never return bodies. Message retrieval never returns raw
   MIME, raw headers, HTML, or attachment bytes. The server limits stdio frames
-  to 1 MiB and serialized MCP results to 256 KiB. It replaces reflected error
-  records that exceed 64 KiB.
+  to 1 MiB and one serialized tool result to 960 KiB. It replaces reflected
+  error records that exceed 64 KiB.
 - **Optimistic concurrency:** Calendar and Contacts update and delete operations
   require specific ETags on the wire. Mail references include UIDVALIDITY.
 - Conditional flag updates prove the outcome from the tagged status of the

@@ -464,8 +464,18 @@ procedures, including full-cache conflicts.
 Calendar text, contact data, and Mail content are untrusted. The stdio reader
 accepts at most 1 MiB in each JSON-RPC frame. Protocol errors can reflect
 caller input. The server passes them through only up to 64 KiB. It replaces
-larger records with bounded local errors. Each serialized MCP result,
-including Calendar, has a 256 KiB limit.
+larger records with bounded local errors.
+
+The server measures each tool result as JSON-RPC sends it: every content item,
+including the duplicate text copy, plus `structuredContent`. One result is at
+most 960 KiB, which stays below the 1 MiB frame. A JSON payload is sent as
+structured content and as the text copy that hosts without structured-content
+support read. When both copies together exceed 960 KiB, the result keeps the
+text copy alone, because it carries the same JSON and every host reads it. The
+text form of one result, and of one page that a cursor assembles, is at most
+256 KiB, so the reduced form always fits. A result that cannot fit returns the
+`payload_too_large` tool error with the arguments that narrow it. The caller
+never receives a transport error for an ordinary result.
 
 mcp-go checks the input schema before any middleware or handler. Its refusal
 text can repeat caller values. `mcptools.ConfigureSchemaRefusals` adds an
@@ -500,7 +510,7 @@ responses in each session.
 | Area | Limits |
 |------|--------|
 | Tool deadline | 25 s (DAV HTTP 30 s) |
-| Stdio / MCP result | 1 MiB frame. 256 KiB result. Reflected protocol errors have a 64 KiB limit. |
+| Stdio / MCP result | 1 MiB frame. One result of at most 960 KiB: each content item, the duplicate text copy, and `structuredContent` together. Text form at most 256 KiB. Reflected protocol errors have a 64 KiB limit. |
 | Calendar | Search range: 366 days. Results: 400 total, 2,500 per calendar, and 10,000 materialized across calendars. Recurrence: 2,000 expansions, 100k steps per series, and 250k steps per search. Rate: 60 reads and 20 writes per minute. Concurrency: 4 reads and 2 writes. |
 | Contacts | 100 books. 100 summaries. 2000 cards scanned. Rate: 60 reads and 20 writes per minute. Concurrency: 4. |
 | Mail | Rate: 60 reads, 20 mutations, and 20 sends per minute. Semaphores: 2 reads, 1 mutation, and 1 send. No mutation or send retry. |
