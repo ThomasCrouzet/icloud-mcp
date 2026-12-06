@@ -172,11 +172,11 @@ func open(expectedKind byte, maxSealed int, collectionID, token string) ([]strin
 	if len(parts) != 3 || parts[0] != version {
 		return nil, ErrInvalid
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	payload, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
 	if err != nil || len(payload) == 0 {
 		return nil, ErrInvalid
 	}
-	mac, err := base64.RawURLEncoding.DecodeString(parts[2])
+	mac, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
 	if err != nil || len(mac) != sha256.Size {
 		return nil, ErrInvalid
 	}
@@ -219,11 +219,11 @@ func openWithKey(key []byte, kind byte, collectionID, token string) ([]string, e
 	if len(parts) != 3 {
 		return nil, ErrInvalid
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	payload, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	mac, err := base64.RawURLEncoding.DecodeString(parts[2])
+	mac, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
 	if err != nil || !hmac.Equal(mac, sign(key, parts[1])) {
 		return nil, ErrInvalid
 	}

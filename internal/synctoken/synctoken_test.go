@@ -230,6 +230,41 @@ func TestOpenRefusesValueSealedForAnotherProcessKey(t *testing.T) {
 	}
 }
 
+func TestOpenRefusesNonCanonicalEncoding(t *testing.T) {
+	// The last character of a raw base64 field carries unused low bits. A
+	// lenient decoder maps two spellings to one byte string, so a changed
+	// value could still verify. Strict decoding refuses the second spelling.
+	cases := map[byte][]string{kindToken: {testServerToken}, kindCursor: {"a", "b", "c"}}
+	for kind, fields := range cases {
+		sealed := sealWithKey(processKey, kind, testCalendar, fields)
+		if err := openKind(kind, sealed); err != nil {
+			t.Fatalf("kind %d: untouched value refused: %v", kind, err)
+		}
+		parts := strings.Split(sealed, ".")
+		for field := 1; field <= 2; field++ {
+			value := parts[field]
+			last := value[len(value)-1]
+			index := strings.IndexByte(rawURLAlphabet, last)
+			changed := append([]string(nil), parts...)
+			changed[field] = value[:len(value)-1] + string(rawURLAlphabet[index^1])
+			if err := openKind(kind, strings.Join(changed, ".")); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("kind %d field %d: err = %v, want ErrInvalid", kind, field, err)
+			}
+		}
+	}
+}
+
+func openKind(kind byte, value string) error {
+	if kind == kindToken {
+		_, err := Open(testCalendar, value)
+		return err
+	}
+	_, err := OpenCursor(testCalendar, value)
+	return err
+}
+
+const rawURLAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
 func TestSealRefusesOversizedInput(t *testing.T) {
 	if _, err := Seal("", "token"); err == nil {
 		t.Fatal("Seal accepted an empty collection identity")
