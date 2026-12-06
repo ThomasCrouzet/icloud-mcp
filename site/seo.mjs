@@ -45,6 +45,16 @@ export const seo = {
     title: 'iCloud MCP server for any stdio MCP host',
     description: quickstart('any stdio MCP host'),
   },
+  compare: {
+    title: 'iCloud MCP servers compared: which one to choose',
+    description:
+      'Compare ThomasCrouzet/icloud-mcp with other iCloud and Apple MCP servers: transport, platforms, domains, default permissions, credentials, and signing.',
+  },
+  faq: {
+    title: 'iCloud MCP server FAQ: Claude, Linux, Reminders, Mail',
+    description:
+      'Answers about ThomasCrouzet/icloud-mcp: iCloud Calendar for Claude, Reminders on a Mac, Linux servers, read-only mode, Mail send, Drive, and Photos.',
+  },
   setup: {
     description:
       'Run icloud-mcp setup: check an app-specific password, store it in the macOS Keychain or Secret Service, choose a permission preset, and write the host file.',

@@ -163,6 +163,17 @@ class CheckDocsTest(unittest.TestCase):
         (self.root / "site" / "README.md").write_text("[gone](missing.md)\n", encoding="utf-8")
         self.assertFails("links to a missing target")
 
+    def test_non_ascii_markdown_fails(self):
+        (self.root / "docs" / "page.md").write_text("# Page\n\nCaf\u00e9.\n", encoding="utf-8")
+        self.assertFails("docs/page.md:3 has the non-ASCII character U+00E9")
+
+    def test_french_page_accepts_letters_only(self):
+        page = self.root / "docs" / "fr.md"
+        page.write_text("# Page\n\nLecture seule par d\u00e9faut.\n", encoding="utf-8")
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+        page.write_text("# Page\n\nLecture \u2014 seule.\n", encoding="utf-8")
+        self.assertFails("docs/fr.md:3 has the non-ASCII character U+2014")
+
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
         self.assertFails("no dated section for 0.5.0")
