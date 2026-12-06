@@ -179,6 +179,43 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(field(over, "error", "reason"), .string(ErrorReason.fieldTooLarge))
     }
 
+    /// A read whose text escapes above the reply frame returns
+    /// payload_too_large with the Drive hint, not the framing failure.
+    func testDriveReadBoundsTheReplyByEncodedSize() throws {
+        let store = FakeDriveStore()
+        for (path, content) in [
+            ("/plain.txt", String(repeating: "x", count: DriveLimits.maxReadBytes)),
+            ("/control.txt", String(repeating: "\u{01}", count: DriveLimits.maxReadBytes)),
+        ] {
+            store.items[path] = DriveItem(
+                path: path, name: String(path.dropFirst()), kind: .file, size: content.utf8.count,
+                modified: Date(timeIntervalSince1970: 1_800_000_000), downloadState: .current
+            )
+            store.text[path] = DriveText(
+                path: path, content: content, size: content.utf8.count, bytes: content.utf8.count,
+                truncated: false, downloadState: .current
+            )
+        }
+        let running = try RunningServer(directory: directory, registry: makeDriveRegistry(store))
+        defer { running.shutdown() }
+
+        let plain = parseResponse(try exchange(
+            running.path,
+            requestLine(domain: DriveDomain.domainName, op: "read_file", args: "{\"path\":\"/plain.txt\",\"max_bytes\":\(DriveLimits.maxReadBytes)}")
+        )) ?? .null
+        XCTAssertEqual(field(plain, "ok"), .bool(true))
+        XCTAssertEqual(field(plain, "result", "bytes"), .number(Double(DriveLimits.maxReadBytes)))
+
+        let control = parseResponse(try exchange(
+            running.path,
+            requestLine(domain: DriveDomain.domainName, op: "read_file", args: "{\"path\":\"/control.txt\",\"max_bytes\":\(DriveLimits.maxReadBytes)}")
+        )) ?? .null
+        XCTAssertEqual(field(control, "error", "code"), .string("payload_too_large"))
+        XCTAssertEqual(field(control, "error", "reason"), .string(ErrorReason.fieldTooLarge))
+        let message = field(control, "error", "message")?.stringValue ?? ""
+        XCTAssertTrue(message.contains("Mac"), message)
+    }
+
     func testResponseCap() throws {
         let store = FakeStore()
         let notes = String(repeating: "x", count: 30 * 1024)
