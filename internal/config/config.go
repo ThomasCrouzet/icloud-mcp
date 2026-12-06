@@ -906,6 +906,15 @@ func (c *Config) Validate() error {
 		if c.Permissions.mailDrafts && !c.Permissions.mailRead {
 			return fmt.Errorf("%s requires mail.read for mail.drafts", permissionsEnvVar)
 		}
+		if (c.Permissions.mailMailboxesWrite || c.Permissions.mailMailboxesDelete) && !c.Permissions.mailRead {
+			return fmt.Errorf("%s requires mail.read for mail.mailboxes.write and mail.mailboxes.delete", permissionsEnvVar)
+		}
+		if (c.Permissions.calendarCollections || c.Permissions.calendarCollectionsDelete) && !c.Permissions.calendarRead {
+			return fmt.Errorf("%s requires calendar.read for calendar.collections and calendar.collections.delete", permissionsEnvVar)
+		}
+		if (c.Permissions.remindersLists || c.Permissions.remindersListsDelete) && !c.Permissions.remindersRead {
+			return fmt.Errorf("%s requires reminders.read for reminders.lists and reminders.lists.delete", permissionsEnvVar)
+		}
 	}
 	if c.DraftsMailbox != "" {
 		if !c.Permissions.mailDrafts {

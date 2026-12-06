@@ -160,14 +160,10 @@ func TestRemindersListsTokens(t *testing.T) {
 		t.Fatalf("capabilities = %+v, want %+v", set, want)
 	}
 
-	// Without reminders.read the list tokens grant nothing.
+	// Without reminders.read the list tokens fail at boot.
 	t.Setenv("ICLOUD_MCP_PERMISSIONS", "reminders.lists,reminders.lists.delete")
-	cfg, err = Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if set := cfg.Capabilities(); set != (CapabilitySet{}) {
-		t.Fatalf("list tokens without read = %+v, want empty", set)
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "reminders.read") {
+		t.Fatalf("Load() error = %v, want a reminders.read refusal", err)
 	}
 
 	// A reminder write or delete token does not grant a list tool.

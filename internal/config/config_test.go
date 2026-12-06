@@ -1468,6 +1468,49 @@ func TestLoad_AttachmentAndDraftPermissions(t *testing.T) {
 	}
 }
 
+// TestLoad_LifecycleTokensNeedTheirReadToken proves that a mailbox, calendar
+// collection, or Reminders list token without its domain read token fails at
+// boot, as a draft token does, instead of silently granting nothing.
+func TestLoad_LifecycleTokensNeedTheirReadToken(t *testing.T) {
+	base := func(t *testing.T) {
+		t.Helper()
+		clearEnv(t)
+		t.Setenv("ICLOUD_EMAIL", "calendar@example.com")
+		t.Setenv("ICLOUD_PASSWORD", "calendar-app-password")
+		t.Setenv("ICLOUD_MCP_ENABLE_MAIL", "true")
+		t.Setenv("ICLOUD_MAIL_ADDRESS", "mailbox@example.com")
+		t.Setenv("ICLOUD_MCP_ENABLE_REMINDERS", "true")
+	}
+	for _, tc := range []struct{ permissions, read string }{
+		{"mail.mailboxes.write", "mail.read"},
+		{"mail.mailboxes.delete", "mail.read"},
+		{"calendar.collections", "calendar.read"},
+		{"calendar.collections.delete", "calendar.read"},
+		{"reminders.lists", "reminders.read"},
+		{"reminders.lists.delete", "reminders.read"},
+	} {
+		base(t)
+		t.Setenv("ICLOUD_MCP_PERMISSIONS", tc.permissions)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), tc.permissions) || !strings.Contains(err.Error(), tc.read) {
+			t.Errorf("Load() with %q error = %v, want a boot error naming %q", tc.permissions, err, tc.read)
+		}
+	}
+
+	// Every lifecycle token with its read token loads and keeps its capability.
+	for _, permissions := range []string{
+		"mail.read,mail.mailboxes.write,mail.mailboxes.delete",
+		"calendar.read,calendar.collections,calendar.collections.delete",
+		"reminders.read,reminders.lists,reminders.lists.delete",
+	} {
+		base(t)
+		t.Setenv("ICLOUD_MCP_PERMISSIONS", permissions)
+		if _, err := Load(); err != nil {
+			t.Errorf("Load() with %q rejected a valid combination: %v", permissions, err)
+		}
+	}
+}
+
 func TestParseHelperPath(t *testing.T) {
 	for _, value := range []string{"", "   "} {
 		path, err := parseHelperPath(value)
