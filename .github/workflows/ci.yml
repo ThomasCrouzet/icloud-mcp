@@ -245,22 +245,24 @@ jobs:
           swift --version
 
       - name: Swift tests
-        run: swift test --package-path helper/reminders
+        run: swift test --package-path helper/macos
 
       - name: Build the ad hoc signed helper bundle
         run: |
           set -euo pipefail
-          app="$(scripts/build-reminders-helper.sh | tail -n 1)"
+          app="$(scripts/build-macos-helper.sh | tail -n 1)"
           test -d "$app"
           codesign --verify --strict --verbose=2 "$app"
           details="$(codesign -dv "$app" 2>&1)"
           echo "$details"
-          echo "$details" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.reminders$'
+          echo "$details" | grep -q '^Identifier=io.github.thomascrouzet.icloud-mcp.helper$'
           echo "$details" | grep -q 'flags=0x10002(adhoc,runtime)'
           plutil -lint "$app/Contents/Info.plist"
-          lipo -archs "$app/Contents/MacOS/icloud-mcp-reminders" | grep -qx 'arm64'
+          lipo -archs "$app/Contents/MacOS/icloud-mcp-helper" | grep -qx 'arm64'
           codesign -d --entitlements - --xml "$app" 2>/dev/null \
             | grep -q 'com.apple.security.personal-information.calendars'
+          codesign -d --entitlements - --xml "$app" 2>/dev/null \
+            | grep -q 'com.apple.security.personal-information.photos-library'
 
   release-metadata:
     name: release metadata
@@ -402,14 +404,14 @@ jobs:
           test "$(uname -m)" = 'arm64'
           out="$RUNNER_TEMP/helper-build"
           rm -rf "$out"
-          HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-reminders-helper.sh
-          test -d "$out/IcloudMcpReminders.app"
-          python3 scripts/helper_bundle.py check "$out/IcloudMcpReminders.app"
+          HELPER_VERSION="${VERSION#v}" OUT_DIR="$out" scripts/build-macos-helper.sh
+          test -d "$out/IcloudMcpHelper.app"
+          python3 scripts/helper_bundle.py check "$out/IcloudMcpHelper.app"
           mkdir -p helper-unsigned
-          ditto -c -k --norsrc --keepParent "$out/IcloudMcpReminders.app" \
-            helper-unsigned/IcloudMcpReminders.app.zip
+          ditto -c -k --norsrc --keepParent "$out/IcloudMcpHelper.app" \
+            helper-unsigned/IcloudMcpHelper.app.zip
           cd helper-unsigned
-          shasum -a 256 IcloudMcpReminders.app.zip > helper-digest.txt
+          shasum -a 256 IcloudMcpHelper.app.zip > helper-digest.txt
           shasum -a 256 -c helper-digest.txt
 
       - name: Upload the unsigned helper
@@ -427,7 +429,7 @@ jobs:
   # cannot read the key. The unsigned binaries and the unsigned helper arrive as
   # artifacts. The helper entitlements are written inline below: a file from the
   # build must not choose the entitlements of a Developer ID signature. The
-  # workflow guard compares them with helper/reminders/IcloudMcpReminders.entitlements.
+  # workflow guard compares them with helper/macos/IcloudMcpHelper.entitlements.
   #
   # A tag run pauses here until a required reviewer approves the release
   # environment. A manual dispatch signs only on main; on another branch the
@@ -490,8 +492,8 @@ jobs:
           set -euo pipefail
           ( cd helper-unsigned && shasum -a 256 -c helper-digest.txt )
           listing="$RUNNER_TEMP/helper.listing"
-          unzip -Z1 helper-unsigned/IcloudMcpReminders.app.zip > "$listing"
-          if grep -Ev '^IcloudMcpReminders\.app/' "$listing"; then
+          unzip -Z1 helper-unsigned/IcloudMcpHelper.app.zip > "$listing"
+          if grep -Ev '^IcloudMcpHelper\.app/' "$listing"; then
             echo 'The helper archive holds a file outside the app.' >&2
             exit 1
           fi
@@ -500,17 +502,17 @@ jobs:
             exit 1
           fi
           mkdir -p helper-work
-          ditto -x -k helper-unsigned/IcloudMcpReminders.app.zip helper-work
-          app=helper-work/IcloudMcpReminders.app
+          ditto -x -k helper-unsigned/IcloudMcpHelper.app.zip helper-work
+          app=helper-work/IcloudMcpHelper.app
           test -d "$app"
           if find "$app" -type l | grep -q .; then
             echo 'The helper bundle holds a symbolic link.' >&2
             exit 1
           fi
-          test -x "$app/Contents/MacOS/icloud-mcp-reminders"
+          test -x "$app/Contents/MacOS/icloud-mcp-helper"
           test "$(find "$app/Contents/MacOS" -type f | wc -l | tr -d ' ')" = '1'
           plutil -lint "$app/Contents/Info.plist"
-          lipo -archs "$app/Contents/MacOS/icloud-mcp-reminders" | grep -qx 'arm64'
+          lipo -archs "$app/Contents/MacOS/icloud-mcp-helper" | grep -qx 'arm64'
           rm -f "$listing"
 
       - name: Import the signing identity
@@ -570,7 +572,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          app=helper-work/IcloudMcpReminders.app
+          app=helper-work/IcloudMcpHelper.app
           test -d "$app" || {
             echo "Missing helper: $app" >&2
             exit 1
@@ -582,6 +584,8 @@ jobs:
           <plist version="1.0">
           <dict>
           	<key>com.apple.security.personal-information.calendars</key>
+          	<true/>
+          	<key>com.apple.security.personal-information.photos-library</key>
           	<true/>
           </dict>
           </plist>
@@ -609,7 +613,7 @@ jobs:
           rm -rf "$stage"
           mkdir -p "$stage"
           cp unsigned/icloud-mcp-darwin-arm64 "$stage/"
-          ditto helper-work/IcloudMcpReminders.app "$stage/IcloudMcpReminders.app"
+          ditto helper-work/IcloudMcpHelper.app "$stage/IcloudMcpHelper.app"
           ditto -c -k "$stage" "$archive"
           test -s "$archive"
           printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
@@ -643,7 +647,7 @@ jobs:
         # The ticket lets Gatekeeper accept the helper without a network call.
         run: |
           set -euo pipefail
-          app=helper-work/IcloudMcpReminders.app
+          app=helper-work/IcloudMcpHelper.app
           xcrun stapler staple "$app"
           xcrun stapler validate "$app"
           test -f "$app/Contents/CodeResources"
@@ -687,7 +691,7 @@ jobs:
           # the launcher, carry the hardened runtime and the entitlement, hold
           # a stapled ticket, and pass the exec assessment as a notarized app.
           cd ..
-          app=helper-work/IcloudMcpReminders.app
+          app=helper-work/IcloudMcpHelper.app
           helper_signature="$RUNNER_TEMP/helper.signature"
           codesign --verify --strict --deep --verbose=2 "$app"
           if ! codesign -dv --verbose=4 "$app" 2> "$helper_signature"; then
@@ -695,7 +699,7 @@ jobs:
             exit 1
           fi
           cat "$helper_signature"
-          grep -qx 'Identifier=io.github.thomascrouzet.icloud-mcp.reminders' "$helper_signature"
+          grep -qx 'Identifier=io.github.thomascrouzet.icloud-mcp.helper' "$helper_signature"
           grep -qx "TeamIdentifier=$APPLE_TEAM_ID" "$helper_signature"
           if ! grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\([a-z,]*runtime' "$helper_signature"; then
             echo 'The hardened runtime flag is absent on the helper.' >&2
@@ -706,11 +710,13 @@ jobs:
             exit 1
           fi
           codesign --verify --strict --deep \
-            -R="identifier \"io.github.thomascrouzet.icloud-mcp.reminders\" and anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" \
+            -R="identifier \"io.github.thomascrouzet.icloud-mcp.helper\" and anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" \
             "$app"
           codesign -d --entitlements - --xml "$app" 2>/dev/null \
             | grep -q 'com.apple.security.personal-information.calendars'
-          archs=$(lipo -archs "$app/Contents/MacOS/icloud-mcp-reminders")
+          codesign -d --entitlements - --xml "$app" 2>/dev/null \
+            | grep -q 'com.apple.security.personal-information.photos-library'
+          archs=$(lipo -archs "$app/Contents/MacOS/icloud-mcp-helper")
           if [ "$archs" != 'arm64' ]; then
             echo "Architecture mismatch for the helper: $archs" >&2
             exit 1
@@ -730,11 +736,11 @@ jobs:
           cp unsigned/icloud-mcp-darwin-arm64 signed/
           # The ditto archive keeps the file modes and the stapled ticket. The
           # artifact transfer wraps it in a second archive that drops the modes.
-          ditto -c -k --norsrc --keepParent helper-work/IcloudMcpReminders.app \
-            signed/IcloudMcpReminders.app.zip
+          ditto -c -k --norsrc --keepParent helper-work/IcloudMcpHelper.app \
+            signed/IcloudMcpHelper.app.zip
           cd signed
           sha256sum icloud-mcp-darwin-arm64 > signed.sha256
-          sha256sum IcloudMcpReminders.app.zip > helper.sha256
+          sha256sum IcloudMcpHelper.app.zip > helper.sha256
           cat signed.sha256 helper.sha256
           echo "sha256=$(cut -d' ' -f1 signed.sha256)" >> "$GITHUB_OUTPUT"
           echo "helper_sha256=$(cut -d' ' -f1 helper.sha256)" >> "$GITHUB_OUTPUT"
@@ -858,9 +864,9 @@ jobs:
           test -s signed/helper.sha256
           ( cd signed && sha256sum -c helper.sha256 )
           test "$(cut -d" " -f1 signed/helper.sha256)" = "$HELPER_SHA256"
-          test "$(sha256sum signed/IcloudMcpReminders.app.zip | cut -d" " -f1)" = "$HELPER_SHA256"
-          python3 scripts/helper_bundle.py unpack signed/IcloudMcpReminders.app.zip helper
-          python3 scripts/helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app
+          test "$(sha256sum signed/IcloudMcpHelper.app.zip | cut -d" " -f1)" = "$HELPER_SHA256"
+          python3 scripts/helper_bundle.py unpack signed/IcloudMcpHelper.app.zip helper
+          python3 scripts/helper_bundle.py check --require-ticket helper/IcloudMcpHelper.app
 
       - name: Assemble the unsigned validation binaries
         if: needs.sign-macos.result == 'skipped'
@@ -875,8 +881,8 @@ jobs:
           chmod 755 binaries/icloud-mcp-linux-amd64 binaries/icloud-mcp-linux-arm64 \
             binaries/icloud-mcp-darwin-arm64
           ( cd unsigned-helper && sha256sum -c helper-digest.txt )
-          python3 scripts/helper_bundle.py unpack unsigned-helper/IcloudMcpReminders.app.zip helper
-          python3 scripts/helper_bundle.py check helper/IcloudMcpReminders.app
+          python3 scripts/helper_bundle.py unpack unsigned-helper/IcloudMcpHelper.app.zip helper
+          python3 scripts/helper_bundle.py check helper/IcloudMcpHelper.app
 
       - name: Package the archives from the signed binaries
         env:
@@ -1023,11 +1029,11 @@ jobs:
           python3 scripts/native_smoke.py \
             --binary native-smoke/icloud-mcp \
             --version "$VERSION" \
-            --tools 7
+            --tools 8
           bundle_smoke="$(mktemp -d)"
           python3 -m zipfile -e "$bundle" "$bundle_smoke"
           chmod 755 "$bundle_smoke/server/icloud-mcp"
-          python3 scripts/native_smoke.py             --binary "$bundle_smoke/server/icloud-mcp" --version "$VERSION" --tools 7
+          python3 scripts/native_smoke.py             --binary "$bundle_smoke/server/icloud-mcp" --version "$VERSION" --tools 8
           npx -y @anthropic-ai/mcpb@2.1.2 validate "$bundle_smoke/manifest.json"
           rm -rf "$bundle_smoke"
           python3 scripts/verify_release_candidates.py collect \

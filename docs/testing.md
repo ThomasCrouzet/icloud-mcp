@@ -489,8 +489,8 @@ fixture: unresolved direct dial and HTTP destinations must fail with both
 diagnostics. CI-only checks remain golangci-lint, govulncheck, multi-architecture
 builds, fuzz smoke, gitleaks, and release publication.
 
-The `reminders-helper` job runs `swift test` for `helper/reminders` and builds
-an ad hoc signed helper bundle with `scripts/build-reminders-helper.sh` on
+The `reminders-helper` job runs `swift test` for `helper/macos` and builds
+an ad hoc signed helper bundle with `scripts/build-macos-helper.sh` on
 `macos-15`. On a tag, `build-helper` builds the release helper, `sign-macos`
 signs, notarizes, and staples it, and `native-release-smoke` runs
 `scripts/native_helper_smoke.py` on the extracted archive and bundle. That

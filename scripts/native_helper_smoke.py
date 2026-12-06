@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Native check of the Reminders helper in the darwin release assets.
+"""Native check of the macOS helper in the darwin release assets.
 
-The test extracts IcloudMcpReminders.app from the release archive and from the
+The test extracts IcloudMcpHelper.app from the release archive and from the
 MCPB bundle, with the file modes. It checks the layout, the executable bit of
 the helper program, and that both copies are equal. It then runs the macOS
 signature tools on each copy. It never starts the helper and never asks for a
@@ -16,8 +16,8 @@ assessment as Notarized Developer ID.
 Run it on macOS:
 
     python3 scripts/native_helper_smoke.py \\
-        --archive dist/icloud-mcp-v1.5.0-darwin-arm64.tar.gz \\
-        --bundle dist/icloud-mcp-v1.5.0-darwin-arm64.mcpb --require-signed
+        --archive dist/icloud-mcp-v1.9.0-darwin-arm64.tar.gz \\
+        --bundle dist/icloud-mcp-v1.9.0-darwin-arm64.mcpb --require-signed
 """
 
 import argparse
@@ -28,7 +28,7 @@ from pathlib import Path
 
 import helper_bundle
 
-IDENTIFIER = "io.github.thomascrouzet.icloud-mcp.reminders"
+IDENTIFIER = "io.github.thomascrouzet.icloud-mcp.helper"
 TEAM = "7LJSG2GM3X"
 REQUIREMENT = (
     f'identifier "{IDENTIFIER}" and anchor apple generic '

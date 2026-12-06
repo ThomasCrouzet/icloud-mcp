@@ -1,0 +1,15 @@
+mcp_servers:
+  icloud:
+    command: "/usr/local/bin/icloud-mcp"
+    args: []
+    env:
+      ICLOUD_EMAIL: "owner@example.invalid"
+      ICLOUD_MCP_CREDENTIAL_SOURCE: "keychain"
+      ICLOUD_MCP_DEFAULT_TZ: "Europe/Paris"
+      ICLOUD_MCP_ENABLE_CONTACTS: "true"
+      ICLOUD_MCP_ENABLE_DRIVE: "true"
+      ICLOUD_MCP_ENABLE_MAIL: "false"
+      ICLOUD_MCP_ENABLE_PHOTOS: "true"
+      ICLOUD_MCP_ENABLE_REMINDERS: "true"
+      ICLOUD_MCP_PERMISSIONS: "calendar.read,calendar.write,contacts.read,reminders.read,reminders.write,drive.read,photos.read"
+      ICLOUD_MCP_READ_ONLY: "false"

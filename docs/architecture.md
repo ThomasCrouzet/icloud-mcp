@@ -30,7 +30,7 @@ does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
-1. `config.Load` reads and validates the 17 environment variables. It resolves
+1. `config.Load` reads and validates the 23 environment variables. It resolves
    boot-only `file://` identity and password values.
 2. Each secret file must be a regular file of 4 KiB or less. Its mode must be
    0600 or stricter.
@@ -97,8 +97,12 @@ not change a successful discovery cache.
 | `internal/mail` | Mail service, MIME handling, IMAP mutation policy, SMTP submission |
 | `internal/mail/imapadapter` | Narrow beta go-imap boundary and decode-time protocol guard |
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
-| `internal/reminders` | Helper protocol v1 client, strict response decoder, darwin launcher and peer checks (`launcher_darwin.go`, `peer_darwin.go`), and a non-darwin stub |
-| `helper/reminders` | Swift package of the `IcloudMcpReminders.app` helper: socket server, EventKit store, serialized writes; built by `scripts/build-reminders-helper.sh` |
+| `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
+| `internal/reminders` | Helper protocol v3 client for the Reminders domain: strict response decoder, retry and outcome rules |
+| `internal/helperclient` | Shared helper wire client for the Drive and Photos domains: request line, response decoder, retry and outcome rules |
+| `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
+| `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |
+| `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |
 | `internal/health` | Optional loopback-only `/healthz` and `/status` with version, domain enablement, and multi-domain rate limits |
 
 `internal/icloud` keeps its historical name but contains only Calendar code.
@@ -112,18 +116,26 @@ The following table groups the complete surface:
 | Capability group | Read/local tools | Mutation tools |
 |------------------|------------------|----------------|
 | Global | `icloud_capabilities` | none |
-| Calendar | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event` |
-| Contacts | `list_address_books`, `search_contacts`, `get_contact` | `create_contact`, `update_contact`, `delete_contact` |
-| Mail read | `list_mailboxes`, `search_messages`, `get_message` | none |
+| Calendar | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` | `create_event`, `update_event`, `delete_event`, `create_calendar`, `update_calendar`, `delete_calendar` |
+| Contacts read | `list_address_books`, `search_contacts`, `get_contact`, `get_contact_changes`, `list_contact_groups`, `get_contact_group` | none |
+| Contacts write | none | `create_contact`, `update_contact`, `create_contact_group`, `update_contact_group` |
+| Contacts delete | none | `delete_contact`, `delete_contact_group` |
+| Mail read | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota` | none |
 | Mail mutation | none | `set_message_flags`, `move_message`, `trash_message` |
 | Mail send | none | `send_message`, `reply_message` |
 | Mail attachments | `get_attachment` | attachment references on `send_message` and `reply_message` |
 | Mail drafts | none | `stage_attachment`, `create_draft` |
-| Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder` |
+| Mail mailboxes | none | `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
+| Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
+| iCloud Drive read | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item` | none |
+| iCloud Drive write | none | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item` |
+| iCloud Drive delete | none | `delete_drive_item` |
+| Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | none |
+| Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 
-Default registration has seven tools: six Calendar read tools and the global
-capability tool. An explicit operator profile enables all 33 tools. The legacy
-switches reach at most 24 tools, because no switch grants the attachment and
+Default registration has eight tools: seven Calendar read tools and the global
+capability tool. An explicit operator profile enables all 67 tools. The legacy
+switches reach at most 33 tools, because no switch grants the attachment and
 draft tokens. Disabled
 tools have no handler. Disabled optional domains have no client.
 
@@ -137,27 +149,38 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **33** tools. Disabled tools are absent from
+The server exposes at most **67** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
 |-------|--------|
 | Global | `icloud_capabilities` |
-| Calendar read | `list_calendars`, `search_events`, `get_event`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
+| Calendar read | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
 | Calendar write | `create_event`, `update_event`, `delete_event` |
-| Contacts read | `list_address_books`, `search_contacts`, `get_contact` |
-| Contacts write | `create_contact`, `update_contact`, `delete_contact` |
-| Mail read | `list_mailboxes`, `search_messages`, `get_message` |
+| Calendar collections | `create_calendar`, `update_calendar` |
+| Calendar collections delete | `delete_calendar` |
+| Contacts read | `list_address_books`, `search_contacts`, `get_contact`, `get_contact_changes`, `list_contact_groups`, `get_contact_group` |
+| Contacts write | `create_contact`, `update_contact`, `create_contact_group`, `update_contact_group` |
+| Contacts delete | `delete_contact`, `delete_contact_group` |
+| Mail read | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota` |
 | Mail mutation | `set_message_flags`, `move_message`, `trash_message` |
 | Mail send | `send_message`, `reply_message` |
 | Mail attachments | `get_attachment` |
 | Mail drafts | `stage_attachment`, `create_draft` |
+| Mail mailboxes | `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Reminders read | `list_reminder_lists`, `search_reminders`, `get_reminder` |
 | Reminders write | `create_reminder`, `update_reminder` |
 | Reminders delete | `delete_reminder` |
+| Reminders lists | `create_reminder_list`, `update_reminder_list` |
+| Reminders lists delete | `delete_reminder_list` |
+| iCloud Drive read | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item` |
+| iCloud Drive write | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item` |
+| iCloud Drive delete | `delete_drive_item` |
+| Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` |
+| Photos write | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 
-The default surface has seven read-only tools. The complete surface has exactly
-33 tools with explicit permissions and domain gates.
+The default surface has eight read-only tools. The complete surface has exactly
+67 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 
@@ -271,11 +294,14 @@ tool -> 25s context -> resource scope -> Reminders client
      -> one request per connection over a Unix socket -> helper -> EventKit
 ```
 
-The helper app `IcloudMcpReminders.app` holds the macOS Reminders grant. The Go
-process never links EventKit. It starts the helper with `/usr/bin/open`, so
-macOS charges the privacy grant to the helper bundle. The socket and token live
-in `<user temp dir>/icloud-mcp-reminders-<uid>/`, mode 0700, with new random
-names for each launch, so each server process has its own helper. Before it
+The helper app `IcloudMcpHelper.app` holds the macOS Reminders grant, and the
+grants of the other macOS-only domains. The Go process never links EventKit. It
+starts the helper with `/usr/bin/open`, so macOS charges the privacy grant to
+the helper bundle. The socket and token live in
+`<user temp dir>/icloud-mcp-helper-<uid>/`, mode 0700, with new random names for
+each launch, so each server process has its own helper. One launch enables the
+domains that the client uses, and the helper refuses a request for any other
+domain. Before it
 sends the token, the client checks the socket owner and mode, the peer uid, and
 the peer code signature against the designated requirement. The helper checks
 the peer uid, the client code signature from the peer audit token, and then the

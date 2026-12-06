@@ -49,8 +49,22 @@ func standaloneHostAllowed(value string) bool {
   }
 }
 
+// xmlNamespaceAllowed lists the XML namespace identifiers the CalDAV request
+// bodies name. A namespace is not a network destination: no request ever goes
+// to it. Every other http or https literal is an egress check below.
+func xmlNamespaceAllowed(value string) bool {
+  switch value {
+  case "http://apple.com/ns/ical/":
+    return true
+  case "http://calendarserver.org/ns/":
+    return true
+  default:
+    return false
+  }
+}
+
 func networkURLAllowed(value string) bool {
-  if value == "http://apple.com/ns/ical/" {
+  if xmlNamespaceAllowed(value) {
     return true
   }
   parsed, err := url.Parse(value)
@@ -142,16 +156,27 @@ func importedPackages(source *ast.File) map[string]string {
 }
 
 // remindersExecFiles may start the fixed macOS tools /usr/bin/open,
-// /usr/bin/codesign, and /usr/bin/getconf for the Reminders helper. No other file may import os/exec.
+// /usr/bin/codesign, and /usr/bin/getconf for the macOS helper. No other file may import os/exec.
 var remindersExecFiles = map[string]bool{
-  "internal/reminders/launcher_darwin.go": true,
-  "internal/reminders/peer_darwin.go":     true,
+  "internal/machelper/launcher_darwin.go": true,
+  "internal/machelper/peer_darwin.go":     true,
 }
 
-// remindersUnixDial reports a Reminders helper dial on a local Unix socket.
+// credentialExecFiles may start the fixed macOS Keychain tool /usr/bin/security
+// and the Linux secret-tool. The server reads the app-specific password from
+// one of them at boot, and the setup command writes one item. Arguments are
+// fixed except for the Apple ID, and the secret never appears in argv.
+var credentialExecFiles = map[string]bool{
+  "internal/config/secretsource_darwin.go": true,
+  "internal/config/secretsource_linux.go":  true,
+  "internal/onboard/store_darwin.go":      true,
+  "internal/onboard/store_linux.go":       true,
+}
+
+// remindersUnixDial reports a macOS helper dial on a local Unix socket.
 // It has no network egress, so its dynamic socket path is allowed.
 func remindersUnixDial(path string, call *ast.CallExpr, constants map[string]string) bool {
-  if filepath.ToSlash(path) != "internal/reminders/client.go" || len(call.Args) < 2 {
+  if filepath.ToSlash(path) != "internal/machelper/socket.go" || len(call.Args) < 2 {
     return false
   }
   network, ok := staticString(call.Args[len(call.Args)-2], constants)
@@ -219,7 +244,7 @@ func main() {
     }
     for _, spec := range source.Imports {
       imported, unquoteErr := strconv.Unquote(spec.Path.Value)
-      if unquoteErr == nil && imported == "os/exec" && !remindersExecFiles[filepath.ToSlash(path)] {
+      if unquoteErr == nil && imported == "os/exec" && !remindersExecFiles[filepath.ToSlash(path)] && !credentialExecFiles[filepath.ToSlash(path)] {
         fmt.Printf("%s: os/exec is forbidden\n", files.Position(spec.Pos()))
         violations++
       }

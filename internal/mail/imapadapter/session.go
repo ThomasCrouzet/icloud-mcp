@@ -44,6 +44,10 @@ type Session struct {
 	once          sync.Once
 	authenticated bool
 	bounded       bool
+	// changes reports that the server sent unilateral mailbox data. It is nil
+	// unless a watch session asked for it, and it holds at most one pending
+	// signal so a burst of events coalesces.
+	changes chan struct{}
 }
 
 // NewSession authenticates using the address local part first, then retries
@@ -51,6 +55,13 @@ type Session struct {
 // rejects the local part with an uncoded NO while accepting the full email
 // address with the same app-specific password.
 func NewSession(ctx context.Context, conn net.Conn, address, password string) (*Session, error) {
+	return newSession(ctx, conn, address, password, false)
+}
+
+// newSession is the one authentication path. watch installs the unilateral
+// data observer that IdleWatch reads; every other caller gets none, so a tool
+// call allocates no channel it never reads.
+func newSession(ctx context.Context, conn net.Conn, address, password string, watch bool) (*Session, error) {
 	deadline, bounded := ctx.Deadline()
 	clamped := &deadlineConn{Conn: conn, deadline: deadline}
 	if bounded {
@@ -60,10 +71,20 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 		}
 	}
 	guarded := newGuardedConn(clamped)
-	client := imapclient.New(guarded, &imapclient.Options{
+	options := &imapclient.Options{
 		WordDecoder: &mime.WordDecoder{CharsetReader: charset.Reader},
-	})
-	s := &Session{client: client, conn: guarded, guard: guarded, ctx: ctx, done: make(chan struct{}), bounded: bounded}
+	}
+	var changes chan struct{}
+	if watch {
+		changes = make(chan struct{}, 1)
+		options.UnilateralDataHandler = &imapclient.UnilateralDataHandler{
+			Mailbox: func(*imapclient.UnilateralDataMailbox) { noteChange(changes) },
+			Expunge: func(uint32) { noteChange(changes) },
+			Fetch:   func(*imapclient.FetchMessageData) { noteChange(changes) },
+		}
+	}
+	client := imapclient.New(guarded, options)
+	s := &Session{client: client, conn: guarded, guard: guarded, ctx: ctx, done: make(chan struct{}), bounded: bounded, changes: changes}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -102,8 +123,19 @@ func NewSession(ctx context.Context, conn net.Conn, address, password string) (*
 		UIDPlus:    caps.Has(imap.CapUIDPlus),
 		Binary:     caps.Has(imap.CapBinary),
 		SpecialUse: caps.Has(imap.CapSpecialUse),
+		Quota:      caps.Has(imap.CapQuota),
 	}
 	return s, nil
+}
+
+// noteChange coalesces one unilateral event. The handler runs on the go-imap
+// reader goroutine, so it must never block: a second event before the watcher
+// reads the first changes nothing that a caller can observe.
+func noteChange(changes chan struct{}) {
+	select {
+	case changes <- struct{}{}:
+	default:
+	}
 }
 
 // waitGreeting waits for the server greeting. Tests replace it to make the
@@ -222,6 +254,46 @@ func (s *Session) List() ([]Mailbox, error) {
 	return out, nil
 }
 
+// ListChildren returns the mailboxes that the server reports directly below one
+// mailbox. It sends LIST "" "name<delimiter>%" so the server splits the
+// hierarchy, and it keeps the same response bound as List.
+func (s *Session) ListChildren(name string, delimiter rune) ([]Mailbox, error) {
+	if name == "" || delimiter == 0 {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	pattern := name + string(delimiter) + "%"
+	if boundedString(pattern) != nil {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	command := s.client.List("", pattern, nil)
+	defer func() { _ = command.Close() }()
+	out := make([]Mailbox, 0, maxMailboxResponses)
+	for {
+		item := command.Next()
+		if item == nil {
+			break
+		}
+		if len(out) >= maxMailboxResponses-1 {
+			return nil, &Error{Kind: ErrorTooLarge}
+		}
+		if err := boundedString(item.Mailbox); err != nil {
+			return nil, err
+		}
+		attrs := make([]string, len(item.Attrs))
+		for i, attr := range item.Attrs {
+			attrs[i] = string(attr)
+			if err := boundedString(attrs[i]); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, Mailbox{Name: item.Mailbox, Delimiter: item.Delim, Attributes: attrs})
+	}
+	if err := command.Close(); err != nil {
+		return nil, classify(err, false)
+	}
+	return out, nil
+}
+
 func (s *Session) Select(mailbox string, readOnly bool) (SelectedMailbox, error) {
 	data, err := s.client.Select(mailbox, &imap.SelectOptions{ReadOnly: readOnly, CondStore: s.caps.CondStore}).Wait()
 	if err != nil {
@@ -277,6 +349,115 @@ func (s *Session) Search(request SearchRequest) ([]uint32, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] > out[j] })
 	return out, nil
+}
+
+// headerSearchKeys is the closed set of header fields the thread reader may
+// query. A caller cannot inject another field, and an unknown key fails closed
+// before any command reaches the wire.
+var headerSearchKeys = map[string]bool{
+	"Message-ID":  true,
+	"In-Reply-To": true,
+	"References":  true,
+}
+
+// SearchHeader runs one bounded UID SEARCH HEADER over one UID window and
+// returns the matching UIDs in ascending order.
+func (s *Session) SearchHeader(request HeaderSearchRequest) ([]uint32, error) {
+	if !headerSearchKeys[request.Key] {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	if request.Value == "" || boundedString(request.Value) != nil {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	if request.UIDMin == 0 || request.UIDMax < request.UIDMin {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	windowSize := uint64(request.UIDMax) - uint64(request.UIDMin) + 1
+	if windowSize > maxSearchWindowUIDs {
+		return nil, &Error{Kind: ErrorTooLarge}
+	}
+	var uidSet imap.UIDSet
+	uidSet.AddRange(imap.UID(request.UIDMin), imap.UID(request.UIDMax))
+	criteria := &imap.SearchCriteria{
+		UID:    []imap.UIDSet{uidSet},
+		Header: []imap.SearchCriteriaHeaderField{{Key: request.Key, Value: request.Value}},
+	}
+	data, err := s.client.UIDSearch(criteria, nil).Wait()
+	if err != nil {
+		return nil, classify(err, false)
+	}
+	if data == nil {
+		return nil, &Error{Kind: ErrorProtocol}
+	}
+	out, err := expandUIDSet(data.All, request.UIDMin, request.UIDMax, maxSearchWindowUIDs)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
+
+// QuotaRoot reads the STORAGE quota of one mailbox with GETQUOTAROOT.
+//
+// The server returns one quota root. The reader accepts exactly one QUOTA
+// response that carries one STORAGE resource, and fails closed on a missing
+// resource, a second root, or a negative value.
+func (s *Session) QuotaRoot(mailbox string) (Quota, error) {
+	if !s.caps.Quota || mailbox == "" || boundedString(mailbox) != nil {
+		return Quota{}, &Error{Kind: ErrorProtocol}
+	}
+	command := s.client.GetQuotaRoot(mailbox)
+	data, err := command.Wait()
+	if err != nil {
+		return Quota{}, classify(err, false)
+	}
+	if len(data) != 1 {
+		return Quota{}, &Error{Kind: ErrorProtocol}
+	}
+	resource, ok := data[0].Resources[imap.QuotaResourceStorage]
+	if !ok || resource.Usage < 0 || resource.Limit < 0 {
+		return Quota{}, &Error{Kind: ErrorProtocol}
+	}
+	return Quota{StorageUsage: resource.Usage, StorageLimit: resource.Limit}, nil
+}
+
+// CreateMailbox creates one mailbox. An existing name fails closed.
+func (s *Session) CreateMailbox(name string) error {
+	if name == "" || boundedString(name) != nil {
+		return &Error{Kind: ErrorProtocol}
+	}
+	return classify(s.client.Create(name, nil).Wait(), true)
+}
+
+// RenameMailbox renames one mailbox. The server keeps the messages.
+func (s *Session) RenameMailbox(name, newName string) error {
+	if name == "" || newName == "" || boundedString(name) != nil || boundedString(newName) != nil {
+		return &Error{Kind: ErrorProtocol}
+	}
+	return classify(s.client.Rename(name, newName, nil).Wait(), true)
+}
+
+// DeleteMailbox deletes one mailbox. The caller proves that it is empty first.
+func (s *Session) DeleteMailbox(name string) error {
+	if name == "" || boundedString(name) != nil {
+		return &Error{Kind: ErrorProtocol}
+	}
+	return classify(s.client.Delete(name).Wait(), true)
+}
+
+// StatusMessages reads the message count of one mailbox without selecting it.
+func (s *Session) StatusMessages(name string) (MailboxStatus, error) {
+	if name == "" || boundedString(name) != nil {
+		return MailboxStatus{}, &Error{Kind: ErrorProtocol}
+	}
+	data, err := s.client.Status(name, &imap.StatusOptions{NumMessages: true}).Wait()
+	if err != nil {
+		return MailboxStatus{}, classify(err, false)
+	}
+	if data == nil || data.NumMessages == nil {
+		return MailboxStatus{}, &Error{Kind: ErrorProtocol}
+	}
+	return MailboxStatus{Messages: *data.NumMessages}, nil
 }
 
 func expandUIDSet(numSet imap.NumSet, requestedMin, requestedMax uint32, maxCount uint64) ([]uint32, error) {
@@ -427,8 +608,14 @@ func convertMessage(buffer *imapclient.FetchMessageBuffer, projection Projection
 		if len(buffer.BodySection) != 1 || len(buffer.BodySection[0].Bytes) > maxHeaderBytes {
 			return Message{}, &Error{Kind: ErrorTooLarge}
 		}
-		headers, err := parseCuratedHeaders(buffer.BodySection[0].Bytes)
-		if err != nil {
+		var headers CuratedHeaders
+		var err error
+		if projection == ProjectionThreadHeaders {
+			// A thread read keeps going when one message has a malformed
+			// threading header: the message stays a member and only its own
+			// identifiers are unknown.
+			headers = parseThreadHeaders(buffer.BodySection[0].Bytes)
+		} else if headers, err = parseCuratedHeaders(buffer.BodySection[0].Bytes); err != nil {
 			return Message{}, err
 		}
 		msg.Headers = headers
@@ -703,6 +890,106 @@ func parseCuratedHeaders(data []byte) (CuratedHeaders, error) {
 		}
 	}
 	return CuratedHeaders{MessageID: messageID, InReplyTo: inReplyTo, References: references, ReplyTo: reply}, nil
+}
+
+// maxThreadIDs bounds one threading header list. A real chain is far shorter,
+// and a hostile value cannot grow the reply or the thread queue.
+const maxThreadIDs = 32
+
+// parseThreadHeaders reads the three threading headers without rejecting the
+// whole message. A malformed header block, an unparsable identifier, and an
+// identifier with an unsafe byte each leave that value out. The message stays a
+// member of the thread with the identifiers that survive.
+func parseThreadHeaders(data []byte) CuratedHeaders {
+	var headers CuratedHeaders
+	entity, err := message.ReadWithOptions(bytes.NewReader(data), &message.ReadOptions{MaxHeaderBytes: maxHeaderBytes})
+	if err != nil {
+		return headers
+	}
+	text := func(field string) string {
+		return entity.Header.Get(field)
+	}
+	headers.MessageID = firstMessageID(text("Message-ID"))
+	headers.InReplyTo = threadIDs(text("In-Reply-To"))
+	headers.References = threadIDs(text("References"))
+	headers.ReplyTo = threadAddresses(entity.Header.Get("Reply-To"))
+	return headers
+}
+
+// firstMessageID returns the first usable identifier of one header value.
+func firstMessageID(value string) string {
+	ids := threadIDs(value)
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
+}
+
+// threadIDs splits one identifier list on whitespace and commas and keeps only
+// bounded identifier-shaped values.
+func threadIDs(value string) []string {
+	if value == "" {
+		return nil
+	}
+	fields := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == ',' || r == ';'
+	})
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		field = strings.TrimSpace(field)
+		field = strings.TrimPrefix(field, "<")
+		field = strings.TrimSuffix(field, ">")
+		if !validThreadID(field) {
+			continue
+		}
+		out = append(out, "<"+field+">")
+		if len(out) >= maxThreadIDs {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// validThreadID accepts the printable ASCII subset of a msg-id. Control bytes,
+// spaces, angle brackets, and an oversized value are rejected.
+func validThreadID(value string) bool {
+	if value == "" || len(value) > maxMetadataString {
+		return false
+	}
+	at := false
+	for i := 0; i < len(value); i++ {
+		b := value[i]
+		if b <= 0x20 || b >= 0x7f || b == '<' || b == '>' {
+			return false
+		}
+		if b == '@' {
+			at = true
+		}
+	}
+	return at
+}
+
+// threadAddresses reads an address list without failing the read. A malformed
+// value yields no addresses.
+func threadAddresses(value string) []Address {
+	if value == "" {
+		return nil
+	}
+	parsed, err := msgmail.ParseAddressList(value)
+	if err != nil || len(parsed) > maxAddresses {
+		return nil
+	}
+	out := make([]Address, 0, len(parsed))
+	for _, addr := range parsed {
+		if boundedString(addr.Name) != nil || boundedString(addr.Address) != nil {
+			return nil
+		}
+		out = append(out, Address{Name: addr.Name, Address: addr.Address})
+	}
+	return out
 }
 
 func (s *Session) FetchBodyPart(uid uint32, path []int) (BodyData, error) {

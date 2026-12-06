@@ -1,0 +1,135 @@
+import Foundation
+
+/// Protocol error codes, verbatim from the contract.
+public enum ErrorCode: String, Sendable, Equatable {
+    case validation
+    case notFound = "not_found"
+    case conflict
+    case authorization
+    case unavailable
+    case payloadTooLarge = "payload_too_large"
+    case timeout
+    case internalError = "internal"
+}
+
+/// Stable reason strings. The contract lists a few; these are the ones this
+/// helper emits.
+public enum ErrorReason {
+    public static let badToken = "bad_token"
+    public static let notAllowed = "not_allowed"
+    public static let listReadOnly = "list_read_only"
+    public static let stale = "stale"
+    public static let tccNotDetermined = "tcc_not_determined"
+    public static let tccDenied = "tcc_denied"
+    public static let tccRestricted = "tcc_restricted"
+    public static let tccWriteOnly = "tcc_write_only"
+    public static let tooManyResults = "too_many_results"
+    public static let unknownOp = "unknown_op"
+    public static let unknownField = "unknown_field"
+    public static let missingField = "missing_field"
+    public static let invalidField = "invalid_field"
+    public static let fieldTooLarge = "field_too_large"
+    public static let insecureTokenFile = "insecure_token_file"
+    public static let eventKitError = "eventkit_error"
+    public static let badRequest = "bad_request"
+    public static let unknownDomain = "unknown_domain"
+    public static let domainNotEnabled = "domain_not_enabled"
+    public static let requestTooLarge = "request_too_large"
+    public static let responseTooLarge = "response_too_large"
+    public static let readTimeout = "read_timeout"
+    public static let workTimeout = "work_timeout"
+    public static let busy = "busy"
+    public static let missing = "missing"
+    public static let listMissing = "list_missing"
+    public static let listExists = "list_exists"
+    public static let defaultList = "default_list"
+    public static let listNotEmpty = "list_not_empty"
+
+    // iCloud Drive reasons.
+    public static let outsideRoot = "outside_root"
+    public static let symlinkRefused = "symlink_refused"
+    public static let notDirectory = "not_a_directory"
+    public static let alreadyExists = "already_exists"
+    public static let notDownloaded = "not_downloaded"
+    public static let notUbiquitous = "not_ubiquitous"
+    public static let notText = "not_text"
+    public static let rootUnavailable = "root_unavailable"
+    public static let directoryNotEmpty = "directory_not_empty"
+
+    // Photos reasons.
+    public static let albumMissing = "album_missing"
+    public static let assetMissing = "asset_missing"
+    public static let assetNotLocal = "asset_not_local"
+    public static let photosReadOnly = "photos_read_only"
+    /// The library did not confirm a change in time. The change can still
+    /// land, so the client answers outcome_unknown for a mutation.
+    public static let changeUnconfirmed = "change_unconfirmed"
+}
+
+public struct HelperError: Error, Sendable, Equatable {
+    public let code: ErrorCode
+    public let reason: String
+    public let message: String
+    public let currentLastModified: String?
+
+    public init(code: ErrorCode, reason: String, message: String, currentLastModified: String? = nil) {
+        self.code = code
+        self.reason = reason
+        self.message = message
+        self.currentLastModified = currentLastModified
+    }
+
+    public static func validation(_ reason: String, _ message: String) -> HelperError {
+        HelperError(code: .validation, reason: reason, message: message)
+    }
+
+    public static func notFound(_ message: String, reason: String = ErrorReason.missing) -> HelperError {
+        HelperError(code: .notFound, reason: reason, message: message)
+    }
+
+    public static func conflict(_ reason: String, _ message: String, current: String?) -> HelperError {
+        HelperError(code: .conflict, reason: reason, message: message, currentLastModified: current)
+    }
+
+    public static func authorization(_ reason: String, _ message: String) -> HelperError {
+        HelperError(code: .authorization, reason: reason, message: message)
+    }
+
+    public static func unavailable(_ reason: String, _ message: String) -> HelperError {
+        HelperError(code: .unavailable, reason: reason, message: message)
+    }
+
+    public static func payloadTooLarge(_ reason: String, _ message: String) -> HelperError {
+        HelperError(code: .payloadTooLarge, reason: reason, message: message)
+    }
+
+    public static func timeout(_ reason: String, _ message: String) -> HelperError {
+        HelperError(code: .timeout, reason: reason, message: message)
+    }
+
+    public static func internalFailure(_ message: String) -> HelperError {
+        HelperError(code: .internalError, reason: ErrorReason.eventKitError, message: message)
+    }
+
+    public var json: JSONValue {
+        var object = JSONObject()
+        object["code"] = .string(code.rawValue)
+        object["reason"] = .string(reason)
+        object["message"] = .string(message)
+        if let currentLastModified {
+            object["current_last_modified"] = .string(currentLastModified)
+        }
+        return .object(object)
+    }
+}
+
+/// Errors raised by a store implementation. The router maps them to protocol
+/// errors.
+public enum StoreError: Error, Sendable, Equatable {
+    case notFound
+    case listNotFound
+    case listExists
+    case readOnlyList(String)
+    case failed(String)
+    case unavailable(String)
+}

@@ -1,0 +1,725 @@
+package mcptools
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
+
+	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/drive"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
+)
+
+// fakeDrive records the calls of every Drive tool.
+type fakeDrive struct {
+	mu         sync.Mutex
+	calls      []string
+	items      []drive.Item
+	text       drive.FileText
+	lastDelete drive.DeleteArgs
+	fail       error
+}
+
+func (f *fakeDrive) record(name string) {
+	f.mu.Lock()
+	f.calls = append(f.calls, name)
+	f.mu.Unlock()
+}
+
+func (f *fakeDrive) Count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+func (f *fakeDrive) Status(context.Context) (drive.Status, error) {
+	f.record("status")
+	return drive.Status{HelperVersion: "1", MacOSVersion: "14", Authorization: "full_access"}, f.fail
+}
+
+func (f *fakeDrive) ListItems(_ context.Context, args drive.ListArgs) (drive.ListResult, error) {
+	f.record("list_items")
+	if f.fail != nil {
+		return drive.ListResult{}, f.fail
+	}
+	return drive.ListResult{Path: args.Path, Items: f.items}, nil
+}
+
+func (f *fakeDrive) Get(_ context.Context, path string) (drive.Item, error) {
+	f.record("get")
+	if f.fail != nil {
+		return drive.Item{}, f.fail
+	}
+	return f.items[0], nil
+}
+
+func (f *fakeDrive) ReadFile(_ context.Context, path string, maxBytes int) (drive.FileText, error) {
+	f.record("read_file")
+	if f.fail != nil {
+		return drive.FileText{}, f.fail
+	}
+	text := f.text
+	text.Path = path
+	return text, nil
+}
+
+func (f *fakeDrive) CreateFolder(_ context.Context, path string) (drive.Item, error) {
+	f.record("create_folder")
+	if f.fail != nil {
+		return drive.Item{}, f.fail
+	}
+	return drive.Item{Path: path, Name: "folder", Kind: "folder", DownloadState: "not_ubiquitous"}, nil
+}
+
+func (f *fakeDrive) WriteFile(_ context.Context, args drive.WriteArgs) (drive.Item, error) {
+	f.record("write_file")
+	if f.fail != nil {
+		return drive.Item{}, f.fail
+	}
+	return drive.Item{Path: args.Path, Name: "note.txt", Kind: "file", DownloadState: "current"}, nil
+}
+
+func (f *fakeDrive) Move(_ context.Context, args drive.MoveArgs) (drive.Item, error) {
+	f.record("move")
+	if f.fail != nil {
+		return drive.Item{}, f.fail
+	}
+	return drive.Item{Path: args.To, Name: "note.txt", Kind: "file", DownloadState: "current"}, nil
+}
+
+func (f *fakeDrive) Delete(_ context.Context, args drive.DeleteArgs) (drive.DeleteResult, error) {
+	f.record("delete")
+	f.mu.Lock()
+	f.lastDelete = args
+	f.mu.Unlock()
+	if f.fail != nil {
+		return drive.DeleteResult{}, f.fail
+	}
+	return drive.DeleteResult{Deleted: true, Path: args.Path}, nil
+}
+
+// deleted reports the arguments of the last delete call.
+func (f *fakeDrive) deleted() drive.DeleteArgs {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastDelete
+}
+
+func (f *fakeDrive) Download(_ context.Context, path string) (drive.Item, error) {
+	f.record("download")
+	if f.fail != nil {
+		return drive.Item{}, f.fail
+	}
+	return drive.Item{Path: path, Name: "note.txt", Kind: "file", DownloadState: "downloading"}, nil
+}
+
+func (f *fakeDrive) Evict(_ context.Context, path string) (drive.Item, error) {
+	f.record("evict")
+	if f.fail != nil {
+		return drive.Item{}, f.fail
+	}
+	return drive.Item{Path: path, Name: "note.txt", Kind: "file", DownloadState: "not_downloaded"}, nil
+}
+
+// fakePhotos records the calls of every Photos tool.
+type fakePhotos struct {
+	mu      sync.Mutex
+	calls   []string
+	fail    error
+	export  photos.Export
+	assets  []photos.Asset
+	albums  []photos.Album
+	lastArg photos.SearchArgs
+}
+
+func (f *fakePhotos) record(name string) {
+	f.mu.Lock()
+	f.calls = append(f.calls, name)
+	f.mu.Unlock()
+}
+
+func (f *fakePhotos) Count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+func (f *fakePhotos) Status(context.Context) (photos.Status, error) {
+	f.record("status")
+	return photos.Status{HelperVersion: "1", MacOSVersion: "14", Authorization: "full_access"}, f.fail
+}
+
+func (f *fakePhotos) ListAlbums(context.Context, int) (photos.AlbumsResult, error) {
+	f.record("list_albums")
+	if f.fail != nil {
+		return photos.AlbumsResult{}, f.fail
+	}
+	return photos.AlbumsResult{Albums: f.albums}, nil
+}
+
+func (f *fakePhotos) Search(_ context.Context, args photos.SearchArgs) (photos.SearchResult, error) {
+	f.record("search")
+	f.mu.Lock()
+	f.lastArg = args
+	f.mu.Unlock()
+	if f.fail != nil {
+		return photos.SearchResult{}, f.fail
+	}
+	return photos.SearchResult{Assets: f.assets}, nil
+}
+
+func (f *fakePhotos) Asset(_ context.Context, id string, includeLocation bool) (photos.Asset, error) {
+	f.record("asset")
+	if f.fail != nil {
+		return photos.Asset{}, f.fail
+	}
+	return f.assets[0], nil
+}
+
+func (f *fakePhotos) Export(_ context.Context, id string, maxPixels int) (photos.Export, error) {
+	f.record("export")
+	if f.fail != nil {
+		return photos.Export{}, f.fail
+	}
+	return f.export, nil
+}
+
+func (f *fakePhotos) UpdateFlags(_ context.Context, args photos.UpdateArgs) (photos.Asset, error) {
+	f.record("update_flags")
+	if f.fail != nil {
+		return photos.Asset{}, f.fail
+	}
+	return f.assets[0], nil
+}
+
+func (f *fakePhotos) CreateAlbum(_ context.Context, title string) (photos.Album, error) {
+	f.record("create_album")
+	if f.fail != nil {
+		return photos.Album{}, f.fail
+	}
+	return photos.Album{ID: "A/1", Title: title, Kind: "album"}, nil
+}
+
+func (f *fakePhotos) AddToAlbum(_ context.Context, id, albumID string) (photos.Album, error) {
+	f.record("add_to_album")
+	if f.fail != nil {
+		return photos.Album{}, f.fail
+	}
+	return photos.Album{ID: albumID, Title: "Trips", Kind: "album"}, nil
+}
+
+type drivePhotosFixture struct {
+	server *server.MCPServer
+	drive  *fakeDrive
+	photos *fakePhotos
+	audit  *bytes.Buffer
+	plan   CapabilityPlan
+}
+
+func newDrivePhotosFixture(t *testing.T, set config.CapabilitySet, scopes string) *drivePhotosFixture {
+	t.Helper()
+	resourceScopes, err := config.ParseResourceScopes(scopes)
+	if err != nil {
+		t.Fatalf("scopes: %v", err)
+	}
+	plan := NewCapabilityPlanFromConfig(false, set)
+	audit := &bytes.Buffer{}
+	s := server.NewMCPServer("icloud-mcp", "test",
+		server.WithToolCapabilities(false),
+		server.WithInputSchemaValidation(),
+		server.WithStrictInputSchemaDefault(),
+	)
+	fakeDriveService := &fakeDrive{}
+	fakePhotosService := &fakePhotos{}
+	RegisterUnified(s, Deps{
+		Service:         &icloud.MockService{},
+		DriveService:    fakeDriveService,
+		PhotosService:   fakePhotosService,
+		Audit:           security.NewAuditLogger(audit),
+		Redactor:        security.NewRedactor("surface-app-password"),
+		Version:         "test",
+		ResourceScopes:  resourceScopes,
+		ContactsService: noCallContactsService{},
+		MailService:     noCallMailService{},
+	}, plan)
+	return &drivePhotosFixture{server: s, drive: fakeDriveService, photos: fakePhotosService, audit: audit, plan: plan}
+}
+
+type helperCall struct {
+	result *mcp.CallToolResult
+}
+
+func (f *drivePhotosFixture) call(t *testing.T, name string, args map[string]any) helperCall {
+	t.Helper()
+	encodedArgs, _ := json.Marshal(args)
+	message := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"` + name + `","arguments":` + string(encodedArgs) + `}}`
+	raw, _ := json.Marshal(f.server.HandleMessage(context.Background(), []byte(message)))
+	var envelope struct {
+		Result *mcp.CallToolResult `json:"result"`
+		Error  *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		t.Fatalf("decode response: %v: %s", err, raw)
+	}
+	if envelope.Error != nil {
+		return helperCall{result: &mcp.CallToolResult{IsError: true, Content: []mcp.Content{mcp.TextContent{Type: "text", Text: envelope.Error.Message}}}}
+	}
+	return helperCall{result: envelope.Result}
+}
+
+func (c helperCall) errorPayload(t *testing.T) toolErrorPayload {
+	t.Helper()
+	if c.result == nil || !c.result.IsError {
+		return toolErrorPayload{}
+	}
+	var payload toolErrorPayload
+	_ = json.Unmarshal([]byte(resultText(t, c.result)), &payload)
+	return payload
+}
+
+func allDriveCapabilities() config.CapabilitySet {
+	return config.CapabilitySet{DriveRead: true, DriveWrite: true, DriveDelete: true}
+}
+
+func allPhotosCapabilities() config.CapabilitySet {
+	return config.CapabilitySet{PhotosRead: true, PhotosWrite: true}
+}
+
+func sorted(names ...string) []string {
+	out := append([]string{"icloud_capabilities"}, names...)
+	for i := 0; i < len(out); i++ {
+		for j := i + 1; j < len(out); j++ {
+			if out[j] < out[i] {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	return out
+}
+
+func TestDriveToolManifestFollowsGates(t *testing.T) {
+	cases := []struct {
+		name string
+		set  config.CapabilitySet
+		want []string
+	}{
+		{"disabled", config.CapabilitySet{}, []string{"icloud_capabilities"}},
+		{"read", config.CapabilitySet{DriveRead: true},
+			sorted(driveReadToolNames()...)},
+		{"read and write", config.CapabilitySet{DriveRead: true, DriveWrite: true},
+			sorted(append(append([]string{}, driveReadToolNames()...), driveWriteToolNames()...)...)},
+		{"every drive token", allDriveCapabilities(),
+			sorted(append(append(append([]string{}, driveReadToolNames()...), driveWriteToolNames()...), driveDeleteToolNames()...)...)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			plan := NewCapabilityPlanFromConfig(false, c.set)
+			got := plan.RegisteredTools()
+			if strings.Join(got, ",") != strings.Join(c.want, ",") {
+				t.Fatalf("tools = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestPhotosToolManifestFollowsGates(t *testing.T) {
+	read := NewCapabilityPlanFromConfig(false, config.CapabilitySet{PhotosRead: true})
+	if strings.Join(read.RegisteredTools(), ",") != strings.Join(sorted(photosReadToolNames()...), ",") {
+		t.Fatalf("read tools = %v", read.RegisteredTools())
+	}
+	write := NewCapabilityPlanFromConfig(false, config.CapabilitySet{PhotosRead: true, PhotosWrite: true})
+	want := sorted(append(append([]string{}, photosReadToolNames()...), photosWriteToolNames()...)...)
+	if strings.Join(write.RegisteredTools(), ",") != strings.Join(want, ",") {
+		t.Fatalf("write tools = %v, want %v", write.RegisteredTools(), want)
+	}
+	only := NewCapabilityPlanFromConfig(false, config.CapabilitySet{PhotosWrite: true})
+	if only.PhotosReadEnabled() || only.PhotosWriteEnabled() {
+		t.Fatal("photos.write needs photos.read")
+	}
+}
+
+func TestDriveDisabledToolsAreAbsent(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, config.CapabilitySet{}, "")
+	for _, name := range append(driveReadToolNames(), append(driveWriteToolNames(), driveDeleteToolNames()...)...) {
+		if _, ok := fixture.server.ListTools()[name]; ok {
+			t.Fatalf("%s is registered without its gate", name)
+		}
+	}
+	if fixture.drive.Count() != 0 {
+		t.Fatalf("registration contacted the helper: %d calls", fixture.drive.Count())
+	}
+}
+
+func TestDriveListFiltersByTheFolderScope(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "drive.read=/Reports")
+	fixture.drive.items = []drive.Item{
+		{Path: "/Reports/q3.txt", Name: "q3.txt", Kind: "file", DownloadState: "current"},
+		{Path: "/Private/x.txt", Name: "x.txt", Kind: "file", DownloadState: "current"},
+	}
+	call := fixture.call(t, "list_drive_items", map[string]any{"path": "/Reports"})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("list failed: %+v", call.result)
+	}
+	text := resultText(t, call.result)
+	if !strings.Contains(text, "q3.txt") || strings.Contains(text, "x.txt") {
+		t.Fatalf("list crossed the scope: %s", text)
+	}
+	denied := fixture.call(t, "list_drive_items", map[string]any{"path": "/Private"})
+	if payload := denied.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	root := fixture.call(t, "list_drive_items", map[string]any{})
+	if payload := root.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+		t.Fatalf("an unscoped root listing must fail closed: %+v", payload)
+	}
+}
+
+func TestDriveReadReportsTextAndTruncation(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	fixture.drive.text = drive.FileText{Content: "hello", Size: 100, Bytes: 5, Truncated: true, DownloadState: "current"}
+	call := fixture.call(t, "read_drive_file", map[string]any{"path": "/note.txt", "max_bytes": 5})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("read failed: %+v", call.result)
+	}
+	text := resultText(t, call.result)
+	for _, want := range []string{`"content": "hello"`, `"truncated": true`, `"download_state": "current"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("read response omits %s: %s", want, text)
+		}
+	}
+}
+
+func TestDriveRefusesAPathEscapeBeforeTheHelper(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	call := fixture.call(t, "read_drive_file", map[string]any{"path": "/../../etc/passwd"})
+	if payload := call.errorPayload(t); payload.Code != "validation" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if fixture.drive.Count() != 0 {
+		t.Fatal("a refused path reached the helper")
+	}
+}
+
+func TestDriveWriteNeedsTheModifiedValueAndAudits(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	// The input schema refuses a value that is not a modified token.
+	refused := fixture.call(t, "write_drive_file", map[string]any{
+		"path": "/note.txt", "content": "x", "if_modified": "yesterday",
+	})
+	if refused.result == nil || !refused.result.IsError {
+		t.Fatalf("a bad precondition must fail: %+v", refused.result)
+	}
+	if fixture.drive.Count() != 0 {
+		t.Fatal("a bad precondition reached the helper")
+	}
+	// A path outside the scope is refused and audited by the handler.
+	scoped := newDrivePhotosFixture(t, allDriveCapabilities(), "drive.write=/Reports")
+	denied := scoped.call(t, "write_drive_file", map[string]any{
+		"path": "/Private/note.txt", "content": "x",
+	})
+	if payload := denied.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if scoped.drive.Count() != 0 {
+		t.Fatal("an out-of-scope write reached the helper")
+	}
+	if !strings.Contains(scoped.audit.String(), `"status":"denied"`) {
+		t.Fatalf("audit = %s", scoped.audit.String())
+	}
+	written := fixture.call(t, "write_drive_file", map[string]any{
+		"path": "/note.txt", "content": "x", "if_modified": "2026-12-05T20:54:06.389Z",
+	})
+	if written.result == nil || written.result.IsError {
+		t.Fatalf("write failed: %+v", written.result)
+	}
+	audit := fixture.audit.String()
+	if !strings.Contains(audit, `"domain":"drive"`) || !strings.Contains(audit, `"resourceType":"item"`) {
+		t.Fatalf("audit = %s", audit)
+	}
+	if strings.Contains(audit, "/note.txt") {
+		t.Fatalf("audit leaks the raw path: %s", audit)
+	}
+}
+
+func TestDriveDeleteNeedsTheExactName(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	refused := fixture.call(t, "delete_drive_item", map[string]any{
+		"path": "/Reports/q3.txt", "confirm_name": "q3",
+	})
+	if payload := refused.errorPayload(t); payload.Code != "validation" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if fixture.drive.Count() != 0 {
+		t.Fatal("a mismatched confirmation reached the helper")
+	}
+	deleted := fixture.call(t, "delete_drive_item", map[string]any{
+		"path": "/Reports/q3.txt", "confirm_name": "q3.txt",
+	})
+	if deleted.result == nil || deleted.result.IsError {
+		t.Fatalf("delete failed: %+v", deleted.result)
+	}
+	if !strings.Contains(resultText(t, deleted.result), `"deleted": true`) {
+		t.Fatalf("delete response = %s", resultText(t, deleted.result))
+	}
+}
+
+func TestDriveMoveAuditsBothEnds(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	call := fixture.call(t, "move_drive_item", map[string]any{
+		"from": "/Reports/q3.txt", "to": "/Archive/q3.txt",
+	})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("move failed: %+v", call.result)
+	}
+	lines := strings.Split(strings.TrimSpace(fixture.audit.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("audit = %q", fixture.audit.String())
+	}
+	tokens := map[string]bool{}
+	for _, line := range lines {
+		var record struct {
+			Tool          string `json:"tool"`
+			Domain        string `json:"domain"`
+			ResourceToken string `json:"resourceToken"`
+			Status        string `json:"status"`
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("audit line %q: %v", line, err)
+		}
+		if record.Tool != "move_drive_item" || record.Domain != "drive" || record.Status != "success" {
+			t.Fatalf("audit record = %+v", record)
+		}
+		if record.ResourceToken == "" {
+			t.Fatalf("audit record has no token: %+v", record)
+		}
+		tokens[record.ResourceToken] = true
+	}
+	if len(tokens) != 2 {
+		t.Fatalf("the move audited one resource only: %q", fixture.audit.String())
+	}
+}
+
+func TestDriveDeleteCarriesTheRecursiveFlag(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	plain := fixture.call(t, "delete_drive_item", map[string]any{
+		"path": "/Reports", "confirm_name": "Reports",
+	})
+	if plain.result == nil || plain.result.IsError {
+		t.Fatalf("delete failed: %+v", plain.result)
+	}
+	if fixture.drive.deleted().Recursive {
+		t.Fatal("a delete without recursive reached the helper as recursive")
+	}
+	deep := fixture.call(t, "delete_drive_item", map[string]any{
+		"path": "/Reports", "confirm_name": "Reports", "recursive": true,
+	})
+	if deep.result == nil || deep.result.IsError {
+		t.Fatalf("recursive delete failed: %+v", deep.result)
+	}
+	if !fixture.drive.deleted().Recursive {
+		t.Fatal("recursive true did not reach the helper")
+	}
+	before := fixture.drive.Count()
+	refused := fixture.call(t, "delete_drive_item", map[string]any{
+		"path": "/Reports", "confirm_name": "Reports", "recursive": "yes",
+	})
+	if refused.result == nil || !refused.result.IsError {
+		t.Fatalf("a string recursive flag was accepted: %+v", refused.result)
+	}
+	if fixture.drive.Count() != before {
+		t.Fatal("a refused recursive flag reached the helper")
+	}
+}
+
+func TestDriveWriteIsAbsentWithoutItsToken(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, config.CapabilitySet{DriveRead: true}, "")
+	if _, ok := fixture.server.ListTools()["write_drive_file"]; ok {
+		t.Fatal("write_drive_file is registered without drive.write")
+	}
+	if _, ok := fixture.server.ListTools()["delete_drive_item"]; ok {
+		t.Fatal("delete_drive_item is registered without drive.delete")
+	}
+}
+
+func TestPhotosSearchNeedsAnAlbumUnderAScope(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=ALBUM/1")
+	refused := fixture.call(t, "search_photos", map[string]any{})
+	if payload := refused.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if fixture.photos.Count() != 0 {
+		t.Fatal("an unscoped search reached the helper")
+	}
+	allowed := fixture.call(t, "search_photos", map[string]any{"album_id": "ALBUM/1"})
+	if payload := allowed.errorPayload(t); payload.Code != "" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if fixture.photos.lastArg.AlbumID != "ALBUM/1" {
+		t.Fatalf("album = %q", fixture.photos.lastArg.AlbumID)
+	}
+	other := fixture.call(t, "search_photos", map[string]any{"album_id": "ALBUM/2"})
+	if payload := other.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+		t.Fatalf("payload = %+v", payload)
+	}
+}
+
+func TestPhotosAssetToolsFailClosedUnderAScope(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=ALBUM/1")
+	for _, name := range []string{"get_photo_metadata", "export_photo_jpeg"} {
+		call := fixture.call(t, name, map[string]any{"id": "ASSET/1"})
+		if payload := call.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+			t.Fatalf("%s payload = %+v", name, payload)
+		}
+	}
+	if fixture.photos.Count() != 0 {
+		t.Fatal("a scoped asset tool reached the helper")
+	}
+}
+
+func TestPhotosSearchPassesTheDateRange(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.assets = []photos.Asset{{ID: "ASSET/1", MediaType: "image", Width: 4, Height: 3}}
+	call := fixture.call(t, "search_photos", map[string]any{
+		"from": "2026-01-01T00:00:00Z", "to": "2026-01-31T00:00:00Z", "limit": 5,
+	})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("search failed: %+v", call.result)
+	}
+	if fixture.photos.lastArg.From.IsZero() || fixture.photos.lastArg.To.IsZero() {
+		t.Fatalf("range = %+v", fixture.photos.lastArg)
+	}
+	if fixture.photos.lastArg.Limit != 5 {
+		t.Fatalf("limit = %d", fixture.photos.lastArg.Limit)
+	}
+	bad := fixture.call(t, "search_photos", map[string]any{"from": "2026-01-01T00:00:00"})
+	if payload := bad.errorPayload(t); payload.Code != "validation" {
+		t.Fatalf("payload = %+v", payload)
+	}
+}
+
+func TestPhotosExportReturnsImageContent(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.export = photos.Export{
+		Asset:       photos.Asset{ID: "ASSET/1", MediaType: "image", Width: 10, Height: 8},
+		MIMEType:    "image/jpeg",
+		Bytes:       4,
+		Width:       512,
+		Height:      384,
+		Downscaled:  true,
+		ImageBase64: "//3g",
+	}
+	call := fixture.call(t, "export_photo_jpeg", map[string]any{"id": "ASSET/1"})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("export failed: %+v", call.result)
+	}
+	var images int
+	for _, content := range call.result.Content {
+		if image, ok := content.(mcp.ImageContent); ok {
+			images++
+			if image.MIMEType != "image/jpeg" || image.Data == "" {
+				t.Fatalf("image content = %+v", image)
+			}
+		}
+	}
+	if images != 1 {
+		t.Fatalf("image content count = %d, want 1", images)
+	}
+	if !strings.Contains(resultText(t, call.result), `"bytes": 4`) {
+		t.Fatalf("metadata = %s", resultText(t, call.result))
+	}
+}
+
+func TestPhotosWritesNeedFullAccessAndAudit(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.assets = []photos.Asset{{ID: "ASSET/1", MediaType: "image"}}
+	noFlag := fixture.call(t, "update_photo", map[string]any{"id": "ASSET/1"})
+	if payload := noFlag.errorPayload(t); payload.Code != "validation" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	changed := fixture.call(t, "update_photo", map[string]any{"id": "ASSET/1", "favorite": true})
+	if changed.result == nil || changed.result.IsError {
+		t.Fatalf("update failed: %+v", changed.result)
+	}
+	audit := fixture.audit.String()
+	if !strings.Contains(audit, `"domain":"photos"`) || !strings.Contains(audit, `"resourceType":"album"`) {
+		t.Fatalf("audit = %s", audit)
+	}
+	album := fixture.call(t, "create_photo_album", map[string]any{"title": "Trips"})
+	if album.result == nil || album.result.IsError {
+		t.Fatalf("album failed: %+v", album.result)
+	}
+}
+
+func TestPhotosAlbumScopeGuardsAddToAlbum(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.write=ALBUM/1")
+	refused := fixture.call(t, "add_photos_to_album", map[string]any{"id": "ASSET/1", "album_id": "ALBUM/2"})
+	if payload := refused.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	allowed := fixture.call(t, "add_photos_to_album", map[string]any{"id": "ASSET/1", "album_id": "ALBUM/1"})
+	if payload := allowed.errorPayload(t); payload.Code != "" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	// A new album is outside every album scope, so the scope refuses it.
+	created := fixture.call(t, "create_photo_album", map[string]any{"title": "Trips"})
+	if payload := created.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+		t.Fatalf("payload = %+v", payload)
+	}
+}
+
+func TestPhotosHelperErrorsReachTheCaller(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.fail = &photos.Error{
+		Code: photos.CodeUnavailable, Reason: photos.ReasonAssetNotLocal,
+		Message: "the photo is in iCloud only", Retryable: true,
+	}
+	call := fixture.call(t, "get_photo_metadata", map[string]any{"id": "ASSET/1"})
+	payload := call.errorPayload(t)
+	if payload.Code != "unavailable" || payload.Details["reason"] != "asset_not_local" || !payload.Retryable {
+		t.Fatalf("payload = %+v", payload)
+	}
+}
+
+func TestDriveHelperErrorsKeepTheConflictToken(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	fixture.drive.fail = &drive.Error{
+		Code: drive.CodeConflict, Reason: drive.ReasonStale,
+		Message: "the item changed", CurrentLastModified: "2026-12-05T20:54:06.389Z",
+	}
+	call := fixture.call(t, "write_drive_file", map[string]any{
+		"path": "/note.txt", "content": "x", "if_modified": "2026-12-05T19:00:00.000Z",
+	})
+	payload := call.errorPayload(t)
+	if payload.Code != "conflict" || payload.Details["current_last_modified"] != "2026-12-05T20:54:06.389Z" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if payload.Reconciliation == "" {
+		t.Fatal("a conflict must carry a reconciliation hint")
+	}
+}
+
+func TestCapabilitiesReportsDriveAndPhotos(t *testing.T) {
+	set := allDriveCapabilities()
+	set.PhotosRead = true
+	fixture := newDrivePhotosFixture(t, set, "")
+	call := fixture.call(t, "icloud_capabilities", map[string]any{})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("capabilities failed: %+v", call.result)
+	}
+	text := resultText(t, call.result)
+	for _, want := range []string{`"drive": true`, `"photos": true`, `"driveWrite": true`, `"photosRead": true`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("capabilities omit %s: %s", want, text)
+		}
+	}
+}

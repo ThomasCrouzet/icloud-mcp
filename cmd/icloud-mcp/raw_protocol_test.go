@@ -120,8 +120,8 @@ func TestRawModernProtocolWithoutInitialize(t *testing.T) {
 
 	listed := responseResult(t, peer.request("tools/list", map[string]any{"_meta": modernMeta("2026-07-28")}))
 	tools, ok := listed["tools"].([]any)
-	if !ok || len(tools) != 7 {
-		t.Fatalf("modern tools/list returned %v tools, want 7", len(tools))
+	if !ok || len(tools) != 8 {
+		t.Fatalf("modern tools/list returned %v tools, want 8", len(tools))
 	}
 
 	called := responseResult(t, peer.request("tools/call", map[string]any{
@@ -173,7 +173,7 @@ func TestRawLegacyInitializeStillWorks(t *testing.T) {
 	}
 	listed := responseResult(t, peer.request("tools/list", nil))
 	tools, ok := listed["tools"].([]any)
-	if !ok || len(tools) != 7 {
-		t.Fatalf("legacy tools/list returned %v tools, want 7", len(tools))
+	if !ok || len(tools) != 8 {
+		t.Fatalf("legacy tools/list returned %v tools, want 8", len(tools))
 	}
 }

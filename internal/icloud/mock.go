@@ -47,6 +47,19 @@ type MockService struct {
 	// Append-only under mu.
 	RecordedMutations []string
 
+	// Calendar collection lifecycle fixtures (create_calendar,
+	// update_calendar, delete_calendar).
+	CreatedCalendarPath      string
+	CalendarMutationErr      error
+	CalendarDeleteEventCount int
+
+	LastNewCalendar        *NewCalendar
+	LastCalendarUpdatePath string
+	LastCalendarUpdate     *CalendarUpdate
+	LastCalendarDeletePath string
+	LastCalendarDeleteOpts *DeleteCalendarOptions
+	CalendarMutationCount  int
+
 	mu sync.Mutex
 
 	LastCreated    *NewEvent
@@ -61,6 +74,15 @@ type MockService struct {
 	LastSearchFrom time.Time
 	LastSearchTo   time.Time
 	LastSearchOpts *SearchOptions
+
+	// Calendar sync fixtures (get_calendar_changes).
+	SyncResult           CalendarSyncResult
+	SyncErr              error
+	SyncBaselineToken    string // returned by a baseline call
+	LastSyncPath         string
+	LastSyncToken        string
+	LastSyncContinuation string
+	SyncCallCount        int
 
 	// SearchPaths records each calendar path SearchEvents was called with
 	// (order preserved), for multi-calendar fairness assertions.
@@ -150,6 +172,31 @@ func (m *MockService) GetEvent(ctx context.Context, calendarPath, uid string) (*
 	return nil, NewError(CodeNotFound, 404, "event not found", nil)
 }
 
+// GetCalendarChanges returns m.SyncResult (or m.SyncErr). A baseline call,
+// with no option, returns m.SyncBaselineToken and no items so a test can chain
+// a second call.
+func (m *MockService) GetCalendarChanges(ctx context.Context, calendarPath string, opts *CalendarSyncOptions) (CalendarSyncResult, error) {
+	syncToken, continuation := "", ""
+	if opts != nil {
+		syncToken, continuation = opts.SyncToken, opts.Continuation
+	}
+	m.mu.Lock()
+	m.SyncCallCount++
+	m.LastSyncPath = calendarPath
+	m.LastSyncToken = syncToken
+	m.LastSyncContinuation = continuation
+	result := m.SyncResult
+	m.mu.Unlock()
+	if m.SyncErr != nil {
+		return CalendarSyncResult{}, m.SyncErr
+	}
+	if syncToken == "" && continuation == "" {
+		return CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: m.SyncBaselineToken}, nil
+	}
+	result.Calendar = calendarPath
+	return result, nil
+}
+
 // CreateEvent returns m.CreatedUID (or "mock-uid" by default, or m.CreateErr).
 func (m *MockService) CreateEvent(ctx context.Context, calendarPath string, ev *NewEvent) (string, error) {
 	m.mu.Lock()
@@ -220,4 +267,61 @@ func (m *MockService) MutationCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.RecordedMutations)
+}
+
+// CreateCalendar returns CreatedCalendarPath (or m.CalendarMutationErr) and
+// records one mutation.
+func (m *MockService) CreateCalendar(ctx context.Context, nc *NewCalendar) (string, error) {
+	m.mu.Lock()
+	m.CalendarMutationCount++
+	m.LastNewCalendar = nc
+	m.RecordedMutations = append(m.RecordedMutations, "MKCALENDAR")
+	path := m.CreatedCalendarPath
+	if path == "" {
+		path = "/home/mock-calendar/"
+	}
+	m.mu.Unlock()
+	if m.CalendarMutationErr != nil {
+		return "", m.CalendarMutationErr
+	}
+	return path, nil
+}
+
+// UpdateCalendar records one collection update (or m.CalendarMutationErr).
+func (m *MockService) UpdateCalendar(ctx context.Context, path string, cu *CalendarUpdate) error {
+	m.mu.Lock()
+	m.CalendarMutationCount++
+	m.LastCalendarUpdatePath = path
+	m.LastCalendarUpdate = cu
+	m.RecordedMutations = append(m.RecordedMutations, "PROPPATCH")
+	err := m.CalendarMutationErr
+	m.mu.Unlock()
+	return err
+}
+
+// DeleteCalendar records one collection delete (or m.CalendarMutationErr).
+func (m *MockService) DeleteCalendar(ctx context.Context, path string, opts *DeleteCalendarOptions) (DeleteCalendarResult, error) {
+	m.mu.Lock()
+	m.CalendarMutationCount++
+	m.LastCalendarDeletePath = path
+	m.LastCalendarDeleteOpts = opts
+	dry := opts != nil && opts.DryRun
+	if !dry {
+		m.RecordedMutations = append(m.RecordedMutations, "DELETE")
+	}
+	err := m.CalendarMutationErr
+	name := m.DeletedTitle
+	m.mu.Unlock()
+	if err != nil {
+		return DeleteCalendarResult{}, err
+	}
+	result := DeleteCalendarResult{
+		Name:        name,
+		Path:        path,
+		EventCount:  m.CalendarDeleteEventCount,
+		DryRun:      dry,
+		WouldMutate: true,
+		Deleted:     !dry,
+	}
+	return result, nil
 }

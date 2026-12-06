@@ -1,0 +1,321 @@
+import DomainSupport
+import Foundation
+import HelperCore
+
+/// Bounds of the Drive domain.
+public enum DriveLimits {
+    public static let maxListLimit = 200
+    public static let defaultListLimit = 100
+    public static let maxReadBytes = 256 * 1024
+    public static let defaultReadBytes = 64 * 1024
+    /// A read refuses a file above this size before it reads a byte.
+    public static let readCeilingBytes = 4 * 1024 * 1024
+    public static let maxWriteBytes = 256 * 1024
+    public static let maxCursorBytes = 255
+}
+
+/// Request router of the Drive domain. Pure logic over the store protocol, so
+/// the tests drive it with a fake store and never touch iCloud Drive.
+public struct DriveRouter: Sendable {
+    private let store: any DriveStore
+    private let context: DomainContext
+
+    public init(store: any DriveStore, context: DomainContext) {
+        self.store = store
+        self.context = context
+    }
+
+    public func handle(_ request: Request) throws -> JSONValue {
+        switch request.op {
+        case .status:
+            try request.args.rejectUnknown(allowed: [])
+            return statusResult()
+        case .requestAccess:
+            try request.args.rejectUnknown(allowed: [])
+            guard context.allowRequestAccess else {
+                throw HelperError.authorization(
+                    ErrorReason.notAllowed,
+                    "the helper was not started with --request-access"
+                )
+            }
+            _ = store.requestRootAccess()
+            return statusResult()
+        case .listItems, .get, .readFile, .createFolder, .writeFile,
+             .moveItem, .delete, .downloadItem, .evictItem:
+            break
+        default:
+            throw HelperError.validation(
+                ErrorReason.unknownOp,
+                "unknown op for this domain: \(request.op.rawValue)"
+            )
+        }
+
+        try requireRoot()
+
+        switch request.op {
+        case .listItems:
+            try request.args.rejectUnknown(allowed: ["path", "limit", "after"])
+            return try listItems(request.args)
+        case .get:
+            try request.args.rejectUnknown(allowed: ["path"])
+            let path = try DrivePath.parse(try request.args.requiredString("path"))
+            return itemResult(try item(path))
+        case .readFile:
+            try request.args.rejectUnknown(allowed: ["path", "max_bytes"])
+            return try readFile(request.args)
+        case .createFolder:
+            try request.args.rejectUnknown(allowed: ["path"])
+            let path = try requireWritable(try request.args.requiredString("path"))
+            return itemResult(try map { try store.createFolder(at: path) })
+        case .writeFile:
+            try request.args.rejectUnknown(allowed: ["path", "content", "if_modified"])
+            return try writeFile(request.args)
+        case .moveItem:
+            try request.args.rejectUnknown(allowed: ["from", "to"])
+            let from = try requireWritable(try request.args.requiredString("from"))
+            let to = try requireWritable(try request.args.requiredString("to"))
+            return itemResult(try map { try store.move(from: from, to: to) })
+        case .delete:
+            try request.args.rejectUnknown(allowed: ["path", "confirm_name", "recursive"])
+            return try delete(request.args)
+        case .downloadItem:
+            try request.args.rejectUnknown(allowed: ["path"])
+            let path = try DrivePath.parse(try request.args.requiredString("path"))
+            return itemResult(try map { try store.download(at: path) })
+        case .evictItem:
+            try request.args.rejectUnknown(allowed: ["path"])
+            let path = try DrivePath.parse(try request.args.requiredString("path"))
+            return itemResult(try map { try store.evict(at: path) })
+        default:
+            throw HelperError.validation(ErrorReason.unknownOp, "unreachable operation")
+        }
+    }
+
+    // MARK: - Operations
+
+    private func statusResult() -> JSONValue {
+        var object = JSONObject()
+        object["helper_version"] = .string(context.helperVersion)
+        object["macos_version"] = .string(context.macOSVersion)
+        object["authorization"] = .string(store.isRootAvailable() ? "full_access" : "denied")
+        return .object(object)
+    }
+
+    /// Refuses every read and write when the helper cannot enumerate the root.
+    /// The macOS grant belongs to the helper app, so the message names it.
+    private func requireRoot() throws {
+        guard store.isRootAvailable() else {
+            throw HelperError.authorization(
+                ErrorReason.rootUnavailable,
+                "the helper cannot read iCloud Drive; grant iCloud Drive access to IcloudMcpHelper in System Settings, Privacy and Security, Files and Folders"
+            )
+        }
+    }
+
+    private func listItems(_ args: JSONObject) throws -> JSONValue {
+        let path: DrivePath
+        if let text = try args.optionalString("path") {
+            path = try DrivePath.parse(text)
+        } else {
+            path = .root
+        }
+        let limit = try args.optionalInt("limit") ?? DriveLimits.defaultListLimit
+        guard (1...DriveLimits.maxListLimit).contains(limit) else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "limit must be between 1 and \(DriveLimits.maxListLimit)"
+            )
+        }
+        let after = try args.optionalText("after", limit: DriveLimits.maxCursorBytes)
+        if let after, after.isEmpty {
+            throw HelperError.validation(ErrorReason.invalidField, "after must not be empty")
+        }
+        // One extra row tells the router whether the listing was cut.
+        let rows = try map { try store.items(at: path, limit: limit + 1, after: after) }
+        let truncated = rows.count > limit
+        let visible = truncated ? Array(rows.prefix(limit)) : rows
+        var object = JSONObject()
+        object["path"] = .string(path.absolute)
+        object["items"] = .array(visible.map(\.json))
+        object["truncated"] = .bool(truncated)
+        if truncated, let last = visible.last {
+            object["next_after"] = .string(last.name)
+        }
+        return .object(object)
+    }
+
+    private func readFile(_ args: JSONObject) throws -> JSONValue {
+        let path = try DrivePath.parse(try args.requiredString("path"))
+        let maxBytes = try args.optionalInt("max_bytes") ?? DriveLimits.defaultReadBytes
+        guard (1...DriveLimits.maxReadBytes).contains(maxBytes) else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "max_bytes must be between 1 and \(DriveLimits.maxReadBytes)"
+            )
+        }
+        let item = try item(path)
+        guard item.kind == .file else {
+            if item.kind == .symlink {
+                throw HelperError.validation(
+                    ErrorReason.symlinkRefused,
+                    "the path is a symbolic link; the helper never follows one"
+                )
+            }
+            throw HelperError.validation(ErrorReason.invalidField, "the path is not a regular file")
+        }
+        if let size = item.size, size > DriveLimits.readCeilingBytes {
+            throw HelperError.payloadTooLarge(
+                ErrorReason.fieldTooLarge,
+                "the file is larger than \(DriveLimits.readCeilingBytes) bytes; read it on the Mac"
+            )
+        }
+        guard item.downloadState != .notDownloaded else {
+            throw HelperError.unavailable(
+                ErrorReason.notDownloaded,
+                "the file is in iCloud only; run download_drive_item first, then read it again"
+            )
+        }
+        let text = try map { try store.text(at: path, maxBytes: maxBytes) }
+        var object = JSONObject()
+        object["path"] = .string(text.path)
+        object["content"] = .string(text.content)
+        object["size"] = .number(Double(text.size))
+        object["bytes"] = .number(Double(text.bytes))
+        object["truncated"] = .bool(text.truncated)
+        object["download_state"] = .string(text.downloadState.rawValue)
+        return .object(object)
+    }
+
+    private func writeFile(_ args: JSONObject) throws -> JSONValue {
+        let path = try requireWritable(try args.requiredString("path"))
+        let content = try args.requiredText("content", limit: DriveLimits.maxWriteBytes)
+        var ifModified: String?
+        if let token = try args.optionalString("if_modified") {
+            guard TimestampText.isExact(token) else {
+                throw HelperError.validation(
+                    ErrorReason.invalidField,
+                    "if_modified must be a modified value from get_drive_item"
+                )
+            }
+            ifModified = token
+        }
+        return itemResult(try map {
+            try store.writeFile(at: path, content: content, ifModified: ifModified)
+        })
+    }
+
+    private func delete(_ args: JSONObject) throws -> JSONValue {
+        let text = try args.requiredString("path")
+        let confirmation = try args.requiredString("confirm_name")
+        let recursive = try args.optionalBool("recursive") ?? false
+        let path = try requireWritable(text)
+        guard confirmation == path.name else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "confirm_name must repeat the name of the item exactly"
+            )
+        }
+        _ = try item(path)
+        try map { try store.remove(at: path, recursive: recursive) }
+        var object = JSONObject()
+        object["deleted"] = .bool(true)
+        object["path"] = .string(path.absolute)
+        return .object(object)
+    }
+
+    // MARK: - Helpers
+
+    /// Refuses the root as the target of a write, and rejects a path that is
+    /// not representable.
+    private func requireWritable(_ text: String) throws -> DrivePath {
+        let path = try DrivePath.parse(text)
+        guard !path.isRoot else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "the iCloud Drive root is not a target for a write"
+            )
+        }
+        return path
+    }
+
+    private func item(_ path: DrivePath) throws -> DriveItem {
+        try map { try store.item(at: path) }
+    }
+
+    private func itemResult(_ item: DriveItem) -> JSONValue {
+        var object = JSONObject()
+        object["item"] = item.json
+        return .object(object)
+    }
+
+    /// Runs one store call and maps its failure to a protocol error.
+    private func map<Result>(_ body: () throws -> Result) throws -> Result {
+        do {
+            return try body()
+        } catch let error as DriveStoreError {
+            throw Self.helperError(error)
+        } catch let error as HelperError {
+            throw error
+        } catch {
+            throw HelperError.internalFailure("the iCloud Drive store failed")
+        }
+    }
+
+    public static func helperError(_ error: DriveStoreError) -> HelperError {
+        switch error {
+        case .rootUnavailable:
+            return .authorization(
+                ErrorReason.rootUnavailable,
+                "the helper cannot read iCloud Drive; grant iCloud Drive access to IcloudMcpHelper in System Settings, Privacy and Security, Files and Folders"
+            )
+        case .denied:
+            return .authorization(
+                ErrorReason.tccDenied,
+                "macOS refused access to the iCloud Drive folder; check Privacy and Security, Files and Folders"
+            )
+        case .notFound:
+            return .notFound("the item does not exist")
+        case .notDirectory:
+            return .notFound("the folder does not exist")
+        case .notFile:
+            return .validation(ErrorReason.invalidField, "the path is not a regular file")
+        case .alreadyExists:
+            return .conflict(ErrorReason.alreadyExists, "the item already exists", current: nil)
+        case .stale(let current):
+            return .conflict(
+                ErrorReason.stale,
+                "the item changed since it was read; read it again before a retry",
+                current: current
+            )
+        case .outsideRoot:
+            return .validation(
+                ErrorReason.outsideRoot,
+                "the path leaves the iCloud Drive folder"
+            )
+        case .symlinkRefused:
+            return .validation(
+                ErrorReason.symlinkRefused,
+                "the path goes through a symbolic link; the helper never follows one"
+            )
+        case .directoryNotEmpty:
+            return .validation(
+                ErrorReason.directoryNotEmpty,
+                "the folder holds entries; pass recursive true to move the folder and its content to the Trash"
+            )
+        case .notDownloaded:
+            return .unavailable(
+                ErrorReason.notDownloaded,
+                "the item is in iCloud only; run download_drive_item first"
+            )
+        case .notUbiquitous:
+            return .validation(
+                ErrorReason.notUbiquitous,
+                "the item is not an iCloud item, so it has no download state"
+            )
+        case .notText:
+            return .unavailable(ErrorReason.notText, "the file is not UTF-8 text")
+        case .failed(let message):
+            return .internalFailure(message)
+        }
+    }
+}

@@ -28,6 +28,10 @@ const (
 	maxPhones            = 10
 	maxURLs              = 5
 	maxAddresses         = 5
+	maxRelatedNames      = 10
+	maxOtherDates        = 10
+	maxSocialProfiles    = 10
+	maxIMPP              = 10
 	maxCardBytes         = 1 << 20
 	maxPropfindBytes     = 8 << 20
 	maxReportBytes       = 32 << 20
@@ -115,7 +119,7 @@ func validateCreate(in *CreateContactInput) error {
 	if err := validateAddressBookID(in.AddressBook); err != nil {
 		return err
 	}
-	if err := validateContactFields(in.DisplayName, &in.Name, in.Organization, in.Title, in.Nickname, in.Birthday, in.Notes, in.Emails, in.Phones, in.Addresses, in.URLs); err != nil {
+	if err := validateContactFields(in); err != nil {
 		return err
 	}
 	if strings.TrimSpace(in.DisplayName) == "" && nameEmpty(in.Name) {
@@ -143,8 +147,15 @@ func validateUpdate(in *UpdateContactInput) error {
 		return err
 	}
 	p := &in.Patch
-	if p.DisplayName == nil && p.Name == nil && p.Organization == nil && p.Title == nil && p.Nickname == nil && p.Birthday == nil && p.Notes == nil && p.Emails == nil && p.Phones == nil && p.Addresses == nil && p.URLs == nil {
+	if p.DisplayName == nil && p.Name == nil && p.Organization == nil && p.Department == nil &&
+		p.Title == nil && p.Nickname == nil && p.Birthday == nil && p.ShowAs == nil && p.Notes == nil &&
+		p.Emails == nil && p.Phones == nil && p.Addresses == nil && p.URLs == nil &&
+		p.RelatedNames == nil && p.OtherDates == nil && p.SocialProfiles == nil && p.IMPP == nil &&
+		p.Photo == nil && !p.RemovePhoto {
 		return validationError("at least one contact field must be patched")
+	}
+	if p.Photo != nil && p.RemovePhoto {
+		return validationError("photo and remove_photo cannot be used together")
 	}
 	if p.DisplayName != nil {
 		if err := validateSingleLine("display_name", *p.DisplayName, maxDisplayNameBytes, false); err != nil {
@@ -158,6 +169,7 @@ func validateUpdate(in *UpdateContactInput) error {
 	}
 	for name, value := range map[string]*string{
 		"organization": p.Organization,
+		"department":   p.Department,
 		"title":        p.Title,
 		"nickname":     p.Nickname,
 	} {
@@ -169,6 +181,36 @@ func validateUpdate(in *UpdateContactInput) error {
 	}
 	if p.Birthday != nil {
 		if err := validateBirthday(*p.Birthday); err != nil {
+			return err
+		}
+	}
+	if p.ShowAs != nil {
+		if err := validateShowAs(*p.ShowAs); err != nil {
+			return err
+		}
+	}
+	if p.RelatedNames != nil {
+		if err := validateRelatedNames(*p.RelatedNames); err != nil {
+			return err
+		}
+	}
+	if p.OtherDates != nil {
+		if err := validateOtherDates(*p.OtherDates); err != nil {
+			return err
+		}
+	}
+	if p.SocialProfiles != nil {
+		if err := validateSocialProfiles(*p.SocialProfiles); err != nil {
+			return err
+		}
+	}
+	if p.IMPP != nil {
+		if err := validateTypedValues("impp", *p.IMPP, maxIMPP, maxTextBytes, validateIMPP); err != nil {
+			return err
+		}
+	}
+	if p.Photo != nil {
+		if _, _, err := decodePhotoInput(p.Photo); err != nil {
 			return err
 		}
 	}
@@ -214,36 +256,136 @@ func validateDelete(in *DeleteContactInput) error {
 	return err
 }
 
-func validateContactFields(display string, name *StructuredName, organization, title, nickname, birthday, notes string, emails, phones []TypedValue, addresses []PostalAddress, urls []TypedValue) error {
-	if err := validateSingleLine("display_name", display, maxDisplayNameBytes, false); err != nil {
+func validateContactFields(in *CreateContactInput) error {
+	if err := validateSingleLine("display_name", in.DisplayName, maxDisplayNameBytes, false); err != nil {
 		return err
 	}
-	if name != nil {
-		if err := validateName(*name); err != nil {
-			return err
-		}
+	if err := validateName(in.Name); err != nil {
+		return err
 	}
-	for field, value := range map[string]string{"organization": organization, "title": title, "nickname": nickname} {
+	for field, value := range map[string]string{
+		"organization": in.Organization,
+		"department":   in.Department,
+		"title":        in.Title,
+		"nickname":     in.Nickname,
+	} {
 		if err := validateSingleLine(field, value, maxTextBytes, false); err != nil {
 			return err
 		}
 	}
-	if err := validateBirthday(birthday); err != nil {
+	if err := validateBirthday(in.Birthday); err != nil {
 		return err
 	}
-	if err := validateText("notes", notes, maxNotesBytes, false); err != nil {
+	if err := validateShowAs(in.ShowAs); err != nil {
 		return err
 	}
-	if err := validateTypedValues("emails", emails, maxEmails, maxEmailBytes, validateEmail); err != nil {
+	if err := validateText("notes", in.Notes, maxNotesBytes, false); err != nil {
 		return err
 	}
-	if err := validateTypedValues("phones", phones, maxPhones, maxPhoneBytes, validatePhone); err != nil {
+	if err := validateTypedValues("emails", in.Emails, maxEmails, maxEmailBytes, validateEmail); err != nil {
 		return err
 	}
-	if err := validateAddresses(addresses); err != nil {
+	if err := validateTypedValues("phones", in.Phones, maxPhones, maxPhoneBytes, validatePhone); err != nil {
 		return err
 	}
-	return validateTypedValues("urls", urls, maxURLs, maxURLBytes, validateURLValue)
+	if err := validateAddresses(in.Addresses); err != nil {
+		return err
+	}
+	if err := validateTypedValues("urls", in.URLs, maxURLs, maxURLBytes, validateURLValue); err != nil {
+		return err
+	}
+	if err := validateTypedValues("impp", in.IMPP, maxIMPP, maxTextBytes, validateIMPP); err != nil {
+		return err
+	}
+	if err := validateRelatedNames(in.RelatedNames); err != nil {
+		return err
+	}
+	if err := validateOtherDates(in.OtherDates); err != nil {
+		return err
+	}
+	if err := validateSocialProfiles(in.SocialProfiles); err != nil {
+		return err
+	}
+	if in.Photo != nil {
+		if _, _, err := decodePhotoInput(in.Photo); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateShowAs accepts the only flag Apple defines.
+func validateShowAs(value string) error {
+	if value == "" || value == "company" {
+		return nil
+	}
+	return validationError("show_as must be company or empty")
+}
+
+// validateRelatedNames bounds labeled X-ABRELATEDNAMES values.
+func validateRelatedNames(values []RelatedName) error {
+	if len(values) > maxRelatedNames {
+		return validationError("related_names exceeds its item limit")
+	}
+	for _, value := range values {
+		if !validAppleLabel(value.Label) {
+			return validationError("related_names label must be a standard label or at most 64 bytes of single-line text")
+		}
+		if err := validateSingleLine("related_names value", value.Value, maxTextBytes, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateOtherDates bounds labeled X-ABDATE values.
+func validateOtherDates(values []ContactDate) error {
+	if len(values) > maxOtherDates {
+		return validationError("other_dates exceeds its item limit")
+	}
+	for _, value := range values {
+		if !validAppleLabel(value.Label) {
+			return validationError("other_dates label must be a standard label or at most 64 bytes of single-line text")
+		}
+		if value.Type != "" && !validTypeToken(value.Type) {
+			return validationError("other_dates type contains an invalid character")
+		}
+		if err := validateDate(value.Date); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateSocialProfiles bounds labeled X-SOCIALPROFILE values.
+func validateSocialProfiles(values []SocialProfile) error {
+	if len(values) > maxSocialProfiles {
+		return validationError("social_profiles exceeds its item limit")
+	}
+	for _, value := range values {
+		if !validAppleLabel(value.Label) {
+			return validationError("social_profiles label must be a standard label or at most 64 bytes of single-line text")
+		}
+		if value.Type != "" && !validTypeToken(value.Type) {
+			return validationError("social_profiles type contains an invalid character")
+		}
+		if err := validateSingleLine("social_profiles value", value.Value, maxURLBytes, true); err != nil {
+			return err
+		}
+		if err := validateURLValue(value.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateIMPP requires an instant-messaging URI with a scheme.
+func validateIMPP(value string) error {
+	u, err := url.ParseRequestURI(value)
+	if err != nil || u.Scheme == "" {
+		return validationError("impp value must be an absolute URI such as xmpp:name@example.com")
+	}
+	return nil
 }
 
 func validateName(name StructuredName) error {
@@ -266,12 +408,20 @@ func validateBirthday(value string) error {
 	if value == "" {
 		return nil
 	}
-	if len(value) != len("2006-01-02") {
+	if validateDate(value) != nil {
 		return validationError("birthday must use YYYY-MM-DD")
+	}
+	return nil
+}
+
+// validateDate accepts one calendar date in YYYY-MM-DD form.
+func validateDate(value string) error {
+	if len(value) != len("2006-01-02") {
+		return validationError("date must use YYYY-MM-DD")
 	}
 	t, err := time.Parse("2006-01-02", value)
 	if err != nil || t.Format("2006-01-02") != value {
-		return validationError("birthday must use YYYY-MM-DD")
+		return validationError("date must use YYYY-MM-DD")
 	}
 	return nil
 }
@@ -286,6 +436,9 @@ func validateTypedValues(name string, values []TypedValue, maxCount, maxValue in
 		}
 		if value.Type != "" && !validTypeToken(value.Type) {
 			return validationError(name + " type contains an invalid character")
+		}
+		if !validAppleLabel(value.Label) {
+			return validationError(name + " label must be a standard label or at most 64 bytes of single-line text")
 		}
 		if err := validateSingleLine(name+" value", value.Value, maxValue, true); err != nil {
 			return err
@@ -325,6 +478,9 @@ func validateAddresses(values []PostalAddress) error {
 		return validationError("addresses exceeds its item limit")
 	}
 	for _, address := range values {
+		if !validAppleLabel(address.Label) {
+			return validationError("address label must be a standard label or at most 64 bytes of single-line text")
+		}
 		parts := []struct{ name, value string }{
 			{"address type", address.Type},
 			{"post office box", address.PostOfficeBox},

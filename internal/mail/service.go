@@ -30,9 +30,14 @@ type Client struct {
 	readSem         chan struct{}
 	mutationSem     chan struct{}
 	sendSem         chan struct{}
-	now             func() time.Time
-	sendCache       *sendIdempotencyCache
-	staging         *stagingStore
+	// mailboxWriteEnabled and mailboxDeleteEnabled gate the mailbox lifecycle
+	// tools. Each one has its own permission token, so neither follows the
+	// flag mutation switch.
+	mailboxWriteEnabled  bool
+	mailboxDeleteEnabled bool
+	now                  func() time.Time
+	sendCache            *sendIdempotencyCache
+	staging              *stagingStore
 }
 
 var _ Service = (*Client)(nil)
@@ -75,6 +80,7 @@ func newService(config Config, imapDial IMAPDialFunc, smtpDial SMTPDialFunc, ena
 		config: config, imapDial: imapDial, smtpDial: smtpDial,
 		imapFactory: imapFactory, smtpFactory: smtpFactory,
 		mutationEnabled: enableMutation, sendEnabled: enableSend,
+		mailboxWriteEnabled: config.EnableMailboxWrite, mailboxDeleteEnabled: config.EnableMailboxDelete,
 		readLimiter:     rate.NewLimiter(rate.Every(time.Minute/60), 10),
 		mutationLimiter: rate.NewLimiter(rate.Every(time.Minute/20), 3),
 		sendLimiter:     rate.NewLimiter(rate.Every(time.Minute/20), 3),
@@ -200,6 +206,12 @@ func (s *Client) mutate(ctx context.Context, reconciliation string, operation fu
 	if !s.mutationEnabled {
 		return nil, newError(CodeAuthorization, "mail mutation is disabled")
 	}
+	return s.runMutation(ctx, reconciliation, operation)
+}
+
+// runMutation applies the shared mutation budget, one concurrency slot, and the
+// ambiguity mapping. The caller decides which capability admits the call.
+func (s *Client) runMutation(ctx context.Context, reconciliation string, operation func(imapSession, *imapMutationPhase) (any, error)) (any, error) {
 	ctx, cancel := boundedContext(ctx)
 	defer cancel()
 	if !s.mutationLimiter.Allow() {
@@ -488,6 +500,7 @@ func summaryFromProtocol(mailbox string, uidValidity uint32, item imapadapter.Me
 		From: publicAddresses(item.Envelope.From), To: publicAddresses(item.Envelope.To), Cc: publicAddresses(item.Envelope.Cc),
 		Subject: item.Envelope.Subject, InternalDate: item.InternalDate, Size: item.Size,
 		MessageID: item.Envelope.MessageID, ModSeq: item.ModSeq,
+		Color: colorFromFlags(item.Flags),
 	}
 	if !item.Envelope.Date.IsZero() {
 		date := item.Envelope.Date
@@ -506,14 +519,28 @@ func publicAddresses(in []imapadapter.Address) []Address {
 
 func publicFlags(in []string) []MessageFlag {
 	var out []MessageFlag
+	added := make(map[MessageFlag]bool, len(in))
+	add := func(flag MessageFlag) {
+		if added[flag] {
+			return
+		}
+		added[flag] = true
+		out = append(out, flag)
+	}
 	for _, flag := range in {
 		switch strings.ToUpper(flag) {
 		case "\\SEEN":
-			out = append(out, FlagSeen)
+			add(FlagSeen)
 		case "\\FLAGGED":
-			out = append(out, FlagFlagged)
+			add(FlagFlagged)
 		case "\\ANSWERED":
-			out = append(out, FlagAnswered)
+			add(FlagAnswered)
+		case "$FORWARDED":
+			add(FlagForwarded)
+		case "$JUNK":
+			add(FlagJunk)
+		case "$NOTJUNK", "NOTJUNK":
+			add(FlagNotJunk)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })

@@ -24,16 +24,24 @@ Contacts, Mail, and Reminders use the same public codes.
 | `authentication` | no | Refresh app-specific password; do not retry. |
 | `authorization` | no | Check permission or quota. Do not retry without a change. A group-scheduled event mutation also uses this code until the operator grant, acknowledgement, and current strong ETag are present. |
 | `not_found` | no | The resource is gone. List resources again if necessary. |
-| `conflict` | no | The create UID exists or the resource state conflicts. Key conflicts and a full cache also use this code. See the recovery rules below. |
+| `conflict` | no | The create UID exists or the resource state conflicts. Key conflicts, a full cache, and a calendar that changed during a `delete_calendar` preflight also use this code. See the recovery rules below. |
 | `concurrent_modification` | no | Re-read with `get_*`, then patch with fresh `etag`. |
+| `sync_token_invalid` | no | The CardDAV sync token is not one this process sealed for that address book, or the server no longer accepts it. Call `get_contact_changes` again without `sync_token` to take a new baseline. |
 | `rate_limited` | yes | For reads, wait `retry_after_seconds` (default 5) before retry. For keyed updates, use the recovery rules below. |
 | `timeout` | no (tool deadline) | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts`, `search_messages`, `search_events`, `find_free_slots`, `list_mailboxes`, and `get_message` also return this code when the client cancels the request; they return no data and keep no cursor. If the request context is already done when the tool starts, they make no request to iCloud. Argument, scope, and cursor errors keep priority over it. |
 | `unavailable` | yes | For reads, wait `retry_after_seconds` (default 2) before retry. For keyed updates, use the recovery rules below. |
 | `partial_failure` | no | Inspect warnings; do not assume full success. |
 | `protocol_error` | no | The library or server has a protocol gap. CONDSTORE flags are one example. Stored Calendar event data that iCalendar cannot encode for a write is another. |
 | `payload_too_large` | no | Narrow read queries, ranges, or calendar selections. For a write result that exceeds the limit, read the resource before another update. |
+| `sync_token_invalid` | no | The sync token is malformed, was not issued by this process, belongs to another collection, or iCloud no longer accepts it. Follow `details.recovery`: call the same change tool without a token to take a new baseline, then do one full read. |
 | `outcome_unknown` | no | The mutation might already have succeeded. Follow `reconciliation`. Read the resource before choosing a new update key. |
 | `internal_error` | no | Report the failure with redacted logs. If a mutation was possible, read the resource before another update. |
+| `declined_by_user` | no | The user declined the confirmation prompt. No effect ran. Do not retry the same call; ask the user what to change. |
+| `canceled_by_user` | no | The user cancelled the confirmation prompt, so the decision is unknown. No effect ran. Do not retry automatically; ask the user first. |
+| `confirmation_unsupported` | no | `ICLOUD_MCP_CONFIRM_EFFECTS` is enabled but the host declared no MCP elicitation capability. No effect ran. Disable the setting, or use a host with elicitation. |
+| `confirmation_timeout` | no | The host did not answer the confirmation request in time. No effect ran. The server waits at most 20 seconds, below the tool deadline. |
+| `confirmation_invalid` | no | The confirmation answer was missing, carried an unknown, an expired, or an already used `requestState`, or did not match these arguments. No effect ran. Retry the call and answer the new prompt. |
+| `confirmation_failed` | no | The confirmation request failed before a user decision, or the server could not issue a confirmation state. No effect ran. Check the host transport, then retry. |
 
 Each argument check that a tool makes before a request returns `validation`
 with `retryable: false`. The message names the field or argument group and
@@ -44,6 +52,17 @@ names only declared arguments and says `unknown argument` for an undeclared key.
 It does not state the schema rule. Above 64 KiB of arguments, it names only
 missing and unknown arguments.
 
+`get_calendar_changes` returns `sync_token_invalid`, and so does a Contacts
+change tool that uses the same token envelope. The check runs before any
+request for a malformed token, a token sealed for another collection, and a
+token a previous process issued: the server seals a server token with a process
+key, so a restart invalidates every token. iCloud refusing a token, with 403
+and `DAV:valid-sync-token` for Calendar, or 412 and the same element for
+Contacts, returns the same code with the same `recovery` detail. Every
+response carries no raw server token, no path, and no UID in the message. A truncated change set returns no token at all, so the caller cannot
+skip the omitted changes. A page that leaves changes behind returns
+`continuation` and no token; sending `continuation` alone reads the next page.
+
 `search_events` cursor failures use `validation` with a bounded
 `details.cursor` reason. The reasons are `malformed`, `signature`, `expired`,
 `query_mismatch`, `stale`, `selection_required`, and `offset_not_allowed`.
@@ -52,33 +71,96 @@ fail before Calendar access. A stale anchor needs one normal bounded fetch. No
 cursor error echoes the token or a raw query, path, UID, or title. These are not
 new public error codes.
 
+## Effect confirmation
+
+`ICLOUD_MCP_CONFIRM_EFFECTS` asks the user before a covered effect runs. It is
+off by default. See [the configuration
+reference](agent-hosts.md#effect-confirmation) for which tools each value
+covers.
+
+The confirmation codes above are separate from domain errors. They never carry
+`retryable: true`, because a refused decision ran no effect. A confirmation that
+the user accepts returns the normal tool result or its normal domain error.
+
+A retry with the same `idempotency_key` and unchanged arguments is not asked a
+second time for 15 minutes after an accept. It re-enters the tool, which answers
+from its replay cache. A changed argument, a different key, an expired decision,
+a replayed multi round-trip answer, and a call without `idempotency_key` ask
+again or return `confirmation_invalid`.
+
 ## Reminders
 
 Reminders errors use the public codes above and add `details.reason`. A
 `conflict` also has `details.current_last_modified`. See
-[Reminders](reminders.md) for setup.
+[Reminders](reminders.md) for the tool limits and
+[macOS helper](macos-helper.md) for setup.
 
 | Code | Reason | Meaning and next action |
 |------|--------|-------------------------|
 | `unavailable` | `not_darwin` | This build is not for macOS. Reminders need the macOS binary. |
-| `unavailable` | `helper_not_found` | No `IcloudMcpReminders.app` next to the binary, in `/Applications`, in `~/Applications`, or at `ICLOUD_MCP_REMINDERS_HELPER`. |
+| `unavailable` | `helper_not_found` | No `IcloudMcpHelper.app` next to the binary, in `/Applications`, in `~/Applications`, or at `ICLOUD_MCP_HELPER`. The server still accepts `IcloudMcpReminders.app` and `ICLOUD_MCP_REMINDERS_HELPER`, with a warning. |
 | `unavailable` | `helper_identity_mismatch` | The socket file, the peer uid, or the helper code signature failed the check. The client sent no token. Install a correctly signed helper. |
-| `unavailable` | `insecure_socket_dir` | The per-user temporary directory is not available, the socket directory or token file is not a 0700 directory or 0600 file of the current user, or a file already exists at the new socket path. Check `getconf DARWIN_USER_TEMP_DIR`, remove `<user temp dir>/icloud-mcp-reminders-<uid>/` when no server runs, and try again. |
+| `unavailable` | `insecure_socket_dir` | The per-user temporary directory is not available, the socket directory or token file is not a 0700 directory or 0600 file of the current user, or a file already exists at the new socket path. Check `getconf DARWIN_USER_TEMP_DIR`, remove `<user temp dir>/icloud-mcp-helper-<uid>/` when no server runs, and try again. |
 | `unavailable` | `busy` | An earlier create, update, or delete still runs in the helper, also after it ran past the helper time limit. The helper runs one write at a time and refused this write before it ran it. Retry later. |
-| `unavailable` | `dev_helper_not_pinned` | A development build has no valid `ICLOUD_MCP_DEV_HELPER_CDHASH`. Set it to the helper cdhash, see [Development builds](reminders.md#development-builds). |
-| `unavailable` | `launch_failed` | LaunchServices did not start the helper, or its socket did not appear within 5 seconds. Check that the user session is logged in. |
+| `unavailable` | `dev_helper_not_pinned` | A development build has no valid `ICLOUD_MCP_DEV_HELPER_CDHASH`. Set it to the helper cdhash, see [Development builds](macos-helper.md#development-builds). |
+| `unavailable` | `launch_failed` | LaunchServices did not start the helper, or its socket did not appear in time: 5 seconds for a tool call, the whole authorize budget for `icloud-mcp helper authorize`. The first launch of a copy downloaded from the Internet waits for the macOS confirmation, so accept it and run the authorize command again. Check that the user session is logged in. |
 | `unavailable` | `helper_unreachable`, `helper_closed`, `bad_token` | The helper is not running, closed the connection without a reply to a read, or has another session token. For an unreachable helper or a token mismatch, the client already started a new helper and tried once more. Retry later. A write that lost its reply after dispatch returns `outcome_unknown` instead. |
-| `authorization` | `tcc_not_determined`, `tcc_denied`, `tcc_restricted`, `tcc_write_only` | The helper has no full access. Run `icloud-mcp reminders authorize` at the Mac, or change System Settings, Privacy and Security, Reminders. |
+| `authorization` | `tcc_not_determined`, `tcc_denied`, `tcc_restricted`, `tcc_write_only` | The helper has no full access for the domain. Run `icloud-mcp helper authorize reminders` at the Mac, or change System Settings, Privacy and Security. |
 | `authorization` | `out_of_scope` | The list is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The server refused the call before the helper. |
 | `authorization` | `list_read_only` | The list does not allow changes. |
 | `authorization` | `not_allowed` | The helper got `request_access` without `--request-access`. Use the authorize command. |
+| `authorization` | `domain_not_enabled` | The request names a domain that the launching client did not enable. The helper refuses it before the domain runs. |
+| `validation` | `unknown_domain` | The request names a domain that this helper build does not serve. Install the helper from the same release as the binary. |
 | `conflict` | `stale` | `if_last_modified` does not match, or another write took part in the save. The reminder stays as EventKit stored it. Re-read it, then retry with its new `last_modified`. |
 | `not_found` | `missing`, `list_missing` | The reminder or list does not exist, for example after a full sync. |
+| `validation` | `list_exists` | Another list of the same source uses this title. Choose another title. |
+| `validation` | `default_list`, `list_not_empty` | The default list cannot be deleted. A list that still holds reminders needs `delete_reminders=true`. |
 | `validation` | `unknown_field`, `missing_field`, `invalid_field`, `field_too_large` | The helper refused an argument. The server checks the same rules first, so this is rare. |
 | `payload_too_large` | `request_too_large`, `response_too_large`, `too_many_results` | Narrow the search or shorten the text. |
 | `timeout` | `deadline`, `read_timeout`, `work_timeout` | A read, or a write before dispatch, ran out of the tool deadline or a helper bound. Retry later. A write never gets this code after dispatch: it gets `outcome_unknown`. |
-| `protocol_error` | `bad_response` | The helper reply does not match protocol version 1. Install the helper version that matches the server. |
+| `protocol_error` | `bad_response` | The helper reply does not match protocol version 3. |
+| `protocol_error` | `helper_version_mismatch` | The helper speaks another protocol version, for example the old `IcloudMcpReminders.app`. Install `IcloudMcpHelper.app` from the same release as the binary. |
 | `outcome_unknown` | `unconfirmed` | A create, update, or delete lost its reply after dispatch: a client timeout, a helper `timeout` reply (the helper cannot stop EventKit work that ran out of time), a closed connection, or a reply that is too large or not valid. The write can have happened. Not retryable. The client never repeats it. Read the reminder, or search for a created one, before a retry. |
+
+## iCloud Drive
+
+Drive errors use the public codes above and add `details.reason`. A `conflict`
+also has `details.current_last_modified`. See [iCloud Drive](drive.md) for the
+tool limits and [macOS helper](macos-helper.md) for setup.
+
+| Code | Reason | Meaning and next action |
+|------|--------|-------------------------|
+| `authorization` | `root_unavailable` | The helper cannot list the iCloud Drive folder. Grant iCloud Drive access to `IcloudMcpHelper` in System Settings, Privacy and Security, Files and Folders. |
+| `authorization` | `tcc_denied` | macOS refused the folder. Same fix. |
+| `authorization` | `out_of_scope` | The path is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The server refused the call before the helper. |
+| `authorization` | `not_allowed` | The helper got `request_access` but was not started with `--request-access`. Only `icloud-mcp helper authorize` may ask macOS for access. |
+| `unavailable` | `not_downloaded` | The file is in iCloud only. Run `download_drive_item`, then read it again. |
+| `unavailable` | `not_text` | The file is binary, not UTF-8, or corrupt. |
+| `conflict` | `already_exists` | The item exists, and a replace needs the `modified` token from `get_drive_item`. |
+| `conflict` | `stale` | The item changed since it was read. Read it again and retry with its new `modified`. |
+| `not_found` | `missing` | The item or its parent folder does not exist. |
+| `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
+| `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
+| `payload_too_large` | `field_too_large` | The file is above 4 MiB, or the text above 256 KiB. |
+| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch. Read the item again before a retry. |
+
+## Photos
+
+Photos errors use the public codes above and add `details.reason`. See
+[Photos](photos.md) for the tool limits and
+[decision 0009](decisions/0009-photos-write-deferral.md) for the deferred write
+surface.
+
+| Code | Reason | Meaning and next action |
+|------|--------|-------------------------|
+| `authorization` | `tcc_not_determined` | Run `icloud-mcp helper authorize photos` at the Mac. |
+| `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
+| `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
+| `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or the tool cannot prove the album of one asset. |
+| `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
+| `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
+| `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
+| `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
 
 ## Mail doctor diagnostics (unreleased)
 
@@ -249,6 +331,33 @@ stays pinned until process exit. Changing `archive_sent` with the same key retur
 have the same preference. After expiry or restart the key is a new operation; it has
 no conflict guarantee and does not prove the earlier outcome failed. Restarting does
 not resolve an uncertain outcome.
+
+## Mail threads, quota, and mailboxes
+
+`get_thread` reads metadata only. A changed UIDVALIDITY returns
+`concurrent_modification`. A mailbox outside the `mail.read` scope returns
+`validation` before any IMAP command. `truncated` and `searchLimited` are result
+fields, not errors, so a partial thread stays a success. A thread whose metadata
+alone exceeds 256 KiB returns `payload_too_large`.
+
+`get_mail_quota` returns `protocol_error` when the server does not advertise
+`QUOTA`, or when a `STORAGE` value is missing, negative, or overflowing, or when
+the limit is below the usage.
+
+The mailbox lifecycle tools report:
+
+- `validation` for a protected system mailbox name, a `confirm_name` that does
+  not repeat the exact name, an identical rename, or a scope refusal before
+  dispatch.
+- `conflict` for an existing create destination, an existing rename destination,
+  a delete of a mailbox that reports one or more messages, or a delete of a
+  mailbox that has child mailboxes.
+- `not_found` when LIST does not return the source mailbox as selectable.
+- `authorization` when the matching permission token is absent.
+- `outcome_unknown` when the command may have reached the server and no
+  definitive reply exists. Follow `reconciliation` and list mailboxes.
+
+None of these paths retries.
 
 ## Internal retries
 

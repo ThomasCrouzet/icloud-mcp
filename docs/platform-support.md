@@ -24,7 +24,10 @@ Definitions:
   verification is a separate release step because it happens after the native
   smoke job. On `darwin/arm64` the executable is also signed with a Developer ID
   certificate and notarized before packaging. The signed, notarized, and
-  stapled `IcloudMcpReminders.app` helper ships in the same archive and bundle.
+  stapled `IcloudMcpHelper.app` helper ships in the same archive and bundle.
+  The helper serves Reminders, iCloud Drive, and Photos, so those three domains
+  exist on `darwin/arm64` only. Every other target reports them unavailable and
+  registers none of their tools.
 - **Native executed** means the extracted binary reports the release version,
   fails closed on an empty configuration, completes a synthetic MCP
   initialize and `tools/list` over stdio, and exits cleanly on SIGTERM. The
@@ -43,7 +46,7 @@ checks:
 1. `icloud-mcp -version` equals the release tag.
 2. An empty environment exits nonzero with `configuration error`.
 3. A read-only Calendar configuration with `file://` secrets completes an MCP
-   `initialize`, reports the same version, lists exactly seven tools, exposes no
+   `initialize`, reports the same version, lists exactly eight tools, exposes no
    mutation tool, and exits zero on SIGTERM.
 
 The smoke test does not contact iCloud. It does not prove account
@@ -60,6 +63,18 @@ macOS uses the same check. Linux and macOS are the only platforms with a secret
 file support claim. A host that cannot guarantee Unix mode bits should pass
 short-lived environment values from its own secret store and accept the host's
 threat model.
+
+## Notes decision record
+
+The reasoned no-go for Apple Notes is recorded in
+[decision 0008](decisions/0008-apple-notes-no-go.md). Apple publishes no Notes
+framework, the AppleScript dictionary needs a second privacy grant for arbitrary
+automation, the local database is a private format, and legacy IMAP notes cover
+only notes that were never upgraded.
+
+Notes stays out of scope. The decision reopens when Apple ships a public Notes
+framework, a stable App Intents or Shortcuts surface that reads and writes notes
+without an interactive choice, or a documented account-wide protocol.
 
 ## Windows decision record
 

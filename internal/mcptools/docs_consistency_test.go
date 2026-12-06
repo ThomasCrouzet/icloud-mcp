@@ -18,30 +18,35 @@ func TestDocumentedToolManifest(t *testing.T) {
 	legacy := NewCapabilityPlan(false, true, true, true, true)
 	all := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+		MailMailboxesWrite: true, MailMailboxesDelete: true,
 		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+		RemindersLists: true, RemindersListsDelete: true,
+		DriveRead: true, DriveWrite: true, DriveDelete: true,
+		PhotosRead: true, PhotosWrite: true,
 	})
 	defaultPlan := NewCapabilityPlan(true, false, false, false, false)
 	readOnly := NewCapabilityPlan(true, false, false, false, false)
 
-	if got := defaultPlan.ToolCount(); got != 7 {
-		t.Fatalf("default tool count = %d, want 7", got)
+	if got := defaultPlan.ToolCount(); got != 8 {
+		t.Fatalf("default tool count = %d, want 8", got)
 	}
-	if got := readOnly.ToolCount(); got != 7 {
-		t.Fatalf("read-only tool count = %d, want 7", got)
+	if got := readOnly.ToolCount(); got != 8 {
+		t.Fatalf("read-only tool count = %d, want 8", got)
 	}
-	if got := legacy.ToolCount(); got != 24 {
-		t.Fatalf("legacy all-on tool count = %d, want 24", got)
+	if got := legacy.ToolCount(); got != 33 {
+		t.Fatalf("legacy all-on tool count = %d, want 33", got)
 	}
-	if got := all.ToolCount(); got != 33 {
-		t.Fatalf("all-on tool count = %d, want 33", got)
+	if got := all.ToolCount(); got != 67 {
+		t.Fatalf("all-on tool count = %d, want 67", got)
 	}
 
 	readmeCounts := []string{
-		"**7 tools with the default read-only profile**",
-		"**33 when explicit permissions and domain gates enable every capability**",
+		"**8 tools with the default read-only profile**",
+		"**67 when explicit permissions and domain gates enable every capability**",
 	}
 	for _, claim := range readmeCounts {
 		if !strings.Contains(readme, claim) {
@@ -49,10 +54,10 @@ func TestDocumentedToolManifest(t *testing.T) {
 		}
 	}
 	architectureCounts := []string{
-		"Default registration has seven tools",
-		"enables all 33 tools",
-		"at most **33** tools",
-		"The default surface has seven read-only tools",
+		"Default registration has eight tools",
+		"enables all 67 tools",
+		"at most **67** tools",
+		"The default surface has eight read-only tools",
 		"complete surface has exactly",
 	}
 	for _, claim := range architectureCounts {

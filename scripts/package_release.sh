@@ -8,7 +8,7 @@
 # The archive layout matches make release-all: the icloud-mcp executable,
 # LICENSE, and THIRD_PARTY_NOTICES.md at the archive root.
 #
-# HELPER_DIR is optional. It holds IcloudMcpReminders.app. When it is set, the
+# HELPER_DIR is optional. It holds IcloudMcpHelper.app. When it is set, the
 # darwin archive also carries the app at its root, next to icloud-mcp, with the
 # file modes unchanged. The Linux archives never carry it. A signature covers
 # the bytes of the app, so the script copies the tree and changes nothing.
@@ -41,11 +41,11 @@ if [ ! -d "cmd/$project" ] || [ ! -f LICENSE ] || [ ! -f THIRD_PARTY_NOTICES.md 
 fi
 
 if [ -n "$helper" ]; then
-  if [ ! -d "$helper/IcloudMcpReminders.app" ] || [ -L "$helper/IcloudMcpReminders.app" ]; then
-    echo "HELPER_DIR must hold IcloudMcpReminders.app: $helper" >&2
+  if [ ! -d "$helper/IcloudMcpHelper.app" ] || [ -L "$helper/IcloudMcpHelper.app" ]; then
+    echo "HELPER_DIR must hold IcloudMcpHelper.app: $helper" >&2
     exit 1
   fi
-  python3 scripts/helper_bundle.py check "$helper/IcloudMcpReminders.app" >&2 || exit 1
+  python3 scripts/helper_bundle.py check "$helper/IcloudMcpHelper.app" >&2 || exit 1
 fi
 
 dist="$(cd "$dist" 2>/dev/null && pwd -P)" || {
@@ -101,8 +101,8 @@ for target in $targets; do
   cp $release_files "$package/"
   members="$project"
   if [ "$os" = "darwin" ] && [ -n "$helper" ]; then
-    cp -Rp "$helper/IcloudMcpReminders.app" "$package/IcloudMcpReminders.app"
-    members="$members IcloudMcpReminders.app"
+    cp -Rp "$helper/IcloudMcpHelper.app" "$package/IcloudMcpHelper.app"
+    members="$members IcloudMcpHelper.app"
   fi
   COPYFILE_DISABLE=1 tar -czf "$stage/$archive" -C "$package" \
     $members $release_files

@@ -102,23 +102,28 @@ The file mode must prevent group and world access, which is 0600 or stricter.
 
 The server reads the file once at boot. It removes surrounding whitespace and
 keeps only the value. It rejects FIFOs, devices, directories, oversized files,
-and files that groups or other users can read.
+files that groups or other users can read, and files that belong to another
+user.
 
 The server trusts the operator who controls the environment to select the file.
-There is no chroot, base-directory allowlist, or symlink guarantee. The server
-rejects an empty path and a path component equal to `..`.
+There is no chroot and no base-directory allowlist. The server resolves the path
+once, so a symbolic link to the secret file works, as used by Kubernetes and
+systemd secret mounts. The open of the resolved path refuses a final symbolic
+link, so a link that appears after the resolution cannot select another file.
+The server rejects an empty path and a path component equal to `..`.
 
 Read errors report only `not_found`, `permission_denied`, `not_regular`,
-`too_large`, `insecure_permissions`, or `unreadable`. They never report the
-path. Outside the optional macOS Reminders domain, the server does not access
-the disk after boot.
+`too_large`, `insecure_permissions`, `wrong_owner`, `not_followed`, or
+`unreadable`. They never report the path. Outside the optional macOS helper
+domains, the server does not access the disk after boot.
 
-## macOS Reminders helper boundary
+## macOS helper boundary
 
-Reminders are off by default and work only in a darwin build. The Go process
-never links EventKit. A separate signed helper app holds the macOS privacy
-grant and talks to the server over one Unix socket. These darwin-only
-exceptions apply, in `internal/reminders` only:
+The macOS helper domains are off by default and work only in a darwin build.
+The Go process never links EventKit, PhotoKit, or a file provider. A separate
+signed helper app holds the macOS privacy grants and talks to the server over
+one Unix socket. These darwin-only exceptions apply, in `internal/reminders`,
+`internal/drive`, `internal/photos`, and `internal/helperclient`:
 
 - `/usr/bin/open` starts the helper through LaunchServices, so macOS charges
   the grant to the helper bundle. `/usr/bin/codesign` checks the peer process
@@ -128,7 +133,7 @@ exceptions apply, in `internal/reminders` only:
   per-user temporary directory. It runs with a fixed environment that holds
   only `PATH=/usr/bin:/bin`. The base must be a real directory that the user or
   root owns.
-- The socket directory is `<user temp dir>/icloud-mcp-reminders-<uid>/`, mode
+- The socket directory is `<user temp dir>/icloud-mcp-helper-<uid>/`, mode
   0700, owned by the user, not a symlink. The base never comes from `TMPDIR` or
   `/tmp`: a failed lookup returns `insecure_socket_dir`. Each launch uses new
   random names, `helper-<random>.sock` and `token-<random>`, so each server
@@ -157,15 +162,15 @@ exceptions apply, in `internal/reminders` only:
   no reply, for every operation, `request_access` included. Then the helper
   refuses a wrong token. One request per connection, at most 64 KiB in and
   1 MiB out. No network request leaves the Mac.
-- A Reminders tokens-only permission list needs no Apple ID credential, so no
-  iCloud secret is in that process.
+- A tokens-only permission list for a helper domain needs no Apple ID
+  credential, so no iCloud secret is in that process.
 
 Residual risk: the grant belongs to the helper, and the helper trusts the
 signed `icloud-mcp` binary, not one MCP caller. After the grant, any process
-of the same user that can run the signed `icloud-mcp` gets Reminders access
-through it. Permissions, resource scopes, and the read-only switch bind only
-the MCP caller of one server process; they do not stop a local process of the
-user that starts its own server with other settings.
+of the same user that can run the signed `icloud-mcp` gets access to those
+domains through it. Permissions, resource scopes, and the read-only switch
+bind only the MCP caller of one server process; they do not stop a local
+process of the user that starts its own server with other settings.
 
 The release pipeline builds the helper, signs it with the project Developer ID
 and the hardened runtime, notarizes it, and staples the ticket. The server
@@ -174,10 +179,28 @@ accepts only that signature. Development builds pin each side to one local binar
 `ICLOUD_MCP_DEV_HELPER_CDHASH` and starts no helper without it, and a helper
 built with `--dev-client-cdhash` accepts only that client cdhash. Never ship
 either. See
-[Reminders](reminders.md#development-builds).
+[macOS helper](macos-helper.md#development-builds).
+
+### iCloud Drive path checks
+
+The Drive helper resolves every component of a path before it uses the path,
+and it refuses a path that goes through a symbolic link. It resolves the parent
+of the target again and refuses a parent outside the root. A read then checks
+the path of the opened descriptor (`F_GETPATH`) against the root, so a link that
+another process puts in place between the check and the open cannot read a file
+outside the root.
+
+The limits of the check:
+
+- It binds the root, not the identity of one file. A process of the same user
+  can replace one file inside the root with another file of the root between
+  the check and the open, and the helper reads that file. The grant already
+  covers every file of the root for that user, so the change adds no access.
+- A write replaces the target through a temporary file and a rename, so it never
+  follows a link.
+- A delete moves the link to the Trash and never touches its target.
 
 ## Read-only and capability gates
-
 The global switch removes handlers rather than returning a runtime disabled
 error:
 
@@ -229,6 +252,60 @@ scope. Rejection occurs before event queries, without echoing forbidden paths.
 The default unscoped configuration and an explicit `calendar.read=*` permit all
 discovered calendars. These read operations emit no mutation audit records.
 Local capability and health output does not contain Calendar paths.
+
+## Effect confirmation
+
+A permission token limits which tools exist. A granted tool still runs when the
+host calls it. A compromised or confused host model can therefore run every
+granted effect without a human decision. `ICLOUD_MCP_CONFIRM_EFFECTS` adds an
+opt-in user decision in front of an effect. It is off by default.
+
+The gate is one wrapper around the registered handlers, and it derives coverage
+from the tool annotations, so a tool added later cannot skip it:
+
+- `destructive` covers every tool that declares `destructiveHint=true`, and
+  `send_message` and `reply_message` even if that annotation changes.
+- `all` covers every tool that is not declared read-only.
+- A mutation without a `destructiveHint` stays covered under `destructive`.
+
+The server checks the elicitation capability on every request and never infers
+it from an earlier request. Three outcomes are possible:
+
+- The user accepts. The wrapped handler runs, and the tool returns its normal
+  result.
+- The user declines or cancels. The server returns `declined_by_user` or
+  `canceled_by_user` and runs no effect.
+- The host declares no elicitation capability, or it never answers. The server
+  returns `confirmation_unsupported`, `confirmation_timeout`, or
+  `confirmation_failed` and runs no effect. It never skips the question.
+
+The prompt is a security boundary, so its text is built only from the tool name
+and the call arguments. The server never copies Calendar, Contacts, or Mail text
+that it read from iCloud into a confirmation prompt, so remote data cannot
+address the person who answers. Each argument value is quoted, kept on one line,
+and capped. The complete message is capped at 512 bytes.
+
+On protocol `2026-07-28` and later the server returns one `input_required`
+result that carries an `elicitation/create` request and an opaque
+`requestState`. The server generates that state at random and binds it to those
+exact arguments. One state authorizes one attempt: the server retires it when
+the answer arrives, so a replayed retry returns `confirmation_invalid` and runs
+nothing. An unknown, expired, or differently bound state fails the same way. The
+state expires with the confirmation bound. The host owns the wait for its user.
+On an earlier protocol the server sends one server-initiated request and waits
+at most 20 seconds, below the 25 second tool deadline. A late answer leaves only
+the rest of that deadline for the effect itself.
+
+An accepted decision is remembered for the tool and `idempotency_key` pair for
+15 minutes, and until process exit when the outcome is uncertain. A retry with
+the same key and unchanged arguments is not asked again; when the effect
+completed, the tool answers it from its replay cache. A changed argument, a different key, an expired decision,
+a replayed multi round-trip answer, and a call without `idempotency_key` ask
+again or fail with `confirmation_invalid`. A decline or a cancel is never
+remembered.
+
+Confirmation is not an authorization boundary. Permissions, resource scopes,
+ETags, and the SMTP recipient policy still apply to an accepted call.
 
 ## Group-scheduled Calendar mutations
 
@@ -462,6 +539,11 @@ no raw Calendar path or UID. They also exclude raw contact UIDs, mailbox names,
 
 Logs never include Calendar title, location, notes, or `deletedTitle`. Allowed
 statuses are `success`, `error`, `denied`, `dry_run`, and `outcome_unknown`.
+
+A covered call that the server refuses writes one record with
+`domain=confirmation`, `resourceType=effect`, `status=denied`, and a token for
+the tool and arguments. It names no argument value. A confirmation that the
+user accepts writes no extra record: the handler writes its own mutation record.
 
 ## Structured errors
 

@@ -303,7 +303,10 @@ func (c *Client) CreateEvent(ctx context.Context, calendarPath string, ne *NewEv
 		}
 	}
 	path := strings.TrimSuffix(calendarPath, "/") + "/" + uid + ".ics"
-	cal := buildEventCalendar(uid, ne)
+	cal, err := buildEventCalendar(uid, ne)
+	if err != nil {
+		return "", err
+	}
 	// Reconcile a supplied client UID across the canonical and imported-href
 	// lookups. An identical payload is a completed retry; a different payload
 	// is a conflict. Both cases stay before PUT, and an inconclusive lookup
@@ -560,7 +563,47 @@ func applyFieldUpdate(vevent *ical.Event, up *EventUpdate) error {
 			vevent.Props.SetText(ical.PropURL, *up.URL)
 		}
 	}
+	if up.Alarms != nil {
+		// Build before the removal: a refused alarm list must leave the
+		// existing alarms in place instead of dropping them.
+		alarms, err := buildAlarmComponents(*up.Alarms)
+		if err != nil {
+			return err
+		}
+		for _, child := range append([]*ical.Component(nil), vevent.Children...) {
+			if child != nil && child.Name == ical.CompAlarm {
+				vevent.Children = removeComponent(vevent.Children, child)
+			}
+		}
+		vevent.Children = append(vevent.Children, alarms...)
+	}
+	if up.ClearStructuredLocation {
+		if err := applyStructuredLocation(vevent, nil, true); err != nil {
+			return err
+		}
+	} else if up.StructuredLocation != nil {
+		if err := applyStructuredLocation(vevent, up.StructuredLocation, up.Location != nil); err != nil {
+			return err
+		}
+	}
+	if up.TravelDuration != nil {
+		if err := applyTravelDuration(vevent, *up.TravelDuration); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// removeComponent returns children without target.
+func removeComponent(children []*ical.Component, target *ical.Component) []*ical.Component {
+	out := children[:0]
+	for _, child := range children {
+		if child == target {
+			continue
+		}
+		out = append(out, child)
+	}
+	return out
 }
 
 // occurrenceCopyProps are master properties safe to copy onto a new

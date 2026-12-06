@@ -14,7 +14,7 @@ import (
 // updateDateFormDescription states the value-form contract of an update to a
 // date-bearing field. update_event preserves the stored form and never
 // converts an event between all-day and timed.
-const updateDateFormDescription = " The value form must match the stored event: send YYYY-MM-DD for an all-day (VALUE=DATE) event and a DATE-TIME for a timed event. A DATE-TIME value for an all-day event is rejected before any write. For a named-TZID event, an instant in a repeated DST hour must be the first fold; a second-fold instant cannot be stored and is rejected."
+const updateDateFormDescription = " Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write."
 
 func parseUpdateDateTime(name, value string, loc *time.Location) (time.Time, bool, error) {
 	if len(value) == len("2006-01-02") {
@@ -28,7 +28,7 @@ func parseUpdateDateTime(name, value string, loc *time.Location) (time.Time, boo
 
 func newUpdateEventTool(defaultLoc *time.Location) mcp.Tool {
 	return mcp.NewTool("update_event",
-		mcp.WithDescription("Updates an event series or one occurrence. Omitted fields stay unchanged; empty text clears. Each date value form must match the event: an all-day event requires YYYY-MM-DD and rejects a DATE-TIME value. Use recurrenceId for an occurrence, etag for concurrency safety, and idempotency_key to retrieve prior outcomes."),
+		mcp.WithDescription("Updates an event series or one occurrence. Omitted fields stay unchanged; empty text clears. The value form must match the event: an all-day event needs YYYY-MM-DD. Use recurrence_id for an occurrence, etag for concurrency safety, and idempotency_key to retrieve prior outcomes."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(false),
@@ -42,11 +42,15 @@ func newUpdateEventTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithString("status", mcp.Description("TENTATIVE, CONFIRMED, or CANCELLED")),
 		mcp.WithString("transparency", mcp.Description("OPAQUE or TRANSPARENT")),
 		mcp.WithString("url", mcp.MaxLength(icloud.MaxURLLen), mcp.Description("http(s) URL; max 2000 UTF-8 bytes")),
+		mcp.WithArray("alarms", mcp.MaxItems(icloud.MaxAlarms), mcp.Items(alarmItemsSchema()), mcp.Description(alarmsParamDescription+" [] clears all.")),
+		withStructuredLocation("Replacement Apple map pin. LOCATION follows the title unless location is set in the same call."),
+		mcp.WithBoolean("clear_structured_location", mcp.Description("Remove the map pin. Cannot be combined with structured_location.")),
+		mcp.WithString("travel_duration", mcp.MaxLength(32), mcp.Description("Travel time as an iCalendar duration; empty clears; up to 24 hours")),
 		mcp.WithString("scope", mcp.Enum("series", "occurrence"), mcp.Description("series (default) or occurrence")),
 		mcp.WithString("recurrence_id", mcp.Description("Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow "+datetimeParamDescription("start", defaultLoc))),
 		mcp.WithString("etag", mcp.Description("If-Match ETag from get_event or search_events; not *")),
-		mcp.WithString("idempotency_key", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Process-local key. Known outcomes stay 15 minutes; uncertain outcomes stay until process exit. Reconcile uncertain outcomes before using a new key. Different parameters conflict.")),
-		mcp.WithBoolean("acknowledge_scheduling", mcp.Description("Required for an event with organizer or attendee metadata. Use only after reviewing the notification risk; requires an explicit operator ICLOUD_MCP_PERMISSIONS grant and the current strong etag.")),
+		mcp.WithString("idempotency_key", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Process-local key. Reconcile an uncertain outcome before using a new one; different parameters conflict.")),
+		mcp.WithBoolean("acknowledge_scheduling", mcp.Description("Required for an event with organizer or attendee metadata. Needs an explicit operator grant and the current strong etag.")),
 	)
 }
 
@@ -181,6 +185,26 @@ func updateEventHandler(deps Deps) server.ToolHandlerFunc {
 		} else if ok {
 			update.URL = &s
 		}
+		if specs, present, aerr := parseAlarmsArg(req); aerr != nil {
+			return deny("alarms parameter", aerr)
+		} else if present {
+			update.Alarms = &specs
+		}
+		structuredLocation, lerr := parseStructuredLocationArg(req)
+		if lerr != nil {
+			return deny("structured_location parameter", lerr)
+		}
+		update.StructuredLocation = structuredLocation
+		clearLocation, cerr := optionalBoolArg(req, "clear_structured_location", false)
+		if cerr != nil {
+			return deny("validation", cerr)
+		}
+		update.ClearStructuredLocation = clearLocation
+		if s, ok, terr := optionalString("travel_duration"); terr != nil {
+			return deny("travel_duration parameter", terr)
+		} else if ok {
+			update.TravelDuration = &s
+		}
 		// Same status/transparency/URL policy as create_event / validate_event.
 		// Reject before any service (CalDAV) call so invalid input never mutates.
 		if err := icloud.ValidateEventUpdateFields(update); err != nil {
@@ -218,7 +242,9 @@ func updateEventHandler(deps Deps) server.ToolHandlerFunc {
 
 		if update.Title == nil && update.Location == nil && update.Notes == nil &&
 			update.StartTime == nil && update.EndTime == nil &&
-			update.Status == nil && update.Transparency == nil && update.URL == nil {
+			update.Status == nil && update.Transparency == nil && update.URL == nil &&
+			update.Alarms == nil && update.StructuredLocation == nil &&
+			!update.ClearStructuredLocation && update.TravelDuration == nil {
 			return deny("validation", fmt.Errorf("no field to update was provided"))
 		}
 

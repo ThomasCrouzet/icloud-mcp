@@ -54,6 +54,21 @@ func (b *contractRemindersBackend) Delete(_ context.Context, args reminders.Dele
 	return reminders.DeleteResult{Deleted: true, ID: args.ID}, nil
 }
 
+func (b *contractRemindersBackend) CreateList(_ context.Context, args reminders.ListArgs) (reminders.ListMutationResult, error) {
+	b.calls.Add(1)
+	return reminders.ListMutationResult{List: reminders.List{ID: "L1", Title: args.Title}, ColorApplied: true}, nil
+}
+
+func (b *contractRemindersBackend) UpdateList(_ context.Context, args reminders.ListUpdateArgs) (reminders.ListMutationResult, error) {
+	b.calls.Add(1)
+	return reminders.ListMutationResult{List: reminders.List{ID: args.ID, Title: "Renamed"}, ColorApplied: true}, nil
+}
+
+func (b *contractRemindersBackend) DeleteList(_ context.Context, args reminders.DeleteListArgs) (reminders.DeleteListResult, error) {
+	b.calls.Add(1)
+	return reminders.DeleteListResult{Deleted: true, ID: args.ID, Title: args.ConfirmName}, nil
+}
+
 // contractReminderArgumentCases are the handler-level rejections of the
 // Reminders tools. Each case passes the input schema.
 func contractReminderArgumentCases() map[string][]argumentErrorCase {
@@ -76,14 +91,57 @@ func contractReminderArgumentCases() map[string][]argumentErrorCase {
 			{"url scheme", "url", create(map[string]any{"url": "ftp://example.invalid/"})},
 			{"due form", "due", create(map[string]any{"due": "tomorrow"})},
 			{"zone without due", "due_time_zone", create(map[string]any{"due_time_zone": "Europe/Paris"})},
+			{"alarm forms", "alarms", create(map[string]any{"alarms": []any{
+				map[string]any{"absolute": "2026-12-24T09:00:00Z", "relative_seconds": -60},
+			}})},
+			{"proximity without location", "proximity", create(map[string]any{"alarms": []any{
+				map[string]any{"proximity": "enter"},
+			}})},
+			{"notify with alarms", "notify_at_due", create(map[string]any{
+				"due": "2026-12-24T09:00:00Z", "notify_at_due": true,
+				"alarms": []any{map[string]any{"relative_seconds": -60}},
+			})},
+			{"rule without weekdays", "set_positions", create(map[string]any{
+				"recurrence": map[string]any{"frequency": "monthly", "set_positions": []any{-1}},
+			})},
+			{"rule end both", "end", create(map[string]any{"recurrence": map[string]any{
+				"frequency": "daily",
+				"end":       map[string]any{"count": 2, "until": "2027-01-31T09:00:00Z"},
+			}})},
+			{"completion contradicts", "completion_date", create(map[string]any{
+				"completed": false, "completion_date": "2026-12-04T20:54:06Z",
+			})},
 		},
 		"update_reminder": {
 			{"no change", "field", update(nil)},
 			{"start form", "start", update(map[string]any{"start": "2026-13-01"})},
 			{"impossible precondition", "if_last_modified", update(map[string]any{"if_last_modified": "2026-02-30T00:00:00.000Z", "title": "x"})},
+			{"rule without weekdays", "set_positions", update(map[string]any{
+				"recurrence": map[string]any{"frequency": "monthly", "set_positions": []any{-1}},
+			})},
+			{"alarm forms", "alarms", update(map[string]any{"alarms": []any{
+				map[string]any{"absolute": "2026-12-24T09:00:00Z", "relative_seconds": -60},
+			}})},
+			{"notify with alarms", "notify_at_due", update(map[string]any{
+				"notify_at_due": true,
+				"alarms":        []any{map[string]any{"relative_seconds": -60}},
+			})},
 		},
 		"delete_reminder": {
 			{"impossible precondition", "if_last_modified", map[string]any{"id": "R1", "if_last_modified": "2026-02-30T00:00:00.000Z"}},
+		},
+		"create_reminder_list": {
+			{"blank title", "title", map[string]any{"title": " "}},
+			{"title line feed", "title", map[string]any{"title": "a\nb"}},
+		},
+		"update_reminder_list": {
+			{"no change", "field", map[string]any{"id": "L1"}},
+			{"blank title", "title", map[string]any{"id": "L1", "title": " "}},
+			{"title line feed", "title", map[string]any{"id": "L1", "title": "a\nb"}},
+		},
+		"delete_reminder_list": {
+			{"blank confirmation", "confirm_name", map[string]any{"id": "L1", "confirm_name": " "}},
+			{"confirmation line feed", "confirm_name", map[string]any{"id": "L1", "confirm_name": "a\n b"}},
 		},
 	}
 }

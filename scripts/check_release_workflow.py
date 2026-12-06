@@ -30,15 +30,20 @@ Checks:
     A job that passes --require-cosign installs cosign in an earlier step, with
     a commit-pinned installer and the release version that the tests use. The
     Makefile check-registry and check-workflows targets keep their commands.
-    Helper: build-helper builds the Reminders helper on macOS without Apple
+    Helper: build-helper builds the macOS helper on macOS without Apple
     material and without an environment. sign-macos signs the helper bundle with
     the hardened runtime and the calendars entitlement, notarizes it with the
     binary, staples its ticket, and verifies it with the install and exec
-    assessments. The inline entitlements equal helper/reminders/
-    IcloudMcpReminders.entitlements. The packaging job binds the helper digest to
+    assessments. The inline entitlements equal helper/macos/
+    IcloudMcpHelper.entitlements. The packaging job binds the helper digest to
     the signing job output, unpacks the helper with its modes, and requires it
     in the darwin archive and bundle. The native smoke runs the helper check on
     the darwin leg.
+    Helper identity: the ad hoc bundle check, the helper signature check, the
+    codesign requirement, and the archive listing filter carry the bundle
+    identifier and the app name that helper/macos/Info.plist declares. The
+    helper build, sign, and packaging jobs hold no earlier identifier or app
+    name, because one stale line fails the ad hoc CI job or a release job.
     Cask: update-homebrew-tap runs after release, in the release environment,
     reads only HOMEBREW_TAP_DEPLOY_KEY in one step env, pins the GitHub host key,
     checks the archive checksum, refuses an unresolved placeholder, and removes
@@ -85,6 +90,9 @@ SECRET_REFERENCE = re.compile(
 SECRET_NAME = re.compile(r"secrets\.([A-Za-z0-9_]+)")
 PINNED_ARTIFACT = re.compile(r"^actions/(?:download|upload)-artifact@[0-9a-f]{40}$")
 BLOCK_SCALAR = ("|", "|-", "|+", ">", ">-", ">+")
+BUNDLE_ID_PLIST = re.compile(
+    r"<key>CFBundleIdentifier</key>\s*<string>([^<]+)</string>"
+)
 SIGN_JOB = "sign-macos"
 HELPER_JOB = "build-helper"
 # Joined at run time on purpose: a Go test forbids this word in every build file.
@@ -93,7 +101,7 @@ TAP_JOB = "update-homebrew-tap"
 TAP_SECRET = "HOMEBREW_TAP_DEPLOY_KEY"
 TAP_SECRET_STEP = "Update the tap repository"
 HELPER_ARTIFACT = "release-helper-unsigned-"
-ENTITLEMENTS_FILE = Path("helper/reminders/IcloudMcpReminders.entitlements")
+ENTITLEMENTS_FILE = Path("helper/macos/IcloudMcpHelper.entitlements")
 CASK_TEMPLATE = Path(".github/homebrew/icloud-mcp.rb.template")
 ANY_PINNED_ACTION = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 BUILD_CONDITION = (
@@ -148,6 +156,19 @@ SMOKE_CONDITION = (
 SIGNED_DIGEST_ENV = "${{ needs.sign-macos.outputs.signed_sha256 }}"
 HELPER_DIGEST_ENV = "${{ needs.sign-macos.outputs.helper_sha256 }}"
 UNSIGNED_FALLBACK_CONDITION = "needs.sign-macos.result == 'skipped'"
+# The helper bundle identity. A rename that misses one workflow line breaks the
+# ad hoc CI job or the release jobs, so the exact values are compared and the
+# values of the previous helper app fail the check.
+HELPER_BUNDLE_ID = "io.github.thomascrouzet.icloud-mcp.helper"
+HELPER_APP = "IcloudMcpHelper.app"
+HELPER_INFO_PLIST = Path("helper/macos/Info.plist")
+AD_HOC_JOB = "reminders-helper"
+AD_HOC_STEP = "Build the ad hoc signed helper bundle"
+LEGACY_HELPER_NAMES = (
+    "io.github.thomascrouzet.icloud-mcp.reminders",
+    "IcloudMcpReminders.app",
+)
+HELPER_IDENTITY_JOBS = (AD_HOC_JOB, HELPER_JOB, SIGN_JOB, PACKAGING_JOB)
 REQUIRE_STEP_CONDITION = "github.event_name == 'push'"
 REQUIRE_STEP_BODY = (
     "set -euo pipefail",
@@ -221,7 +242,7 @@ REQUIRED_SIGN_GATES = (
     # The helper gates: bundle signature, identity, runtime, entitlement,
     # architecture, ticket, and the exec assessment of the notarized app.
     "codesign --verify --strict --deep",
-    "Identifier=io.github.thomascrouzet.icloud-mcp.reminders",
+    "Identifier=io.github.thomascrouzet.icloud-mcp.helper",
     "The hardened runtime flag is absent on the helper.",
     "Signature=adhoc",
     "--entitlements",
@@ -615,7 +636,7 @@ def check_signing_job(label, workflow, errors):
         signing, label, "Notarize the darwin binary and the helper"
     )
     notary_body = (notary_step or {}).get("run") or ""
-    if 'ditto helper-work/IcloudMcpReminders.app "$stage/IcloudMcpReminders.app"' not in notary_body:
+    if 'ditto helper-work/IcloudMcpHelper.app "$stage/IcloudMcpHelper.app"' not in notary_body:
         errors.append(f"{label}: the notarization archive must carry the signed helper")
     if 'rm -f "$RUNNER_TEMP/AuthKey.p8"' not in notary_body:
         errors.append(f"{label}: the App Store Connect key must be deleted after the submission")
@@ -626,7 +647,7 @@ def check_signing_job(label, workflow, errors):
     for required in (
         "helper.sha256",
         'echo "helper_sha256=',
-        "ditto -c -k --norsrc --keepParent helper-work/IcloudMcpReminders.app",
+        "ditto -c -k --norsrc --keepParent helper-work/IcloudMcpHelper.app",
     ):
         if required not in record_body:
             errors.append(f"{label}: the signed digest step lacks {required!r}")
@@ -736,6 +757,104 @@ def check_action_pinning(label, workflow, errors):
                 )
 
 
+def unescaped(text):
+    """Drop the shell backslashes, so an escaped dot cannot hide a name.
+
+    A grep pattern escapes the dot of the app name, and the comparison below
+    must still see the app name.
+    """
+    return text.replace("\\", "")
+
+
+def info_plist_bundle_id(root):
+    """Read CFBundleIdentifier from the helper Info.plist as plain text.
+
+    The guard reads the file instead of importing a plist parser, because the
+    file is small and one value is needed.
+    """
+    try:
+        text = (root / HELPER_INFO_PLIST).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise WorkflowError(f"{HELPER_INFO_PLIST}: cannot read the helper plist: {exc}") from exc
+    match = BUNDLE_ID_PLIST.search(text)
+    if not match:
+        raise WorkflowError(f"{HELPER_INFO_PLIST}: no CFBundleIdentifier value")
+    return match.group(1)
+
+
+def check_helper_identity(label, workflow, root, errors):
+    """The helper steps must name the current bundle identifier and app.
+
+    The ad hoc bundle check, the archive listing filter, and the codesign
+    requirement are compared with the exact values that helper/macos/Info.plist
+    holds. The helper build, sign, and packaging jobs must name no legacy value.
+    """
+    try:
+        declared = info_plist_bundle_id(root)
+    except WorkflowError as exc:
+        errors.append(str(exc))
+        declared = HELPER_BUNDLE_ID
+    if declared != HELPER_BUNDLE_ID:
+        errors.append(
+            f"{HELPER_INFO_PLIST}: CFBundleIdentifier is {declared!r}, "
+            f"the workflow guard expects {HELPER_BUNDLE_ID!r}"
+        )
+    all_jobs = jobs(workflow, label)
+    ad_hoc = all_jobs.get(AD_HOC_JOB)
+    if not isinstance(ad_hoc, dict):
+        errors.append(f"{label}: job {AD_HOC_JOB!r} is absent")
+    else:
+        step = step_by_name(ad_hoc, label, AD_HOC_STEP)
+        if step is None:
+            errors.append(f"{label}: {AD_HOC_JOB} step {AD_HOC_STEP!r} is absent")
+        else:
+            body = step.get("run") or ""
+            required = f"'^Identifier={declared}$'"
+            if required not in body:
+                errors.append(
+                    f"{label}: the ad hoc bundle check must require {required}"
+                )
+            for fragment in ("--verify --strict", "flags=0x10002(adhoc,runtime)"):
+                if fragment not in body:
+                    errors.append(
+                        f"{label}: the ad hoc bundle check lacks {fragment!r}"
+                    )
+
+    signing = all_jobs.get(SIGN_JOB)
+    if isinstance(signing, dict):
+        unpack = step_by_name(signing, label, "Unpack the unsigned helper")
+        body = (unpack or {}).get("run") or ""
+        filter_line = f"grep -Ev '^{re.escape(HELPER_APP)}/'"
+        if filter_line not in body:
+            errors.append(
+                f"{label}: the helper archive filter must be {filter_line}"
+            )
+        verify = step_by_name(signing, label, "Verify the signature and the notarization")
+        body = (verify or {}).get("run") or ""
+        identity = f'Identifier={declared}'
+        if f"grep -qx '{identity}' \"$helper_signature\"" not in body:
+            errors.append(
+                f"{label}: the helper signature check must require {identity!r}"
+            )
+        requirement = f'identifier \\"{declared}\\"'
+        if requirement not in body:
+            errors.append(
+                f"{label}: the helper codesign requirement must name {declared!r}"
+            )
+
+    for name in HELPER_IDENTITY_JOBS:
+        job = all_jobs.get(name)
+        if not isinstance(job, dict):
+            continue
+        text = run_text(job, label)
+        for legacy in LEGACY_HELPER_NAMES:
+            if legacy in unescaped(text):
+                errors.append(
+                    f"{label}: job {name!r} still runs a command with {legacy!r}; "
+                    f"use {HELPER_BUNDLE_ID!r} and {HELPER_APP!r}"
+                )
+
+
 def check_helper_job(label, workflow, errors):
     job = jobs(workflow, label).get(HELPER_JOB)
     if not isinstance(job, dict):
@@ -753,9 +872,9 @@ def check_helper_job(label, workflow, errors):
     if job.get("permissions") not in (None, {"contents": "read"}):
         errors.append(f"{label}: build-helper permissions must stay contents: read")
     text = run_text(job, label)
-    if "scripts/build-reminders-helper.sh" not in text or 'HELPER_VERSION="${VERSION#v}"' not in text:
+    if "scripts/build-macos-helper.sh" not in text or 'HELPER_VERSION="${VERSION#v}"' not in text:
         errors.append(
-            f"{label}: build-helper must build with scripts/build-reminders-helper.sh "
+            f"{label}: build-helper must build with scripts/build-macos-helper.sh "
             "and the release version"
         )
     if "CODESIGN_IDENTITY" in text or "APPLE_" in text:
@@ -860,7 +979,7 @@ def check_cask_template(root, errors):
         "releases/download/v#{version}/icloud-mcp-v#{version}-darwin-arm64.tar.gz",
         "depends_on macos: :sonoma",
         "depends_on arch: :arm64",
-        'app "IcloudMcpReminders.app"',
+        'app "IcloudMcpHelper.app"',
         'binary "icloud-mcp"',
         "livecheck do",
     ):
@@ -931,9 +1050,9 @@ def check_pipeline(label, workflow, errors):
         '--require-helper darwin/arm64',
         "--require-helper)",
         'test "$(cut -d" " -f1 signed/helper.sha256)" = "$HELPER_SHA256"',
-        'test "$(sha256sum signed/IcloudMcpReminders.app.zip | cut -d" " -f1)" = "$HELPER_SHA256"',
-        "helper_bundle.py check --require-ticket helper/IcloudMcpReminders.app",
-        "helper_bundle.py unpack unsigned-helper/IcloudMcpReminders.app.zip helper",
+        'test "$(sha256sum signed/IcloudMcpHelper.app.zip | cut -d" " -f1)" = "$HELPER_SHA256"',
+        "helper_bundle.py check --require-ticket helper/IcloudMcpHelper.app",
+        "helper_bundle.py unpack unsigned-helper/IcloudMcpHelper.app.zip helper",
     ):
         if required not in text:
             errors.append(f"{label}: release-candidates lacks {required!r}")
@@ -1256,6 +1375,7 @@ def main(argv=None):
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
         check_helper_job("ci.yml", loaded["ci.yml"], errors)
+        check_helper_identity("ci.yml", loaded["ci.yml"], root, errors)
         check_tap_job("ci.yml", loaded["ci.yml"], errors)
         check_action_pinning("ci.yml", loaded["ci.yml"], errors)
         check_helper_entitlements("ci.yml", loaded["ci.yml"], root, errors)

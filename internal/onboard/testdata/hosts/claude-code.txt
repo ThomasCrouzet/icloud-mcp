@@ -1,0 +1,22 @@
+claude mcp add --transport stdio icloud --env ICLOUD_EMAIL=owner@example.invalid --env ICLOUD_MCP_CREDENTIAL_SOURCE=keychain --env ICLOUD_MCP_DEFAULT_TZ=Europe/Paris --env ICLOUD_MCP_ENABLE_CONTACTS=true --env ICLOUD_MCP_ENABLE_DRIVE=true --env ICLOUD_MCP_ENABLE_MAIL=false --env ICLOUD_MCP_ENABLE_PHOTOS=true --env ICLOUD_MCP_ENABLE_REMINDERS=true --env ICLOUD_MCP_PERMISSIONS=calendar.read,calendar.write,contacts.read,reminders.read,reminders.write,drive.read,photos.read --env ICLOUD_MCP_READ_ONLY=false -- /usr/local/bin/icloud-mcp
+
+{
+  "mcpServers": {
+    "icloud": {
+      "command": "/usr/local/bin/icloud-mcp",
+      "args": [],
+      "env": {
+        "ICLOUD_EMAIL": "owner@example.invalid",
+        "ICLOUD_MCP_CREDENTIAL_SOURCE": "keychain",
+        "ICLOUD_MCP_DEFAULT_TZ": "Europe/Paris",
+        "ICLOUD_MCP_ENABLE_CONTACTS": "true",
+        "ICLOUD_MCP_ENABLE_DRIVE": "true",
+        "ICLOUD_MCP_ENABLE_MAIL": "false",
+        "ICLOUD_MCP_ENABLE_PHOTOS": "true",
+        "ICLOUD_MCP_ENABLE_REMINDERS": "true",
+        "ICLOUD_MCP_PERMISSIONS": "calendar.read,calendar.write,contacts.read,reminders.read,reminders.write,drive.read,photos.read",
+        "ICLOUD_MCP_READ_ONLY": "false"
+      }
+    }
+  }
+}

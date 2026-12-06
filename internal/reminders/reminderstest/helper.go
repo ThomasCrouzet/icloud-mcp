@@ -22,10 +22,11 @@ import (
 
 // Request is one request that the fake helper received.
 type Request struct {
-	Token string          `json:"token"`
-	Op    string          `json:"op"`
-	Args  json.RawMessage `json:"args"`
-	V     int             `json:"v"`
+	Token  string          `json:"token"`
+	Domain string          `json:"domain"`
+	Op     string          `json:"op"`
+	Args   json.RawMessage `json:"args"`
+	V      int             `json:"v"`
 }
 
 // Behavior selects how the fake helper answers one request.
@@ -199,7 +200,7 @@ func (h *Helper) handle(conn net.Conn) {
 	if reply.Raw != nil {
 		out = reply.Raw
 	} else {
-		envelope := map[string]any{"v": 1}
+		envelope := map[string]any{"v": reminders.ProtocolVersion}
 		if reply.Error != nil {
 			envelope["ok"] = false
 			envelope["error"] = reply.Error
@@ -280,7 +281,7 @@ func SampleReminder(id, listID string) map[string]any {
 		"id": id, "external_id": "ext-" + id, "list_id": listID, "list_title": "Errands",
 		"title": "Buy milk", "notes": nil, "url": nil, "priority": 0, "completed": false,
 		"completion_date": nil, "due": "2026-12-05", "due_time_zone": "", "start": nil,
-		"has_recurrence": false, "has_alarms": false, "created": "2026-12-04T20:54:06.389Z",
+		"location": nil, "alarms": []any{}, "recurrence": nil, "created": "2026-12-04T20:54:06.389Z",
 		"last_modified": "2026-12-04T20:54:06.389Z",
 	}
 }

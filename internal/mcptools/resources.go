@@ -276,6 +276,39 @@ func filterMailboxes(mailboxes []maildomain.Mailbox, scopes config.ResourceScope
 	return out
 }
 
+// uniqueSentMailbox returns the one selectable SPECIAL-USE \Sent mailbox.
+// iCloud marks no role, so a thread read simply narrows to the source mailbox.
+func uniqueSentMailbox(mailboxes []maildomain.Mailbox) (string, error) {
+	return uniqueRoleMailbox(mailboxes, "\\Sent")
+}
+
+// uniqueRoleMailbox returns the one selectable mailbox that carries a role
+// attribute.
+func uniqueRoleMailbox(mailboxes []maildomain.Mailbox, role string) (string, error) {
+	var matches []string
+	for _, mailbox := range mailboxes {
+		selectable := true
+		for _, attribute := range mailbox.Attributes {
+			if strings.EqualFold(attribute, "\\Noselect") || strings.EqualFold(attribute, "\\NonExistent") {
+				selectable = false
+			}
+		}
+		if !selectable {
+			continue
+		}
+		for _, attribute := range mailbox.Attributes {
+			if strings.EqualFold(attribute, role) {
+				matches = append(matches, mailbox.Name)
+				break
+			}
+		}
+	}
+	if len(matches) != 1 {
+		return "", &maildomain.Error{Code: maildomain.CodeProtocolError, Message: "exactly one selectable mailbox with this role is required"}
+	}
+	return matches[0], nil
+}
+
 func uniqueTrashMailbox(mailboxes []maildomain.Mailbox) (string, error) {
 	var trash []string
 	for _, mailbox := range mailboxes {
@@ -299,4 +332,16 @@ func uniqueTrashMailbox(mailboxes []maildomain.Mailbox) (string, error) {
 		return "", &maildomain.Error{Code: maildomain.CodeProtocolError, Message: "exactly one selectable SPECIAL-USE Trash mailbox is required"}
 	}
 	return trash[0], nil
+}
+
+// calendarScopeRestricted reports whether a resource scope for one Calendar
+// action is configured. create_calendar uses it: a scope lists existing
+// calendars, so it cannot authorize a new one.
+func calendarScopeRestricted(scopes config.ResourceScopes, write bool) bool {
+	action := config.ResourceCalendarWrite
+	if !write {
+		action = config.ResourceCalendarDelete
+	}
+	_, restricted := scopes.Calendar(action)
+	return restricted
 }

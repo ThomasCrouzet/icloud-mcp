@@ -68,7 +68,7 @@ class HelperBundleTests(unittest.TestCase):
         write_zip(archive, app_files())
         app = helper_bundle.unpack_zip(archive, self.root / "out")
         self.assertEqual(app, self.root / "out" / APP)
-        program = app / "Contents/MacOS/icloud-mcp-reminders"
+        program = app / "Contents/MacOS/icloud-mcp-helper"
         self.assertEqual(program.read_bytes(), b"\xcf\xfa\xed\xfe program")
         self.assertEqual(stat.S_IMODE(program.stat().st_mode), 0o755)
         plist = app / "Contents/Info.plist"

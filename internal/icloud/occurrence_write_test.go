@@ -96,13 +96,16 @@ func TestBuildEventCalendar_RecurringTimezone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cal := buildEventCalendar("u@x", &NewEvent{
+	cal, buildErr := buildEventCalendar("u@x", &NewEvent{
 		Title:      "Standup",
 		StartTime:  time.Date(2026, 7, 1, 10, 0, 0, 0, paris),
 		EndTime:    time.Date(2026, 7, 1, 10, 30, 0, 0, paris),
 		Recurrence: "FREQ=WEEKLY;COUNT=10",
 		Timezone:   "Europe/Paris",
 	})
+	if buildErr != nil {
+		t.Fatalf("buildEventCalendar: %v", buildErr)
+	}
 	var buf strings.Builder
 	if err := ical.NewEncoder(&buf).Encode(cal); err != nil {
 		t.Fatalf("encode: %v", err)

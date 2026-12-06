@@ -93,11 +93,28 @@ func isNil(expression ast.Expr) bool {
 }
 
 // remindersFilesystemCalls lists the only filesystem calls of the macOS
-// Reminders launcher and peer check: the private socket directory, the token
+// helper launcher and peer check: the private socket directory, the token
 // file, the socket, and the helper bundle lookup.
 var remindersFilesystemCalls = map[string]map[string]bool{
-  "internal/reminders/launcher_darwin.go": {"Mkdir": true, "Lstat": true, "Stat": true, "OpenFile": true, "Remove": true},
-  "internal/reminders/peer_darwin.go":     {"Lstat": true},
+  "internal/machelper/launcher_darwin.go": {"Mkdir": true, "Lstat": true, "Stat": true, "OpenFile": true, "Remove": true},
+  "internal/machelper/peer_darwin.go":     {"Lstat": true},
+}
+
+// onboardFilesystemCalls lists the only filesystem calls of the setup and host
+// configuration commands. They run outside the server process: one writes the
+// mode 0600 fallback secret, the other merges a host configuration file and
+// keeps a timestamped backup. The server itself still writes nothing.
+var onboardFilesystemCalls = map[string]map[string]bool{
+  "internal/onboard/store_file.go": {"MkdirAll": true, "OpenFile": true, "Rename": true, "Remove": true, "Stat": true},
+  "internal/onboard/hostfile.go":   {"Chmod": true, "MkdirAll": true, "ReadFile": true, "OpenFile": true, "Rename": true, "Remove": true, "Stat": true},
+}
+
+// credentialFileReaders lists the only functions that may resolve a credential
+// file path or open it. The server reads a secret file once at boot and never
+// writes one.
+var credentialFileReaders = map[string]bool{
+  "readCredentialFile":         true,
+  "readResolvedCredentialFile": true,
 }
 
 func filesystemViolation(path, function string, call *ast.CallExpr, packages map[string]string) string {
@@ -108,8 +125,14 @@ func filesystemViolation(path, function string, call *ast.CallExpr, packages map
   if imported == "os" && remindersFilesystemCalls[filepath.ToSlash(path)][name] {
     return ""
   }
-  if filepath.ToSlash(path) == "internal/config/config.go" && function == "readCredentialFile" && imported == "os" {
-    if name == "Stat" || name == "OpenFile" {
+  if imported == "os" && onboardFilesystemCalls[filepath.ToSlash(path)][name] {
+    return ""
+  }
+  if filepath.ToSlash(path) == "internal/config/config.go" && credentialFileReaders[function] {
+    if imported == "os" && name == "OpenFile" {
+      return ""
+    }
+    if imported == "path/filepath" && name == "EvalSymlinks" {
       return ""
     }
   }

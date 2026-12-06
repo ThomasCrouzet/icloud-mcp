@@ -25,7 +25,7 @@ func (s *Client) SetMessageFlags(ctx context.Context, input SetFlagsInput) (SetF
 			return nil, err
 		}
 		caps := session.Capabilities()
-		flags := protocolFlags(input.Flags)
+		flags := protocolDelta(input)
 		if caps.CondStore {
 			if input.ExpectedModSeq == 0 {
 				return nil, validationError("expected_modseq is required when CONDSTORE is available")
@@ -43,7 +43,8 @@ func (s *Client) SetMessageFlags(ctx context.Context, input SetFlagsInput) (SetF
 			}
 			return SetFlagsResult{
 				Mailbox: input.Mailbox, UIDValidity: input.UIDValidity, UID: input.UID,
-				Flags: publicFlags(updated.Flags), ModSeq: updated.ModSeq, ConditionalUpdate: true,
+				Flags: publicFlags(updated.Flags), Color: colorFromFlags(updated.Flags),
+				ModSeq: updated.ModSeq, ConditionalUpdate: true,
 			}, nil
 		}
 		phase.dispatched = true
@@ -64,6 +65,7 @@ func (s *Client) SetMessageFlags(ctx context.Context, input SetFlagsInput) (SetF
 				"the flag change was dispatched but the fetched flags contradict the requested state; re-read before mutating")
 		}
 		result.Flags = publicFlags(updated.Flags)
+		result.Color = colorFromFlags(updated.Flags)
 		result.ModSeq = updated.ModSeq
 		return result, nil
 	})
@@ -84,21 +86,6 @@ func flagDeltaMatches(actual []string, add bool, requested []string) bool {
 		}
 	}
 	return true
-}
-
-func protocolFlags(flags []MessageFlag) []string {
-	out := make([]string, len(flags))
-	for i, flag := range flags {
-		switch flag {
-		case FlagSeen:
-			out[i] = "\\Seen"
-		case FlagFlagged:
-			out[i] = "\\Flagged"
-		case FlagAnswered:
-			out[i] = "\\Answered"
-		}
-	}
-	return out
 }
 
 func (s *Client) MoveMessage(ctx context.Context, input MoveInput) (MoveResult, error) {

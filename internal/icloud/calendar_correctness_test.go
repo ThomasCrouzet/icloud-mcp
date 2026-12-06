@@ -286,10 +286,13 @@ func TestBuildAllDayRecurrenceUsesDateValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	calendar := buildEventCalendar("all-day", &NewEvent{
+	calendar, buildErr := buildEventCalendar("all-day", &NewEvent{
 		Title: "All day", StartTime: start, EndTime: start.Add(24 * time.Hour), AllDay: true,
 		Recurrence: rule, ExDates: exdates,
 	})
+	if buildErr != nil {
+		t.Fatal(buildErr)
+	}
 	master, err := findMasterVEvent(calendar)
 	if err != nil {
 		t.Fatal(err)
@@ -632,10 +635,13 @@ func TestRecurringNumericOffsetDoesNotBecomeTZID(t *testing.T) {
 	if IsNamedLocation(start.Location()) {
 		t.Fatal("a fabricated numeric-offset location was treated as a named zone")
 	}
-	calendar := buildEventCalendar("offset-uid", &NewEvent{
+	calendar, buildErr := buildEventCalendar("offset-uid", &NewEvent{
 		Title: "Offset", StartTime: start, EndTime: start.Add(time.Hour),
 		Recurrence: "FREQ=WEEKLY;COUNT=4",
 	})
+	if buildErr != nil {
+		t.Fatal(buildErr)
+	}
 	master, err := findMasterVEvent(calendar)
 	if err != nil {
 		t.Fatal(err)

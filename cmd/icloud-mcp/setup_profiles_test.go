@@ -11,7 +11,7 @@ import (
 )
 
 func TestSetupProfilesDisabledOptionalConstruction(t *testing.T) {
-	for _, name := range []string{"calendar-read-only", "calendar-contacts-read-only", "mail-read-only", "calendar-scoped-write", "mail-exact-send"} {
+	for _, name := range []string{"calendar-read-only", "calendar-contacts-read-only", "mail-read-only", "calendar-scoped-write", "mail-exact-send", "read-only", "assistant", "full"} {
 		t.Run(name, func(t *testing.T) {
 			for _, entry := range os.Environ() {
 				key, _, _ := strings.Cut(entry, "=")

@@ -2,88 +2,49 @@
 
 Reminders are an optional domain. They work only on macOS 14 or later, in the
 logged-in user session of the Mac that runs `icloud-mcp`. They do not use the
-Apple ID email or app-specific password. A separate helper app,
-`IcloudMcpReminders.app`, reads and changes reminders through EventKit. The
+Apple ID email or app-specific password. The shared macOS helper app,
+`IcloudMcpHelper.app`, reads and changes reminders through EventKit, and the
 macOS privacy grant (TCC) belongs to that helper.
+
+Setup, the authorize command, troubleshooting, and the upgrade from the previous
+helper app are in [macOS helper](macos-helper.md).
 
 On Linux and Windows the domain stays unavailable: `icloud_capabilities`
 reports reason `not_darwin`, and the tools return `unavailable`.
 
-## Setup
+## Configuration
 
-1. Get the signed helper. Each darwin release asset carries
-   `IcloudMcpReminders.app`, signed with the project Developer ID, notarized,
-   and stapled. Use one of these ways:
+```bash
+ICLOUD_MCP_ENABLE_REMINDERS=true
+ICLOUD_MCP_PERMISSIONS=reminders.read,reminders.write
+ICLOUD_MCP_RESOURCE_SCOPES=reminders.read=<list id>;reminders.write=<list id>
+```
 
-   - Homebrew installs the binary and puts the app in `/Applications`:
+`reminders.lists` adds `create_reminder_list` and `update_reminder_list`, and
+`reminders.lists.delete` adds `delete_reminder_list`. Both need
+`reminders.read`. Neither `reminders.write` nor `reminders.delete` implies
+them.
 
-     ```bash
-     brew install --cask thomascrouzet/tap/icloud-mcp
-     ```
-
-   - The `icloud-mcp-<version>-darwin-arm64.tar.gz` archive holds `icloud-mcp`
-     and `IcloudMcpReminders.app` side by side.
-   - The `icloud-mcp-<version>-darwin-arm64.mcpb` bundle holds the app in
-     `server/IcloudMcpReminders.app`, next to `server/icloud-mcp`.
-
-   To build the helper yourself, see [Development builds](#development-builds).
-   A self-built helper is ad hoc signed unless you set `CODESIGN_IDENTITY`, and
-   the release client does not accept it.
-
-2. Check that the app is where the server looks for it. The server tries these
-   places in order: the path in `ICLOUD_MCP_REMINDERS_HELPER` (an absolute
-   path), the folder of the `icloud-mcp` binary, `/Applications`, and
-   `~/Applications`. The Homebrew cask and the archive need no setting. Copy
-   the app from an archive to `/Applications` if the binary is somewhere else.
-   The client reads `ICLOUD_MCP_REMINDERS_HELPER` on macOS only; it is not one
-   of the product variables in `.env.example`.
-
-3. Grant access once, in the user session, at the Mac:
-
-   ```bash
-   icloud-mcp reminders authorize
-   ```
-
-   The command starts the helper with `--request-access`. macOS shows the
-   prompt "Allow IcloudMcpReminders to access your reminders?". Click Allow.
-   The command prints the status as JSON and exits 0 only with `full_access`.
-   It waits at most 20 seconds for an answer. If nobody answers in time, the
-   prompt can stay open; answer it, then run the command again to see the
-   result. The command needs no Apple ID variable.
-
-4. Configure the server:
-
-   ```bash
-   ICLOUD_MCP_ENABLE_REMINDERS=true
-   ICLOUD_MCP_PERMISSIONS=reminders.read,reminders.write
-   ICLOUD_MCP_RESOURCE_SCOPES=reminders.read=<list id>;reminders.write=<list id>
-   ```
-
-   `list_reminder_lists` returns the list identifiers. A permission list with
-   only `reminders.*` tokens needs no Apple ID email or password. Without
-   `ICLOUD_MCP_PERMISSIONS`, the legacy defaults keep Calendar on, so the
-   Calendar credentials stay required.
-
-The grant is tied to the helper code signature. A new release keeps the same
-Developer ID signature identity, and a rebuilt ad hoc helper is a new app for
-macOS: run `icloud-mcp reminders authorize` again after you change the helper. To remove access, use System Settings, Privacy and Security, Reminders.
+`list_reminder_lists` returns the list identifiers. A permission list with only
+`reminders.*` tokens needs no Apple ID email or password. Without
+`ICLOUD_MCP_PERMISSIONS`, the legacy defaults keep Calendar on, so the Calendar
+credentials stay required.
 
 ## Requirements and limits
 
-- The MCP host must start `icloud-mcp` in the logged-in user session. An SSH
-  session of the same user works when that user is logged in at the Mac. A
-  launch daemon or another user cannot use the grant.
-- The prompt needs a person at the Mac. No tool call can grant access.
-- The server starts no helper at boot. The first Reminders tool call or
-  `icloud_capabilities` starts it. The helper exits after 60 seconds without a
-  connection.
-- Limits: 500 lists; search returns at most 200 reminders (default 50), takes
-  at most 50 list ids, 256 bytes of text, and a due range of at most 366 days.
+- The helper exits after 60 seconds without a connection. The next tool call
+  starts it again.
+- Limits: 500 lists; search returns at most 200 reminders (default 50), takes at
+  most 50 list ids, 256 bytes of text, and a due range of at most 366 days.
   Title at most 1,024 bytes, notes at most 32 KiB, url at most 2,048 bytes with
   scheme http, https, or mailto. Longer stored notes come back truncated with
   `notes_truncated: true`.
-- Not exposed: subtasks, tags, sections, smart lists, flags, images, and
-  location alarms. Recurrence and alarms are read-only presence flags.
+- Not exposed: subtasks, tags, sections, smart lists, flags, and images. A
+  reminder has one recurrence rule: a write replaces the stored rule and drops
+  any second rule that another app added.
+- At most 5 alarms. A relative offset stays within one year, in both
+  directions. A geofence radius is 1 to 10,000 m. A recurrence interval is 1
+  to 999, an end count is 1 to 999, and a set position is -5 to 5 without 0.
 - Resource scopes take list identifiers, at most 50 for each action. With a
   restricted write or delete scope, update and delete read the reminder first;
   a reminder in another list never reaches the write.
@@ -104,6 +65,79 @@ macOS: run `icloud-mcp reminders authorize` again after you change the helper. T
 - `last_modified` is an RFC 3339 UTC timestamp with exactly millisecond
   precision. `update_reminder` and `delete_reminder` need it as
   `if_last_modified`.
+- `location` is free text of at most 1,024 bytes on one line. JSON `null`
+  clears it.
+- `completion_date` is an RFC 3339 date-time with an offset. A value marks the
+  reminder complete. JSON `null` clears the date and the completion.
+  `completed: false` also clears the date, so a call cannot set both.
+- `alarms` replaces every stored alarm. JSON `null`, or `[]`, clears them.
+- `recurrence` replaces the stored rule. JSON `null` clears it.
+
+## Alarms
+
+Each alarm sets exactly one of three forms:
+
+```json
+{"absolute": "2026-12-24T08:00:00+01:00"}
+{"relative_seconds": -600}
+{"proximity": "enter", "location": {"title": "Shop", "latitude": 45.764043, "longitude": 4.835659, "radius_m": 150}}
+```
+
+`absolute` fires at that instant. `relative_seconds` counts from the due value,
+so a negative value fires before it. `proximity` fires when the person enters
+or leaves the place, and needs `location`: a title of at most 1,024 bytes,
+latitude, longitude, and an optional radius. Proximity alarms have no macOS
+interface, so macOS shows them only as a stored alarm.
+
+`notify_at_due` adds one absolute alarm at the due instant and keeps the other
+alarms. A create with a timed `due` notifies by default, as a reminder created
+in Reminders.app does. `notify_at_due: false` on a create adds nothing. A
+second write with the same due does not add a second alarm, and a refresh of
+the due time adds the new instant. Use `alarms` instead, never with
+`notify_at_due: true` in the same call.
+
+A due value alone does not notify: EventKit keeps the due date as display
+metadata, so the alarm is the part that fires.
+
+## Recurrence
+
+```json
+{
+  "frequency": "monthly",
+  "interval": 1,
+  "days_of_week": ["FR"],
+  "set_positions": [-1],
+  "end": {"count": 6}
+}
+```
+
+`frequency` is `daily`, `weekly`, `monthly`, or `yearly`; EventKit has no
+hourly or per-minute rule. `interval` repeats every N periods and defaults to
+1. The day fields are `days_of_week` with ISO codes `MO` to `SU`,
+`days_of_month` 1 to 31, `months_of_year` 1 to 12, `weeks_of_year` 1 to 53,
+and `days_of_year` 1 to 366. `set_positions` gives one position for each
+`days_of_week` entry, so `["FR"]` with `[-1]` means the last Friday of the
+month. `end` stops after `count` occurrences or at `until`, never both, and a
+rule without `end` repeats until the reminder is completed.
+
+## Lists
+
+`create_reminder_list` adds a list to the default Reminders account, which is
+the iCloud account on a Mac signed in to iCloud, and takes an optional hex
+color. A title that another list of that account already uses is refused with
+`list_exists`. `update_reminder_list` renames or recolors one list.
+
+A color change can be ignored by iCloud for a calDAV list. The result always
+carries the stored `color` and `color_applied`; `false` means the store kept
+the old color, so report that instead of assuming the change.
+
+`delete_reminder_list` needs the exact current title in `confirm_name` and
+refuses the default list. A list that still holds reminders is refused with
+`list_not_empty` until the call also sets `delete_reminders=true`, which
+deletes every reminder in it. The result reports `deleted_reminders`.
+
+`list_reminder_lists` reports `color` as `#RRGGBB` or `#RRGGBBAA`, or `null`
+when the store reports no RGB color.
 
 ## Concurrent writes
 
@@ -139,51 +173,14 @@ so retry it later. A write that timed out before it started does not run.
 
 ## Boundaries
 
-The helper accepts only the signed `icloud-mcp` binary as its client:
-identifier `io.github.thomascrouzet.icloud-mcp` and a Developer ID certificate
-of team `7LJSG2GM3X`. Any other client gets no reply: the helper closes the
-connection, so that client sees `unavailable` with reason `helper_closed` on a
-read and `outcome_unknown` on a write. The macOS grant belongs to the helper,
-not to one MCP host. After the grant, any process of the same user that can run
-the signed `icloud-mcp` gets Reminders access through its own helper. `ICLOUD_MCP_PERMISSIONS`, `ICLOUD_MCP_RESOURCE_SCOPES`, and
-`ICLOUD_MCP_READ_ONLY` bind only the MCP caller of one server process. To
-remove that access, remove the grant in System Settings.
-
-## Development builds
-
-The client checks the helper code signature before it sends the session token.
-The default requirement is the bundle identifier
-`io.github.thomascrouzet.icloud-mcp.reminders` and a Developer ID certificate
-of team `7LJSG2GM3X`. An ad hoc signed helper does not meet it, and the tools
-return `unavailable` with reason `helper_identity_mismatch`. The release
-helper also refuses an ad hoc signed client.
-
-A development pair pins each side to one local binary by its cdhash:
-
-```bash
-# 1. The client, with the development tag.
-GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags icloudmcp_dev_adhoc_helper -o bin/icloud-mcp-dev ./cmd/icloud-mcp
-client=$(codesign -dvvv bin/icloud-mcp-dev 2>&1 | sed -n 's/^CDHash=//p')
-# 2. The helper, pinned to that client.
-app=$(scripts/build-reminders-helper.sh --dev-client-cdhash "$client" | tail -n 1)
-# 3. Run the client with the helper pin.
-export ICLOUD_MCP_DEV_HELPER_CDHASH=$(codesign -dvvv "$app" 2>&1 | sed -n 's/^CDHash=//p')
-export ICLOUD_MCP_REMINDERS_HELPER="$app"
-```
-
-The helper flag sets the Swift condition `ICLOUDMCP_DEV_CLIENT_PIN` and writes
-the client cdhash to the helper `Info.plist`. That helper accepts only this
-client and prints a warning at start. The client reads the helper cdhash from
-`ICLOUD_MCP_DEV_HELPER_CDHASH`. Only a build with the development tag reads
-that variable; it is not a product variable. The client pin is part of the
-signed helper, so the helper pin cannot be part of the client binary. A
-rebuilt client needs a rebuilt helper and a new macOS grant.
-
-A development client without a valid `ICLOUD_MCP_DEV_HELPER_CDHASH` starts no
-helper and returns `unavailable` with reason `dev_helper_not_pinned`. It prints
-a warning at start. Never ship or install either development binary. The
-Makefile, the Swift manifests, and the workflows never set the tag, the Swift
-condition, or the flag, and tests keep it that way.
+The helper serves only the domains that the launching client enables. A launch
+that names a domain this build does not serve exits with status 2, so the server
+reports `unavailable` with reason `launch_failed`. A request for a domain that
+the client did not enable returns `authorization` with reason
+`domain_not_enabled`. A request over the socket for a domain that the build does
+not serve returns `validation` with reason `unknown_domain`. The helper accepts
+only the signed `icloud-mcp` binary as its client. See
+[macOS helper](macos-helper.md#boundaries) for the signature rules.
 
 ## Errors
 

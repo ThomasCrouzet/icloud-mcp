@@ -35,6 +35,8 @@ type icloudDomains struct {
 	Calendar bool `json:"calendar"`
 	Contacts bool `json:"contacts"`
 	Mail     bool `json:"mail"`
+	Drive    bool `json:"drive,omitempty"`
+	Photos   bool `json:"photos,omitempty"`
 }
 
 type icloudCapabilityGroups struct {
@@ -54,6 +56,13 @@ type icloudCapabilityGroups struct {
 	MailAttachmentsRead bool `json:"mailAttachmentsRead,omitempty"`
 	MailAttachmentsSend bool `json:"mailAttachmentsSend,omitempty"`
 	MailDrafts          bool `json:"mailDrafts,omitempty"`
+	MailMailboxesWrite  bool `json:"mailMailboxesWrite,omitempty"`
+	MailMailboxesDelete bool `json:"mailMailboxesDelete,omitempty"`
+	DriveRead           bool `json:"driveRead,omitempty"`
+	DriveWrite          bool `json:"driveWrite,omitempty"`
+	DriveDelete         bool `json:"driveDelete,omitempty"`
+	PhotosRead          bool `json:"photosRead,omitempty"`
+	PhotosWrite         bool `json:"photosWrite,omitempty"`
 }
 
 type icloudCapabilitiesResponse struct {
@@ -77,23 +86,27 @@ type icloudDomainsWithReminders struct {
 }
 
 type icloudCapabilityGroupsWithReminders struct {
-	CalendarRead        bool `json:"calendarRead"`
-	CalendarWrite       bool `json:"calendarWrite"`
-	CalendarDelete      bool `json:"calendarDelete"`
-	ContactsRead        bool `json:"contactsRead"`
-	ContactsWrite       bool `json:"contactsWrite"`
-	ContactsDelete      bool `json:"contactsDelete"`
-	MailRead            bool `json:"mailRead"`
-	MailMutation        bool `json:"mailMutation"`
-	MailTrash           bool `json:"mailTrash"`
-	MailSend            bool `json:"mailSend"`
-	MailReply           bool `json:"mailReply"`
-	MailAttachmentsRead bool `json:"mailAttachmentsRead,omitempty"`
-	MailAttachmentsSend bool `json:"mailAttachmentsSend,omitempty"`
-	MailDrafts          bool `json:"mailDrafts,omitempty"`
-	RemindersRead       bool `json:"remindersRead"`
-	RemindersWrite      bool `json:"remindersWrite"`
-	RemindersDelete     bool `json:"remindersDelete"`
+	CalendarRead         bool `json:"calendarRead"`
+	CalendarWrite        bool `json:"calendarWrite"`
+	CalendarDelete       bool `json:"calendarDelete"`
+	ContactsRead         bool `json:"contactsRead"`
+	ContactsWrite        bool `json:"contactsWrite"`
+	ContactsDelete       bool `json:"contactsDelete"`
+	MailRead             bool `json:"mailRead"`
+	MailMutation         bool `json:"mailMutation"`
+	MailTrash            bool `json:"mailTrash"`
+	MailSend             bool `json:"mailSend"`
+	MailReply            bool `json:"mailReply"`
+	MailAttachmentsRead  bool `json:"mailAttachmentsRead,omitempty"`
+	MailAttachmentsSend  bool `json:"mailAttachmentsSend,omitempty"`
+	MailDrafts           bool `json:"mailDrafts,omitempty"`
+	MailMailboxesWrite   bool `json:"mailMailboxesWrite,omitempty"`
+	MailMailboxesDelete  bool `json:"mailMailboxesDelete,omitempty"`
+	RemindersRead        bool `json:"remindersRead"`
+	RemindersWrite       bool `json:"remindersWrite"`
+	RemindersDelete      bool `json:"remindersDelete"`
+	RemindersLists       bool `json:"remindersLists,omitempty"`
+	RemindersListsDelete bool `json:"remindersListsDelete,omitempty"`
 }
 
 // remindersAvailability is the lazy helper status. Reason is a stable
@@ -135,23 +148,27 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 					Reminders: true,
 				},
 				CapabilityGroups: icloudCapabilityGroupsWithReminders{
-					CalendarRead:        plan.CalendarReadEnabled(),
-					CalendarWrite:       plan.CalendarCreateUpdateEnabled(),
-					CalendarDelete:      plan.CalendarDeleteEnabled(),
-					ContactsRead:        plan.ContactsReadEnabled(),
-					ContactsWrite:       plan.ContactsCreateUpdateEnabled(),
-					ContactsDelete:      plan.ContactsDeleteEnabled(),
-					MailRead:            plan.MailReadEnabled(),
-					MailMutation:        plan.MailMutationsEnabled(),
-					MailTrash:           plan.MailTrashEnabled(),
-					MailSend:            plan.MailSendEnabled(),
-					MailReply:           plan.MailReplyEnabled(),
-					MailAttachmentsRead: plan.MailAttachmentsReadEnabled(),
-					MailAttachmentsSend: plan.MailAttachmentsSendEnabled(),
-					MailDrafts:          plan.MailDraftsEnabled(),
-					RemindersRead:       plan.RemindersReadEnabled(),
-					RemindersWrite:      plan.RemindersWriteEnabled(),
-					RemindersDelete:     plan.RemindersDeleteEnabled(),
+					CalendarRead:         plan.CalendarReadEnabled(),
+					CalendarWrite:        plan.CalendarCreateUpdateEnabled(),
+					CalendarDelete:       plan.CalendarDeleteEnabled(),
+					ContactsRead:         plan.ContactsReadEnabled(),
+					ContactsWrite:        plan.ContactsCreateUpdateEnabled(),
+					ContactsDelete:       plan.ContactsDeleteEnabled(),
+					MailRead:             plan.MailReadEnabled(),
+					MailMutation:         plan.MailMutationsEnabled(),
+					MailTrash:            plan.MailTrashEnabled(),
+					MailSend:             plan.MailSendEnabled(),
+					MailReply:            plan.MailReplyEnabled(),
+					MailAttachmentsRead:  plan.MailAttachmentsReadEnabled(),
+					MailAttachmentsSend:  plan.MailAttachmentsSendEnabled(),
+					MailDrafts:           plan.MailDraftsEnabled(),
+					MailMailboxesWrite:   plan.MailMailboxesWriteEnabled(),
+					MailMailboxesDelete:  plan.MailMailboxesDeleteEnabled(),
+					RemindersRead:        plan.RemindersReadEnabled(),
+					RemindersWrite:       plan.RemindersWriteEnabled(),
+					RemindersDelete:      plan.RemindersDeleteEnabled(),
+					RemindersLists:       plan.RemindersListsEnabled(),
+					RemindersListsDelete: plan.RemindersListsDeleteEnabled(),
 				},
 				Reminders: remindersStatus(ctx, deps.RemindersService),
 				Tools:     tools,
@@ -166,6 +183,8 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 				Calendar: plan.CalendarReadEnabled() || plan.CalendarWritesEnabled(),
 				Contacts: plan.ContactsEnabled(),
 				Mail:     plan.MailEnabled(),
+				Drive:    plan.DriveEnabled(),
+				Photos:   plan.PhotosEnabled(),
 			},
 			CapabilityGroups: icloudCapabilityGroups{
 				CalendarRead:        plan.CalendarReadEnabled(),
@@ -182,6 +201,13 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 				MailAttachmentsRead: plan.MailAttachmentsReadEnabled(),
 				MailAttachmentsSend: plan.MailAttachmentsSendEnabled(),
 				MailDrafts:          plan.MailDraftsEnabled(),
+				MailMailboxesWrite:  plan.MailMailboxesWriteEnabled(),
+				MailMailboxesDelete: plan.MailMailboxesDeleteEnabled(),
+				DriveRead:           plan.DriveReadEnabled(),
+				DriveWrite:          plan.DriveWriteEnabled(),
+				DriveDelete:         plan.DriveDeleteEnabled(),
+				PhotosRead:          plan.PhotosReadEnabled(),
+				PhotosWrite:         plan.PhotosWriteEnabled(),
 			},
 			Tools:     tools,
 			ToolCount: len(tools),

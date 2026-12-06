@@ -33,7 +33,7 @@ func contractBoundValue(property contractProperty, keyword string, number json.N
 			out[i] = original[0]
 		}
 		if property.path[0] == "flags" {
-			all := []any{"seen", "flagged", "answered"}
+			all := []any{"seen", "flagged", "answered", "forwarded", "junk", "not_junk"}
 			copy(out, all)
 		}
 		if property.path[0] == "to" || property.path[0] == "cc" || property.path[0] == "bcc" {
@@ -67,6 +67,14 @@ func contractBoundValue(property contractProperty, keyword string, number json.N
 		prefix := "https://example.invalid/"
 		return prefix + strings.Repeat("x", n-len(prefix))
 	}
+	if len(property.path) > 1 && property.path[0] == "social_profiles" && key == "value" {
+		prefix := "https://example.invalid/"
+		return prefix + strings.Repeat("x", n-len(prefix))
+	}
+	if len(property.path) > 1 && property.path[0] == "impp" && key == "value" {
+		prefix := "xmpp:"
+		return prefix + strings.Repeat("x", n-len(prefix))
+	}
 	if len(property.path) > 1 && property.path[0] == "emails" && key == "value" {
 		suffix := "@example.invalid"
 		return strings.Repeat("x", n-len(suffix)) + suffix
@@ -98,8 +106,18 @@ func contractBoundRuntime(t *testing.T, args map[string]any) *contractRuntime {
 			f.calendar.objects = objects
 		}
 		if uid, ok := args["uid"].(string); ok {
-			for path, object := range f.contacts.objects {
-				f.contacts.objects[path] = strings.ReplaceAll(object, "UID:contact\r\n", "UID:"+uid+"\r\n")
+			// Rewrite the fixture identity unless another fixture object already
+			// carries it, because a duplicate exact UID is a protocol error.
+			collides := false
+			for _, object := range f.contacts.objects {
+				if strings.Contains(object, "\r\nUID:"+uid+"\r\n") {
+					collides = true
+				}
+			}
+			if !collides {
+				for path, object := range f.contacts.objects {
+					f.contacts.objects[path] = strings.ReplaceAll(object, "UID:contact\r\n", "UID:"+uid+"\r\n")
+				}
 			}
 		}
 		if value, ok := args["mailbox"].(string); ok {
@@ -161,8 +179,31 @@ func TestContractExactPublishedBoundaries(t *testing.T) {
 						}
 						before := f.counts()
 						res := f.call(t, name, args)
-						resource := property.path[0] == "calendar" && keyword == "maxLength"
-						semantic := resource || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength"
+						// get_calendar_changes addresses the collection itself, so
+						// a collection path of exactly the maximum length stays a
+						// valid request path: no object suffix pushes it over the
+						// limit. The call must therefore succeed.
+						resource := property.path[0] == "calendar" && keyword == "maxLength" && name != "get_calendar_changes"
+						// travel_duration and an alarm trigger are bounded twice: the
+						// schema length and a business format. A value of exactly the
+						// maximum length cannot also be a valid duration, so the
+						// boundary is a precise business refusal, not schema drift.
+						formatBounded := property.path[0] == "travel_duration" && keyword == "maxLength" ||
+							len(property.path) > 2 && property.path[0] == "alarms" && property.path[2] == "trigger" && keyword == "maxLength"
+						// A sync token is bounded twice: the schema length and
+						// the seal. A token of exactly the maximum length
+						// cannot be authenticated, so the boundary is a precise
+						// sync_token_invalid refusal, not schema drift.
+						tokenBounded := (property.path[0] == "sync_token" || property.path[0] == "continuation") && keyword == "maxLength"
+						// A photo payload bound is checked by the Contacts
+						// service, because only a decoded image can prove its
+						// size and type.
+						photoPayload := property.path[0] == "photo"
+						// A group lookup cannot follow the rewritten fixture
+						// UID, so a maximal group UID must be a precise
+						// business refusal.
+						groupUID := strings.HasSuffix(name, "_group") && property.path[0] == "uid"
+						semantic := resource || photoPayload || groupUID || property.path[0] == "timezone" && keyword == "maxLength" || len(property.path) > 1 && property.path[len(property.path)-1] == "value" && keyword == "minLength" || property.path[0] == "cursor" && keyword == "maxLength" || formatBounded || tokenBounded
 						if semantic {
 							text := resultText(t, res)
 							payload := contractPayload(t, res)

@@ -29,7 +29,7 @@ func TestSchemaRefusalTransports(t *testing.T) {
 				{"wrong type", `{"name":"set_message_flags","arguments":{"mailbox":"INBOX","uid_validity":"` + marker + `","uid":2,"operation":"add","flags":["seen"]}}`, "invalid value for uid_validity"},
 				{"enum", `{"name":"set_message_flags","arguments":{"mailbox":"INBOX","uid_validity":1,"uid":2,"operation":"` + marker + `","flags":["seen"]}}`, "invalid value for operation"},
 				{"pattern", `{"name":"search_messages","arguments":{"mailbox":"INBOX","since":"` + marker + `1"}}`, "invalid value for since"},
-				{"missing required", `{"name":"set_message_flags","arguments":{"mailbox":"INBOX"}}`, "missing required argument flags, operation, uid, uid_validity"},
+				{"missing required", `{"name":"set_message_flags","arguments":{"mailbox":"INBOX"}}`, "missing required argument operation, uid, uid_validity"},
 				{"no arguments", `{"name":"set_message_flags"}`, "missing required argument"},
 				{"arguments not an object", `{"name":"set_message_flags","arguments":"` + marker + `"}`, "arguments do not match the input schema"},
 			} {

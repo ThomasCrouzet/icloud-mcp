@@ -237,11 +237,28 @@ func TestContractManifestProfiles(t *testing.T) {
 			if err := json.Unmarshal([]byte(resultText(t, res)), &got); err != nil {
 				t.Fatal(err)
 			}
-			wantDomains := icloudDomains{p.plan.CalendarReadEnabled() || p.plan.CalendarWritesEnabled(), p.plan.ContactsEnabled(), p.plan.MailEnabled()}
-			wantGroups := icloudCapabilityGroups{p.plan.calendarRead, p.plan.calendarWrite, p.plan.calendarDelete,
-				p.plan.contactsRead, p.plan.contactsWrite, p.plan.contactsDelete, p.plan.mailRead, p.plan.mailMutate,
-				p.plan.mailTrash, p.plan.mailSend, p.plan.mailReply,
-				p.plan.mailAttachmentsRead, p.plan.mailAttachmentsSend, p.plan.mailDrafts}
+			wantDomains := icloudDomains{
+				Calendar: p.plan.CalendarReadEnabled() || p.plan.CalendarWritesEnabled(),
+				Contacts: p.plan.ContactsEnabled(),
+				Mail:     p.plan.MailEnabled(),
+				Drive:    p.plan.DriveEnabled(),
+				Photos:   p.plan.PhotosEnabled(),
+			}
+			wantGroups := icloudCapabilityGroups{
+				CalendarRead: p.plan.calendarRead, CalendarWrite: p.plan.calendarWrite,
+				CalendarDelete: p.plan.calendarDelete,
+				ContactsRead:   p.plan.contactsRead, ContactsWrite: p.plan.contactsWrite,
+				ContactsDelete: p.plan.contactsDelete,
+				MailRead:       p.plan.mailRead, MailMutation: p.plan.mailMutate,
+				MailTrash: p.plan.mailTrash, MailSend: p.plan.mailSend,
+				MailReply:           p.plan.mailReply,
+				MailAttachmentsRead: p.plan.mailAttachmentsRead, MailAttachmentsSend: p.plan.mailAttachmentsSend,
+				MailDrafts:         p.plan.mailDrafts,
+				MailMailboxesWrite: p.plan.mailMailboxesWrite, MailMailboxesDelete: p.plan.mailMailboxesDelete,
+				DriveRead: p.plan.driveRead, DriveWrite: p.plan.driveWrite,
+				DriveDelete: p.plan.driveDelete,
+				PhotosRead:  p.plan.photosRead, PhotosWrite: p.plan.photosWrite,
+			}
 			if !slices.Equal(got.Tools, names) || got.ToolCount != len(names) || got.ReadOnly != p.plan.ReadOnly() ||
 				!reflect.DeepEqual(got.Domains, wantDomains) || !reflect.DeepEqual(got.CapabilityGroups, wantGroups) {
 				t.Fatalf("capabilities disagree with actual manifest: %+v", got)

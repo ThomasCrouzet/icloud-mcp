@@ -328,9 +328,9 @@ class BundleTests(unittest.TestCase):
         self.assertNotIn("/Users/", json.dumps(manifest))
 
 
-HELPER = "IcloudMcpReminders.app"
+HELPER = "IcloudMcpHelper.app"
 HELPER_FILES = {
-    f"{HELPER}/Contents/MacOS/icloud-mcp-reminders": (b"\xcf\xfa\xed\xfe program", 0o755),
+    f"{HELPER}/Contents/MacOS/icloud-mcp-helper": (b"\xcf\xfa\xed\xfe program", 0o755),
     f"{HELPER}/Contents/Info.plist": (b"<plist/>", 0o644),
     f"{HELPER}/Contents/_CodeSignature/CodeResources": (b"<resources/>", 0o644),
     f"{HELPER}/Contents/CodeResources": (b"ticket", 0o644),
@@ -406,7 +406,7 @@ class HelperBundleTests(unittest.TestCase):
         (bare / "LICENSE").write_text("MIT License\n", encoding="utf-8")
         (bare / "THIRD_PARTY_NOTICES.md").write_text("Notices.\n", encoding="utf-8")
         archive = write_helper_archive(self.root, bare, "bare.tar.gz")
-        with self.assertRaisesRegex(mcpb.BundleError, "no IcloudMcpReminders.app"):
+        with self.assertRaisesRegex(mcpb.BundleError, "no IcloudMcpHelper.app"):
             self.build(source=archive, require_helper=True)
         self.assertFalse(self.build(source=archive)["helper"])
 
@@ -428,7 +428,7 @@ class HelperBundleTests(unittest.TestCase):
     def test_verify_rejects_a_helper_program_without_the_exec_bit(self):
         entries = []
         for name, data, mode in read_entries(self.build()["bundle"]):
-            if name.endswith("Contents/MacOS/icloud-mcp-reminders"):
+            if name.endswith("Contents/MacOS/icloud-mcp-helper"):
                 mode = 0o644
             entries.append((name, data, mode))
         broken = self.root / "broken.mcpb"
@@ -458,7 +458,7 @@ class HelperBundleTests(unittest.TestCase):
         bare = self.root / "bare.mcpb"
         write_zip(bare, entries)
         self.assertFalse(mcpb.verify_bundle(bare, self.server, execute=False)["helper"])
-        with self.assertRaisesRegex(mcpb.BundleError, "no IcloudMcpReminders.app"):
+        with self.assertRaisesRegex(mcpb.BundleError, "no IcloudMcpHelper.app"):
             mcpb.verify_bundle(bare, self.server, execute=False, require_helper=True)
 
 

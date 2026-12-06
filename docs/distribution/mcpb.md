@@ -28,10 +28,10 @@ The macOS arm64 bundle also carries the signed and notarized Reminders helper
 app. Its files sit under `server/`, next to the executable:
 
 ```text
-server/IcloudMcpReminders.app/Contents/Info.plist
-server/IcloudMcpReminders.app/Contents/MacOS/icloud-mcp-reminders
-server/IcloudMcpReminders.app/Contents/CodeResources
-server/IcloudMcpReminders.app/Contents/_CodeSignature/CodeResources
+server/IcloudMcpHelper.app/Contents/Info.plist
+server/IcloudMcpHelper.app/Contents/MacOS/icloud-mcp-helper
+server/IcloudMcpHelper.app/Contents/CodeResources
+server/IcloudMcpHelper.app/Contents/_CodeSignature/CodeResources
 ```
 
 The build copies the app bytes and the executable bit. Any change to a byte
@@ -120,26 +120,26 @@ outside the repository for the source files.
 
 ```bash
 stage="$(mktemp -d)"
-go build -trimpath -ldflags='-s -w -X main.version=v1.5.0' \
+go build -trimpath -ldflags='-s -w -X main.version=v1.9.0' \
   -o "$stage/icloud-mcp" ./cmd/icloud-mcp
 cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
 python3 scripts/mcpb.py build \
-  --source "$stage" --target linux/amd64 --version v1.5.0
+  --source "$stage" --target linux/amd64 --version v1.9.0
 python3 scripts/mcpb.py verify \
-  dist/icloud-mcp-v1.5.0-linux-amd64.mcpb
+  dist/icloud-mcp-v1.9.0-linux-amd64.mcpb
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.5.0-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.9.0-linux-amd64.mcpb "$smoke"
 npx -y @anthropic-ai/mcpb@2.1.2 validate "$smoke/manifest.json"
 npx -y @anthropic-ai/mcpb@2.1.2 info \
-  dist/icloud-mcp-v1.5.0-linux-amd64.mcpb
+  dist/icloud-mcp-v1.9.0-linux-amd64.mcpb
 ```
 
 The build accepts a release archive instead of a directory:
 
 ```bash
 python3 scripts/mcpb.py build \
-  --source dist/icloud-mcp-v1.5.0-linux-amd64.tar.gz \
-  --target linux/amd64 --version v1.5.0
+  --source dist/icloud-mcp-v1.9.0-linux-amd64.tar.gz \
+  --target linux/amd64 --version v1.9.0
 ```
 
 `verify` prints one JSON object. It checks the entry set, manifest fields,
@@ -152,19 +152,19 @@ architecture; that mode still checks every structural and hash rule.
 Inspect the manifest without building:
 
 ```bash
-python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.5.0
+python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.9.0
 ```
 
 Smoke test an extracted bundle:
 
 ```bash
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.5.0-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.9.0-linux-amd64.mcpb "$smoke"
 chmod 755 "$smoke/server/icloud-mcp"
 "$smoke/server/icloud-mcp" -version
 ```
 
-The expected output is `v1.5.0`.
+The expected output is `v1.9.0`.
 
 `python3 scripts/check_release.py packages --dir dist` verifies every bundle
 claimed by `server.json`. It recomputes each SHA-256 and reads each manifest. It
@@ -207,7 +207,7 @@ reject that text. Restart and upgrade were verified on 1.3.1 and 1.3.2.
    profile. Choose **Save**. Claude Desktop then asks "Save these settings for
    the extension?"; choose **Save** only when you pressed Save yourself.
 5. The host restarts the server. In a new chat, ask Claude to call
-   `icloud_capabilities`. The result shows `readOnly: true` and seven tools.
+   `icloud_capabilities`. The result shows `readOnly: true` and eight tools.
    Calls to account tools ask for host approval the first time.
 
 To remove it, open Settings, Extensions, choose the extension, then

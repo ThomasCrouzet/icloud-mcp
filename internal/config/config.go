@@ -11,9 +11,9 @@ import (
 	"log/slog"
 	"net/mail"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -31,20 +31,35 @@ var (
 	errCredentialFileNotRegular    = errors.New("credential file is not a regular file")
 	errCredentialFileTooLarge      = errors.New("credential file exceeds byte limit")
 	errCredentialFileInsecurePerms = errors.New("credential file is group or world accessible")
+	errCredentialFileWrongOwner    = errors.New("credential file belongs to another user")
 )
 
 // defaultTZEnvVar names the environment variable used to resolve
 // DefaultLocation. See Config.DefaultLocation for why it exists.
 const defaultTZEnvVar = "ICLOUD_MCP_DEFAULT_TZ"
 
+// EnvVar names the two Calendar and Contacts credential variables. The
+// credential source applies to the password, and its account is the email.
 const (
+	emailEnvVar    = "ICLOUD_EMAIL"
+	passwordEnvVar = "ICLOUD_PASSWORD"
+)
+
+const (
+	// HelperPathEnvVar names the absolute path of the macOS helper app. The
+	// launcher in internal/machelper reads the same variable on macOS.
+	HelperPathEnvVar            = "ICLOUD_MCP_HELPER"
 	readOnlyEnvVar              = "ICLOUD_MCP_READ_ONLY"
 	permissionsEnvVar           = "ICLOUD_MCP_PERMISSIONS"
+	confirmEffectsEnvVar        = "ICLOUD_MCP_CONFIRM_EFFECTS"
 	enableContactsEnvVar        = "ICLOUD_MCP_ENABLE_CONTACTS"
 	enableRemindersEnvVar       = "ICLOUD_MCP_ENABLE_REMINDERS"
+	enableDriveEnvVar           = "ICLOUD_MCP_ENABLE_DRIVE"
+	enablePhotosEnvVar          = "ICLOUD_MCP_ENABLE_PHOTOS"
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
 	enableMailWriteEnvVar       = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
 	enableMailSendEnvVar        = "ICLOUD_MCP_ENABLE_MAIL_SEND"
+	enableWatcherEnvVar         = "ICLOUD_MCP_ENABLE_WATCHER"
 	mailAddressEnvVar           = "ICLOUD_MAIL_ADDRESS"
 	mailFromEnvVar              = "ICLOUD_MAIL_FROM"
 	draftsMailboxEnvVar         = "ICLOUD_MCP_DRAFTS_MAILBOX"
@@ -61,6 +76,10 @@ type Permissions struct {
 	calendarWrite    bool
 	calendarDelete   bool
 	calendarSchedule bool
+	// Calendar collection lifecycle tokens. Neither is implied by
+	// calendar.write or calendar.delete.
+	calendarCollections       bool
+	calendarCollectionsDelete bool
 
 	contactsRead   bool
 	contactsWrite  bool
@@ -76,9 +95,20 @@ type Permissions struct {
 	mailAttachmentsSend bool
 	mailDrafts          bool
 
-	remindersRead   bool
-	remindersWrite  bool
-	remindersDelete bool
+	mailMailboxesWrite  bool
+	mailMailboxesDelete bool
+
+	remindersRead        bool
+	remindersWrite       bool
+	remindersDelete      bool
+	remindersLists       bool
+	remindersListsDelete bool
+
+	driveRead   bool
+	driveWrite  bool
+	driveDelete bool
+	photosRead  bool
+	photosWrite bool
 }
 
 // ParsePermissions parses ICLOUD_MCP_PERMISSIONS. The value is a comma
@@ -109,6 +139,10 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.calendarDelete = true
 		case "calendar.schedule":
 			permissions.calendarSchedule = true
+		case "calendar.collections":
+			permissions.calendarCollections = true
+		case "calendar.collections.delete":
+			permissions.calendarCollectionsDelete = true
 		case "contacts.read":
 			permissions.contactsRead = true
 		case "contacts.write":
@@ -131,12 +165,30 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.mailAttachmentsSend = true
 		case "mail.drafts":
 			permissions.mailDrafts = true
+		case "mail.mailboxes.write":
+			permissions.mailMailboxesWrite = true
+		case "mail.mailboxes.delete":
+			permissions.mailMailboxesDelete = true
 		case "reminders.read":
 			permissions.remindersRead = true
 		case "reminders.write":
 			permissions.remindersWrite = true
 		case "reminders.delete":
 			permissions.remindersDelete = true
+		case "reminders.lists":
+			permissions.remindersLists = true
+		case "reminders.lists.delete":
+			permissions.remindersListsDelete = true
+		case "drive.read":
+			permissions.driveRead = true
+		case "drive.write":
+			permissions.driveWrite = true
+		case "drive.delete":
+			permissions.driveDelete = true
+		case "photos.read":
+			permissions.photosRead = true
+		case "photos.write":
+			permissions.photosWrite = true
 		default:
 			return Permissions{}, fmt.Errorf("invalid %s: unknown capability", permissionsEnvVar)
 		}
@@ -159,6 +211,16 @@ func (p Permissions) ExplicitCalendarDelete() bool { return p.configured && p.ca
 // not imply it.
 func (p Permissions) ExplicitCalendarSchedule() bool { return p.configured && p.calendarSchedule }
 
+// ExplicitCalendarCollections reports an operator-granted Calendar collection
+// create and update capability. No other token grants it.
+func (p Permissions) ExplicitCalendarCollections() bool { return p.configured && p.calendarCollections }
+
+// ExplicitCalendarCollectionsDelete reports an operator-granted Calendar
+// collection delete capability. No other token grants it.
+func (p Permissions) ExplicitCalendarCollectionsDelete() bool {
+	return p.configured && p.calendarCollectionsDelete
+}
+
 // Effective applies the global read-only kill switch.
 func (p Permissions) Effective(readOnly bool) Permissions {
 	if !p.configured {
@@ -167,6 +229,8 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 	if readOnly {
 		p.calendarWrite = false
 		p.calendarDelete = false
+		p.calendarCollections = false
+		p.calendarCollectionsDelete = false
 		p.contactsWrite = false
 		p.contactsDelete = false
 		p.mailMutate = false
@@ -175,8 +239,15 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 		p.mailArchive = false
 		p.mailAttachmentsSend = false
 		p.mailDrafts = false
+		p.mailMailboxesWrite = false
+		p.mailMailboxesDelete = false
 		p.remindersWrite = false
 		p.remindersDelete = false
+		p.remindersLists = false
+		p.remindersListsDelete = false
+		p.driveWrite = false
+		p.driveDelete = false
+		p.photosWrite = false
 	}
 	return p
 }
@@ -201,6 +272,11 @@ type CapabilitySet struct {
 	CalendarWrite  bool
 	CalendarDelete bool
 
+	// Calendar collection lifecycle capabilities are explicit tokens only. No
+	// domain switch and no legacy setting grants them.
+	CalendarCollections       bool
+	CalendarCollectionsDelete bool
+
 	ContactsRead   bool
 	ContactsWrite  bool
 	ContactsDelete bool
@@ -217,12 +293,32 @@ type CapabilitySet struct {
 	MailAttachmentsSend bool
 	MailDrafts          bool
 
+	// Mailbox lifecycle capabilities are explicit tokens only. Each one needs
+	// mail.read, because a mailbox tool must be able to name and read a mailbox.
+	MailMailboxesWrite  bool
+	MailMailboxesDelete bool
+
 	// Reminders capabilities need ICLOUD_MCP_ENABLE_REMINDERS=true. Reads
 	// follow the switch when no explicit permission list is set. Write and
 	// delete are explicit tokens only.
 	RemindersRead   bool
 	RemindersWrite  bool
 	RemindersDelete bool
+
+	// Reminder list lifecycle capabilities are explicit tokens only. Both
+	// need reminders.read, because a list tool names and reads a list.
+	RemindersLists       bool
+	RemindersListsDelete bool
+
+	// Drive and Photos capabilities need ICLOUD_MCP_ENABLE_DRIVE and
+	// ICLOUD_MCP_ENABLE_PHOTOS. Drive reads follow the gate when no explicit
+	// permission list is set; every other token is explicit only.
+	DriveRead   bool
+	DriveWrite  bool
+	DriveDelete bool
+
+	PhotosRead  bool
+	PhotosWrite bool
 }
 
 // Capabilities resolves the effective permissions.
@@ -230,27 +326,47 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 	effective := p.Effective(readOnly)
 	set := CapabilitySet{
 		CalendarRead: effective.calendarRead, CalendarWrite: effective.calendarWrite, CalendarDelete: effective.calendarDelete,
-		ContactsRead: effective.contactsRead, ContactsWrite: effective.contactsWrite, ContactsDelete: effective.contactsDelete,
+		CalendarCollections:       effective.calendarCollections && effective.calendarRead,
+		CalendarCollectionsDelete: effective.calendarCollectionsDelete && effective.calendarRead,
+		ContactsRead:              effective.contactsRead, ContactsWrite: effective.contactsWrite, ContactsDelete: effective.contactsDelete,
 		MailRead: effective.mailRead, MailMutate: effective.mailMutate, MailTrash: effective.mailTrash, MailSend: effective.mailSend, MailArchive: effective.mailArchive,
 		MailAttachmentsRead: effective.mailAttachmentsRead && effective.mailRead,
 		MailAttachmentsSend: effective.mailAttachmentsSend && effective.mailSend && effective.mailRead,
 		MailDrafts:          effective.mailDrafts && effective.mailRead,
+		MailMailboxesWrite:  effective.mailMailboxesWrite && effective.mailRead,
+		MailMailboxesDelete: effective.mailMailboxesDelete && effective.mailRead,
 
-		RemindersRead: effective.remindersRead, RemindersWrite: effective.remindersWrite, RemindersDelete: effective.remindersDelete,
+		RemindersRead:        effective.remindersRead,
+		RemindersWrite:       effective.remindersWrite,
+		RemindersDelete:      effective.remindersDelete,
+		RemindersLists:       effective.remindersLists && effective.remindersRead,
+		RemindersListsDelete: effective.remindersListsDelete && effective.remindersRead,
+
+		DriveRead:   effective.driveRead,
+		DriveWrite:  effective.driveWrite && effective.driveRead,
+		DriveDelete: effective.driveDelete && effective.driveRead,
+		PhotosRead:  effective.photosRead,
+		PhotosWrite: effective.photosWrite && effective.photosRead,
 	}
 	if readOnly {
 		set.CalendarWrite, set.CalendarDelete = false, false
+		set.CalendarCollections, set.CalendarCollectionsDelete = false, false
 		set.ContactsWrite, set.ContactsDelete = false, false
 		set.MailMutate, set.MailTrash, set.MailSend, set.MailArchive = false, false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
+		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
+		set.RemindersLists, set.RemindersListsDelete = false, false
+		set.DriveWrite, set.DriveDelete = false, false
+		set.PhotosWrite = false
 	}
 	return set
 }
 
 // RequestsCalendar reports whether any Calendar capability is requested.
 func (p Permissions) RequestsCalendar() bool {
-	return p.calendarRead || p.calendarWrite || p.calendarDelete
+	return p.calendarRead || p.calendarWrite || p.calendarDelete ||
+		p.calendarCollections || p.calendarCollectionsDelete
 }
 
 // RequestsContacts reports whether any Contacts capability is requested.
@@ -265,7 +381,18 @@ func (p Permissions) RequestsMail() bool {
 
 // RequestsReminders reports whether any Reminders capability is requested.
 func (p Permissions) RequestsReminders() bool {
-	return p.remindersRead || p.remindersWrite || p.remindersDelete
+	return p.remindersRead || p.remindersWrite || p.remindersDelete ||
+		p.remindersLists || p.remindersListsDelete
+}
+
+// RequestsDrive reports whether any Drive capability is requested.
+func (p Permissions) RequestsDrive() bool {
+	return p.driveRead || p.driveWrite || p.driveDelete
+}
+
+// RequestsPhotos reports whether any Photos capability is requested.
+func (p Permissions) RequestsPhotos() bool {
+	return p.photosRead || p.photosWrite
 }
 
 // RequestsMailArchive reports whether the explicit Sent-copy capability is requested.
@@ -275,6 +402,12 @@ func (p Permissions) RequestsMailArchive() bool { return p.mailArchive }
 // is requested.
 func (p Permissions) RequestsMailAttachments() bool {
 	return p.mailAttachmentsRead || p.mailAttachmentsSend || p.mailDrafts
+}
+
+// RequestsMailMailboxes reports whether any mailbox lifecycle capability is
+// requested.
+func (p Permissions) RequestsMailMailboxes() bool {
+	return p.mailMailboxesWrite || p.mailMailboxesDelete
 }
 
 // RequestedMailSend reports whether the configuration requests SMTP send
@@ -407,11 +540,46 @@ func (p RecipientPolicy) Recipients() []string {
 	return recipients
 }
 
+// ConfirmPolicy selects which effects need a user decision through MCP
+// elicitation before the server runs them. It adds no capability: a covered
+// tool stays granted, and the confirmation only gates its effect.
+type ConfirmPolicy string
+
+const (
+	// ConfirmOff asks no confirmation. It is the default, so an existing
+	// deployment keeps its current behaviour.
+	ConfirmOff ConfirmPolicy = "off"
+	// ConfirmDestructive asks before a tool that declares destructiveHint, and
+	// before send_message and reply_message.
+	ConfirmDestructive ConfirmPolicy = "destructive"
+	// ConfirmAll asks before every registered mutation and send.
+	ConfirmAll ConfirmPolicy = "all"
+)
+
+// ParseConfirmEffects parses ICLOUD_MCP_CONFIRM_EFFECTS. The accepted values
+// are off, destructive, and all. The parser removes surrounding whitespace and
+// ignores letter case. An empty value is off. Any other value fails at boot, so
+// a typo cannot silently disable a confirmation the operator expects. The
+// error omits the rejected value: boot logging runs before the Redactor.
+func ParseConfirmEffects(value string) (ConfirmPolicy, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "", string(ConfirmOff):
+		return ConfirmOff, nil
+	case string(ConfirmDestructive):
+		return ConfirmDestructive, nil
+	case string(ConfirmAll):
+		return ConfirmAll, nil
+	default:
+		return "", fmt.Errorf("invalid %s: expected off, destructive, or all", confirmEffectsEnvVar)
+	}
+}
+
 // Config holds the configuration validated at startup.
 type Config struct {
 	Email                 string          // ICLOUD_EMAIL (file:// supported)
 	Password              string          // ICLOUD_PASSWORD (file:// supported), NEVER log it
 	ReadOnly              bool            // ICLOUD_MCP_READ_ONLY
+	ConfirmEffects        ConfirmPolicy   // ICLOUD_MCP_CONFIRM_EFFECTS opt-in user confirmation, default off
 	Permissions           Permissions     // ICLOUD_MCP_PERMISSIONS explicit capability policy
 	ResourceScopes        ResourceScopes  // ICLOUD_MCP_RESOURCE_SCOPES resource allowlists
 	EnableContacts        bool            // ICLOUD_MCP_ENABLE_CONTACTS
@@ -422,6 +590,7 @@ type Config struct {
 	MailFrom              string          // ICLOUD_MAIL_FROM: optional sender (From and MAIL FROM), e.g. a custom-domain alias; ASCII only; empty means MailAddress
 	MailPassword          string          // ICLOUD_MAIL_PASSWORD (file:// supported), NEVER log it
 	DraftsMailbox         string          // ICLOUD_MCP_DRAFTS_MAILBOX: Drafts mailbox name used only when no SPECIAL-USE \Drafts mailbox exists
+	HelperPath            string          // ICLOUD_MCP_HELPER: absolute path of the macOS helper app; empty means discovery
 	SMTPAllowedRecipients []string        // normalized exact addresses, or a single literal "*"
 	SMTPRecipientPolicy   RecipientPolicy // immutable exact-match policy for SMTP authorization
 	Timeout               time.Duration   // 30s constant
@@ -446,72 +615,133 @@ type Config struct {
 	// EnableReminders is ICLOUD_MCP_ENABLE_REMINDERS. Reminders use the local
 	// macOS session through a signed helper, never the Apple ID credentials.
 	EnableReminders bool
+
+	// EnableDrive is ICLOUD_MCP_ENABLE_DRIVE. iCloud Drive uses the local
+	// macOS session through the same helper.
+	EnableDrive bool
+
+	// EnablePhotos is ICLOUD_MCP_ENABLE_PHOTOS. Photos uses the local macOS
+	// session through the same helper.
+	EnablePhotos bool
+
+	// EnableWatcher is ICLOUD_MCP_ENABLE_WATCHER. It adds the MCP resource
+	// subscriptions that report a change without a content read, and it starts
+	// no connection until a client subscribes. See docs/change-notifications.md.
+	EnableWatcher bool
 }
 
 // Load reads the configuration from the environment, resolves any file://
 // prefixes and validates the result.
 func Load() (*Config, error) {
-	readOnly, err := parseBool(readOnlyEnvVar, os.Getenv(readOnlyEnvVar))
+	return LoadFrom(os.Getenv)
+}
+
+// LoadFrom is Load with an explicit environment lookup. The setup and host
+// configuration commands use it to validate a generated configuration before
+// they print or write it, without changing the process environment.
+func LoadFrom(lookup func(string) string) (*Config, error) {
+	readOnly, err := parseBool(readOnlyEnvVar, lookup(readOnlyEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableContacts, err := parseBool(enableContactsEnvVar, os.Getenv(enableContactsEnvVar))
+	enableContacts, err := parseBool(enableContactsEnvVar, lookup(enableContactsEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableMail, err := parseBool(enableMailEnvVar, os.Getenv(enableMailEnvVar))
+	enableMail, err := parseBool(enableMailEnvVar, lookup(enableMailEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableMailWrite, err := parseBool(enableMailWriteEnvVar, os.Getenv(enableMailWriteEnvVar))
+	enableMailWrite, err := parseBool(enableMailWriteEnvVar, lookup(enableMailWriteEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableMailSend, err := parseBool(enableMailSendEnvVar, os.Getenv(enableMailSendEnvVar))
+	enableMailSend, err := parseBool(enableMailSendEnvVar, lookup(enableMailSendEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	enableReminders, err := parseBool(enableRemindersEnvVar, os.Getenv(enableRemindersEnvVar))
+	enableReminders, err := parseBool(enableRemindersEnvVar, lookup(enableRemindersEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	permissions, err := ParsePermissions(os.Getenv(permissionsEnvVar))
+	enableDrive, err := parseBool(enableDriveEnvVar, lookup(enableDriveEnvVar))
 	if err != nil {
 		return nil, err
 	}
-	resourceScopes, err := ParseResourceScopes(os.Getenv(resourceScopesEnvVar))
+	enablePhotos, err := parseBool(enablePhotosEnvVar, lookup(enablePhotosEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	enableWatcher, err := parseBool(enableWatcherEnvVar, lookup(enableWatcherEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	helperPath, err := parseHelperPath(lookup(HelperPathEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	permissions, err := ParsePermissions(lookup(permissionsEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	confirmEffects, err := ParseConfirmEffects(lookup(confirmEffectsEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	resourceScopes, err := ParseResourceScopes(lookup(resourceScopesEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	credentialSource, err := ParseCredentialSource(lookup(credentialSourceEnvVar))
 	if err != nil {
 		return nil, err
 	}
 
 	calendarRequested, contactsRequested, mailRequested := requestedDomains(enableContacts, enableMail, permissions)
+	if credentialSource.Configured() {
+		// One secret, one origin: an explicit password and a credential source
+		// must never compete. Both refusals come before any secret is read, so
+		// a broken password value cannot hide a refused combination.
+		if strings.TrimSpace(lookup(passwordEnvVar)) != "" {
+			return nil, fmt.Errorf("%s cannot be combined with %s", credentialSourceEnvVar, passwordEnvVar)
+		}
+		if !calendarRequested && !contactsRequested {
+			return nil, fmt.Errorf("%s needs Calendar or Contacts, so that the Apple ID is the store account", credentialSourceEnvVar)
+		}
+	}
 	var email, password string
-	if calendarRequested || contactsRequested || mailRequested && strings.TrimSpace(os.Getenv(mailPasswordEnvVar)) == "" {
-		password, err = loadCredential("ICLOUD_PASSWORD")
+	if calendarRequested || contactsRequested {
+		email, err = loadCredential(lookup, emailEnvVar)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if calendarRequested || contactsRequested {
-		email, err = loadCredential("ICLOUD_EMAIL")
+	if calendarRequested || contactsRequested || mailRequested && strings.TrimSpace(lookup(mailPasswordEnvVar)) == "" {
+		password, err = loadCredential(lookup, passwordEnvVar)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if credentialSource.Configured() {
+		password, err = credentialSource.Resolve(email)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	loc, err := loadDefaultLocation(os.Getenv(defaultTZEnvVar))
+	loc, err := loadDefaultLocation(lookup(defaultTZEnvVar))
 	if err != nil {
 		return nil, err
 	}
 
 	var mailAddress, mailPassword, mailFrom string
 	if mailRequested {
-		mailAddress, err = loadCredential(mailAddressEnvVar)
+		mailAddress, err = loadCredential(lookup, mailAddressEnvVar)
 		if err != nil {
 			return nil, err
 		}
-		if os.Getenv(mailFromEnvVar) != "" {
-			mailFrom, err = loadCredential(mailFromEnvVar)
+		if lookup(mailFromEnvVar) != "" {
+			mailFrom, err = loadCredential(lookup, mailFromEnvVar)
 			if err != nil {
 				return nil, err
 			}
@@ -521,10 +751,10 @@ func Load() (*Config, error) {
 				return nil, fmt.Errorf("invalid %s: configured sender is empty", mailFromEnvVar)
 			}
 		}
-		if os.Getenv(mailPasswordEnvVar) == "" {
+		if lookup(mailPasswordEnvVar) == "" {
 			mailPassword = password
 		} else {
-			mailPassword, err = loadCredential(mailPasswordEnvVar)
+			mailPassword, err = loadCredential(lookup, mailPasswordEnvVar)
 			if err != nil {
 				return nil, err
 			}
@@ -532,8 +762,8 @@ func Load() (*Config, error) {
 	}
 
 	var recipientPolicy RecipientPolicy
-	if strings.TrimSpace(os.Getenv(smtpAllowedRecipientsEnvVar)) != "" {
-		recipientPolicy, err = ParseRecipientPolicy(os.Getenv(smtpAllowedRecipientsEnvVar))
+	if strings.TrimSpace(lookup(smtpAllowedRecipientsEnvVar)) != "" {
+		recipientPolicy, err = ParseRecipientPolicy(lookup(smtpAllowedRecipientsEnvVar))
 		if err != nil {
 			return nil, err
 		}
@@ -543,6 +773,7 @@ func Load() (*Config, error) {
 		Email:                 email,
 		Password:              password,
 		ReadOnly:              readOnly,
+		ConfirmEffects:        confirmEffects,
 		Permissions:           permissions,
 		ResourceScopes:        resourceScopes,
 		EnableContacts:        enableContacts,
@@ -552,13 +783,17 @@ func Load() (*Config, error) {
 		MailAddress:           mailAddress,
 		MailFrom:              mailFrom,
 		MailPassword:          mailPassword,
-		DraftsMailbox:         os.Getenv(draftsMailboxEnvVar),
+		DraftsMailbox:         lookup(draftsMailboxEnvVar),
+		HelperPath:            helperPath,
 		SMTPAllowedRecipients: recipientPolicy.Recipients(),
 		SMTPRecipientPolicy:   recipientPolicy,
 		Timeout:               icloudTimeout,
-		LogLevel:              parseLogLevel(os.Getenv("ICLOUD_MCP_LOG_LEVEL")),
+		LogLevel:              parseLogLevel(lookup("ICLOUD_MCP_LOG_LEVEL")),
 		DefaultLocation:       loc,
 		EnableReminders:       enableReminders,
+		EnableDrive:           enableDrive,
+		EnablePhotos:          enablePhotos,
+		EnableWatcher:         enableWatcher,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -571,6 +806,27 @@ func Load() (*Config, error) {
 // defaults to UTC when the setting is empty. It validates the IANA name before
 // network access. Without this check, a typo could silently produce an
 // incorrect event time instead of a clear boot error.
+// parseHelperPath validates ICLOUD_MCP_HELPER. An unset value is valid: the
+// launcher then searches its documented folders. A set value must be an
+// absolute path to an app bundle, because the launcher starts it through
+// LaunchServices.
+func parseHelperPath(value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(trimmed, "\x00\r\n") {
+		return "", fmt.Errorf("invalid %s: must not contain CR, LF, or NUL", HelperPathEnvVar)
+	}
+	if !filepath.IsAbs(trimmed) {
+		return "", fmt.Errorf("invalid %s: must be an absolute path", HelperPathEnvVar)
+	}
+	if !strings.HasSuffix(trimmed, ".app") {
+		return "", fmt.Errorf("invalid %s: must name an .app bundle", HelperPathEnvVar)
+	}
+	return filepath.Clean(trimmed), nil
+}
+
 func loadDefaultLocation(tz string) (*time.Location, error) {
 	if tz == "" {
 		return time.UTC, nil
@@ -618,13 +874,25 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("%s requires %s=true for Contacts capabilities", permissionsEnvVar, enableContactsEnvVar)
 			}
 		}
-		if c.Permissions.RequestedMailRead() || c.Permissions.RequestedMailMutation() || c.Permissions.RequestedMailSend() || c.Permissions.RequestsMailArchive() || c.Permissions.RequestsMailAttachments() {
+		if c.Permissions.RequestedMailRead() || c.Permissions.RequestedMailMutation() || c.Permissions.RequestedMailSend() || c.Permissions.RequestsMailArchive() || c.Permissions.RequestsMailAttachments() || c.Permissions.RequestsMailMailboxes() {
 			if !c.EnableMail {
 				return fmt.Errorf("%s requires %s=true for Mail capabilities", permissionsEnvVar, enableMailEnvVar)
 			}
 		}
 		if c.Permissions.RequestsReminders() && !c.EnableReminders {
 			return fmt.Errorf("%s requires %s=true for Reminders capabilities", permissionsEnvVar, enableRemindersEnvVar)
+		}
+		if c.Permissions.RequestsDrive() && !c.EnableDrive {
+			return fmt.Errorf("%s requires %s=true for Drive capabilities", permissionsEnvVar, enableDriveEnvVar)
+		}
+		if c.Permissions.RequestsPhotos() && !c.EnablePhotos {
+			return fmt.Errorf("%s requires %s=true for Photos capabilities", permissionsEnvVar, enablePhotosEnvVar)
+		}
+		if c.Permissions.photosWrite && !c.Permissions.photosRead {
+			return fmt.Errorf("%s requires photos.read for photos.write", permissionsEnvVar)
+		}
+		if (c.Permissions.driveWrite || c.Permissions.driveDelete) && !c.Permissions.driveRead {
+			return fmt.Errorf("%s requires drive.read for drive.write and drive.delete", permissionsEnvVar)
 		}
 		if c.Permissions.RequestsMailArchive() && !c.Permissions.RequestedMailSend() {
 			return fmt.Errorf("%s requires mail.send for mail.archive", permissionsEnvVar)
@@ -690,6 +958,16 @@ func (c *Config) Validate() error {
 	if requestedSend && !policy.Configured() {
 		return fmt.Errorf("%s is required when mail send is requested", smtpAllowedRecipientsEnvVar)
 	}
+	if c.EnableWatcher {
+		// A subscription reports a change of a collection that the caller can
+		// already read. Without a read capability it would watch nothing, so a
+		// wrong combination fails at boot instead of silently reporting no
+		// change.
+		set := c.Capabilities()
+		if !set.CalendarRead && !set.MailRead {
+			return fmt.Errorf("%s requires Calendar or Mail reads", enableWatcherEnvVar)
+		}
+	}
 	return nil
 }
 
@@ -701,6 +979,8 @@ func (c *Config) EffectivePermissions() Permissions {
 	}
 	permissions := DefaultPermissions(c.EnableContacts, c.EnableMail)
 	permissions.remindersRead = c.EnableReminders
+	permissions.driveRead = c.EnableDrive
+	permissions.photosRead = c.EnablePhotos
 	return permissions
 }
 
@@ -708,6 +988,18 @@ func (c *Config) EffectivePermissions() Permissions {
 func (c *Config) RemindersEnabled() bool {
 	set := c.Capabilities()
 	return set.RemindersRead || set.RemindersWrite || set.RemindersDelete
+}
+
+// DriveEnabled reports whether any Drive capability is effective.
+func (c *Config) DriveEnabled() bool {
+	set := c.Capabilities()
+	return set.DriveRead || set.DriveWrite || set.DriveDelete
+}
+
+// PhotosEnabled reports whether any Photos capability is effective.
+func (c *Config) PhotosEnabled() bool {
+	set := c.Capabilities()
+	return set.PhotosRead || set.PhotosWrite
 }
 
 // Capabilities returns the effective capability set.
@@ -790,8 +1082,8 @@ func hasCredentialControl(value string) bool {
 // The function rejects a ".." path segment as a configuration safeguard. This
 // check is not a security boundary because there is no chroot or symlink
 // resolution.
-func loadCredential(envVar string) (string, error) {
-	val := os.Getenv(envVar)
+func loadCredential(lookup func(string) string, envVar string) (string, error) {
+	val := lookup(envVar)
 	if strings.HasPrefix(val, "file://") {
 		path := strings.TrimPrefix(val, "file://")
 		if path == "" {
@@ -811,31 +1103,31 @@ func loadCredential(envVar string) (string, error) {
 	return val, nil
 }
 
-// readCredentialFile accepts only a small regular file with mode 0600 or
-// stricter. Its nonblocking checks prevent a path swap from causing a FIFO or
-// device wait. The checks still allow symlinks to regular secret files.
+// readCredentialFile accepts only a small regular file that the effective user
+// or root owns, with mode 0600 or stricter. It resolves the path once, so a
+// symbolic link to a valid secret file works, as used by Kubernetes and
+// systemd secret mounts. The open then refuses a final symbolic link, which
+// closes the window between the resolution and the read.
 func readCredentialFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
+	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, errCredentialFileNotRegular
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, errCredentialFileInsecurePerms
-	}
-	if info.Size() > maxCredentialFileBytes {
-		return nil, errCredentialFileTooLarge
-	}
+	return readResolvedCredentialFile(resolved)
+}
 
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- operator-controlled boot-only secret path
+// readResolvedCredentialFile accepts a path whose final component is not a
+// symbolic link. The open never blocks on a FIFO, and every check runs on the
+// open descriptor, so no path swap can change the file between a check and the
+// read.
+func readResolvedCredentialFile(path string) ([]byte, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|openSecretFlags, 0) // #nosec G304 -- operator-controlled boot-only secret path
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
 
-	info, err = file.Stat()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
@@ -844,6 +1136,9 @@ func readCredentialFile(path string) ([]byte, error) {
 	}
 	if info.Mode().Perm()&0o077 != 0 {
 		return nil, errCredentialFileInsecurePerms
+	}
+	if !ownedByCurrentUser(info) {
+		return nil, errCredentialFileWrongOwner
 	}
 	if info.Size() > maxCredentialFileBytes {
 		return nil, errCredentialFileTooLarge
@@ -879,6 +1174,10 @@ func fileReadReason(err error) string {
 		return "too_large"
 	case errors.Is(err, errCredentialFileInsecurePerms):
 		return "insecure_permissions"
+	case errors.Is(err, errCredentialFileWrongOwner):
+		return "wrong_owner"
+	case isSymlinkError(err):
+		return "not_followed"
 	case os.IsNotExist(err):
 		return "not_found"
 	case os.IsPermission(err):

@@ -23,10 +23,13 @@ import (
 func contractAllOnPlan() CapabilityPlan {
 	return NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
 		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
 		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+		MailMailboxesWrite: true, MailMailboxesDelete: true,
 		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+		RemindersLists: true, RemindersListsDelete: true,
 	})
 }
 
@@ -89,6 +92,12 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"uid separator", "uid", set("get_event", map[string]any{"uid": "a/b"})},
 			{"relative calendar", "calendar", set("get_event", map[string]any{"calendar": "cal/allowed/"})},
 		},
+		// A sync token this process did not seal is refused with
+		// sync_token_invalid, not validation, so it is proven in
+		// calendar_changes_test.go instead of here.
+		"get_calendar_changes": {
+			{"relative calendar", "calendar", set("get_calendar_changes", map[string]any{"calendar": "cal/allowed/"})},
+		},
 		"search_events": {
 			{"relative calendar", "calendar", set("search_events", map[string]any{"calendar": "cal/allowed/"})},
 			{"relative calendars item", "calendar", set("search_events", map[string]any{"calendars": contractCalendar + ",cal/other/"})},
@@ -126,8 +135,34 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 		"delete_contact": {
 			{"weak etag", "etag", set("delete_contact", map[string]any{"etag": `W/"v1"`})},
 		},
+		"create_calendar": {
+			{"blank name", "name", set("create_calendar", map[string]any{"name": "   "})},
+		},
+		"update_calendar": {
+			{"nothing to update", "nothing", map[string]any{"calendar": contractCalendar}},
+		},
+		"delete_calendar": {
+			{"blank confirmation", "confirm_name", set("delete_calendar", map[string]any{"confirm_name": "   "})},
+		},
 		"search_contacts": {
 			{"malformed cursor", "cursor", set("search_contacts", map[string]any{"cursor": "not-a-cursor"})},
+		},
+		"list_contact_groups": nil,
+		"get_contact_changes": {
+			{"sync token control", "sync_token", set("get_contact_changes", map[string]any{"sync_token": "a\x01b"})},
+		},
+		"get_contact_group": {
+			{"uid control", "uid", set("get_contact_group", map[string]any{"uid": "a\x01b"})},
+		},
+		"create_contact_group": {
+			{"blank name", "name", set("create_contact_group", map[string]any{"name": "   "})},
+		},
+		"update_contact_group": {
+			{"weak etag", "etag", set("update_contact_group", map[string]any{"etag": `W/"v1"`})},
+			{"same member added and removed", "remove_members", set("update_contact_group", map[string]any{"add_members": []any{"contact"}, "remove_members": []any{"contact"}})},
+		},
+		"delete_contact_group": {
+			{"weak etag", "etag", set("delete_contact_group", map[string]any{"etag": `W/"v1"`})},
 		},
 		"get_message": {
 			{"mailbox control", "mailbox", contractMerge(identity, map[string]any{"mailbox": "IN\x01BOX"})},
@@ -153,6 +188,21 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"mailbox control", "mailbox", set("reply_message", map[string]any{"mailbox": "IN\x01BOX"})},
 			{"body NUL", "body", set("reply_message", map[string]any{"body": "a\x00b"})},
 			{"attachment mailbox control", "mailbox", set("reply_message", map[string]any{"attachments": badRef})},
+		},
+		"get_thread": {
+			{"mailbox control", "mailbox", contractMerge(identity, map[string]any{"mailbox": "IN\x01BOX"})},
+		},
+		"get_mail_quota": {},
+		"create_mailbox": {
+			{"name control", "name", set("create_mailbox", map[string]any{"name": "Work\x01"})},
+		},
+		"rename_mailbox": {
+			{"name control", "name", set("rename_mailbox", map[string]any{"name": "Work\x01", "new_name": "Projects"})},
+			{"unchanged name", "new_name", set("rename_mailbox", map[string]any{"name": "Work", "new_name": "Work"})},
+		},
+		"delete_mailbox": {
+			{"confirmation mismatch", "confirm_name", set("delete_mailbox", map[string]any{"name": "Work", "confirm_name": "Other"})},
+			{"name control", "name", set("delete_mailbox", map[string]any{"name": "Work\x01", "confirm_name": "Work\x01"})},
 		},
 		"get_attachment": {
 			{"mailbox control", "mailbox", contractMerge(part, map[string]any{"mailbox": "IN\x01BOX"})},
