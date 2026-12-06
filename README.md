@@ -82,7 +82,8 @@ file from the
 and open it in Claude Desktop. See
 [Claude Desktop bundle](#claude-desktop-bundle-mcpb).
 
-**Linux:** Calendar, Contacts, and Mail are supported on amd64 and arm64. Start at
+**Linux:** Calendar, Contacts, and Mail are supported on amd64 and arm64.
+Start at
 [Linux or macOS from a release archive](#linux-or-macos-from-a-release-archive).
 
 ## How it works

@@ -37,10 +37,10 @@ iCloud MCP server for AI agents: Calendar, Contacts, and Mail on macOS and Linux
 icloud-mcp is a local stdio MCP server that gives AI agents access to one
 iCloud account. Calendar, Contacts, and Mail use CalDAV, CardDAV, IMAP, and
 SMTP on macOS and Linux. On macOS 14 or later, Reminders, iCloud Drive, and
-Photos go through one signed and notarized helper app. The server is one Go binary with no Node.js or
-Python runtime. It is read-only by default: the default setup registers 14
-read-only Calendar and Contacts tools, and at most 67. Each kind of change
-needs one of 29 explicit permissions. It
+Photos go through one signed and notarized helper app. The server is one Go
+binary with no Node.js or Python runtime. It is read-only by default: the
+default setup registers 14 read-only Calendar and Contacts tools, and the
+maximum is 67. Each kind of change needs one of 29 explicit permissions. It
 uses an app-specific password, fixed iCloud destinations, and no telemetry.
 It works with Hermes Agent, Claude Code, Codex CLI, Claude Desktop, and other
 MCP hosts.
