@@ -536,8 +536,12 @@ func structuredPatchProperties(patch ContactPatch, view cardView) map[string][]r
 		if patch.Department != nil {
 			department = *patch.Department
 		}
-		value := escapeStructuredComponents([]string{company, department})
-		properties[vcard.FieldOrganization] = []rawProperty{{name: vcard.FieldOrganization, value: value, raw: []byte("ORG:" + value + "\r\n")}}
+		// A cleared ORG leaves no property, like every other cleared single
+		// field.
+		if company != "" || department != "" {
+			value := escapeStructuredComponents([]string{company, department})
+			properties[vcard.FieldOrganization] = []rawProperty{{name: vcard.FieldOrganization, value: value, raw: []byte("ORG:" + value + "\r\n")}}
+		}
 	}
 	return properties
 }

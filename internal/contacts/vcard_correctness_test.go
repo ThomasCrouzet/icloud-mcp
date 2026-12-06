@@ -651,3 +651,31 @@ func TestOrgPatchKeepsUntouchedEscapedComponent(t *testing.T) {
 		})
 	}
 }
+
+// TestClearingOrganizationAndDepartmentRemovesOrg proves that a patch that
+// clears both ORG components leaves no empty property behind.
+func TestClearingOrganizationAndDepartmentRemovesOrg(t *testing.T) {
+	card := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:org-clear\r\nFN:Org Clear\r\nN:Org;Clear;;;\r\nORG:Acme;Research\r\nEND:VCARD\r\n"
+	fixture := &crudFixture{card: card, href: "/home/book/org-clear.vcf", etag: `"c1"`}
+	client := NewClient(fixture, "https://contacts.icloud.com/", allowContactsHost)
+	book := discoveredBook(t, client)
+	empty := ""
+	if _, err := client.UpdateContact(context.Background(), &UpdateContactInput{
+		AddressBook: book.Identifier, UID: "org-clear",
+		Patch: ContactPatch{Organization: &empty, Department: &empty},
+	}); err != nil {
+		t.Fatalf("UpdateContact() error = %v", err)
+	}
+	body := fixture.recordsFor(http.MethodPut)[0].body
+	if strings.Contains(body, "ORG") {
+		t.Fatalf("cleared contact kept an ORG property:\n%s", body)
+	}
+	written, version, raw, err := decodeRawCard([]byte(body))
+	if err != nil {
+		t.Fatalf("patched card invalid: %v", err)
+	}
+	detail := cardDetail(newCardView(written, raw), version, book.Identifier, `"c2"`)
+	if detail.Organization != "" || detail.Department != "" {
+		t.Fatalf("organization/department = %q/%q", detail.Organization, detail.Department)
+	}
+}
