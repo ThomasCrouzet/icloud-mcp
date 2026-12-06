@@ -198,19 +198,20 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     public func createAlbum(title: String) throws -> PhotoAlbum {
+        // The change request names the album that this call created, so a
+        // second album with the same title can never answer for it.
+        let box = PlaceholderBox()
         try performChanges {
-            PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
+            let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
+            box.set(identifier: request.placeholderForCreatedAssetCollection.localIdentifier)
         }
-        let options = PHFetchOptions()
-        options.sortDescriptors = [NSSortDescriptor(key: "startDate", ascending: false)]
-        options.predicate = NSPredicate(format: "title == %@", title)
-        let fetch = PHAssetCollection.fetchAssetCollections(
-            with: .album,
-            subtype: .albumRegular,
-            options: options
-        )
-        guard let collection = fetch.firstObject else {
-            throw PhotoStoreError.failed("the album was not found after the change")
+        guard let identifier = box.identifier else {
+            throw PhotoStoreError.unconfirmed
+        }
+        guard let collection = Self.collection(id: identifier) else {
+            // The change was accepted, so the album can exist. The caller reads
+            // the albums again instead of creating a second one.
+            throw PhotoStoreError.unconfirmed
         }
         return Self.album(collection, kind: .album)
     }
@@ -347,6 +348,24 @@ private final class ImageBox: @unchecked Sendable {
         guard pending else { return (nil, nil) }
         pending = false
         return (image, info)
+    }
+}
+
+/// Carries the identifier of the album that one change request created.
+private final class PlaceholderBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+
+    func set(identifier: String) {
+        lock.lock()
+        value = identifier
+        lock.unlock()
+    }
+
+    var identifier: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
     }
 }
 

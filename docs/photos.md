@@ -39,6 +39,10 @@ access. The `authorization` value is `full_access`, `limited`, `denied`,
 Global read-only removes every write tool. `photos.write` needs
 `photos.read`.
 
+`create_photo_album` returns the album that the call created, by the identifier
+of the placeholder in the change request. A pre-existing album with the same
+title is never returned.
+
 ## Bounds
 
 | Limit | Value |
