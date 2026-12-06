@@ -628,9 +628,11 @@ against `mail.read` resource scopes before calling the Mail service. A denied
 source causes no message lookup, recipient resolution, or SMTP connection.
 Mutation and archival mailbox scopes do not grant source read access.
 It reads the source by `(mailbox, UIDVALIDITY, UID)` and rejects a changed
-UIDVALIDITY before SMTP. The default mode replies to Reply-To, else From.
-`reply_all` adds To and Cc, but never Bcc. The client excludes its own address
-and deduplicates the final recipients.
+UIDVALIDITY before SMTP. The default mode replies to Reply-To, else From. A
+message that the account itself sent carries only its own address there, so the
+reply goes to its original To recipients, as a mail client does. `reply_all` adds To and Cc, but
+never Bcc. The client excludes its own address and deduplicates the final
+recipients, and the recipient policy applies to both modes.
 
 The reply reads curated headers and envelope metadata only. It never fetches a
 message body part, so a large or malformed source body cannot slow or fail a
