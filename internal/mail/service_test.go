@@ -999,6 +999,40 @@ func TestIMAPDeadlineCleanupReleasesReadSemaphore(t *testing.T) {
 	}
 }
 
+// TestExpiredContextKeepsTheDeadlineCode proves that a deadline or a cancel
+// that lands during an IMAP command keeps its timeout code. The adapter
+// reports the aborted command as a protocol or an unavailable error, and the
+// caller must not read that as malformed data.
+func TestExpiredContextKeepsTheDeadlineCode(t *testing.T) {
+	expired, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name      string
+		kind      imapadapter.ErrorKind
+		mutation  bool
+		ambiguous bool
+		want      Code
+	}{
+		{"read protocol error", imapadapter.ErrorProtocol, false, false, CodeTimeout},
+		{"read unavailable", imapadapter.ErrorUnavailable, false, false, CodeTimeout},
+		{"mutation protocol error", imapadapter.ErrorProtocol, true, false, CodeTimeout},
+		{"dispatched mutation stays unknown", imapadapter.ErrorProtocol, true, true, CodeOutcomeUnknown},
+		{"rejected login keeps its code", imapadapter.ErrorAuthentication, false, false, CodeAuthentication},
+		{"refused write keeps its code", imapadapter.ErrorAuthorization, true, false, CodeAuthorization},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := mapIMAPError(&imapadapter.Error{Kind: tc.kind, Ambiguous: tc.ambiguous}, expired, tc.mutation, "reconcile")
+			if code := errorCode(t, err); code != tc.want {
+				t.Fatalf("code = %s, want %s", code, tc.want)
+			}
+		})
+	}
+	live := mapIMAPError(&imapadapter.Error{Kind: imapadapter.ErrorProtocol}, context.Background(), false, "")
+	if code := errorCode(t, live); code != CodeProtocolError {
+		t.Fatalf("live context code = %s, want %s", code, CodeProtocolError)
+	}
+}
+
 func TestParserPanicIsSanitizedAndReadSlotIsReusable(t *testing.T) {
 	var calls atomic.Int32
 	imap := &fakeIMAP{mailboxes: []imapadapter.Mailbox{{Name: "INBOX"}}}

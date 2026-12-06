@@ -6,10 +6,21 @@ linters:
   default: none
   enable:
     - errcheck
+    - gosec
     - govet
     - ineffassign
     - staticcheck
     - unused
+  exclusions:
+    rules:
+      # Test fixtures set exact file modes and fixed random seeds to build the
+      # condition that each test checks. A permissive mode and a weak generator
+      # are the input of the test, and a test reads the files it writes. These
+      # rules stay active for the product code.
+      - linters:
+          - gosec
+        path: _test\.go
+        text: "G101|G107|G115|G301|G302|G304|G306|G404|G705"
 
 run:
   timeout: 5m

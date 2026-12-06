@@ -72,7 +72,8 @@ type SetupOptions struct {
 	Command string
 	// HostName selects the host configuration to print. Empty skips that step.
 	HostName string
-	// Write writes the host configuration file when the host documents one.
+	// Write writes the host configuration file when the host documents one
+	// and the writer can merge its format.
 	Write bool
 	// Home is the home directory of the host file locations.
 	Home string
@@ -301,19 +302,16 @@ func Run(options SetupOptions) (Result, error) {
 		say(options.Out, "\n%s\n", generated.Host.Note)
 	}
 
-	// 7. Write the host file when the host documents one.
+	// 7. Write the host file when the host documents one and the writer can
+	// merge its format. A YAML or TOML file stays a paste, so setup prints
+	// the instruction instead of a question that can only fail.
 	path := generated.Host.DocumentedPath(options.Home, options.Goos)
+	refusal := hostFileRefusal(generated.Host.Format)
 	write := options.Write
-	if !write && !options.NonInteractive && path != "" {
+	if !write && !options.NonInteractive && path != "" && refusal == "" {
 		// A project-scope file resolves against the working directory, so the
 		// question shows that directory and defaults to no.
-		shown, absolute := path, filepath.IsAbs(path)
-		if !absolute {
-			if resolved, err := filepath.Abs(path); err == nil {
-				shown = resolved
-			}
-		}
-		answer, err := prompt.Confirm("\nWrite "+shown+" now", absolute)
+		answer, err := prompt.Confirm("\nWrite "+displayPath(path)+" now", filepath.IsAbs(path))
 		if err != nil {
 			return Result{}, err
 		}
@@ -323,6 +321,11 @@ func Run(options SetupOptions) (Result, error) {
 		return Result{}, fmt.Errorf("%s has no documented file location; paste the block", generated.Host.Title)
 	}
 	if !write {
+		if refusal != "" && path != "" {
+			say(options.Out, "\n%s %s, so setup does not write that file. Paste the block into %s, then restart %s.\n",
+				generated.Host.Title, refusal, displayPath(path), generated.Host.Title)
+			return result, nil
+		}
 		say(options.Out, "Restart %s after you paste the block.\n", generated.Host.Title)
 		return result, nil
 	}
@@ -400,6 +403,19 @@ func resolveStore(options SetupOptions) (SecretStore, error) {
 		name = CredentialStoreAuto
 	}
 	return StoreByName(name, options.StorePath)
+}
+
+// displayPath returns the host file path as the operator sees it: an absolute
+// path unchanged, and a project-relative path resolved against the working
+// directory.
+func displayPath(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	if resolved, err := filepath.Abs(path); err == nil {
+		return resolved
+	}
+	return path
 }
 
 // validAppleID checks one identity with the server configuration loader.

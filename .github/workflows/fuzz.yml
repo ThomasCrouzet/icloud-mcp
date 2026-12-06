@@ -1,0 +1,84 @@
+name: Fuzz
+
+# Weekly fuzz exploration of the protocol parsers. The main CI runs one short
+# smoke pass on a release tag or on a manual run; this workflow spends about ten minutes
+# across the same targets and keeps every new crasher. The repository is public,
+# so the job runs on a GitHub-hosted runner only.
+#
+# The budget is fixed per target, so a slow package cannot consume the run. A
+# failed target does not stop the others, so one run reports every crasher.
+
+on:
+  schedule:
+    - cron: '47 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: fuzz protocol parsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.11'
+          check-latest: false
+
+      - name: Download Go modules
+        run: bash scripts/download_go_modules.sh
+
+      - name: Fuzz every target
+        env:
+          # Twenty seconds per target, split over the 22 targets of the five
+          # parser packages, is about seven minutes of fuzzing. Compilation and
+          # the runner handshake stay inside the job timeout.
+          FUZZTIME: 20s
+        run: |
+          set -uo pipefail
+          status=0
+          total=0
+          packages="./internal/icloud/ ./internal/security/ ./internal/contacts/ ./internal/mail/ ./internal/mail/imapadapter/"
+          for package in $packages; do
+            targets="$(go test "$package" -list '^Fuzz' | grep -E '^Fuzz[[:alnum:]_]+$')"
+            if [ -z "$targets" ]; then
+              echo "No fuzz target in $package" >&2
+              status=1
+              continue
+            fi
+            for target in $targets; do
+              echo "::group::fuzz $package $target"
+              start=$SECONDS
+              if go test "$package" -run=^$ -fuzz="^${target}$" -fuzztime="${FUZZTIME}" -timeout=5m; then
+                echo "passed $target"
+              else
+                echo "failed $target: a new input is in testdata/fuzz" >&2
+                status=1
+              fi
+              total=$((total + SECONDS - start))
+              echo "::endgroup::"
+            done
+          done
+          echo "fuzz wall time: ${total}s"
+          exit "$status"
+
+      - name: Upload the crashers
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashers
+          path: '**/testdata/fuzz/**'
+          if-no-files-found: ignore
+          retention-days: 7

@@ -60,7 +60,7 @@ The block is the macOS form. It sets `ICLOUD_MCP_CREDENTIAL_SOURCE` to
 `icloud-mcp config` sets the same value to `secret-service`, because the Secret
 Service holds the password there. Keep the value that your own command prints.
 
-Hermes Agent reads a YAML file, so `--write` refuses this host and the block stays a paste. Copy it into `~/.hermes/config.yaml` yourself.
+Hermes Agent reads a YAML file, so `--write` refuses this host and the block stays a paste. Setup asks no write question here: it prints this block with the file location. Copy it into `~/.hermes/config.yaml` yourself.
 
 Add `--permissions calendar.read` to keep Calendar reads only. That block
 registers 8 tools instead of 14.

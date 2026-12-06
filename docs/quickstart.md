@@ -121,7 +121,8 @@ icloud-mcp setup --host claude-code --preset read-only --default-tz Europe/Paris
 It asks for the Apple Account email and an app-specific password, checks the
 credential with one read-only Calendar request, stores the password, runs the
 diagnostic, and offers the host block. Add `--write` to merge the block into the
-documented JSON file.
+documented JSON file. Setup asks the write question only for a JSON file: a
+YAML or TOML host keeps the block as a paste.
 
 For a script, send the password on standard input:
 
