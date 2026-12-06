@@ -23,8 +23,8 @@ hides every prompt from a configuration without a read domain, and it hides
 
 `daily_brief` follows the domains that are on. With Calendar read and Mail read
 only, it carries two steps instead of three. `schedule_meeting` asks for a change
-only in a process that also grants `calendar.write`. The other four prompts are
-read recipes.
+only in a process that also grants `calendar.write`, and `capture_task` drafts
+one `create_reminder` call. The other three prompts are read recipes.
 
 ## Prompt reference
 
@@ -77,11 +77,12 @@ The prompt names no other tool, and it carries no account data.
 
 ### `capture_task`
 
-Creates one reminder with a due date. An alarm is optional, and the alarm
-argument lands in a separate change: the current recipe sets the due date only.
+Creates one reminder with a due date. An alarm is optional.
 
 The recipe takes the task text from your message, then it drafts one
-`create_reminder` call with `list_id`, `title`, and `due`. It calls
+`create_reminder` call with `list_id`, `title`, and `due`. When you ask for an
+alarm, the recipe sets `notify_at_due` for an alarm at the due time, or `alarms`
+for the times you give. It calls
 `list_reminder_lists` for the list when this process also registers the
 Reminders read tools, and it asks you for the `list_id` otherwise.
 

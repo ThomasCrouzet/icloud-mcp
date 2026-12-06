@@ -126,30 +126,39 @@ current. Add a new checked date and keep the old record.
   browser automation, or UI automation. Do not add network destinations
   outside the Calendar, Contacts, IMAP, and SMTP allowlists. Do not write to
   disk. Read files only for boot-time `file://` secrets. These reads accept only
-  regular files with mode 0600 or stricter. The one exception is the
-  darwin-only Reminders launcher and peer check in `internal/reminders`
-  (`launcher_darwin.go`, `peer_darwin.go`): they run `/usr/bin/open`,
-  `/usr/bin/codesign`, and `/usr/bin/getconf` and manage the helper socket
-  directory and token file.
-  The AST guards allow these calls in those files only.
+  regular files with mode 0600 or stricter. These are the only exceptions:
+  - The darwin-only macOS helper launcher and peer check in
+    `internal/machelper` (`launcher_darwin.go`, `peer_darwin.go`). They run
+    `/usr/bin/open`, `/usr/bin/codesign`, and `/usr/bin/getconf`, and they
+    manage the helper socket directory and token file.
+  - The credential source in `internal/config` (`secretsource_darwin.go`,
+    `secretsource_linux.go`). It runs `/usr/bin/security` or `secret-tool`
+    once at boot to read the stored password.
+  - The `setup` and `config` commands in `internal/onboard`. They run the same
+    two tools to store the password, and they write the host file and the
+    password file that the operator asks for. Their `os/exec` files are
+    `store_darwin.go` and `store_linux.go`.
+
+  The CI AST guard (`scripts/guards/network_guard.go.txt`) allows `os/exec` in
+  those six files only.
 - Keep separate credentials, transports, dialers, rate limits, semaphores, and
   destination policies for Calendar, Contacts, IMAP, and SMTP. Do not create
   one authenticated client for multiple domains. Do not make production
   endpoints configurable.
 - Do not change the hand-written CalDAV discovery, REPORT, or conditional
   PUT/DELETE without reading
-  [docs/caldav-compatibility.md](docs/caldav-compatibility.md).
+  [CalDAV compatibility](docs/caldav-compatibility.md).
 - Retry only Calendar and Contacts reads. Never replay PUT, DELETE, or a
   full-series delete.
   Keep `outcome_unknown` for ambiguous mutations after dispatch.
 - Keep the [update idempotency contract](docs/architecture.md#update-idempotency).
   A cached uncertain result must prevent another write with the same key.
 - Keep bounds on CardDAV href and redirect validation. Keep strong conditional
-  writes. See [docs/carddav-compatibility.md](docs/carddav-compatibility.md).
+  writes. See [CardDAV compatibility](docs/carddav-compatibility.md).
 - Keep the IMAP UIDVALIDITY and MODSEQ checks. Keep the decode-time limits and
   the UIDPLUS-only fallback. SMTP must use STARTTLS and must authorize each
   recipient. Never retry SMTP submission. See
-  [docs/mail-compatibility.md](docs/mail-compatibility.md).
+  [Mail compatibility](docs/mail-compatibility.md).
 - Each production mutation audit must include `domain`, `resourceType`, and the
   opaque HMAC `resourceToken`. Never put raw Calendar paths, UIDs,
   mailbox identities, or recipients in audit records.
@@ -178,7 +187,7 @@ evidence. Select an absolute output directory outside the repository. The runner
 records executable stdio scenarios and in-process idempotency and recurrence
 scenarios. These checks do not use live iCloud credentials.
 
-See [docs/testing.md](docs/testing.md) for commands, artifacts, protocol limits,
+See the [testing guide](docs/testing.md) for commands, artifacts, protocol limits,
 and live-integration gates.
 
 ## Writing
@@ -194,7 +203,7 @@ are project guidelines and do not claim ASD-STE100 certification.
 
 Report vulnerabilities privately via GitHub
 [security advisories](https://github.com/ThomasCrouzet/icloud-mcp/security/advisories/new).
-See [SECURITY.md](SECURITY.md) and [docs/security.md](docs/security.md).
+See the [security policy](SECURITY.md) and the [security implementation](docs/security.md).
 
 ## Support and maintenance
 

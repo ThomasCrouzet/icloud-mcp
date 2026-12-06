@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="660" viewBox="0 0 1120 660" role="img" aria-labelledby="title desc">
   <title id="title">iCloud MCP protocol architecture</title>
-  <desc id="desc">A stdio MCP host calls one Go process. Startup configuration selects tools and removes mutations in read-only mode. Separate Calendar, Contacts, IMAP, and SMTP clients use fixed destinations. Results pass through redaction and size limits.</desc>
+  <desc id="desc">A stdio MCP host calls one Go process. Startup configuration selects tools and removes mutations in read-only mode. Separate Calendar, Contacts, IMAP, and SMTP clients use fixed destinations. Results pass through redaction and size limits. The diagram does not show the macOS helper for Reminders, iCloud Drive, and Photos, which uses a local Unix socket.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#3974c6"/></marker>
     <style>
@@ -20,10 +20,10 @@
   <path d="M240 327H314" class="line"/>
   <rect x="316" y="229" width="280" height="196" rx="14" class="box"/>
   <text x="338" y="263" class="label">Capability plan</text>
-  <text x="338" y="296" class="body">Calendar always enabled</text>
-  <text x="338" y="324" class="body">Optional Contacts and Mail</text>
+  <text x="338" y="296" class="body">Reads only by default</text>
+  <text x="338" y="324" class="body">Tokens name each effect</text>
   <text x="338" y="352" class="body">Read-only removes writes</text>
-  <text x="338" y="397" class="small">7 default / 24 max</text>
+  <text x="338" y="397" class="small">8 default / 67 max</text>
   <path d="M596 327H628V215H662" class="line"/>
   <path d="M628 327V305H662" class="line"/>
   <path d="M628 327V395H662" class="line"/>
@@ -31,7 +31,7 @@
   <rect x="664" y="179" width="392" height="72" rx="12" class="box"/>
   <rect x="664" y="179" width="5" height="72" rx="2" fill="#3974c6"/>
   <text x="686" y="208" class="label">Calendar</text>
-  <text x="686" y="234" class="body">CalDAV / HTTPS / discovery at startup</text>
+  <text x="686" y="234" class="body">CalDAV / HTTPS / discovery on first use</text>
   <rect x="664" y="269" width="392" height="72" rx="12" class="box"/>
   <rect x="664" y="269" width="5" height="72" rx="2" fill="#7b63c4"/>
   <text x="686" y="298" class="label">Contacts</text>

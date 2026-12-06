@@ -68,12 +68,12 @@ request.
   `calendar.delete`. `mail.attachments.read`, `mail.drafts`,
   `mail.mailboxes.write`, and `mail.mailboxes.delete` need `mail.read`.
   `mail.attachments.send` needs `mail.read` and `mail.send`, and `mail.archive`
-  needs `mail.send`. A Contacts, Mail, or Reminders token also needs its domain
-  switch.
+  needs `mail.send`. A Contacts, Mail, Reminders, Drive, or Photos token also needs
+  its domain switch.
 - `ICLOUD_MCP_READ_ONLY=true` removes every effect tool, even from a permission
   list that names one.
 - `ICLOUD_MCP_RESOURCE_SCOPES` limits an action to named calendars, address
-  books, mailboxes, or Reminders lists. A scope never grants a capability.
+  books, mailboxes, Reminders lists, Drive folders, or Photos albums. A scope never grants a capability.
 - `ICLOUD_MCP_CONFIRM_EFFECTS` can ask the person before an effect. Then a call
   can return `declined_by_user`, `canceled_by_user`, `confirmation_unsupported`,
   `confirmation_invalid`, or `confirmation_timeout`. Treat all five as "no

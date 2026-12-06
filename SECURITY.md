@@ -74,9 +74,13 @@ stronger isolation.
   fields, message subjects, addresses, bodies, Message-IDs, and attachment
   names.
 - **Minimal local surface:** there is no telemetry, plugin loading, or
-  runtime code download. Outside the optional macOS helper domains there is
-  no `os/exec` and no disk write, and optional boot-time `file://` secret
-  loading is the only disk access. It accepts regular files of at most 4 KiB
+  runtime code download. Outside the optional macOS helper domains and the
+  optional credential source, the server has no `os/exec` and no disk write,
+  and optional boot-time `file://` secret loading is the only disk access.
+  With `ICLOUD_MCP_CREDENTIAL_SOURCE=keychain` or `secret-service`, the server
+  runs `/usr/bin/security` or `secret-tool` once at boot to read the password.
+  The separate `icloud-mcp setup` and `icloud-mcp config` commands store the
+  password and write the host file that the operator asks for. It accepts regular files of at most 4 KiB
   with mode 0600 or stricter. The files must not permit group or world access.
   On macOS, the helper domains run `/usr/bin/open` to start the signed helper,
   `/usr/bin/codesign` to check its signature, and `/usr/bin/getconf` to find
@@ -108,7 +112,7 @@ UID with the requested delta. A tagged `MODIFIED` for that UID returns
 `outcome_unknown`. For SMTP, `to`, `cc`, and `bcc` are optional. Together, they
 must contain at least one recipient.
 
-Implementation details: [docs/security.md](docs/security.md).
+Implementation details: [security implementation](docs/security.md).
 
 ## Release artifacts
 
