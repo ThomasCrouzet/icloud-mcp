@@ -15,10 +15,10 @@ const (
 	// session, so the request count stays far below the Mail read limit.
 	PollFallbackInterval = 60 * time.Second
 
-	// DefaultIdleRefresh is the IDLE re-issue interval. The probe measured
-	// only a five-second open, so this value stays well below the 29-minute
-	// server timeout recorded in ADR 0007: a re-issue must never race the
-	// close that the server would send.
+	// DefaultIdleRefresh is the IDLE re-issue interval. A probe held IDLE for
+	// 23.5 minutes with no server close, and this value stays below the
+	// 29-minute server timeout recorded in ADR 0007: a re-issue must never race
+	// the close that the server would send.
 	DefaultIdleRefresh = 25 * time.Minute
 
 	// maxIdleRefresh bounds a caller-supplied refresh. A longer wait would

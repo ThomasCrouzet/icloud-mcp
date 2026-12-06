@@ -104,10 +104,15 @@ with `get_calendar_changes` and `list_messages` in that case.
 
 ## What needs a live account
 
-The probe of #276 opened `IDLE` for five seconds and saw no change event. The
-following points are measured on a live account before the release:
+[Probe 0006](research/0006-icloud-imap-idle-probe-20261206.md) measured the Mail
+side on 2026-12-06: one `IDLE` session received an untagged `EXISTS` after
+another session delivered a message, one hold lasted 23.5 minutes with no server
+close, and the re-issue after `DONE` returned a continuation. Behaviour past 29
+minutes stays unmeasured, and the client re-issues at 25 minutes, so it never
+waits for that case.
 
-- a 25-minute `IDLE` open, and the re-issue that follows it,
-- an untagged `EXISTS` or `FETCH` for a message that another client delivered,
+These points are measured on a live account before the release:
+
 - one hour of calendar polling at 120 s with a valid sealed token,
-- a subscription that survives a network drop.
+- a subscription that survives a network drop,
+- a server-initiated `IDLE` close, and the restart that follows it.

@@ -13,7 +13,7 @@
 | A. Transport signal | MCP resource subscription: `resources/subscribe` (and the `subscriptions/listen` filter) with `notifications/resources/updated`. Go. | The MCP revisions that this library supports make resource subscriptions the only server-to-client signal that carries "this collection changed" without a call. |
 | B. `list_changes` tool | No-go | A tool is read by the model, so the model still polls it. It adds a tool to the surface and solves nothing. |
 | C. Opt-in switch | `ICLOUD_MCP_ENABLE_WATCHER`, default `false` | The issue requires an off-by-default variable with a subscription limit. An always-on watcher would open a Mail session or poll a calendar for every host that starts the server. |
-| D. Mail | One IMAP IDLE session per subscribed mailbox, refresh 25 min, bounded reconnect, polling fallback | `IDLE` returned a continuation (probe 0005 section 9). ADR 0007 section C requires these limits before a watcher ships. |
+| D. Mail | One IMAP IDLE session per subscribed mailbox, refresh 25 min, bounded reconnect, polling fallback | `IDLE` returned a continuation (probe 0005 section 9). Probe 0006 measured an untagged `EXISTS` from another session, a 23.5-minute hold, and the re-issue after `DONE`. ADR 0007 section C requires these limits before a watcher ships. |
 | E. Calendar | Poll the collection sync token, 120 s default, 60 s floor | iCloud has no public push channel for a DAV client, and the sealed token of #277 already answers "what changed" in one request. |
 | F. Contacts | Same interface, later | The Contacts change tool lands in a parallel change. This decision defines the interface and registers no Contacts source, so no subscription can reach Contacts until that source exists. |
 | G. Report content | Resource URI only | The caller reads the change with the tools it already has, so scopes, redaction, and result limits apply unchanged. A notification is not an audit record and carries no collection identifier in redacted form. |
@@ -62,9 +62,13 @@ the caller learns why nothing arrives.
 
 ## B. Mail: IDLE with bounded recovery
 
-`IDLE` is the only Mail change channel. The probe measured a five-second open
-and no untagged event, so the session model must survive the unmeasured cases.
-Every limit is a constant, not a tuning knob:
+`IDLE` is the only Mail change channel. [Probe 0006](../research/0006-icloud-imap-idle-probe-20261206.md)
+measured the cases that section 9 of probe 0005 left open: one `IDLE` session
+received an untagged `EXISTS` after another session appended a message, one
+session held `IDLE` for 23.5 minutes without a server close, and a new `IDLE`
+after `DONE` returned a continuation. Behaviour past 29 minutes stays
+unmeasured, and the client re-issues at 25 minutes, so it never waits for that
+case. Every limit is a constant, not a tuning knob:
 
 | Resource | Limit |
 |----------|-------|
@@ -155,17 +159,22 @@ touched by this decision.
 
 ## Open questions and live evidence
 
-The probe covers a five-second `IDLE` open and no other Mail fact. These points
-need a live account before the release, and they change no code if they hold:
+[Probe 0006](../research/0006-icloud-imap-idle-probe-20261206.md) measured the
+Mail facts that this decision needs: an untagged `EXISTS` after another session
+delivered a message, an `IDLE` held for 23.5 minutes without a server close, and
+a re-issue after `DONE` that returned a continuation. The client still re-issues
+at 25 minutes, below the 29-minute timeout that ADR 0007 records, so a session
+never waits for a server close.
 
-1. A `IDLE` session that stays open for 25 minutes keeps the connection, and
-   the re-issue at 25 minutes answers `OK` without a server close.
-2. A message that arrives from another client sends an untagged `EXISTS` or
-   `FETCH` during `IDLE`.
-3. A calendar poll every 120 s for an hour does not hit a server-side throttle,
+These points need a live account before the release, and they change no code if
+they hold:
+
+1. A calendar poll every 120 s for an hour does not hit a server-side throttle,
    and the sealed token stays valid across that hour.
-4. A subscription survives a network drop and a resume within the backoff
+2. A subscription survives a network drop and a resume within the backoff
    window.
+3. A server-initiated `IDLE` close, a `BYE` or a tagged `NO`, restarts the watch
+   instead of ending it as an authentication failure.
 
 ## Consequences
 
