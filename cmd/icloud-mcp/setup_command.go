@@ -32,8 +32,8 @@ Options:
   --password-file PATH          Password file path of the file store.
   --host NAME                   Print this host configuration.
   --command PATH                Server binary path. Default this binary.
-  --write                       Write a JSON host file. A YAML or TOML host
-                                keeps the block as a paste.
+  --write                       Write a JSON host file. On a YAML or TOML
+                                host it fails and prints the block to paste.
   --non-interactive             Use only flags and the environment. The
                                 password is the first line of standard input.
 `

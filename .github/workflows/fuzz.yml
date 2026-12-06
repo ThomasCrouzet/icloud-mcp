@@ -1,7 +1,7 @@
 name: Fuzz
 
-# Weekly fuzz exploration of the protocol parsers. The pull request CI runs one
-# short smoke pass on a tag or on demand; this workflow spends about ten minutes
+# Weekly fuzz exploration of the protocol parsers. The main CI runs one short
+# smoke pass on a release tag or on a manual run; this workflow spends about ten minutes
 # across the same targets and keeps every new crasher. The repository is public,
 # so the job runs on a GitHub-hosted runner only.
 #
@@ -42,7 +42,7 @@ jobs:
 
       - name: Fuzz every target
         env:
-          # Twenty seconds per target, split over the 21 targets of the five
+          # Twenty seconds per target, split over the 22 targets of the five
           # parser packages, is about seven minutes of fuzzing. Compilation and
           # the runner handshake stay inside the job timeout.
           FUZZTIME: 20s

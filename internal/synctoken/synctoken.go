@@ -256,7 +256,8 @@ func encodePayload(kind byte, collectionID string, fields []string) []byte {
 
 func appendLengthPrefixed(dst []byte, value string) []byte {
 	var size [4]byte
-	// Every field is checked against maxCollectionBytes before the encode, so
+	// Every field is checked against maxServerTokenBytes or maxCursorFieldBytes
+	// before the encode, so
 	// the length fits uint32.
 	binary.BigEndian.PutUint32(size[:], uint32(len(value))) //nolint:gosec // G115: the field bounds keep the length in uint32.
 	dst = append(dst, size[:]...)

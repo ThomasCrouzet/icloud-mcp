@@ -8,7 +8,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - A weekly fuzz workflow, `.github/workflows/fuzz.yml`, spends about ten minutes
-  across the 21 fuzz targets of the five parser packages on a GitHub-hosted
+  across the 22 fuzz targets of the five parser packages on a GitHub-hosted
   runner. It runs on a schedule and on demand, keeps a job timeout, gives each
   target a fixed budget, and uploads a new crasher from `testdata/fuzz` as an
   artifact when a target fails.
