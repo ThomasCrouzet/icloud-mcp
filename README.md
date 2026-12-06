@@ -5,6 +5,7 @@
 [![MIT license](https://img.shields.io/github/license/ThomasCrouzet/icloud-mcp)](LICENSE)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ThomasCrouzet/icloud-mcp)](https://securityscorecards.dev/viewer/?uri=github.com/ThomasCrouzet/icloud-mcp)
 [![Glama](https://glama.ai/mcp/servers/ThomasCrouzet/icloud-mcp/badge)](https://glama.ai/mcp/servers/ThomasCrouzet/icloud-mcp)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17548/badge)](https://www.bestpractices.dev/projects/17548)
 
 **iCloud MCP server for AI agents.** Calendar, Contacts, Mail, Reminders,
 iCloud Drive, and Photos for Hermes Agent, Claude Code, and any MCP client.
