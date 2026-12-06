@@ -1029,11 +1029,11 @@ jobs:
           python3 scripts/native_smoke.py \
             --binary native-smoke/icloud-mcp \
             --version "$VERSION" \
-            --tools 7
+            --tools 8
           bundle_smoke="$(mktemp -d)"
           python3 -m zipfile -e "$bundle" "$bundle_smoke"
           chmod 755 "$bundle_smoke/server/icloud-mcp"
-          python3 scripts/native_smoke.py             --binary "$bundle_smoke/server/icloud-mcp" --version "$VERSION" --tools 7
+          python3 scripts/native_smoke.py             --binary "$bundle_smoke/server/icloud-mcp" --version "$VERSION" --tools 8
           npx -y @anthropic-ai/mcpb@2.1.2 validate "$bundle_smoke/manifest.json"
           rm -rf "$bundle_smoke"
           python3 scripts/verify_release_candidates.py collect \

@@ -10,7 +10,7 @@ The test uses no live account and no network. It checks:
 Run it on the native target platform, for example:
 
     python3 scripts/native_smoke.py --binary native-smoke/icloud-mcp \
-        --version v0.5.1 --tools 7
+        --version v0.5.1 --tools 8
 """
 
 import argparse
@@ -225,7 +225,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--tools", type=int, default=7)
+    parser.add_argument("--tools", type=int, default=8)
     parser.add_argument("--timeout", type=float, default=15.0)
     args = parser.parse_args(argv)
 
