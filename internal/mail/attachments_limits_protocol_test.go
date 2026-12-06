@@ -260,18 +260,45 @@ func TestProtocolImageDecodeIsSerialized(t *testing.T) {
 	large := fixturePNG(t, 700, 500, true)
 	f := newAttachmentFixture(t, attachmentFixtureOptions{read: true, extraParts: []fixturePart{{filename: "noise.png", contentType: "image/png", data: large}}})
 	ref := f.ref(f.partFor(t, "noise.png"))
-	// Another call holds the one decode slot, so this call must wait and
-	// reach its deadline instead of decoding in parallel.
+	// Another call holds the one decode slot. The hook stops this call at the
+	// wait, so the test cancels it there and no timer decides the result.
+	waiting, release := holdRenderWait(t)
 	renderSlot <- struct{}{}
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	_, err := f.client.GetAttachment(ctx, GetAttachmentInput{AttachmentRef: ref})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.client.GetAttachment(ctx, GetAttachmentInput{AttachmentRef: ref})
+		done <- err
+	}()
+	<-waiting
 	cancel()
-	<-renderSlot
+	close(release)
+	err := <-done
 	wantCode(t, err, CodeTimeout)
+	<-renderSlot
 	resized, err := f.client.GetAttachment(t.Context(), GetAttachmentInput{AttachmentRef: ref})
 	if err != nil || resized.Delivery != DeliveryImageResized {
 		t.Fatalf("resize after the slot is free = %s, %v", resized.Delivery, err)
 	}
+}
+
+// holdRenderWait installs a hook that stops the first call at the render slot
+// wait and reports it. The test cancels the call, then closes release. A later
+// call passes the hook, because the hook acts once.
+func holdRenderWait(t *testing.T) (waiting chan struct{}, release chan struct{}) {
+	t.Helper()
+	waiting, release = make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	hook := func() {
+		once.Do(func() {
+			close(waiting)
+			<-release
+		})
+	}
+	renderWaitHook.Store(&hook)
+	t.Cleanup(func() { renderWaitHook.Store(nil) })
+	return waiting, release
 }
 
 func TestStageAttachmentFileCountLimit(t *testing.T) {
@@ -465,14 +492,23 @@ func TestProtocolDocxTextIsSerialized(t *testing.T) {
 	document := fixtureDocx(t, "serialized")
 	f := newAttachmentFixture(t, attachmentFixtureOptions{read: true, extraParts: []fixturePart{{filename: "letter.docx", contentType: docxMediaType, data: document}}})
 	ref := f.ref(f.partFor(t, "letter.docx"))
-	// Another call holds the one render slot, so this call must wait and
-	// reach its deadline instead of parsing in parallel.
+	// Another call holds the one render slot. The hook reports the wait, so
+	// the call is canceled only after it can no longer parse and the test
+	// does not depend on a timer.
+	waiting, release := holdRenderWait(t)
 	renderSlot <- struct{}{}
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	_, err := f.client.GetAttachment(ctx, GetAttachmentInput{AttachmentRef: ref})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.client.GetAttachment(ctx, GetAttachmentInput{AttachmentRef: ref})
+		done <- err
+	}()
+	<-waiting
 	cancel()
+	close(release)
+	wantCode(t, <-done, CodeTimeout)
 	<-renderSlot
-	wantCode(t, err, CodeTimeout)
 	text, err := f.client.GetAttachment(t.Context(), GetAttachmentInput{AttachmentRef: ref})
 	if err != nil || !strings.Contains(text.Text, "serialized") {
 		t.Fatalf("docx after the slot is free = %q, %v", text.Text, err)
