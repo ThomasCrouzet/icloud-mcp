@@ -139,6 +139,45 @@ func TestInvalidGateValueFailsAtBoot(t *testing.T) {
 	}
 }
 
+func TestDriveScopesAreNFCAndHaveNoTrailingSlash(t *testing.T) {
+	// A decomposed folder name and its NFC form are one scope, and a trailing
+	// slash must not stop a match.
+	decomposed := "/Re\u0301sume\u0301/"
+	scopes, err := ParseResourceScopes("drive.read=" + decomposed)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	allowed, restricted := scopes.Drive(ResourceDriveRead)
+	if !restricted || len(allowed) != 1 {
+		t.Fatalf("drive read = %v, %v", allowed, restricted)
+	}
+	if allowed[0] != "/R\u00e9sum\u00e9" {
+		t.Fatalf("scope = %q, want the NFC form without a trailing slash", allowed[0])
+	}
+	// The two spellings of one folder are one scope, so the pair is a
+	// duplicate, not two entries.
+	if _, err := ParseResourceScopes("drive.read=/Reports/,/Reports"); err == nil {
+		t.Fatal("a duplicate scope must be refused")
+	}
+	trailing, err := ParseResourceScopes("drive.read=/Reports/,/Shared/")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	allowed, _ = trailing.Drive(ResourceDriveRead)
+	if len(allowed) != 2 || allowed[0] != "/Reports" || allowed[1] != "/Shared" {
+		t.Fatalf("scope = %v", allowed)
+	}
+	// The root keeps its single slash.
+	root, err := ParseResourceScopes("drive.read=/")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	allowed, _ = root.Drive(ResourceDriveRead)
+	if len(allowed) != 1 || allowed[0] != "/" {
+		t.Fatalf("scope = %v", allowed)
+	}
+}
+
 func TestDriveAndPhotosScopes(t *testing.T) {
 	scopes, err := ParseResourceScopes("drive.read=/Reports,/Shared;photos.read=ALBUM/1")
 	if err != nil {

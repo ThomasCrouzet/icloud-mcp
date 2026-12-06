@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 const resourceScopesEnvVar = "ICLOUD_MCP_RESOURCE_SCOPES"
@@ -102,6 +104,9 @@ func ParseResourceScopes(value string) (ResourceScopes, error) {
 			part = strings.TrimSpace(part)
 			if part == "" || len(part) > 1024 || strings.ContainsAny(part, "\r\n\x00") {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: empty or invalid resource", resourceScopesEnvVar)
+			}
+			if strings.HasPrefix(key, "drive.") {
+				part = normaliseDriveScope(part)
 			}
 			if strings.HasPrefix(key, "calendar.") && !validScopeCalendarPath(part) {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid calendar path", resourceScopesEnvVar)
@@ -222,6 +227,18 @@ func (s ResourceScopes) Photos(action string) ([]string, bool) {
 // the iCloud Drive root, with no parent segment and no scheme.
 func ValidDriveScopePath(value string) bool {
 	return validScopeCalendarPath(value)
+}
+
+// normaliseDriveScope returns the canonical form of one Drive folder scope.
+// The value is Unicode NFC, so a decomposed name matches the NFC path of a
+// tool call, and it carries no trailing slash, because the scope check
+// compares whole components.
+func normaliseDriveScope(value string) string {
+	value = norm.NFC.String(value)
+	for len(value) > 1 && strings.HasSuffix(value, "/") {
+		value = value[:len(value)-1]
+	}
+	return value
 }
 
 // MaxReminderScopeLists is the protocol maximum of list_ids in one search.

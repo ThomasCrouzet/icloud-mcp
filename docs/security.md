@@ -117,7 +117,7 @@ Read errors report only `not_found`, `permission_denied`, `not_regular`,
 `unreadable`. They never report the path. Outside the optional macOS Reminders
 domain, the server does not access the disk after boot.
 
-## macOS Reminders helper boundary
+## macOS helper boundary
 
 Reminders are off by default and work only in a darwin build. The Go process
 never links EventKit. A separate signed helper app holds the macOS privacy
@@ -180,8 +180,26 @@ built with `--dev-client-cdhash` accepts only that client cdhash. Never ship
 either. See
 [Reminders](reminders.md#development-builds).
 
-## Read-only and capability gates
+### iCloud Drive path checks
 
+The Drive helper resolves every component of a path before it uses the path,
+and it refuses a path that goes through a symbolic link. It resolves the parent
+of the target again and refuses a parent outside the root. A read then checks
+the path of the opened descriptor (`F_GETPATH`) against the root, so a link that
+another process puts in place between the check and the open cannot read a file
+outside the root.
+
+The limits of the check:
+
+- It binds the root, not the identity of one file. A process of the same user
+  can replace one file inside the root with another file of the root between
+  the check and the open, and the helper reads that file. The grant already
+  covers every file of the root for that user, so the change adds no access.
+- A write replaces the target through a temporary file and a rename, so it never
+  follows a link.
+- A delete moves the link to the Trash and never touches its target.
+
+## Read-only and capability gates
 The global switch removes handlers rather than returning a runtime disabled
 error:
 

@@ -60,6 +60,23 @@ absolute. The server and the helper apply the same rules:
 The server checks these rules before any helper call, and the helper checks
 them again.
 
+## Listing
+
+`list_drive_items` reports one folder, sorted by name:
+
+- A hidden entry, whose name starts with `.`, is not reported.
+- An item that iCloud keeps as a stand-in file, `<name>.icloud`, is reported
+  under the real name `<name>`, with `size` null and `download_state`
+  `not_downloaded`. Call `download_drive_item` to make it local.
+- A package folder, for example an app or a presentation, is reported with
+  kind `file`. A listing never walks into it.
+- `truncated` is true when the folder holds more entries after `next_after`.
+  The helper keeps only the rows of one page in memory, so a folder of any
+  size lists in bounded memory, and the pages stay exact by name.
+
+`get_drive_item` and `read_drive_file` take the real name. A hidden item is
+reachable by its path even when a listing does not show it.
+
 ## Limits
 
 | Limit | Value |
@@ -70,9 +87,12 @@ them again.
 | Text of one write | 262,144 bytes |
 | Value of one item | 1 MiB per helper reply |
 
-`read_drive_file` never downloads an item. A file that is in iCloud only
-returns `unavailable` with reason `not_downloaded`: call `download_drive_item`
-first, then read again. A binary file returns reason `not_text`.
+`read_drive_file` never downloads an item. It returns at most `max_bytes` bytes
+of text and stops at a character boundary. A longer file reports
+`truncated: true`, also when the file system reports no size for the item. A
+file that is in iCloud only returns `unavailable` with reason
+`not_downloaded`: call `download_drive_item` first, then read again. A binary
+file returns reason `not_text`.
 
 ## Conflict and write rules
 

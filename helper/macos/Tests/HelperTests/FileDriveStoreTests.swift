@@ -56,6 +56,27 @@ final class FileDriveStoreTests: XCTestCase {
         XCTAssertTrue(text.truncated)
     }
 
+    func testTextReportsAnExactReadAsComplete() throws {
+        let path = try DrivePath.parse("exact.txt")
+        _ = try store.writeFile(at: path, content: String(repeating: "a", count: 10), ifModified: nil)
+        let text = try store.text(at: path, maxBytes: 10)
+        XCTAssertEqual(text.bytes, 10)
+        XCTAssertEqual(text.size, 10)
+        XCTAssertFalse(text.truncated)
+    }
+
+    func testTextCutsAnIncompleteCharacterAndReportsTruncation() throws {
+        let path = try DrivePath.parse("accents.txt")
+        // Three two-byte characters.
+        _ = try store.writeFile(at: path, content: "\u{e9}\u{e9}\u{e9}", ifModified: nil)
+        // Five bytes cut the second character: the helper returns four bytes
+        // of text and reports the rest.
+        let text = try store.text(at: path, maxBytes: 5)
+        XCTAssertEqual(text.content, "\u{e9}\u{e9}")
+        XCTAssertEqual(text.bytes, 4)
+        XCTAssertTrue(text.truncated)
+    }
+
     func testBinaryFileIsRefused() throws {
         let url = root.appendingPathComponent("blob.bin")
         try Data([0x00, 0x01, 0x02, 0xFF]).write(to: url)
@@ -185,5 +206,69 @@ final class FileDriveStoreTests: XCTestCase {
         XCTAssertEqual(first.map(\.name), ["a.txt", "b.txt"])
         let second = try store.items(at: DrivePath.root, limit: 2, after: "b.txt")
         XCTAssertEqual(second.map(\.name), ["c.txt"])
+    }
+
+    func testListingSkipsHiddenEntries() throws {
+        for name in ["visible.txt", ".hidden.txt", ".DS_Store"] {
+            _ = try store.writeFile(at: try DrivePath.parse(name), content: "x", ifModified: nil)
+        }
+        let rows = try store.items(at: DrivePath.root, limit: 10, after: nil)
+        XCTAssertEqual(rows.map(\.name), ["visible.txt"])
+    }
+
+    func testListingReportsAnICloudPlaceholderAsNotDownloaded() throws {
+        let url = root.appendingPathComponent("q3.pdf.icloud")
+        try Data("placeholder".utf8).write(to: url)
+        let rows = try store.items(at: DrivePath.root, limit: 10, after: nil)
+        XCTAssertEqual(rows.map(\.name), ["q3.pdf"])
+        XCTAssertEqual(rows.first?.kind, .file)
+        XCTAssertNil(rows.first?.size)
+        XCTAssertEqual(rows.first?.downloadState, .notDownloaded)
+    }
+
+    func testListingReportsAPackageAsAFile() throws {
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent("Deck.app"),
+            withIntermediateDirectories: false
+        )
+        try FileManager.default.createDirectory(
+            at: root.appendingPathComponent("Reports"),
+            withIntermediateDirectories: false
+        )
+        let rows = try store.items(at: DrivePath.root, limit: 10, after: nil)
+        XCTAssertEqual(rows.map(\.name), ["Deck.app", "Reports"])
+        XCTAssertEqual(rows.first?.kind, .file)
+        XCTAssertEqual(rows.last?.kind, .folder)
+    }
+
+    func testListingKeepsTheSmallestNamesOfALargeFolder() throws {
+        // The store keeps at most `limit` rows in memory, so a folder is never
+        // materialized as a whole.
+        for index in (0..<300).reversed() {
+            let name = String(format: "f%03d.txt", index)
+            _ = try store.writeFile(at: try DrivePath.parse(name), content: "x", ifModified: nil)
+        }
+        let rows = try store.items(at: DrivePath.root, limit: 3, after: nil)
+        XCTAssertEqual(rows.map(\.name), ["f000.txt", "f001.txt", "f002.txt"])
+        let next = try store.items(at: DrivePath.root, limit: 2, after: "f001.txt")
+        XCTAssertEqual(next.map(\.name), ["f002.txt", "f003.txt"])
+    }
+
+    func testListingRefusesATargetThatIsNotAFolder() throws {
+        _ = try store.writeFile(at: try DrivePath.parse("a.txt"), content: "x", ifModified: nil)
+        XCTAssertThrowsError(try store.items(at: try DrivePath.parse("a.txt"), limit: 10, after: nil)) { error in
+            XCTAssertEqual(error as? DriveStoreError, .notDirectory)
+        }
+        XCTAssertThrowsError(try store.items(at: try DrivePath.parse("absent"), limit: 10, after: nil)) { error in
+            XCTAssertEqual(error as? DriveStoreError, .notFound)
+        }
+    }
+
+    func testTheRootCheckNeedsAWholeComponentPrefix() {
+        XCTAssertTrue(FileDriveStore.insideRoot("/root", root: "/root"))
+        XCTAssertTrue(FileDriveStore.insideRoot("/root/a/b.txt", root: "/root"))
+        XCTAssertFalse(FileDriveStore.insideRoot("/rooted/a.txt", root: "/root"))
+        XCTAssertFalse(FileDriveStore.insideRoot("/other/a.txt", root: "/root"))
+        XCTAssertFalse(FileDriveStore.insideRoot("/", root: "/root"))
     }
 }
