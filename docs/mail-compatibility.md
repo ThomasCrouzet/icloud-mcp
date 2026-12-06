@@ -664,6 +664,14 @@ A cancelled duplicate caller does not release the original claim. While a claim
 is pending or retained, a later call receives the recorded result, including
 `outcome_unknown`, and does not submit again.
 
+A refusal raised before the first SMTP command keeps no claim. A disabled send,
+a rejected argument, a recipient outside the policy, an unreadable attachment, a
+local rate limit, a send semaphore wait, and an unresolved Sent target each
+release the key, so they retain no result and use none of the 128 slots. The
+caller can retry with the same key and corrected parameters, and the retry
+submits. Every outcome that reached a connection, including `outcome_unknown`,
+keeps its claim as above.
+
 After the 15-minute window, an old key is a new operation. It can submit again
 with identical or different content, and no conflict is guaranteed. Expiry is
 not proof that the earlier operation failed. Process restart clears every claim
