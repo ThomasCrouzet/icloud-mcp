@@ -76,6 +76,8 @@ jobs:
           automated_attribution='^[[:space:]]*Co-Authored-By[[:space:]]*:.*(claude|anthropic|openai|chatgpt|codex|copilot|gemini|gpt|assistant|language[[:space:]]+model|automation[[:space:]]+bot)'
           provenance_signature='^[[:space:]#*/;>-]*(Auto[ -]?)?(Generated|Assisted)[ -]By[[:space:]:]'
           policy_pattern="(${automated_attribution})|(${provenance_signature})"
+          # docs/fr.md is the French landing page. It is the one exception.
+          # "make check-docs" permits only letters outside ASCII in that file.
           while IFS= read -r -d '' file; do
             if LC_ALL=C grep -nH "$non_ascii" "$file"; then
               echo "Non-ASCII content in public text: $file" >&2
@@ -83,7 +85,7 @@ jobs:
             fi
           done < <(git ls-files -z -- '*.md' '*.yml' '*.yaml' '*.example' '*.txt' \
             'Makefile' 'LICENSE*' 'NOTICE*' 'THIRD_PARTY*' 'go.mod' 'go.sum' \
-            '.gitignore' '.golangci.yml')
+            '.gitignore' '.golangci.yml' ':(exclude)docs/fr.md')
 
           if git grep -niE "$policy_pattern"; then
             echo "Forbidden automated attribution found in tracked tree" >&2
