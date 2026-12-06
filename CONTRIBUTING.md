@@ -55,12 +55,13 @@ published-state verification are separate checks.
    job runs on pull requests and `main`; it does not depend on the registry.
 6. Create and push the `vX.Y.Z` tag after the maintainer approves the version.
    The tag run first reruns CI, the secret scan, and release metadata, and
-   builds the binaries. The signing job runs in the `release` environment, which
-   accepts the `main` branch and `v*` tags only and requires no reviewer. It
-   signs and notarizes the darwin binary, packages the archives and bundles from
-   those signed bytes, runs the native bundle smoke matrix, checks the package
-   hashes, signs every asset, creates the GitHub Release, and dispatches Registry
-   publication.
+   checks that the tagged commit is an ancestor of `main`; a tag on any other
+   commit stops there. It builds the binaries. The signing job runs in the
+   `release` environment, which accepts the `main` branch and `v*` tags only and
+   requires no reviewer. It signs and notarizes the darwin binary, packages the
+   archives and bundles from those signed bytes, runs the native bundle smoke
+   matrix, checks the package hashes, signs every asset, creates the GitHub
+   Release, and dispatches Registry publication.
 7. Watch the Registry workflow. It verifies hashes and signatures with GitHub
    OIDC, reads the signed darwin hash from the published checksums file,
    publishes, and verifies the published packages.

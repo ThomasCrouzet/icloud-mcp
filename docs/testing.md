@@ -546,6 +546,8 @@ are checked against the committed `server.json`.
 
 The `release` environment accepts the `main` branch and `v*` tags only and
 requires no reviewer, so `sign-macos` starts as soon as both build jobs finish.
+`release-build` first checks that the tagged commit is an ancestor of
+`origin/main`, and stops a tag on any other commit before a signing step runs.
 A manual `native` dispatch signs only on `main`; on
 another branch it packages unsigned darwin bytes and skips the published-hash
 comparison, so branch validation does not need the Apple material. The smoke

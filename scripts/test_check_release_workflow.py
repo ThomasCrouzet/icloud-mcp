@@ -408,6 +408,118 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(any("reads a secret" in error for error in errors), errors)
 
 
+class TagGuardTests(unittest.TestCase):
+    """A tag run must prove the tagged commit is on main before it signs.
+
+    A tag name reaches the signing job from any commit. The guard step in
+    release-build stops the run when the commit is not an ancestor of main.
+    """
+
+    GUARD_STEP = (
+        "      - name: Verify the tag is on the main branch\n"
+        "        # A tag can name any commit. The signing, packaging, and publication\n"
+        "        # jobs all need this one, so a tag outside main stops here.\n"
+        "        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')\n"
+        "        shell: bash\n"
+        "        run: |\n"
+        "          set -euo pipefail\n"
+        "          git fetch --no-tags --force origin \"refs/heads/main:refs/remotes/origin/main\"\n"
+        "          if ! git merge-base --is-ancestor \"$GITHUB_SHA\" refs/remotes/origin/main; then\n"
+        "            echo \"The tagged commit $GITHUB_SHA is not an ancestor of main.\" >&2\n"
+        "            exit 1\n"
+        "          fi\n"
+    )
+
+    def run_guard(self, mutate):
+        text = ci_text()
+        changed = mutate(text)
+        self.assertNotEqual(changed, text, "the mutation target is gone")
+        with mutated_tree(changed, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                return guard.main([root])
+
+    def test_real_ci_passes(self):
+        self.assertEqual(guard.main([str(ROOT)]), 0)
+
+    def test_the_guard_step_is_in_the_build_job(self):
+        self.assertIn(self.GUARD_STEP, ci_text())
+
+    def test_a_missing_guard_step_is_rejected(self):
+        self.assertEqual(self.run_guard(lambda text: text.replace(self.GUARD_STEP, "")), 1)
+
+    def test_a_shallow_checkout_is_rejected(self):
+        old = (
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+            "        with:\n"
+            "          # The tag guard compares the tagged commit with the history of main.\n"
+            "          fetch-depth: 0\n"
+        )
+        new = (
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+            "        with:\n"
+            "          # The tag guard compares the tagged commit with the history of main.\n"
+            "          fetch-depth: 1\n"
+        )
+        self.assertIn(old, ci_text())
+        self.assertEqual(self.run_guard(lambda text: text.replace(old, new)), 1)
+
+    def test_a_checkout_without_the_full_history_is_rejected(self):
+        old = (
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+            "        with:\n"
+            "          # The tag guard compares the tagged commit with the history of main.\n"
+            "          fetch-depth: 0\n"
+        )
+        new = (
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        )
+        self.assertIn(old, ci_text())
+        self.assertEqual(self.run_guard(lambda text: text.replace(old, new)), 1)
+
+    def test_a_guard_that_runs_on_every_ref_is_rejected(self):
+        old = (
+            "        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')\n"
+            "        shell: bash\n"
+            "        run: |\n"
+            "          set -euo pipefail\n"
+            "          git fetch --no-tags --force origin"
+        )
+        new = (
+            "        shell: bash\n"
+            "        run: |\n"
+            "          set -euo pipefail\n"
+            "          git fetch --no-tags --force origin"
+        )
+        self.assertIn(old, ci_text())
+        self.assertEqual(self.run_guard(lambda text: text.replace(old, new)), 1)
+
+    def test_a_guard_without_the_ancestor_test_is_rejected(self):
+        old = '          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then\n'
+        for weaker in (
+            "          if false; then\n",
+            '          if ! git log --format=%H "$GITHUB_SHA" >/dev/null; then\n',
+            '          if ! git merge-base --is-ancestor "$GITHUB_SHA" HEAD; then\n',
+        ):
+            with self.subTest(weaker=weaker):
+                self.assertIn(old, ci_text())
+                self.assertEqual(
+                    self.run_guard(lambda text, w=weaker: text.replace(old, w)), 1
+                )
+
+    def test_a_guard_that_does_not_stop_the_run_is_rejected(self):
+        old = (
+            "            echo \"The tagged commit $GITHUB_SHA is not an ancestor of main.\" >&2\n"
+            "            exit 1\n"
+            "          fi\n"
+        )
+        new = (
+            "            echo \"The tagged commit $GITHUB_SHA is not an ancestor of main.\" >&2\n"
+            "          fi\n"
+        )
+        self.assertIn(old, ci_text())
+        self.assertEqual(self.run_guard(lambda text: text.replace(old, new)), 1)
+
+
 
 class MutationTests(unittest.TestCase):
     """Every mutation that the review applied must fail the guard.

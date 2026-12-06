@@ -307,7 +307,9 @@ jobs:
 
   # Build the candidate binaries once at the tagged commit, without a secret.
   # Only tag pushes and explicit manual native runs reach this job, so artifact
-  # bytes produced by an untrusted pull request cannot be promoted.
+  # bytes produced by an untrusted pull request cannot be promoted. A tag run
+  # first proves that the tagged commit is an ancestor of main, so a tag on an
+  # unmerged commit stops before any signing, packaging, or publication step.
   release-build:
     name: build unsigned release binaries
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
@@ -319,6 +321,22 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The tag guard compares the tagged commit with the history of main.
+          fetch-depth: 0
+
+      - name: Verify the tag is on the main branch
+        # A tag can name any commit. The signing, packaging, and publication
+        # jobs all need this one, so a tag outside main stops here.
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --force origin "refs/heads/main:refs/remotes/origin/main"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "The tagged commit $GITHUB_SHA is not an ancestor of main." >&2
+            exit 1
+          fi
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

@@ -132,7 +132,8 @@ Do not publish before every earlier gate passes. The order is fixed:
    the registry check reads the signed hash from the published checksums file.
 3. Validate release metadata and package hashes.
 4. Commit and tag. The `release` environment accepts the `main` branch and `v*`
-   tags only and requires no reviewer. CI builds the binaries, signs and
+   tags only and requires no reviewer. The run stops unless the tagged commit is
+   an ancestor of `main`. CI builds the binaries, signs and
    notarizes the `darwin-arm64` binary, packages the archives and bundles from
    the signed bytes, runs the native bundle smoke matrix, signs everything with
    cosign, and creates the signed GitHub Release.
