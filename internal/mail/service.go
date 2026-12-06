@@ -114,6 +114,15 @@ func contextError() *Error {
 	return newRetryableError(CodeTimeout, "mail operation deadline reached")
 }
 
+// doneContextError is the result of a call whose context ended. A read is safe
+// to retry; a mutation is not, because its phase is not known here.
+func doneContextError(mutation bool) *Error {
+	if mutation {
+		return newError(CodeTimeout, "mail operation deadline reached")
+	}
+	return contextError()
+}
+
 func (s *Client) read(ctx context.Context, operation func(imapSession) (any, error)) (any, error) {
 	ctx, cancel := boundedContext(ctx)
 	defer cancel()
@@ -281,6 +290,14 @@ func mapIMAPErrorCode(err error, ctx context.Context, mutation bool, reconciliat
 		if mutation && protocolErr.Ambiguous {
 			return &Error{Code: CodeOutcomeUnknown, Message: "mail mutation outcome is unknown", Reconciliation: reconciliation}
 		}
+		// A deadline or a cancel closes the connection and aborts the command.
+		// The adapter then reports the aborted command as a protocol or an
+		// unavailable error, which is only a symptom. The done context decides
+		// the code. A definitive server answer keeps its own code.
+		if ctx != nil && ctx.Err() != nil &&
+			(protocolErr.Kind == imapadapter.ErrorProtocol || protocolErr.Kind == imapadapter.ErrorUnavailable) {
+			return doneContextError(mutation)
+		}
 		code := CodeProtocolError
 		message := "mail server returned an unsafe or unexpected protocol response"
 		switch protocolErr.Kind {
@@ -306,11 +323,8 @@ func mapIMAPErrorCode(err error, ctx context.Context, mutation bool, reconciliat
 		}
 		return newError(code, message)
 	}
-	if ctx.Err() != nil {
-		if mutation {
-			return newError(CodeTimeout, "mail operation deadline reached")
-		}
-		return contextError()
+	if ctx != nil && ctx.Err() != nil {
+		return doneContextError(mutation)
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {

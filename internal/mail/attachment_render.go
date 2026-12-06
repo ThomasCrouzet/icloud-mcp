@@ -14,6 +14,7 @@ import (
 	"io"
 	"mime"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/emersion/go-message/charset"
@@ -41,6 +42,19 @@ var resizeEdges = []int{1568, 1024, 768, 512}
 // run at a time in the process, so concurrent tool calls cannot add their
 // decode buffers.
 var renderSlot = make(chan struct{}, 1)
+
+// renderWaitHook, when set, runs before a call waits for the render slot.
+// Tests use it to stop a call at the wait instead of a timer.
+var renderWaitHook atomic.Pointer[func()]
+
+// acquireRenderSlot waits for the one render slot. A deadline or a cancel that
+// ends the wait reports a timeout.
+func acquireRenderSlot(ctx context.Context) error {
+	if hook := renderWaitHook.Load(); hook != nil {
+		(*hook)()
+	}
+	return acquire(ctx, renderSlot)
+}
 
 var extensionTypes = map[string]string{
 	".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
@@ -181,7 +195,7 @@ func resizeImage(ctx context.Context, data []byte) ([]byte, int, int, error) {
 	if imageDecodeBytes(config, format, data) > maxImageDecodeBytes {
 		return nil, 0, 0, newError(CodePayloadTooLarge, "image needs more decode memory than the limit")
 	}
-	if err := acquire(ctx, renderSlot); err != nil {
+	if err := acquireRenderSlot(ctx); err != nil {
 		return nil, 0, 0, err
 	}
 	defer func() { <-renderSlot }()
@@ -322,7 +336,7 @@ var errDocxMalformed = &Error{Code: CodeProtocolError, Message: "Word document c
 // serializedDocxText runs docxText in the render slot, so one Word text
 // extraction or image decode runs at a time in the process.
 func serializedDocxText(ctx context.Context, data []byte, maxText int) (string, bool, error) {
-	if err := acquire(ctx, renderSlot); err != nil {
+	if err := acquireRenderSlot(ctx); err != nil {
 		return "", false, err
 	}
 	defer func() { <-renderSlot }()
