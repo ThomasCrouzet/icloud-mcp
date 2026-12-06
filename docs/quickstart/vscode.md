@@ -69,7 +69,7 @@ Service holds the password there. Keep the value that your own command prints.
 `--write` on either command merges the entry into `~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` when that variable is set, after a timestamped backup.
 
 Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 11.
+registers 8 tools instead of 14.
 
 The entry carries `"type": "stdio"` and a top-level `mcpServers` object, as the
 Copilot harness reads it. The deprecated Local harness reads `.vscode/mcp.json`
@@ -83,7 +83,7 @@ Reload the VS Code window. Then ask:
 Call icloud_capabilities, then list_calendars.
 ```
 
-The answer must show `readOnly` as true and `toolCount` 11, which are the
+The answer must show `readOnly` as true and `toolCount` 14, which are the
 Calendar and Contacts reads of the `read-only` preset. Then ask "What is on my
 calendar tomorrow?", or run the `daily_brief` prompt.
 

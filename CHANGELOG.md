@@ -111,7 +111,7 @@ identifier, so macOS asks for Reminders access again once.
   `GETQUOTA`.
 - More Reminders fields (#289). `create_reminder` and `update_reminder` take
   `alarms`, `recurrence`, `notify_at_due`, `location`, and `completion_date`,
-  and a read returns their full values. An input carries at most 10 alarms.
+  and a read returns their full values. An input carries at most 5 alarms.
   `if_last_modified` stays mandatory on update.
 - Reminders list lifecycle (#290). `reminders.lists` registers
   `create_reminder_list` and `update_reminder_list`. `reminders.lists.delete`

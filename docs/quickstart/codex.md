@@ -63,7 +63,7 @@ Service holds the password there. Keep the value that your own command prints.
 Codex CLI reads a TOML file, so `--write` refuses this host and the block stays a paste. Copy it into `~/.codex/config.toml` yourself.
 
 Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 11.
+registers 8 tools instead of 14.
 
 Keep the file out of version control when it names private paths.
 
@@ -75,7 +75,7 @@ Start Codex again. It reads this file at start. Then ask:
 Call icloud_capabilities, then list_calendars.
 ```
 
-The answer must show `readOnly` as true and `toolCount` 11, which are the
+The answer must show `readOnly` as true and `toolCount` 14, which are the
 Calendar and Contacts reads of the `read-only` preset. Then ask "What is on my
 calendar tomorrow?", or run the `daily_brief` prompt.
 

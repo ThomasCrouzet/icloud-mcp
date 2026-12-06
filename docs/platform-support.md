@@ -46,7 +46,7 @@ checks:
 1. `icloud-mcp -version` equals the release tag.
 2. An empty environment exits nonzero with `configuration error`.
 3. A read-only Calendar configuration with `file://` secrets completes an MCP
-   `initialize`, reports the same version, lists exactly seven tools, exposes no
+   `initialize`, reports the same version, lists exactly eight tools, exposes no
    mutation tool, and exits zero on SIGTERM.
 
 The smoke test does not contact iCloud. It does not prove account

@@ -70,7 +70,7 @@ Service holds the password there. Keep the value that your own command prints.
 `--write` on either command merges the entry into `.mcp.json` in the working directory after a timestamped backup. Only the `icloud` entry changes, and the file stays owner-writable.
 
 Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 11.
+registers 8 tools instead of 14.
 
 Claude Code also accepts the `claude mcp add` command of the block above, instead
 of the JSON file.
@@ -83,7 +83,7 @@ Start Claude Code again in that directory. Then ask:
 Call icloud_capabilities, then list_calendars.
 ```
 
-The answer must show `readOnly` as true and `toolCount` 11, which are the
+The answer must show `readOnly` as true and `toolCount` 14, which are the
 Calendar and Contacts reads of the `read-only` preset. Then ask "What is on my
 calendar tomorrow?", or run the `daily_brief` prompt.
 

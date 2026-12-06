@@ -14,7 +14,7 @@ Decision record: [ADR 0010](decisions/0010-change-notifications.md).
 | Resource URI | Collection | Read the change with |
 |--------------|------------|----------------------|
 | `icloud://calendar/<path>` | one calendar; `<path>` is a `list_calendars` path without its leading slash | `get_calendar_changes`, then one `search_events` after a new baseline |
-| `icloud://mail/<mailbox>` | one mailbox; `<mailbox>` is a `list_mailboxes` name | `list_messages`, or `get_message` for a known message |
+| `icloud://mail/<mailbox>` | one mailbox; `<mailbox>` is a `list_mailboxes` name | `search_messages`, or `get_message` for a known message |
 
 Example, for the calendar path `/1234/calendars/home/`:
 
@@ -100,7 +100,7 @@ The Inspector and the current TypeScript SDK client also open a
 host ignores the templates, nothing changes for the other tools.
 
 If a host sends neither request, the model still learns nothing. Read the change
-with `get_calendar_changes` and `list_messages` in that case.
+with `get_calendar_changes` and `search_messages` in that case.
 
 ## What needs a live account
 

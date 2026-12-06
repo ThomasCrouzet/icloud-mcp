@@ -207,7 +207,7 @@ reject that text. Restart and upgrade were verified on 1.3.1 and 1.3.2.
    profile. Choose **Save**. Claude Desktop then asks "Save these settings for
    the extension?"; choose **Save** only when you pressed Save yourself.
 5. The host restarts the server. In a new chat, ask Claude to call
-   `icloud_capabilities`. The result shows `readOnly: true` and seven tools.
+   `icloud_capabilities`. The result shows `readOnly: true` and eight tools.
    Calls to account tools ask for host approval the first time.
 
 To remove it, open Settings, Extensions, choose the extension, then

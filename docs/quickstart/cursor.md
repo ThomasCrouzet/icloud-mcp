@@ -68,7 +68,7 @@ Service holds the password there. Keep the value that your own command prints.
 `--write` on either command merges the entry into `.cursor/mcp.json` in the working directory after a timestamped backup. For every project, paste the same block into `~/.cursor/mcp.json`.
 
 Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 11.
+registers 8 tools instead of 14.
 
 ## 4. Make the first call
 
@@ -78,7 +78,7 @@ Reload the Cursor window, or start Cursor again. Then ask:
 Call icloud_capabilities, then list_calendars.
 ```
 
-The answer must show `readOnly` as true and `toolCount` 11, which are the
+The answer must show `readOnly` as true and `toolCount` 14, which are the
 Calendar and Contacts reads of the `read-only` preset. Then ask "What is on my
 calendar tomorrow?", or run the `daily_brief` prompt.
 

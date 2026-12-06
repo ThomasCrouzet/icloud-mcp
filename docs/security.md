@@ -114,15 +114,16 @@ The server rejects an empty path and a path component equal to `..`.
 
 Read errors report only `not_found`, `permission_denied`, `not_regular`,
 `too_large`, `insecure_permissions`, `wrong_owner`, `not_followed`, or
-`unreadable`. They never report the path. Outside the optional macOS Reminders
-domain, the server does not access the disk after boot.
+`unreadable`. They never report the path. Outside the optional macOS helper
+domains, the server does not access the disk after boot.
 
 ## macOS helper boundary
 
-Reminders are off by default and work only in a darwin build. The Go process
-never links EventKit. A separate signed helper app holds the macOS privacy
-grant and talks to the server over one Unix socket. These darwin-only
-exceptions apply, in `internal/reminders` only:
+The macOS helper domains are off by default and work only in a darwin build.
+The Go process never links EventKit, PhotoKit, or a file provider. A separate
+signed helper app holds the macOS privacy grants and talks to the server over
+one Unix socket. These darwin-only exceptions apply, in `internal/reminders`,
+`internal/drive`, `internal/photos`, and `internal/helperclient`:
 
 - `/usr/bin/open` starts the helper through LaunchServices, so macOS charges
   the grant to the helper bundle. `/usr/bin/codesign` checks the peer process
@@ -161,15 +162,15 @@ exceptions apply, in `internal/reminders` only:
   no reply, for every operation, `request_access` included. Then the helper
   refuses a wrong token. One request per connection, at most 64 KiB in and
   1 MiB out. No network request leaves the Mac.
-- A Reminders tokens-only permission list needs no Apple ID credential, so no
-  iCloud secret is in that process.
+- A tokens-only permission list for a helper domain needs no Apple ID
+  credential, so no iCloud secret is in that process.
 
 Residual risk: the grant belongs to the helper, and the helper trusts the
 signed `icloud-mcp` binary, not one MCP caller. After the grant, any process
-of the same user that can run the signed `icloud-mcp` gets Reminders access
-through it. Permissions, resource scopes, and the read-only switch bind only
-the MCP caller of one server process; they do not stop a local process of the
-user that starts its own server with other settings.
+of the same user that can run the signed `icloud-mcp` gets access to those
+domains through it. Permissions, resource scopes, and the read-only switch
+bind only the MCP caller of one server process; they do not stop a local
+process of the user that starts its own server with other settings.
 
 The release pipeline builds the helper, signs it with the project Developer ID
 and the hardened runtime, notarizes it, and staples the ticket. The server

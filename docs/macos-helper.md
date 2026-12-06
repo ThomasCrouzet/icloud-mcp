@@ -99,13 +99,14 @@ The helper serves three domains, each with its own grant:
 | Domain | Gate | Grant |
 |--------|------|-------|
 | Reminders | `ICLOUD_MCP_ENABLE_REMINDERS` | Prompt of the authorize command |
-| iCloud Drive | `ICLOUD_MCP_ENABLE_DRIVE` | System Settings, Privacy and Security, Files and Folders |
+| iCloud Drive | `ICLOUD_MCP_ENABLE_DRIVE` | Prompt of the authorize command |
 | Photos | `ICLOUD_MCP_ENABLE_PHOTOS` | Prompt of the authorize command |
 
 The helper app is not sandboxed, so its `Info.plist` carries the usage strings
-that macOS shows, and the entitlement file holds no App Sandbox key. A Files
-and Folders grant cannot be prompted from the app; the person at the Mac sets
-it once.
+that macOS shows, and the entitlement file holds no App Sandbox key.
+`icloud-mcp helper authorize drive` reads the iCloud Drive root once with
+`--request-access`, so macOS shows the iCloud Drive prompt. If the person at
+the Mac dismisses the prompt, set the grant in System Settings.
 
 The grant is tied to the helper code signature. A new release keeps the same
 Developer ID signature identity. A rebuilt ad hoc helper is a new app for macOS:

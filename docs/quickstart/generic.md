@@ -68,7 +68,7 @@ Service holds the password there. Keep the value that your own command prints.
 This host has no documented file, so `--write` cannot place the block. Paste it into the custom stdio server setting of the host.
 
 Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 11.
+registers 8 tools instead of 14.
 
 The entry is a portable `mcpServers` object with a `command`, `args`, and quoted
 `env` values.
@@ -81,7 +81,7 @@ Start your host again, or reload its server list. Then ask:
 Call icloud_capabilities, then list_calendars.
 ```
 
-The answer must show `readOnly` as true and `toolCount` 11, which are the
+The answer must show `readOnly` as true and `toolCount` 14, which are the
 Calendar and Contacts reads of the `read-only` preset. Then ask "What is on my
 calendar tomorrow?", or run the `daily_brief` prompt.
 

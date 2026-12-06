@@ -157,6 +157,8 @@ The server exposes at most **67** tools. Disabled tools are absent from
 | Global | `icloud_capabilities` |
 | Calendar read | `list_calendars`, `search_events`, `get_event`, `get_calendar_changes`, `find_free_slots`, `validate_event`, `calendar_capabilities` |
 | Calendar write | `create_event`, `update_event`, `delete_event` |
+| Calendar collections | `create_calendar`, `update_calendar` |
+| Calendar collections delete | `delete_calendar` |
 | Contacts read | `list_address_books`, `search_contacts`, `get_contact`, `get_contact_changes`, `list_contact_groups`, `get_contact_group` |
 | Contacts write | `create_contact`, `update_contact`, `create_contact_group`, `update_contact_group` |
 | Contacts delete | `delete_contact`, `delete_contact_group` |

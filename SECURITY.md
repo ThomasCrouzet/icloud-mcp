@@ -74,19 +74,20 @@ stronger isolation.
   fields, message subjects, addresses, bodies, Message-IDs, and attachment
   names.
 - **Minimal local surface:** there is no telemetry, plugin loading, or
-  runtime code download. Outside the optional macOS Reminders domain there is
+  runtime code download. Outside the optional macOS helper domains there is
   no `os/exec` and no disk write, and optional boot-time `file://` secret
   loading is the only disk access. It accepts regular files of at most 4 KiB
   with mode 0600 or stricter. The files must not permit group or world access.
-  On macOS, Reminders run `/usr/bin/open` to start the signed helper,
+  On macOS, the helper domains run `/usr/bin/open` to start the signed helper,
   `/usr/bin/codesign` to check its signature, and `/usr/bin/getconf` to find
   the private per-user temporary directory, and write a 0600 session token in
-  a 0700 directory of the user; see [Reminders](docs/reminders.md). The helper
-  accepts only the signed `icloud-mcp` binary as its client. After the
-  Reminders grant, any process of the user that can run that signed binary
-  gets Reminders access: permissions and resource scopes bind only the MCP
-  caller of one server. The optional health listener uses loopback only and
-  does not accept arbitrary hostnames.
+  a 0700 directory of the user; see [macOS helper](docs/macos-helper.md). The
+  helper serves Reminders, iCloud Drive, and Photos. It accepts only the
+  signed `icloud-mcp` binary as its client. After a helper grant, any process
+  of the user that can run that signed binary gets access to that domain:
+  permissions and resource scopes bind only the MCP caller of one server. The
+  optional health listener uses loopback only and does not accept arbitrary
+  hostnames.
 - **Revocable credentials:** use app-specific passwords, never the main Apple
   Account password. You can revoke them independently at appleid.apple.com.
 

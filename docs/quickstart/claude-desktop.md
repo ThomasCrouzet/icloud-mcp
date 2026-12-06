@@ -68,7 +68,7 @@ Service holds the password there. Keep the value that your own command prints.
 `--write` on either command merges the entry into the Claude Desktop file after a timestamped backup. On macOS the file is `~/Library/Application Support/Claude/claude_desktop_config.json`. On Linux it is `~/.config/Claude/claude_desktop_config.json`. Only the `icloud` entry changes.
 
 Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 11.
+registers 8 tools instead of 14.
 
 The `.mcpb` bundle is the shorter path for Claude Desktop: download it from the
 [latest release](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest),
@@ -84,7 +84,7 @@ Quit Claude Desktop and open it again. It reads the file at launch. Then ask:
 Call icloud_capabilities, then list_calendars.
 ```
 
-The answer must show `readOnly` as true and `toolCount` 11, which are the
+The answer must show `readOnly` as true and `toolCount` 14, which are the
 Calendar and Contacts reads of the `read-only` preset. Then ask "What is on my
 calendar tomorrow?", or run the `daily_brief` prompt.
 

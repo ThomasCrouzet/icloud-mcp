@@ -31,7 +31,7 @@ exactly as before. Two resource templates name what can be watched:
 | Template | Identifier | Read tool |
 |----------|------------|-----------|
 | `icloud://calendar/{+calendar}` | a calendar path from `list_calendars` without its leading slash | `get_calendar_changes` |
-| `icloud://mail/{+mailbox}` | a mailbox name from `list_mailboxes` | `list_messages` |
+| `icloud://mail/{+mailbox}` | a mailbox name from `list_mailboxes` | `search_messages` |
 
 `resources/read` of a change feed returns a small JSON pointer: the canonical
 URI, the kind, whether the resource is watched now, and the read tool to call.

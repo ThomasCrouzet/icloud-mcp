@@ -43,11 +43,12 @@ The server identifies itself and negotiates the legacy protocol:
 {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"icloud-mcp","version":"dev"}}}
 ```
 
-The read-only profile registers seven tools:
+The read-only profile registers eight tools:
 
 ```text
 calendar_capabilities
 find_free_slots
+get_calendar_changes
 get_event
 icloud_capabilities
 list_calendars
@@ -62,7 +63,7 @@ No create, update, delete, mutate, trash, or send tool appears.
 ```json
 {
   "readOnly": true,
-  "toolCount": 7,
+  "toolCount": 8,
   "capabilityGroups": {
     "calendarRead": true,
     "calendarWrite": false,
@@ -93,7 +94,7 @@ No create, update, delete, mutate, trash, or send tool appears.
 ## What this proves
 
 - The production process validates a read-only configuration and starts.
-- The tool manifest contains exactly seven read-only tools.
+- The tool manifest contains exactly eight read-only tools.
 - Structured and text results agree on the effective capability groups.
 - No credential from the fixture appears in a result or log.
 
