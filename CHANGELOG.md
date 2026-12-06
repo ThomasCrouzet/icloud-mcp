@@ -17,6 +17,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `timeout`. The adapter error for the aborted command no longer replaces the
   code with `protocol_error` or `unavailable`. A dispatched mutation still
   reports `outcome_unknown` (#310).
+- Interactive `icloud-mcp setup` no longer asks to write a host file that the
+  writer would refuse. Hermes (YAML) and Codex (TOML) keep the printed block,
+  and setup prints the file location to paste it into (#313).
 
 ## [1.9.0] - 2026-12-06
 

@@ -349,3 +349,91 @@ func TestSetupRefusesAYamlWrite(t *testing.T) {
 		t.Fatalf("error = %v, want a paste refusal", err)
 	}
 }
+
+// TestSetupSkipsTheWriteQuestionForAYamlHost covers a host file that the
+// writer cannot merge. The input ends after the host choice, so a write
+// question fails the run instead of hanging.
+func TestSetupSkipsTheWriteQuestionForAYamlHost(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\nnone\n3\n")
+	options := setupOptions(t, input, &out)
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.Host != "hermes" {
+		t.Fatalf("host = %q", result.Host)
+	}
+	if result.Written != "" {
+		t.Fatalf("setup wrote a YAML file: %q", result.Written)
+	}
+	path := filepath.Join(options.Home, ".hermes", "config.yaml")
+	report := out.String()
+	if strings.Contains(report, "Write "+path) {
+		t.Fatalf("setup asked to write a YAML file: %s", report)
+	}
+	for _, want := range []string{"does not write that file", path} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("the report omits %q: %s", want, report)
+		}
+	}
+	if !strings.Contains(result.Block, "mcp_servers:") {
+		t.Fatalf("the printed block is not the Hermes form: %q", result.Block)
+	}
+}
+
+// TestSetupSkipsTheWriteQuestionForATomlHost covers the second format that
+// stays a paste.
+func TestSetupSkipsTheWriteQuestionForATomlHost(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\nnone\n4\n")
+	options := setupOptions(t, input, &out)
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.Host != "codex" {
+		t.Fatalf("host = %q", result.Host)
+	}
+	if result.Written != "" {
+		t.Fatalf("setup wrote a TOML file: %q", result.Written)
+	}
+	path := filepath.Join(options.Home, ".codex", "config.toml")
+	report := out.String()
+	if strings.Contains(report, "Write "+path) {
+		t.Fatalf("setup asked to write a TOML file: %s", report)
+	}
+	for _, want := range []string{"does not write that file", path} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("the report omits %q: %s", want, report)
+		}
+	}
+	if !strings.Contains(result.Block, "[mcp_servers.icloud]") {
+		t.Fatalf("the printed block is not the Codex form: %q", result.Block)
+	}
+}
+
+// TestSetupStillAsksToWriteAJsonHost keeps the question for a format that the
+// writer can merge.
+func TestSetupStillAsksToWriteAJsonHost(t *testing.T) {
+	var out bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n\nnone\n2\nn\n")
+	options := setupOptions(t, input, &out)
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.Host != "claude-desktop" {
+		t.Fatalf("host = %q", result.Host)
+	}
+	if result.Written != "" {
+		t.Fatalf("a refused answer wrote a file: %q", result.Written)
+	}
+	path := filepath.Join(options.Home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+	if !strings.Contains(out.String(), "Write "+path+" now") {
+		t.Fatalf("setup did not ask to write a JSON host file: %s", out.String())
+	}
+}

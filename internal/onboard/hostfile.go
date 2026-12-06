@@ -162,10 +162,10 @@ func WriteBlock(generated Generated, path string) (string, string, error) {
 // writeHostBlock merges the block into the host file and keeps a backup. A
 // YAML or TOML file stays a paste: a merge without a parser could corrupt it.
 func writeHostBlock(generated Generated, path string, now func() time.Time) (string, string, error) {
-	section := jsonSection(generated.Host.Format)
-	if section == "" {
-		return "", "", fmt.Errorf("%s reads a YAML or TOML file; paste the printed block", generated.Host.Title)
+	if reason := hostFileRefusal(generated.Host.Format); reason != "" {
+		return "", "", fmt.Errorf("%s %s; paste the printed block", generated.Host.Title, reason)
 	}
+	section := jsonSection(generated.Host.Format)
 	current, err := ReadHostFile(path)
 	if err != nil {
 		return "", "", err
@@ -191,6 +191,30 @@ func writeHostBlock(generated Generated, path string, now func() time.Time) (str
 		return "", "", err
 	}
 	return path, backup, nil
+}
+
+// hostFileRefusal returns why the writer cannot merge a host format, or an
+// empty string when it can. The write question and the write step both read
+// this value, so a format the writer refuses is never offered.
+func hostFileRefusal(format HostFormat) string {
+	if jsonSection(format) != "" {
+		return ""
+	}
+	switch format {
+	case FormatYAMLHermes:
+		return "reads a YAML file"
+	case FormatTOMLCodex:
+		return "reads a TOML file"
+	default:
+		return "uses a format that the writer does not support"
+	}
+}
+
+// HostFileWritable reports whether the writer can merge an entry into the
+// documented file of a host format. Setup asks the write question only for a
+// writable format.
+func HostFileWritable(format HostFormat) bool {
+	return hostFileRefusal(format) == ""
 }
 
 // jsonSection returns the JSON object that holds the server entries, or an
