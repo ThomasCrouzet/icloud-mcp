@@ -23,9 +23,12 @@ const (
 	// client bounds the page itself and pages the rest with a continuation.
 	MaxSyncChanges = 200
 
-	// maxSyncResponses bounds the parsed sync responses before the page bound
-	// applies. It stops a hostile server from forcing a large parse.
-	maxSyncResponses = MaxSyncChanges * 4
+	// maxSyncResponses bounds the parsed sync responses of one report. It is a
+	// parse bound, not a page bound: MaxSyncChanges is the page bound. A change
+	// set up to this size stays readable with a continuation, in at most 20
+	// pages. A larger set cannot be delivered from any token, so the error
+	// tells the caller to take a new baseline.
+	maxSyncResponses = MaxSyncChanges * 20
 
 	// maxSyncErrorBody bounds the body read to recognise a sync precondition.
 	maxSyncErrorBody = 64 << 10
@@ -274,7 +277,11 @@ func (c *Client) calendarSyncReport(ctx context.Context, calendarPath, serverTok
 		return CalendarSyncResult{}, NewError(CodeProtocolError, resp.StatusCode, "Calendar sync response is malformed", nil)
 	}
 	if len(multistatus.Responses) > maxSyncResponses {
-		return CalendarSyncResult{}, NewError(CodePayloadTooLarge, resp.StatusCode, "Calendar sync response exceeded its response limit", nil)
+		// No token can deliver this change set, so a retry with the same token
+		// fails again. The recovery detail says to take a new baseline.
+		tooLarge := NewError(CodePayloadTooLarge, resp.StatusCode, "Calendar change set is larger than this server can deliver", nil)
+		tooLarge.Details = map[string]string{"recovery": syncTokenRecovery}
+		return CalendarSyncResult{}, tooLarge
 	}
 	newToken := strings.TrimSpace(multistatus.SyncToken)
 	if newToken == "" {

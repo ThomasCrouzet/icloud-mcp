@@ -69,10 +69,12 @@ the window ends, so the last change of a burst is never lost.
 
 A calendar watch continues from the sync token of its last good poll. A poll that
 fails keeps that token, so the next poll reports every change the failed one did
-not deliver. When the token can no longer deliver the change set, which is an
-expired token or a change set above the sync response limit, the watch takes a
-new baseline and sends one report first: a change may have landed where the old
-token would have found it, so read the calendar again.
+not deliver. One poll reads at most four pages of a change set; a longer one
+continues on the next poll from the continuation it kept. When the token can no
+longer deliver the change set, which is an expired token or a change set above
+the sync response limit, the watch takes a new baseline and sends one report
+first: a change may have landed where the old token would have found it, so read
+the calendar again.
 
 ## Mail session model
 

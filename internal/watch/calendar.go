@@ -21,10 +21,9 @@ const (
 	// Calendar read rate limit.
 	DefaultCalendarInterval = 120 * time.Second
 
-	// maxCalendarPagesPerTick bounds the continuation reads of one poll. The
-	// first page of a change set can hold MaxSyncChanges items; a tick that
-	// meets more pages reports the change and takes a new baseline on the next
-	// tick.
+	// maxCalendarPagesPerTick bounds the continuation reads of one poll. A tick
+	// that meets more pages reports the change and keeps the continuation, so
+	// the next tick reads the rest of the same change set.
 	maxCalendarPagesPerTick = 4
 )
 
@@ -49,12 +48,25 @@ type CalendarSource struct {
 	Changes  CalendarChanges
 	Interval time.Duration
 
-	// mu guards tokens, the last good sealed token of each watched calendar.
-	// The engine restarts a source after every error, so the token lives here:
-	// a restart resumes from it instead of taking a baseline over a change it
+	// mu guards progress, what one watch of each calendar delivered so far. The
+	// engine restarts a source after every error, so this state lives here: a
+	// restart resumes from it instead of taking a baseline over a change it
 	// never reported.
-	mu     sync.Mutex
-	tokens map[string]string
+	mu       sync.Mutex
+	progress map[string]calendarProgress
+}
+
+// calendarProgress is where the next poll of one calendar starts: the sealed
+// token of the last complete poll, or the sealed continuation of a change set
+// that the page budget cut short.
+type calendarProgress struct {
+	token        string
+	continuation string
+}
+
+// empty reports whether the watch has nothing to resume from.
+func (p calendarProgress) empty() bool {
+	return p.token == "" && p.continuation == ""
 }
 
 // Watch polls calendarPath until ctx ends. The first call takes a baseline, so
@@ -75,12 +87,12 @@ func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed
 		// A watch that a caller stopped keeps nothing: the next subscription
 		// takes its own baseline and reports nothing of the past.
 		if ctx.Err() != nil {
-			s.forgetToken(path)
+			s.forgetProgress(path)
 		}
 	}()
-	token := s.token(path)
+	progress := s.resume(path)
 	for {
-		if token == "" {
+		if progress.empty() {
 			baseline, err := s.Changes.GetCalendarChanges(ctx, path, nil)
 			if err != nil {
 				return err
@@ -88,12 +100,12 @@ func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed
 			if baseline.SyncToken == "" {
 				return errCalendarNoProgress
 			}
-			token = baseline.SyncToken
-			s.rememberToken(path, token)
+			progress = calendarProgress{token: baseline.SyncToken}
+			s.rememberProgress(path, progress)
 		} else {
-			next, detected, err := s.poll(ctx, path, token)
+			next, detected, err := s.poll(ctx, path, progress)
 			if err != nil {
-				if calendarBaselineNeeded(err) && s.forgetToken(path) {
+				if calendarBaselineNeeded(err) && s.forgetProgress(path) {
 					// The token can no longer deliver the change set, so a
 					// change may have landed where this watch now cannot see
 					// it. Report once: the subscriber reads the calendar again.
@@ -101,8 +113,8 @@ func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed
 				}
 				return err
 			}
-			token = next
-			s.rememberToken(path, token)
+			progress = next
+			s.rememberProgress(path, progress)
 			if detected {
 				changed()
 			}
@@ -130,70 +142,72 @@ func calendarBaselineNeeded(err error) bool {
 	return false
 }
 
-// token returns the last good token of one calendar, or an empty value when the
-// watch of it has none yet.
-func (s *CalendarSource) token(path string) string {
+// resume returns where the next poll of one calendar starts, or an empty
+// progress when the watch of it has none yet.
+func (s *CalendarSource) resume(path string) calendarProgress {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.tokens[path]
+	return s.progress[path]
 }
 
-// rememberToken keeps the token one poll returned. An empty value forgets it.
-func (s *CalendarSource) rememberToken(path, token string) {
-	if token == "" {
-		s.forgetToken(path)
+// rememberProgress keeps where the next poll of one calendar starts. An empty
+// progress forgets the entry.
+func (s *CalendarSource) rememberProgress(path string, progress calendarProgress) {
+	if progress.empty() {
+		s.forgetProgress(path)
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.tokens == nil {
-		s.tokens = make(map[string]string)
+	if s.progress == nil {
+		s.progress = make(map[string]calendarProgress)
 	}
-	s.tokens[path] = token
+	s.progress[path] = progress
 }
 
-// forgetToken drops the token of one calendar and reports whether the watch had
-// one, so the caller reports a resync only when a change can be missed.
-func (s *CalendarSource) forgetToken(path string) bool {
+// forgetProgress drops the progress of one calendar and reports whether the
+// watch had any, so the caller reports a resync only when a change can be
+// missed.
+func (s *CalendarSource) forgetProgress(path string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.tokens[path]; !ok {
+	if _, ok := s.progress[path]; !ok {
 		return false
 	}
-	delete(s.tokens, path)
+	delete(s.progress, path)
 	return true
 }
 
-// poll reads the change set of one tick. It returns the token of the first
-// response, which covers every change it did not deliver, and whether the set
-// held anything.
-func (s *CalendarSource) poll(ctx context.Context, calendarPath, token string) (string, bool, error) {
-	continuation := ""
+// poll reads the change set of one tick. It returns where the next tick starts
+// and whether the set held anything. The last page hands back the token of the
+// first response, which covers every change it did not deliver.
+func (s *CalendarSource) poll(ctx context.Context, calendarPath string, from calendarProgress) (calendarProgress, bool, error) {
+	continuation := from.continuation
 	detected := false
 	for page := 0; page < maxCalendarPagesPerTick; page++ {
 		options := &icloud.CalendarSyncOptions{}
 		if continuation == "" {
-			options.SyncToken = token
+			options.SyncToken = from.token
 		} else {
 			options.Continuation = continuation
 		}
 		result, err := s.Changes.GetCalendarChanges(ctx, calendarPath, options)
 		if err != nil {
-			return "", false, err
+			return calendarProgress{}, false, err
 		}
 		if len(result.Changes) > 0 || len(result.Deleted) > 0 || result.UnidentifiedDeletions > 0 {
 			detected = true
 		}
 		if result.SyncToken != "" {
-			return result.SyncToken, detected, nil
+			return calendarProgress{token: result.SyncToken}, detected, nil
 		}
 		if result.Continuation == "" {
-			return "", detected, errCalendarNoProgress
+			return calendarProgress{}, detected, errCalendarNoProgress
 		}
 		continuation = result.Continuation
 	}
-	// The change set is larger than the page budget. The caller reads the
-	// changes with its own tools, so the watch only reports the change and
-	// takes a new baseline on the next tick.
-	return "", true, nil
+	// The page budget ends before the token arrives. The next tick continues
+	// the same change set: a new baseline here would hide every change the
+	// pages did not reach.
+	return calendarProgress{continuation: continuation}, true, nil
 }

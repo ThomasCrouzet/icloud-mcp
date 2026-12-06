@@ -325,6 +325,10 @@ that order after the last delivered one. Every page is bounded at 200 items.
   not delivered by a later page. The next sync from the first token reports it.
 - A REPORT that iCloud refuses with `<D:valid-sync-token/>` during a paged read
   returns `sync_token_invalid`, and the caller takes a new baseline.
+- One report carries at most 4000 responses, which is 20 pages of 200 items. A
+  change set above that returns `payload_too_large` with the same `recovery`
+  detail as an expired token: no token can deliver the set, so the caller takes
+  a new baseline and does one full read.
 - The sealed envelope carries a format version and a kind byte, so a plain
   token never opens as a continuation and a continuation never opens as a
   token.

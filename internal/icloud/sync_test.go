@@ -76,6 +76,13 @@ func syncChangesBody(newToken string) string {
 		`<D:sync-token>` + newToken + `</D:sync-token></D:multistatus>`
 }
 
+// syncDeletedRow is one deleted resource of a sync page, in the recorded shape:
+// a per-response 404 and no data.
+func syncDeletedRow(name string) string {
+	return `<D:response><D:href>/home/cal-1/` + name + `.ics</D:href>` +
+		`<D:status>HTTP/1.1 404 Not Found</D:status></D:response>`
+}
+
 // syncPageBody builds a multistatus with the given rows in the given order and
 // one sync token.
 func syncPageBody(newToken string, rows []string) string {
@@ -542,6 +549,73 @@ func TestGetCalendarChangesDeliversAnEarlierHrefInTheNextSync(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("the next sync from the first token lost the inserted change: %d items", len(next.Changes))
+	}
+}
+
+// TestGetCalendarChangesPagesAChangeSetAboveTheOldResponseLimit drives 801
+// synthetic changes, one above the four pages that a change set of 800 needs.
+// Every page still returns a continuation until the token arrives, so the token
+// of the first report stays usable at this size.
+func TestGetCalendarChangesPagesAChangeSetAboveTheOldResponseLimit(t *testing.T) {
+	rows := changeRows(801)
+	replies := make([]collectionsReply, 0, 6)
+	for i := 0; i < 6; i++ {
+		replies = append(replies, collectionsReply{status: 207, body: syncPageBody("token-1", rows)})
+	}
+	doer := &syncDoer{replies: replies}
+	client := initializedSecurityClient(doer)
+
+	result, err := client.GetCalendarChanges(context.Background(), "/home/cal-1/",
+		&CalendarSyncOptions{SyncToken: sealedServerToken(t, "/home/cal-1/", syncServerToken)})
+	if err != nil {
+		t.Fatalf("page 1 of an 801-change set: %v", err)
+	}
+	delivered := 0
+	pages := 0
+	for {
+		pages++
+		delivered += len(result.Changes)
+		if !result.Truncated {
+			break
+		}
+		if result.Continuation == "" || result.SyncToken != "" {
+			t.Fatalf("page %d = %#v", pages, result)
+		}
+		result, err = client.GetCalendarChanges(context.Background(), "/home/cal-1/",
+			&CalendarSyncOptions{Continuation: result.Continuation})
+		if err != nil {
+			t.Fatalf("page %d: %v", pages+1, err)
+		}
+	}
+	if delivered != 801 {
+		t.Fatalf("delivered %d changes, want 801", delivered)
+	}
+	if pages != 5 {
+		t.Fatalf("pages = %d, want 5 for 801 changes", pages)
+	}
+	restored, err := synctoken.Open(strings.TrimSuffix("/home/cal-1/", "/"), result.SyncToken)
+	if err != nil || restored != "token-1" {
+		t.Fatalf("last token = %q (%v), want the first report token", restored, err)
+	}
+}
+
+// TestGetCalendarChangesTellsTheCallerToResyncAboveTheResponseLimit proves that
+// a change set larger than the parse bound fails with recovery guidance, so a
+// caller that holds the token knows to take a new baseline instead of retrying
+// the same call.
+func TestGetCalendarChangesTellsTheCallerToResyncAboveTheResponseLimit(t *testing.T) {
+	rows := make([]string, 0, maxSyncResponses+1)
+	for i := 0; i <= maxSyncResponses; i++ {
+		rows = append(rows, syncDeletedRow(fmt.Sprintf("uid-%05d", i)))
+	}
+	doer := &syncDoer{replies: []collectionsReply{{status: 207, body: syncPageBody("token-1", rows)}}}
+	client := initializedSecurityClient(doer)
+	_, err := client.GetCalendarChanges(context.Background(), "/home/cal-1/",
+		&CalendarSyncOptions{SyncToken: sealedServerToken(t, "/home/cal-1/", syncServerToken)})
+	requireICloudCode(t, err, CodePayloadTooLarge)
+	typed := AsICloudError(err)
+	if typed.Details["recovery"] != syncTokenRecovery {
+		t.Fatalf("recovery = %q, want the baseline advice", typed.Details["recovery"])
 	}
 }
 
