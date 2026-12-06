@@ -611,13 +611,16 @@ func convertMessage(buffer *imapclient.FetchMessageBuffer, projection Projection
 		}
 		var headers CuratedHeaders
 		var err error
-		if projection == ProjectionThreadHeaders {
-			// A thread read keeps going when one message has a malformed
-			// threading header: the message stays a member and only its own
-			// identifiers are unknown.
+		if projection == ProjectionReplyHeaders {
+			// A reply builds its own headers from these values, so a malformed
+			// one stops the reply before SMTP. Every other read keeps the
+			// message and its parts readable and keeps only the values it can
+			// parse.
+			if headers, err = parseCuratedHeaders(buffer.BodySection[0].Bytes); err != nil {
+				return Message{}, err
+			}
+		} else {
 			headers = parseThreadHeaders(buffer.BodySection[0].Bytes)
-		} else if headers, err = parseCuratedHeaders(buffer.BodySection[0].Bytes); err != nil {
-			return Message{}, err
 		}
 		msg.Headers = headers
 	}

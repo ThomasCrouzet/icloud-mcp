@@ -213,11 +213,19 @@ it can use, so a MIME tree never blocks a read that does not need it.
 | Projection | Used by | FETCH items |
 |------------|---------|-------------|
 | Summary | `search_messages` | UID, flags, envelope, internal date, RFC822 size, and MODSEQ when available |
-| Reply headers | `reply_message` | Summary items plus the header section for Message-ID, In-Reply-To, References, and Reply-To |
+| Reply headers | `reply_message` | Summary items plus the header section for Message-ID, In-Reply-To, References, and Reply-To, parsed strictly |
 | Thread headers | `get_thread` | Summary items plus the header section for Message-ID, In-Reply-To, and References, parsed without a hard failure |
-| Full message | `get_message` | Reply-header items plus extended BODYSTRUCTURE |
+| Full message | `get_message` | Summary items plus the same header section, parsed without a hard failure, and extended BODYSTRUCTURE |
 
 No projection requests a snippet or a whole body section.
+
+Only the reply projection parses the four curated headers strictly, because a
+reply or a send builds headers from them. A message whose Message-ID,
+In-Reply-To, References, or Reply-To value is malformed stays readable:
+`get_message`, `get_attachment`, and `get_thread` keep the values they can parse
+and leave the rest out. An obsolete In-Reply-To phrase, an identifier without
+angle brackets, an identifier without a domain, an unterminated References
+entry, and a Reply-To without an address each cost only that value.
 
 ## Message retrieval
 
