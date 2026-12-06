@@ -39,6 +39,7 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		newUpdateCalendarTool(),
 		newDeleteCalendarTool(),
 		newCreateDriveFolderTool(),
+		newDownloadDriveItemTool(),
 		newWriteDriveFileTool(),
 		newMoveDriveItemTool(),
 		newEvictDriveItemTool(),
@@ -71,6 +72,9 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		"update_calendar":     {true, false},
 		"delete_calendar":     {true, true},
 		"create_drive_folder": {false, false},
+		// A download writes the local copy, so it is not a read. A repeat
+		// leaves the same item local.
+		"download_drive_item": {false, true},
 		"write_drive_file":    {true, false},
 		"move_drive_item":     {true, false},
 		"evict_drive_item":    {false, true},

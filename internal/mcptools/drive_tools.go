@@ -133,8 +133,8 @@ func newReadDriveFileTool() mcp.Tool {
 
 func newDownloadDriveItemTool() mcp.Tool {
 	return driveTool("download_drive_item",
-		"asks macOS to download one iCloud Drive item that is only in iCloud, and returns its new state. It does not wait for the download to finish.",
-		true, false, true, driveSchema([]string{"path"}, map[string]any{
+		"Downloads one iCloud Drive item that is only in iCloud to the local disk of the Mac, and returns its new state. It writes a local copy and does not wait for the download to finish.",
+		false, false, true, driveSchema([]string{"path"}, map[string]any{
 			"path": drivePathProperty(drivePathHelp),
 		}))
 }

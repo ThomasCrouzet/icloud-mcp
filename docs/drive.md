@@ -33,7 +33,7 @@ and `denied` otherwise.
 | `list_drive_items` | `drive.read` | One folder, sorted by name, with `next_after` for the next page |
 | `get_drive_item` | `drive.read` | Metadata of one item, including the `modified` token |
 | `read_drive_file` | `drive.read` | UTF-8 text of one file, at most 262,144 bytes |
-| `download_drive_item` | `drive.read` | Asks macOS to make an iCloud-only item local. It does not wait |
+| `download_drive_item` | `drive.read` | Downloads an iCloud-only item to the local disk. It does not wait |
 | `create_drive_folder` | `drive.write` | Creates one folder |
 | `write_drive_file` | `drive.write` | Creates a file, or replaces one only with its `modified` token |
 | `move_drive_item` | `drive.write` | Moves or renames one item. The target must not exist |
@@ -93,6 +93,11 @@ before a retry.
 different value returns `validation` and reaches no file. The helper moves the
 item to the Trash with `trashItem`. When a write would replace content, the
 call declares `destructiveHint`.
+
+`download_drive_item` writes the local copy on the Mac and changes nothing in
+iCloud Drive, so `drive.read` is enough. It declares `readOnlyHint=false`,
+because a tool that writes the disk is not a read. `evict_drive_item` declares
+`readOnlyHint=false` for the same reason.
 
 ## Scopes
 
