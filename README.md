@@ -3,6 +3,8 @@
 [![CI status](https://github.com/ThomasCrouzet/icloud-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ThomasCrouzet/icloud-mcp/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/ThomasCrouzet/icloud-mcp)](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest)
 [![MIT license](https://img.shields.io/github/license/ThomasCrouzet/icloud-mcp)](LICENSE)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ThomasCrouzet/icloud-mcp)](https://securityscorecards.dev/viewer/?uri=github.com/ThomasCrouzet/icloud-mcp)
+[![Glama](https://glama.ai/mcp/servers/ThomasCrouzet/icloud-mcp/badge)](https://glama.ai/mcp/servers/ThomasCrouzet/icloud-mcp)
 
 **iCloud MCP server for AI agents.** Calendar, Contacts, Mail, Reminders,
 iCloud Drive, and Photos for Hermes Agent, Claude Code, and any MCP client.
@@ -31,7 +33,8 @@ and no Apple Account. Read the
   Calendar tools. Each kind of change needs its own permission, and there are
   29 permissions.
 - **Releases that you can verify.** Each release asset has a SHA-256 checksum
-  and a cosign signature from the release workflow.
+  and a cosign signature from the release workflow. Releases after 1.9.0 also
+  have a GitHub build provenance attestation.
 - **Recorded evidence.** The
   [decision records](https://thomascrouzet.github.io/icloud-mcp/decisions/0001-recurrence-and-invitations/)
   state what a live iCloud account accepted in each probe. The
@@ -157,6 +160,15 @@ cosign verify-blob \
   "icloud-mcp-$VERSION-$PLATFORM.tar.gz"
 tar -xzf "icloud-mcp-$VERSION-$PLATFORM.tar.gz"
 ./icloud-mcp -version
+```
+
+Releases after 1.9.0 also have a GitHub build provenance attestation for each
+archive, each MCPB bundle, and the checksums file. The 1.9.0 assets have no
+attestation, so use the checksum and the cosign signature for them. Check a
+later download with the GitHub CLI:
+
+```sh
+gh attestation verify "icloud-mcp-$VERSION-$PLATFORM.tar.gz" -R ThomasCrouzet/icloud-mcp
 ```
 
 Use the absolute path of the extracted `icloud-mcp` in your host
@@ -671,6 +683,9 @@ MIT. Copyright (c) 2026 Thomas Crouzet. See [LICENSE](LICENSE) and the
 inspired by
 [mcp-icloud-calendar](https://github.com/roygabriel/mcp-icloud-calendar)
 (MIT). The code was rewritten, not copied.
+
+icloud-mcp is an independent project. It is not affiliated with or endorsed
+by Apple.
 
 <details>
 <summary>Direct Go dependencies (13) and why each exists</summary>

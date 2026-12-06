@@ -643,6 +643,14 @@ cosign verify-blob \
   icloud-mcp-vX.Y.Z-linux-amd64.tar.gz
 ```
 
+Starting with the release after 1.9.0, the tag workflow also attests the build
+provenance of each archive, each MCPB bundle, and the checksums file. The 1.9.0
+assets have no attestation. Check a later asset with the GitHub CLI:
+
+```bash
+gh attestation verify icloud-mcp-vX.Y.Z-linux-amd64.tar.gz -R ThomasCrouzet/icloud-mcp
+```
+
 Do not publish when the checksum or signature check fails. `make check-registry`
 must print that all four sources agree before you report a release as complete.
 
