@@ -29,12 +29,14 @@ and no Apple Account. Read the
 - **A signed helper app, not UI scripting.** On macOS 14 or later, Reminders,
   iCloud Drive, and Photos go through `IcloudMcpHelper.app`. The app is signed
   with a Developer ID certificate and notarized by Apple.
-- **Read-only by default.** The default gives the host eight read-only
-  Calendar tools. Each kind of change needs its own permission, and there are
-  29 permissions.
+- **Read-only by default.** With no permission set, the server registers
+  eight read-only Calendar tools. The default preset of `icloud-mcp setup`
+  adds Contacts reads, for 14 read-only tools. Each kind of change needs its
+  own permission, and there are 29 permissions.
 - **Releases that you can verify.** Each release asset has a SHA-256 checksum
-  and a cosign signature from the release workflow. Releases after 1.9.0 also
-  have a GitHub build provenance attestation.
+  and a cosign signature from the release workflow. Starting with the
+  release after 1.9.0, each asset also has a GitHub build provenance
+  attestation.
 - **Recorded evidence.** The
   [decision records](https://thomascrouzet.github.io/icloud-mcp/decisions/0001-recurrence-and-invitations/)
   state what a live iCloud account accepted in each probe. The
@@ -80,8 +82,7 @@ file from the
 and open it in Claude Desktop. See
 [Claude Desktop bundle](#claude-desktop-bundle-mcpb).
 
-**Linux:** Calendar, Contacts, and Mail are fully supported on amd64 and
-arm64. Start at
+**Linux:** Calendar, Contacts, and Mail are supported on amd64 and arm64. Start at
 [Linux or macOS from a release archive](#linux-or-macos-from-a-release-archive).
 
 ## How it works
@@ -162,8 +163,8 @@ tar -xzf "icloud-mcp-$VERSION-$PLATFORM.tar.gz"
 ./icloud-mcp -version
 ```
 
-Releases after 1.9.0 also have a GitHub build provenance attestation for each
-archive, each MCPB bundle, and the checksums file. The 1.9.0 assets have no
+Starting with the release after 1.9.0, each archive, each MCPB bundle, and the
+checksums file also has a GitHub build provenance attestation. The 1.9.0 assets have no
 attestation, so use the checksum and the cosign signature for them. Check a
 later download with the GitHub CLI:
 

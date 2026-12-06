@@ -55,8 +55,8 @@ tar -xzf "icloud-mcp-$VERSION-$PLATFORM.tar.gz"
 sudo install -m 0755 icloud-mcp /usr/local/bin/icloud-mcp
 ```
 
-Releases after 1.9.0 also have a GitHub build provenance attestation for each
-archive, each MCPB bundle, and the checksums file. The 1.9.0 assets have no
+Starting with the release after 1.9.0, each archive, each MCPB bundle, and the
+checksums file also has a GitHub build provenance attestation. The 1.9.0 assets have no
 attestation. Check a later download with the GitHub CLI:
 
 ```bash
