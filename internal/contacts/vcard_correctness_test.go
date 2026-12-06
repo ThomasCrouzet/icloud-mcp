@@ -595,3 +595,59 @@ func TestCreateKeepsDepartmentWithoutOrganization(t *testing.T) {
 		t.Fatalf("round-trip organization/department = %q/%q", detail.Organization, detail.Department)
 	}
 }
+
+// TestOrgPatchKeepsUntouchedEscapedComponent proves that a partial ORG update
+// keeps the component the caller did not touch, byte for byte, even when it
+// holds an escaped backslash.
+func TestOrgPatchKeepsUntouchedEscapedComponent(t *testing.T) {
+	cases := []struct {
+		name     string
+		org      string
+		patch    ContactPatch
+		wantOrg  string
+		wantDept string
+	}{
+		{
+			name: "department patch keeps an escaped backslash",
+			org:  `ORG:Foo\\;Bar`,
+			patch: ContactPatch{
+				Department: func() *string { value := "Sales"; return &value }(),
+			},
+			wantOrg:  `Foo\`,
+			wantDept: "Sales",
+		},
+		{
+			name: "department patch keeps an escaped backslash before an n",
+			org:  `ORG:Foo\\n;Bar`,
+			patch: ContactPatch{
+				Department: func() *string { value := "Sales"; return &value }(),
+			},
+			wantOrg:  `Foo\n`,
+			wantDept: "Sales",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			card := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:org-escaped\r\nFN:Org Escaped\r\nN:Org;Escaped;;;\r\n" +
+				testCase.org + "\r\nEND:VCARD\r\n"
+			fixture := &crudFixture{card: card, href: "/home/book/org-escaped.vcf", etag: `"o1"`}
+			client := NewClient(fixture, "https://contacts.icloud.com/", allowContactsHost)
+			book := discoveredBook(t, client)
+			if _, err := client.UpdateContact(context.Background(), &UpdateContactInput{
+				AddressBook: book.Identifier, UID: "org-escaped", Patch: testCase.patch,
+			}); err != nil {
+				t.Fatalf("UpdateContact() error = %v", err)
+			}
+			body := fixture.recordsFor(http.MethodPut)[0].body
+			written, version, raw, err := decodeRawCard([]byte(body))
+			if err != nil {
+				t.Fatalf("patched card invalid: %v\n%s", err, body)
+			}
+			detail := cardDetail(newCardView(written, raw), version, book.Identifier, `"o2"`)
+			if detail.Organization != testCase.wantOrg || detail.Department != testCase.wantDept {
+				t.Fatalf("organization/department = %q/%q, want %q/%q\n%s",
+					detail.Organization, detail.Department, testCase.wantOrg, testCase.wantDept, body)
+			}
+		})
+	}
+}
