@@ -157,6 +157,46 @@ func TestCreateEventAcceptsTheLegacyNamesForOneRelease(t *testing.T) {
 	}
 }
 
+// TestCreateEventAcceptsALegacyAlarmNameThatAsksForNoAlarm: an old alarm name
+// whose value asks for no alarm, sent beside the published alarms array, still
+// creates the event with that array. The previous release accepted the pair, so
+// a caller that leaves every field of the old form at its empty value keeps
+// working.
+func TestCreateEventAcceptsALegacyAlarmNameThatAsksForNoAlarm(t *testing.T) {
+	base := map[string]any{
+		"title": "Meeting", "calendar": "/cal/home/",
+		"start": "2026-07-01T10:00:00", "end": "2026-07-01T11:00:00",
+	}
+	published := map[string]any{"alarms": []any{map[string]any{"trigger": "-PT5M"}}}
+	for name, legacy := range map[string]map[string]any{
+		"a zero single alarm":    {"alarm_minutes_before": 0},
+		"an empty alarm list":    {"alarms_minutes": ""},
+		"both empty alarm forms": {"alarm_minutes_before": 0, "alarms_minutes": ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantService := &icloud.MockService{CreatedUID: "created-uid"}
+			wantResult := legacyEventMessage(t, legacyEventServer(t, wantService), contractMerge(base, published))
+			if wantResult.IsError {
+				t.Fatalf("the published form was refused: %s", resultText(t, wantResult))
+			}
+			gotService := &icloud.MockService{CreatedUID: "created-uid"}
+			gotResult := legacyEventMessage(t, legacyEventServer(t, gotService), contractMerge(contractMerge(base, published), legacy))
+			if gotResult.IsError {
+				t.Fatalf("the old alarm name was refused: %s", resultText(t, gotResult))
+			}
+			if wantService.LastCreated == nil || gotService.LastCreated == nil {
+				t.Fatal("the service received no create")
+			}
+			if !reflect.DeepEqual(wantService.LastCreated, gotService.LastCreated) {
+				t.Fatalf("the old form sent %+v, the published form sent %+v", gotService.LastCreated, wantService.LastCreated)
+			}
+			if len(gotService.LastCreated.Alarms) != 1 || gotService.LastCreated.Alarms[0].Trigger != "-PT5M" {
+				t.Fatalf("the create carried alarms %+v, want the published -PT5M", gotService.LastCreated.Alarms)
+			}
+		})
+	}
+}
+
 // TestCreateEventRefusesALegacyNameItCannotRewrite: a combination that cannot
 // keep its published meaning is refused before the handler, with the same
 // unknown-argument refusal as any other unpublished name.
