@@ -294,7 +294,7 @@ func newDeleteMailboxTool() mcp.Tool {
 		mcp.WithOutputSchema[maildomain.DeleteMailboxResult](),
 		mcp.WithDescription("Deletes one empty iCloud Mail mailbox. It refuses a system mailbox, a mailbox that has child mailboxes, a mailbox that reports one or more messages, and a confirm_name that does not repeat the exact name. Requires the mail.mailboxes.delete permission and its resource scope. A delete is irreversible and is never automatically retried."),
 		mcp.WithReadOnlyHintAnnotation(false),
-		mcp.WithIdempotentHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithSchemaAdditionalProperties(false),
 		mailMailboxProperty("name", "Empty mailbox name returned by list_mailboxes", true),

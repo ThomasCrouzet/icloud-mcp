@@ -177,7 +177,7 @@ func newMoveDriveItemTool() mcp.Tool {
 func newDeleteDriveItemTool() mcp.Tool {
 	return driveTool("delete_drive_item",
 		"Moves one iCloud Drive item to the Trash. confirm_name must repeat the item name exactly, so a wrong path cannot delete another item. A folder that holds entries needs recursive true, and the whole subtree then goes to the Trash.",
-		false, true, false, driveSchema([]string{"path", "confirm_name"}, map[string]any{
+		false, true, true, driveSchema([]string{"path", "confirm_name"}, map[string]any{
 			"path":         drivePathProperty(drivePathHelp),
 			"confirm_name": map[string]any{"type": "string", "minLength": 1, "maxLength": drive.MaxNameBytes, "description": "Exact name of the item, the last path segment"},
 			"recursive":    map[string]any{"type": "boolean", "default": false, "description": "Delete a folder that holds entries, with its whole content; refused without it"},

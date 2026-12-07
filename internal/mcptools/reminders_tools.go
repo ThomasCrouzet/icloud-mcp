@@ -270,7 +270,7 @@ func newUpdateReminderTool() mcp.Tool {
 func newDeleteReminderTool() mcp.Tool {
 	return remindersTool("delete_reminder",
 		"Deletes one reminder only when its last_modified still equals if_last_modified. The check runs right before the delete, so a small race window remains.",
-		false, true, false, remindersSchema([]string{"id", "if_last_modified"}, map[string]any{
+		false, true, true, remindersSchema([]string{"id", "if_last_modified"}, map[string]any{
 			"id":               remindersIDProperty("Reminder identifier from search_reminders or get_reminder"),
 			"if_last_modified": map[string]any{"type": "string", "pattern": remindersTimestampPattern, "maxLength": 24, "description": "last_modified value from the latest read"},
 		}))

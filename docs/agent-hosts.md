@@ -573,8 +573,10 @@ still enforces permissions, ETag preconditions, and allowlists on every call.
   Calendar and Contact updates change `SEQUENCE`, `DTSTAMP`, ETag, or
   synchronization state. A repeated conditional write can also fail with
   `concurrent_modification`.
-- `delete_event`, `delete_contact`, and `delete_contact_group` are idempotent in
-  outcome: the resource stays absent. A repeated call can still return `not_found` or an ETag
-  precondition error.
+- Every delete tool is idempotent in outcome: `delete_calendar`, `delete_contact`,
+  `delete_contact_group`, `delete_drive_item`, `delete_event`, `delete_mailbox`,
+  `delete_reminder`, and `delete_reminder_list` leave the resource absent, so a
+  repeated call has no additional effect. A repeated call can still return
+  `not_found` or a precondition error.
 - `send_message` and `reply_message` are never automatically retried, and their
   `idempotency_key` is process-local and time-bounded.
