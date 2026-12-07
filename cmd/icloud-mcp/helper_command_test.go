@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/mcptools"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders/reminderstest"
@@ -43,7 +44,7 @@ func testDomain(client helperClient, supported bool) helperDomain {
 	return helperDomain{
 		name:               "reminders",
 		supported:          func() bool { return supported },
-		newClient:          func() helperClient { return client },
+		newClient:          func(time.Duration) helperClient { return client },
 		newAuthorizeClient: func() helperClient { return client },
 	}
 }
@@ -63,7 +64,7 @@ func TestHelperAuthorizeUsesTheAuthorizeClient(t *testing.T) {
 	domain := helperDomain{
 		name:               "reminders",
 		supported:          func() bool { return true },
-		newClient:          func() helperClient { return plain },
+		newClient:          func(time.Duration) helperClient { return plain },
 		newAuthorizeClient: func() helperClient { return authorize },
 	}
 	var stdout, stderr bytes.Buffer
@@ -331,5 +332,80 @@ func TestAuthorizeBudgetLetsThePersonAnswer(t *testing.T) {
 	}
 	if helperStatusTimeout > helperAuthorizeTimeout {
 		t.Fatalf("helperStatusTimeout = %v, want at most the authorize budget", helperStatusTimeout)
+	}
+}
+
+// launchRecorder records the launch options of every launch and reports that
+// macOS did not start the helper, so no test opens a socket.
+type launchRecorder struct {
+	options []machelper.LaunchOptions
+}
+
+func (l *launchRecorder) Launch(_ context.Context, options machelper.LaunchOptions) (machelper.Endpoint, error) {
+	l.options = append(l.options, options)
+	return machelper.Endpoint{}, machelper.Unavailable(machelper.ReasonLaunchFailed, "the test launcher starts no helper")
+}
+
+// recordLaunches replaces the production launcher of the commands with a
+// recorder for the length of one test.
+func recordLaunches(t *testing.T) *launchRecorder {
+	t.Helper()
+	recorder := &launchRecorder{}
+	previous := newHelperLauncher
+	newHelperLauncher = func() machelper.Launcher { return recorder }
+	t.Cleanup(func() { newHelperLauncher = previous })
+	return recorder
+}
+
+// TestHelperStatusLaunchGetsTheCommandBudget proves that the status command
+// gives the helper launch the bound of the command, for the LaunchServices open
+// step and for the socket wait, on every domain of the helper.
+func TestHelperStatusLaunchGetsTheCommandBudget(t *testing.T) {
+	recorder := recordLaunches(t)
+	domains := helperDomains()
+	for _, domain := range domains {
+		client := domain.newClient(helperStatusTimeout)
+		if client == nil {
+			t.Fatalf("the %s domain builds no status client", domain.name)
+		}
+		if _, err := client.Status(context.Background()); err == nil {
+			t.Fatalf("the %s status succeeded without a helper", domain.name)
+		}
+	}
+	if len(recorder.options) != len(domains) {
+		t.Fatalf("launches = %d, want %d", len(recorder.options), len(domains))
+	}
+	for index, options := range recorder.options {
+		open, poll, message := options.Bounds()
+		if open != helperStatusTimeout {
+			t.Fatalf("launch %d open bound = %s, want %s", index, open, helperStatusTimeout)
+		}
+		if poll != helperStatusTimeout {
+			t.Fatalf("launch %d socket wait = %s, want %s", index, poll, helperStatusTimeout)
+		}
+		if !strings.Contains(message, "30 s") {
+			t.Fatalf("launch %d failure message = %q, want the effective bound", index, message)
+		}
+	}
+}
+
+// TestToolCallKeepsTheDefaultLaunchBudget proves that the helper status bound
+// stays out of the tool path: a client without a command bound keeps the
+// default launch options, which a tool call shares.
+func TestToolCallKeepsTheDefaultLaunchBudget(t *testing.T) {
+	recorder := &launchRecorder{}
+	client := reminders.NewClient(reminders.Options{Launcher: recorder, Verifier: machelper.NewVerifier()})
+	if _, err := client.Status(context.Background()); err == nil {
+		t.Fatal("the status succeeded without a helper")
+	}
+	if len(recorder.options) != 1 {
+		t.Fatalf("launches = %d, want 1", len(recorder.options))
+	}
+	open, poll, message := recorder.options[0].Bounds()
+	if open != 10*time.Second || poll != 5*time.Second {
+		t.Fatalf("tool call bounds = %s and %s, want 10 s and 5 s", open, poll)
+	}
+	if !strings.Contains(message, "5 s") {
+		t.Fatalf("tool call failure message = %q, want the 5 s bound", message)
 	}
 }

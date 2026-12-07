@@ -19,6 +19,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/watch"
 )
 
+// doctorProbeTimeout bounds one network probe of a diagnostic run.
 const doctorProbeTimeout = 10 * time.Second
 
 type doctorDomain struct {
@@ -58,17 +59,26 @@ func runDoctor(cfg *config.Config, format string, stdout io.Writer) int {
 }
 
 func runDoctorWithProbe(cfg *config.Config, format string, stdout io.Writer, probe func(*config.Config, string) doctorDomain) int {
-	return runDoctorReport(cfg, format, stdout, probe, true)
+	// The helper probe gets the bound of the helper status command: the first
+	// launch of a quarantined helper copy can exceed the network probe bound,
+	// inside the LaunchServices open step and after it. The MCP server path
+	// keeps its own timeouts.
+	return runDoctorReport(cfg, format, stdout, probe, helperStatusTimeout, true)
 }
 
-// runDoctorReport builds and prints the report. helperStatus makes an enabled
-// helper domain that is not ready a failure of the run. Setup passes false,
-// because it writes the profile before the signed helper is installed and
-// authorized, and still prints the helper lines.
-func runDoctorReport(cfg *config.Config, format string, stdout io.Writer, probe func(*config.Config, string) doctorDomain, helperStatus bool) int {
+// runDoctorReport builds and prints the report. helperTimeout bounds one helper
+// status exchange, and a zero value selects doctorProbeTimeout, which setup
+// keeps because it runs before the helper is installed. helperStatus makes an
+// enabled helper domain that is not ready a failure of the run. Setup passes
+// false, because it writes the profile before the signed helper is installed
+// and authorized, and still prints the helper lines.
+func runDoctorReport(cfg *config.Config, format string, stdout io.Writer, probe func(*config.Config, string) doctorDomain, helperTimeout time.Duration, helperStatus bool) int {
 	if format != "text" && format != "json" {
 		_, _ = fmt.Fprintln(stdout, "doctor: format must be text or json")
 		return 2
+	}
+	if helperTimeout <= 0 {
+		helperTimeout = doctorProbeTimeout
 	}
 	report := doctorReport{
 		Version: version, ReadOnly: cfg.ReadOnly,
@@ -82,7 +92,7 @@ func runDoctorReport(cfg *config.Config, format string, stdout io.Writer, probe 
 		}
 		report.Domains = append(report.Domains, domain)
 	}
-	for _, domain := range doctorHelperDomains(cfg) {
+	for _, domain := range doctorHelperDomains(cfg, helperTimeout) {
 		if helperStatus && domain.Status != "disabled" && domain.Status != "ready" {
 			status = 1
 		}
@@ -127,8 +137,29 @@ func runDoctorReport(cfg *config.Config, format string, stdout io.Writer, probe 
 			}
 			_, _ = fmt.Fprintln(stdout, line)
 		}
+		if doctorHasNotDarwinDomain(report.Domains) {
+			_, _ = fmt.Fprintln(stdout, doctorNotDarwinAdvice)
+		}
 	}
 	return status
+}
+
+// doctorNotDarwinAdvice tells the operator what to do when an enabled
+// macOS-only domain cannot run in this build. The run keeps exit status 1
+// until the configuration stops enabling it.
+const doctorNotDarwinAdvice = "doctor: this build cannot run the macOS helper app, so the enabled macOS-only domains stay unavailable.\n" +
+	"Disable Reminders, iCloud Drive and Photos, or use a setup preset that leaves them out:\n" +
+	"unset ICLOUD_MCP_ENABLE_REMINDERS, ICLOUD_MCP_ENABLE_DRIVE and ICLOUD_MCP_ENABLE_PHOTOS."
+
+// doctorHasNotDarwinDomain reports whether one helper domain failed only
+// because this build is not for macOS.
+func doctorHasNotDarwinDomain(domains []doctorDomain) bool {
+	for _, domain := range domains {
+		if domain.Reason == helperclient.ReasonNotDarwin {
+			return true
+		}
+	}
+	return false
 }
 
 // doctorWatchDomain reports the change-notification configuration. It reads no
@@ -158,7 +189,7 @@ var doctorHelperDomainProbe = doctorHelperDomain
 // doctorHelperDomains reports the helper domains this build serves. A domain
 // that the configuration does not enable reports disabled and is never probed,
 // so doctor makes no local helper call the operator did not configure.
-func doctorHelperDomains(cfg *config.Config) []doctorDomain {
+func doctorHelperDomains(cfg *config.Config, helperTimeout time.Duration) []doctorDomain {
 	set := cfg.Capabilities()
 	domains := helperDomains()
 	report := make([]doctorDomain, 0, len(domains))
@@ -177,16 +208,17 @@ func doctorHelperDomains(cfg *config.Config) []doctorDomain {
 			report = append(report, doctorDomain{Domain: domain.name, Status: "disabled"})
 			continue
 		}
-		report = append(report, doctorHelperDomainProbe(cfg, domain))
+		report = append(report, doctorHelperDomainProbe(cfg, domain, helperTimeout))
 	}
 	return report
 }
 
-// doctorHelperDomain checks one enabled helper domain. The status exchange
-// launches the signed helper and reads its state, so it proves that the app is
-// present, that its signature is accepted, and that the privacy grant exists.
-// It changes nothing.
-func doctorHelperDomain(_ *config.Config, domain helperDomain) doctorDomain {
+// doctorHelperDomain checks one enabled helper domain, within helperTimeout.
+// The status exchange launches the signed helper and reads its state, so it
+// proves that the app is present, that its signature is accepted, and that the
+// privacy grant exists. The launch gets the same bound for the LaunchServices
+// open step and for the socket wait. It changes nothing.
+func doctorHelperDomain(_ *config.Config, domain helperDomain, helperTimeout time.Duration) doctorDomain {
 	entry := doctorDomain{Domain: domain.name, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
 	if !domain.supported() {
 		entry.Status = "unavailable"
@@ -194,9 +226,9 @@ func doctorHelperDomain(_ *config.Config, domain helperDomain) doctorDomain {
 		entry.Reason = helperclient.ReasonNotDarwin
 		return entry
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), doctorProbeTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), helperTimeout)
 	defer cancel()
-	client := domain.newClient()
+	client := domain.newClient(helperTimeout)
 	if closer, ok := client.(interface{ Close() }); ok {
 		defer closer.Close()
 	}

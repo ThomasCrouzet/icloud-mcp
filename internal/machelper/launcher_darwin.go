@@ -21,7 +21,6 @@ import (
 const (
 	openPath        = "/usr/bin/open"
 	getconfPath     = "/usr/bin/getconf"
-	openTimeout     = 10 * time.Second
 	getconfTimeout  = 5 * time.Second
 	maxGetconfBytes = 1024
 	// getconfPathEnv is the only variable that /usr/bin/getconf gets.
@@ -140,7 +139,8 @@ func (l *darwinLauncher) Launch(ctx context.Context, options LaunchOptions) (End
 	if options.RequestAccess {
 		args = append(args, "--request-access")
 	}
-	openCtx, cancel := context.WithTimeout(ctx, openTimeout)
+	openBound, _, _ := options.Bounds()
+	openCtx, cancel := context.WithTimeout(ctx, openBound)
 	defer cancel()
 	command := exec.CommandContext(openCtx, openPath, args...) // #nosec G204 -- fixed binary, arguments are local paths
 	if err := command.Run(); err != nil {
@@ -315,12 +315,12 @@ func removeIfPresent(path string) error {
 	return nil
 }
 
-// waitForSocket polls for the helper socket. An authorize launch polls for the
-// whole command budget, because the first launch waits for the macOS
-// confirmation to open the app and for the privacy dialogs. A tool call polls
-// for five seconds only.
+// waitForSocket polls for the helper socket. The bounds of the launch select
+// the limit: an authorize launch polls for the whole command budget, because
+// the first launch waits for the macOS confirmation to open the app and for the
+// privacy dialogs, and a tool call polls for five seconds only.
 func waitForSocket(ctx context.Context, socket string, options LaunchOptions) error {
-	limit, message := socketPollPlan(options.RequestAccess)
+	_, limit, message := options.Bounds()
 	if err := pollForSocket(ctx, socket, limit, probeSocket); err != nil {
 		if errors.Is(err, errSocketMissing) {
 			return Unavailable(ReasonLaunchFailed, message)

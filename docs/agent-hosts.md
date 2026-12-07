@@ -297,9 +297,13 @@ review those exact values in your local configuration as well.
 ## Authenticated diagnostics
 
 `-doctor` is a separate authenticated read-only **network operation**, not an
-offline profile validator. It runs bounded probes and exits. Each enabled domain
-has a 10-second timeout. Exit status is 0 when all enabled domains are ready,
-1 on a failed probe, and 2 for an invalid output format.
+offline profile validator. It runs bounded probes and exits. Each enabled
+network domain has a 10-second probe timeout. Each enabled helper domain has 30
+seconds for the helper launch and the status exchange, the same bound as
+`icloud-mcp helper status`: the LaunchServices open step and the helper socket
+wait each get that whole 30 seconds, where a tool call keeps 10 seconds for the
+open step and 5 seconds for the socket wait. Exit status is 0 when all enabled
+domains are ready, 1 on a failed probe, and 2 for an invalid output format.
 
 The diagnostic discovers Calendar collections and Contacts address books.
 For Mail, it lists mailboxes and can select one read-only to inspect capabilities.
@@ -313,7 +317,10 @@ proves that the app is present, that its signature is accepted, and that the
 privacy grant exists. That exchange changes nothing, and a disabled domain is
 never probed. A missing helper, a refused signature, or a missing grant makes
 doctor exit 1. On a platform other than macOS these domains report `unavailable`
-with reason `not_darwin`, not ready. The JSON report lists every capability
+with reason `not_darwin`, not ready, and the text report adds the next steps:
+disable Reminders, iCloud Drive and Photos, or use a setup preset that leaves
+them out. The JSON report carries the reason and keeps its shape. The JSON
+report lists every capability
 token under `capabilities`, and each helper entry adds `helperVersion`,
 `macOSVersion`, and `authorization`.
 

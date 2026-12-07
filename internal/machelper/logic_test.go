@@ -107,7 +107,7 @@ func TestAuthorizePollWaitsForALateSocket(t *testing.T) {
 	appear := started.Add(6 * time.Second)
 	probe := func(string) bool { return time.Now().After(appear) }
 
-	serverLimit, serverMessage := socketPollPlan(false)
+	_, serverLimit, serverMessage := LaunchOptions{}.Bounds()
 	if serverLimit != socketPollLimit || !strings.Contains(serverMessage, "5 s") {
 		t.Fatalf("server mode plan = %v %q", serverLimit, serverMessage)
 	}
@@ -115,7 +115,7 @@ func TestAuthorizePollWaitsForALateSocket(t *testing.T) {
 		t.Fatalf("server mode poll = %v, want errSocketMissing", err)
 	}
 
-	authorizeLimit, authorizeMessage := socketPollPlan(true)
+	_, authorizeLimit, authorizeMessage := LaunchOptions{RequestAccess: true}.Bounds()
 	if authorizeLimit != 0 || !strings.Contains(authorizeMessage, "confirmation") {
 		t.Fatalf("authorize mode plan = %v %q", authorizeLimit, authorizeMessage)
 	}
@@ -300,5 +300,130 @@ func TestConnectorHonorsTheContextDeadline(t *testing.T) {
 	var after *AfterDispatchError
 	if !errors.As(err, &after) {
 		t.Fatalf("RoundTrip = %v, want an AfterDispatchError", err)
+	}
+}
+
+// recordingLauncher records the launch options of every launch and returns an
+// endpoint or an error.
+type recordingLauncher struct {
+	options  []LaunchOptions
+	endpoint Endpoint
+	err      error
+	released []Endpoint
+}
+
+func (l *recordingLauncher) Launch(_ context.Context, options LaunchOptions) (Endpoint, error) {
+	l.options = append(l.options, options)
+	return l.endpoint, l.err
+}
+
+func (l *recordingLauncher) Release(endpoint Endpoint) { l.released = append(l.released, endpoint) }
+
+// TestLaunchBoundsPerLaunch proves the effective bounds of one launch. A tool
+// call keeps 10 s for the LaunchServices open step and 5 s for the socket wait,
+// where the doctor and the helper status command give both steps their own
+// 30 s budget. An authorize launch polls for the whole command budget.
+func TestLaunchBoundsPerLaunch(t *testing.T) {
+	const commandBudget = 30 * time.Second
+	cases := []struct {
+		name        string
+		options     LaunchOptions
+		wantOpen    time.Duration
+		wantPoll    time.Duration
+		wantMessage string
+	}{
+		{
+			name:        "tool call",
+			options:     LaunchOptions{Domains: []string{DomainReminders}},
+			wantOpen:    10 * time.Second,
+			wantPoll:    5 * time.Second,
+			wantMessage: "macOS helper socket did not appear within 5 s",
+		},
+		{
+			name:        "doctor and helper status",
+			options:     LaunchOptions{Domains: []string{DomainReminders}, OpenTimeout: commandBudget},
+			wantOpen:    commandBudget,
+			wantPoll:    commandBudget,
+			wantMessage: "macOS helper socket did not appear within 30 s",
+		},
+		{
+			name:        "authorize",
+			options:     LaunchOptions{Domains: []string{DomainReminders}, RequestAccess: true},
+			wantOpen:    10 * time.Second,
+			wantPoll:    0,
+			wantMessage: "confirmation",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			open, poll, message := tc.options.Bounds()
+			if open != tc.wantOpen {
+				t.Fatalf("open bound = %s, want %s", open, tc.wantOpen)
+			}
+			if poll != tc.wantPoll {
+				t.Fatalf("socket poll bound = %s, want %s", poll, tc.wantPoll)
+			}
+			if !strings.Contains(message, tc.wantMessage) {
+				t.Fatalf("socket failure message = %q, want it to name %q", message, tc.wantMessage)
+			}
+		})
+	}
+}
+
+// TestWithOpenTimeoutCarriesTheCommandBudget proves that the doctor and the
+// helper status command reach the launcher with their own budget on every
+// launch, and that a client still releases the endpoint files through the
+// wrapped launcher.
+func TestWithOpenTimeoutCarriesTheCommandBudget(t *testing.T) {
+	const commandBudget = 30 * time.Second
+	inner := &recordingLauncher{endpoint: Endpoint{Socket: "/tmp/helper.sock", Token: strings.Repeat("ab", 32)}}
+	launcher := WithOpenTimeout(inner, commandBudget)
+	endpoint, err := launcher.Launch(context.Background(), LaunchOptions{Domains: []string{DomainReminders}})
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	if _, err := launcher.Launch(context.Background(), LaunchOptions{Domains: []string{DomainReminders}, RequestAccess: true}); err != nil {
+		t.Fatalf("Launch with access request: %v", err)
+	}
+	if len(inner.options) != 2 {
+		t.Fatalf("launches = %d, want 2", len(inner.options))
+	}
+	for index, options := range inner.options {
+		if options.OpenTimeout != commandBudget {
+			t.Fatalf("launch %d open bound = %s, want %s", index, options.OpenTimeout, commandBudget)
+		}
+	}
+	open, poll, _ := inner.options[0].Bounds()
+	if open != commandBudget || poll != commandBudget {
+		t.Fatalf("status bounds = %s and %s, want %s for both steps", open, poll, commandBudget)
+	}
+	if !inner.options[1].RequestAccess {
+		t.Fatal("the wrapped launcher lost the access request")
+	}
+	if open, poll, _ := inner.options[1].Bounds(); open != commandBudget || poll != 0 {
+		t.Fatalf("authorize bounds = %s and %s, want %s for open and the command budget", open, poll, commandBudget)
+	}
+	releaser, ok := launcher.(interface{ Release(Endpoint) })
+	if !ok {
+		t.Fatal("the bounded launcher does not release an endpoint")
+	}
+	releaser.Release(endpoint)
+	if len(inner.released) != 1 || inner.released[0] != endpoint {
+		t.Fatalf("released = %+v, want the endpoint it started", inner.released)
+	}
+}
+
+// TestToolLaunchBoundsAreTenAndFiveSeconds pins the bounds of a tool call: only
+// the doctor and the helper status command raise them.
+func TestToolLaunchBoundsAreTenAndFiveSeconds(t *testing.T) {
+	if openTimeout != 10*time.Second {
+		t.Fatalf("open timeout = %s, want 10 s", openTimeout)
+	}
+	if socketPollLimit != 5*time.Second {
+		t.Fatalf("socket poll limit = %s, want 5 s", socketPollLimit)
+	}
+	open, poll, _ := LaunchOptions{}.Bounds()
+	if open != 10*time.Second || poll != 5*time.Second {
+		t.Fatalf("tool call bounds = %s and %s, want 10 s and 5 s", open, poll)
 	}
 }
