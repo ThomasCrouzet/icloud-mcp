@@ -100,11 +100,14 @@ type Client struct {
 	launch     LaunchOptions
 }
 
-// NewClient returns a client for one domain. A client with no launcher and no
-// verifier refuses every call with reason not_darwin.
+// NewClient returns a client for one domain. The production transport checks
+// the identity of the helper before it writes the token, so a client with no
+// verifier has no usable transport: it refuses every call with reason
+// not_darwin, exactly as a client with no launcher does. An injected connector
+// brings its own transport and needs no verifier.
 func NewClient(options Options) *Client {
 	connector := options.Connector
-	if connector == nil {
+	if connector == nil && options.Verifier != nil {
 		connector = &machelper.Connector{
 			Verifier:        options.Verifier,
 			ConnectTimeout:  options.ConnectTimeout,

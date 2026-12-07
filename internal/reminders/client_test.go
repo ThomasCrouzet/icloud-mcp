@@ -317,6 +317,22 @@ func TestClientWithoutPlatformIsUnavailable(t *testing.T) {
 	requireCode(t, err, reminders.CodeUnavailable, reminders.ReasonNotDarwin)
 }
 
+// TestClientWithoutVerifierIsUnavailable keeps the refusal of a miswired
+// client. The production transport checks the helper identity before it sends
+// the token, so a client with a launcher and no verifier has no usable
+// transport: it must refuse the call with not_darwin, and never start a helper
+// nor reach the socket.
+func TestClientWithoutVerifierIsUnavailable(t *testing.T) {
+	helper := reminderstest.NewHelper(t, statusReply)
+	launcher := &reminderstest.Launcher{Helper: helper}
+	client := reminders.NewClient(reminders.Options{Launcher: launcher})
+	_, err := client.Status(context.Background())
+	requireCode(t, err, reminders.CodeUnavailable, reminders.ReasonNotDarwin)
+	if launcher.Launches() != 0 || helper.Requests() != 0 {
+		t.Fatalf("launches=%d requests=%d, want 0 and 0", launcher.Launches(), helper.Requests())
+	}
+}
+
 func TestClientHelperTimeoutOnWriteIsOutcomeUnknown(t *testing.T) {
 	helper := reminderstest.NewHelper(t, func(reminderstest.Request) reminderstest.Reply {
 		return reminderstest.Reply{Error: map[string]any{"code": "timeout", "reason": "work_timeout", "message": "late"}}

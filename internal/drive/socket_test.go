@@ -94,6 +94,24 @@ func newSocketClient(t *testing.T, helper *socketHelper) *Client {
 	})
 }
 
+// TestClientWithoutVerifierRefusesBeforeTheSocket keeps the refusal that the
+// shared transport owes every domain. A Drive client built with a launcher and
+// no verifier has no production transport, because the identity check runs
+// before the token is written: the call fails with not_darwin, and no byte
+// reaches the socket.
+func TestClientWithoutVerifierRefusesBeforeTheSocket(t *testing.T) {
+	helper := newSocketHelper(t, itemReply(t, "/a.txt", 1))
+	client := NewClient(helperclient.Options{Launcher: socketLauncher{socket: helper.socket}})
+	_, err := client.Status(context.Background())
+	typed := AsError(err)
+	if typed == nil || typed.Reason != ReasonNotDarwin {
+		t.Fatalf("error = %v, want unavailable not_darwin", err)
+	}
+	if helper.count() != 0 {
+		t.Fatalf("requests = %d, want 0", helper.count())
+	}
+}
+
 func itemReply(t *testing.T, path string, size int) []byte {
 	t.Helper()
 	payload, err := json.Marshal(ItemResult{Item: Item{
