@@ -40,7 +40,9 @@ stronger isolation.
   HTTP clients. IMAP and SMTP use fixed dialers and fresh sessions. No client
   authenticates to multiple domains. A response cannot control a destination.
 - **Global read-only:** `ICLOUD_MCP_READ_ONLY=true` removes every Calendar and
-  Contacts write, every Mail mutation, and Mail send from `tools/list`.
+  Contacts write, every Mail mutation, and Mail send from `tools/list`. On
+  macOS it also removes every Reminders, iCloud Drive, and Photos write, so
+  only the read tools of those three domains stay registered.
 - **Independent Mail gates:** Mail read does not permit mutation or send. SMTP
   send also requires an exact-address recipient allowlist. The literal `*`
   permits all recipients and causes a boot warning. Use exact addresses in
@@ -54,8 +56,8 @@ stronger isolation.
   limits. Mail list and
   search operations never return bodies. Message retrieval never returns raw
   MIME, raw headers, HTML, or attachment bytes. The server limits stdio frames
-  to 1 MiB and serialized MCP results to 256 KiB. It replaces reflected error
-  records that exceed 64 KiB.
+  to 1 MiB and one serialized tool result to 960 KiB. It replaces reflected
+  error records that exceed 64 KiB.
 - **Optimistic concurrency:** Calendar and Contacts update and delete operations
   require specific ETags on the wire. Mail references include UIDVALIDITY.
 - Conditional flag updates prove the outcome from the tagged status of the
@@ -131,6 +133,13 @@ environment, runs on a GitHub-hosted macOS runner, and runs no repository code.
 An ephemeral keychain holds the certificate for the length of the job and is
 removed on every path. See [release verification](docs/testing.md) for the
 checks that a downloaded asset must pass.
+
+## Supported versions
+
+Security fixes target the latest minor release line only. An earlier minor line
+receives no fix, and no backport is promised. The maintainer targets, including
+triage and review times, are in
+[CONTRIBUTING.md](CONTRIBUTING.md#support-and-maintenance).
 
 ## Reporting a vulnerability
 

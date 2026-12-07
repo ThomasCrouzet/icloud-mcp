@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 )
 
 const (
@@ -52,6 +53,11 @@ const (
 
 	// maxRefusalKinds bounds the reason counters of Snapshot.
 	maxRefusalKinds = 4
+
+	// maxWatchFailures bounds the consecutive permanent failures of one watch.
+	// A resource that a source refuses, or that the server reports as gone,
+	// cannot recover by retrying, so the watch ends and frees its slot.
+	maxWatchFailures = 3
 )
 
 // Refusal reasons. They are stable strings because they appear in status
@@ -205,6 +211,23 @@ type Notifier interface {
 // a permanent failure.
 type Source interface {
 	Watch(ctx context.Context, id string, changed func()) error
+}
+
+// Verifier is an optional Source capability: a source that can refuse an
+// identifier without a network call, because no reachable collection of its
+// domain can carry it. A refused identifier starts no watch and takes no slot.
+type Verifier interface {
+	Verify(id string) error
+}
+
+// Forgetter is an optional Source capability: a source that keeps state across
+// restarts releases the state of one collection when a watch of it ends, so a
+// later subscription takes its own baseline instead of resuming what the ended
+// watch left. The engine calls Forget once, after it removes the watch and
+// stops it. A watch that only failed keeps its state: the next attempt resumes
+// from it.
+type Forgetter interface {
+	Forget(id string)
 }
 
 // Policy is the reachability rule of one subscription. It mirrors the read
@@ -403,9 +426,16 @@ func (e *Engine) Subscribe(uri string) error {
 		e.refuse(RefusalNotAllowed)
 		return err
 	}
-	if _, ok := e.sources[resource.Kind]; !ok {
+	source, ok := e.sources[resource.Kind]
+	if !ok {
 		e.refuse(RefusalUnsupported)
 		return ErrUnsupported
+	}
+	if verifier, verifiable := source.(Verifier); verifiable {
+		if err := verifier.Verify(resource.ID); err != nil {
+			e.refuse(RefusalInvalid)
+			return err
+		}
 	}
 	key := resource.URI()
 	e.mu.Lock()
@@ -542,10 +572,20 @@ func (e *Engine) run(ctx context.Context, uri string, state *watched) {
 	source := e.sources[state.resource.Kind]
 	changed := func() { e.report(uri, state) }
 	attempt := 0
+	failures := 0
 	for {
 		started := e.now()
 		err := callSource(ctx, source, state.resource.ID, changed)
 		if ctx.Err() != nil {
+			return
+		}
+		if permanentWatchError(err) {
+			failures++
+		} else {
+			failures = 0
+		}
+		if failures >= maxWatchFailures {
+			e.end(uri, state, failures)
 			return
 		}
 		if e.now().Sub(started) >= backoffReset {
@@ -568,6 +608,54 @@ func (e *Engine) run(ctx context.Context, uri string, state *watched) {
 		case <-timer.C:
 		}
 	}
+}
+
+// permanentWatchError reports an error that a retry cannot fix: the client
+// refused the resource, the server reports it gone, or the account may not read
+// it. Every other error keeps the watch alive with backoff.
+func permanentWatchError(err error) bool {
+	var typed *icloud.Error
+	if !errors.As(err, &typed) {
+		return false
+	}
+	switch typed.Code {
+	case icloud.CodeValidation, icloud.CodeNotFound, icloud.CodeForbidden,
+		icloud.CodeAuthorization, icloud.CodeAuthentication, icloud.CodeAuthenticationRefused:
+		return true
+	}
+	return false
+}
+
+// end stops one watch that cannot recover and frees its slot. The subscriber
+// gets one last report, not coalesced: the watch is over, so the report is the
+// only way it learns that the collection must be read again and subscribed
+// again.
+func (e *Engine) end(uri string, state *watched, failures int) {
+	e.mu.Lock()
+	if e.watches[uri] != state {
+		e.mu.Unlock()
+		return
+	}
+	delete(e.watches, uri)
+	if state.trailer != nil {
+		state.trailer.Stop()
+		state.trailer = nil
+	}
+	state.pending = false
+	e.reports++
+	e.mu.Unlock()
+	state.cancel()
+	// The watch is over, so the source drops what the next attempt would
+	// resume from. This runs before the report: a subscriber that resubscribes
+	// at once starts on a fresh baseline.
+	if forgetter, forgettable := e.sources[state.resource.Kind].(Forgetter); forgettable {
+		forgetter.Forget(state.resource.ID)
+	}
+	e.notify(uri)
+	e.logger.Warn("change watch ended",
+		"resource", uri,
+		"failures", failures,
+	)
 }
 
 // callSource turns a panic in one source into a restart. A source bug must not

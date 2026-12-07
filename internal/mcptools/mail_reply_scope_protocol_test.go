@@ -332,3 +332,20 @@ func TestProtocolMailReplyScopeSourceIdentity(t *testing.T) {
 		}
 	}
 }
+
+// TestReplyMessageDescriptionStatesTheFallbackCondition: the reply service
+// falls back to the source To recipients whenever Reply-To and From hold no
+// third-party address, which also covers a third-party message whose Reply-To
+// is the account address. The description must not narrow that fallback to a
+// message the account itself sent, because an agent decides from the
+// description whether the recipients it gets were expected.
+func TestReplyMessageDescriptionStatesTheFallbackCondition(t *testing.T) {
+	for _, tool := range []mcp.Tool{newReplyMessageTool(false), newReplyMessageTool(true)} {
+		if !strings.Contains(tool.Description, "no third-party address") {
+			t.Errorf("%s description does not state the fallback condition: %s", tool.Name, tool.Description)
+		}
+		if strings.Contains(tool.Description, "when this account sent it") {
+			t.Errorf("%s description limits the fallback to a message the account sent: %s", tool.Name, tool.Description)
+		}
+	}
+}

@@ -21,6 +21,7 @@ const (
 type sendFingerprint [sha256.Size]byte
 
 type sendClaim struct {
+	key         string
 	fingerprint sendFingerprint
 	done        chan struct{}
 	result      SendResult
@@ -128,10 +129,25 @@ func (c *sendIdempotencyCache) claim(ctx context.Context, sender string, input S
 		c.mu.Unlock()
 		return nil, false, SendResult{}, sendIdempotencyFullError()
 	}
-	claim := &sendClaim{fingerprint: fingerprint, done: make(chan struct{})}
+	claim := &sendClaim{key: key, fingerprint: fingerprint, done: make(chan struct{})}
 	c.entries[key] = claim
 	c.mu.Unlock()
 	return claim, true, SendResult{}, nil
+}
+
+// release drops a claim whose request dispatched nothing, so the key keeps no
+// slot and a later retry can send. A waiter that already holds the claim
+// receives the same refusal, because no submission happened.
+func (c *sendIdempotencyCache) release(claim *sendClaim, result SendResult, err error) {
+	if claim == nil {
+		return
+	}
+	c.complete(claim, result, err, time.Time{})
+	c.mu.Lock()
+	if c.entries[claim.key] == claim {
+		delete(c.entries, claim.key)
+	}
+	c.mu.Unlock()
 }
 
 func (c *sendIdempotencyCache) complete(claim *sendClaim, result SendResult, err error, completedAt time.Time) {

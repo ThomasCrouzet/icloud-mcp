@@ -20,6 +20,11 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     private let root: URL
     private let resolvedRoot: String
 
+    /// Test hook: runs at the start of a coordinated write, before the
+    /// precondition check. Tests use it to place a concurrent change between
+    /// the caller's read and the write. Production code leaves it nil.
+    var writeCheckHook: (() throws -> Void)?
+
     public init(root: URL = FileDriveStore.defaultRoot) {
         let standardized = root.standardizedFileURL
         self.root = standardized
@@ -228,32 +233,79 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         guard !path.isRoot else { throw DriveStoreError.alreadyExists }
         let target = try url(for: path, followLast: true)
         let exists = FileManager.default.fileExists(atPath: target.path)
-        if exists {
+        let data = Data(content.utf8)
+        // The precondition runs inside the coordination, so a change that
+        // lands after the caller read the item is a conflict, and a create
+        // never replaces a file that another writer put there.
+        try coordinatedWrite(target, options: exists ? .forReplacing : []) { url in
+            try self.writeCheckHook?()
+            try self.writeChecked(url, data: data, ifModified: ifModified)
+        }
+        return try item(at: path)
+    }
+
+    /// Writes one file inside the coordinated write. A create needs an
+    /// exclusive open, so it fails instead of replacing a file that appeared
+    /// since the check.
+    private func writeChecked(_ url: URL, data: Data, ifModified: String?) throws {
+        if FileManager.default.fileExists(atPath: url.path) {
             guard let ifModified else { throw DriveStoreError.alreadyExists }
-            let current = try item(at: path)
-            guard let modified = current.modified else {
+            guard let modified = modificationDate(of: url) else {
                 throw DriveStoreError.stale(current: nil)
             }
             let token = TimestampText.text(modified)
             guard token == ifModified else {
                 throw DriveStoreError.stale(current: token)
             }
-        } else {
-            guard ifModified == nil else { throw DriveStoreError.notFound }
-            let parent = target.deletingLastPathComponent()
-            guard FileManager.default.fileExists(atPath: parent.path) else {
-                throw DriveStoreError.notFound
-            }
-        }
-        let data = Data(content.utf8)
-        try coordinatedWrite(target, options: exists ? .forReplacing : []) { url in
             do {
                 try data.write(to: url, options: .atomic)
             } catch {
                 throw DriveStoreError.failed("the file could not be written")
             }
+            return
         }
-        return try item(at: path)
+        guard ifModified == nil else { throw DriveStoreError.notFound }
+        let parent = url.deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath: parent.path) else {
+            throw DriveStoreError.notFound
+        }
+        try createExclusively(url, data: data)
+    }
+
+    /// The modification date of one file, read from a new URL. A URL instance
+    /// caches the resource values of one lookup, so the cached value of an
+    /// earlier read would hide a change that landed since.
+    private func modificationDate(of url: URL) -> Date? {
+        let fresh = URL(fileURLWithPath: url.path)
+        return (try? fresh.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    }
+
+    /// Creates one file without replacing an existing one. The content goes to
+    /// a temporary file in the same folder, which then takes the name with an
+    /// exclusive rename, so a reader never sees a partial file and a file that
+    /// appeared since the check is never replaced.
+    private func createExclusively(_ url: URL, data: Data) throws {
+        let temporary = url.deletingLastPathComponent()
+            .appendingPathComponent(".icloud-mcp-\(UUID().uuidString).tmp")
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
+        guard descriptor >= 0 else {
+            throw DriveStoreError.failed("the file could not be written")
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+            try handle.close()
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw DriveStoreError.failed("the file could not be written")
+        }
+        guard renamex_np(temporary.path, url.path, UInt32(RENAME_EXCL)) == 0 else {
+            let failure = errno
+            try? FileManager.default.removeItem(at: temporary)
+            if failure == EEXIST { throw DriveStoreError.alreadyExists }
+            throw DriveStoreError.failed("the file could not be written")
+        }
     }
 
     public func move(from source: DrivePath, to destination: DrivePath) throws -> DriveItem {

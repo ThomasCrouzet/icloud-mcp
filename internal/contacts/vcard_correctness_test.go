@@ -568,3 +568,114 @@ func TestContactSearchTreatsGreekSigmasAsEqual(t *testing.T) {
 		t.Fatal("sigma variants do not share the RFC 5051 preparation")
 	}
 }
+
+// TestCreateKeepsDepartmentWithoutOrganization proves that a create with a
+// department and no organization writes ORG, as an update does.
+func TestCreateKeepsDepartmentWithoutOrganization(t *testing.T) {
+	fixture := &crudFixture{}
+	client := NewClient(fixture, "https://contacts.icloud.com/", allowContactsHost)
+	book := discoveredBook(t, client)
+	if _, err := client.CreateContact(context.Background(), &CreateContactInput{
+		AddressBook: book.Identifier,
+		DisplayName: "Dept Only",
+		Department:  "Engineering",
+	}); err != nil {
+		t.Fatalf("CreateContact() error = %v", err)
+	}
+	body := fixture.recordsFor(http.MethodPut)[0].body
+	if !strings.Contains(body, "ORG:;Engineering") {
+		t.Fatalf("created card lost the department:\n%s", body)
+	}
+	card, version, raw, err := decodeRawCard([]byte(body))
+	if err != nil {
+		t.Fatalf("created card invalid: %v", err)
+	}
+	detail := cardDetail(newCardView(card, raw), version, book.Identifier, "")
+	if detail.Organization != "" || detail.Department != "Engineering" {
+		t.Fatalf("round-trip organization/department = %q/%q", detail.Organization, detail.Department)
+	}
+}
+
+// TestOrgPatchKeepsUntouchedEscapedComponent proves that a partial ORG update
+// keeps the component the caller did not touch, byte for byte, even when it
+// holds an escaped backslash.
+func TestOrgPatchKeepsUntouchedEscapedComponent(t *testing.T) {
+	cases := []struct {
+		name     string
+		org      string
+		patch    ContactPatch
+		wantOrg  string
+		wantDept string
+	}{
+		{
+			name: "department patch keeps an escaped backslash",
+			org:  `ORG:Foo\\;Bar`,
+			patch: ContactPatch{
+				Department: func() *string { value := "Sales"; return &value }(),
+			},
+			wantOrg:  `Foo\`,
+			wantDept: "Sales",
+		},
+		{
+			name: "department patch keeps an escaped backslash before an n",
+			org:  `ORG:Foo\\n;Bar`,
+			patch: ContactPatch{
+				Department: func() *string { value := "Sales"; return &value }(),
+			},
+			wantOrg:  `Foo\n`,
+			wantDept: "Sales",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			card := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:org-escaped\r\nFN:Org Escaped\r\nN:Org;Escaped;;;\r\n" +
+				testCase.org + "\r\nEND:VCARD\r\n"
+			fixture := &crudFixture{card: card, href: "/home/book/org-escaped.vcf", etag: `"o1"`}
+			client := NewClient(fixture, "https://contacts.icloud.com/", allowContactsHost)
+			book := discoveredBook(t, client)
+			if _, err := client.UpdateContact(context.Background(), &UpdateContactInput{
+				AddressBook: book.Identifier, UID: "org-escaped", Patch: testCase.patch,
+			}); err != nil {
+				t.Fatalf("UpdateContact() error = %v", err)
+			}
+			body := fixture.recordsFor(http.MethodPut)[0].body
+			written, version, raw, err := decodeRawCard([]byte(body))
+			if err != nil {
+				t.Fatalf("patched card invalid: %v\n%s", err, body)
+			}
+			detail := cardDetail(newCardView(written, raw), version, book.Identifier, `"o2"`)
+			if detail.Organization != testCase.wantOrg || detail.Department != testCase.wantDept {
+				t.Fatalf("organization/department = %q/%q, want %q/%q\n%s",
+					detail.Organization, detail.Department, testCase.wantOrg, testCase.wantDept, body)
+			}
+		})
+	}
+}
+
+// TestClearingOrganizationAndDepartmentRemovesOrg proves that a patch that
+// clears both ORG components leaves no empty property behind.
+func TestClearingOrganizationAndDepartmentRemovesOrg(t *testing.T) {
+	card := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:org-clear\r\nFN:Org Clear\r\nN:Org;Clear;;;\r\nORG:Acme;Research\r\nEND:VCARD\r\n"
+	fixture := &crudFixture{card: card, href: "/home/book/org-clear.vcf", etag: `"c1"`}
+	client := NewClient(fixture, "https://contacts.icloud.com/", allowContactsHost)
+	book := discoveredBook(t, client)
+	empty := ""
+	if _, err := client.UpdateContact(context.Background(), &UpdateContactInput{
+		AddressBook: book.Identifier, UID: "org-clear",
+		Patch: ContactPatch{Organization: &empty, Department: &empty},
+	}); err != nil {
+		t.Fatalf("UpdateContact() error = %v", err)
+	}
+	body := fixture.recordsFor(http.MethodPut)[0].body
+	if strings.Contains(body, "ORG") {
+		t.Fatalf("cleared contact kept an ORG property:\n%s", body)
+	}
+	written, version, raw, err := decodeRawCard([]byte(body))
+	if err != nil {
+		t.Fatalf("patched card invalid: %v", err)
+	}
+	detail := cardDetail(newCardView(written, raw), version, book.Identifier, `"c2"`)
+	if detail.Organization != "" || detail.Department != "" {
+		t.Fatalf("organization/department = %q/%q", detail.Organization, detail.Department)
+	}
+}

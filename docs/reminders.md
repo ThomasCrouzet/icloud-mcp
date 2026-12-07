@@ -25,6 +25,13 @@ ICLOUD_MCP_RESOURCE_SCOPES=reminders.read=<list id>;reminders.write=<list id>
 `reminders.read`. Neither `reminders.write` nor `reminders.delete` implies
 them.
 
+The list scopes are the exception to the general fallback rules:
+`reminders.lists` does not fall back to `reminders.read`, and
+`reminders.lists.delete` falls back to `reminders.lists` only. The example
+above therefore scopes the reminder tools alone. Add
+`reminders.lists=<list id>` and `reminders.lists.delete=<list id>` to keep a
+caller from updating or deleting another list.
+
 `list_reminder_lists` returns the list identifiers. A permission list with only
 `reminders.*` tokens needs no Apple ID email or password. Without
 `ICLOUD_MCP_PERMISSIONS`, the legacy defaults keep Calendar on, so the Calendar
@@ -48,7 +55,9 @@ Calendar, so a preset always needs the app-specific password.
   to 999, an end count is 1 to 999, and a set position is -5 to 5 without 0.
 - Resource scopes take list identifiers, at most 50 for each action. With a
   restricted write or delete scope, update and delete read the reminder first;
-  a reminder in another list never reaches the write.
+  a reminder in another list never reaches the write. A `reminders.read` or
+  `reminders.write` scope does not restrict `update_reminder_list` or
+  `delete_reminder_list`: only the two list scopes do.
 
 ## Data shapes
 

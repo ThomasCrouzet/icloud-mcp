@@ -1,7 +1,11 @@
 import Foundation
 
 public enum Limits {
-    public static let maxRequestBytes = 64 * 1024
+    /// One request line. A JSON escape grows one content byte to six bytes
+    /// (\u0001), so the frame holds the largest write of the Drive domain
+    /// after escaping: 256 KiB of control characters need 1.5 MiB. The Go
+    /// client declares the same value.
+    public static let maxRequestBytes = 2 * 1024 * 1024
     public static let maxResponseBytes = 1024 * 1024
     public static let maxTitleBytes = 1024
     public static let maxNotesBytes = 32 * 1024

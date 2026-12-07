@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -20,6 +21,24 @@ import (
 
 type timeoutContacts struct{ contacts.Service }
 type timeoutMail struct{ maildomain.Service }
+
+// GetAttachment, StageAttachment, and CreateDraft keep the Mail fake a valid
+// attachment service, so a plan with the draft tokens registers.
+func (timeoutMail) GetAttachment(context.Context, maildomain.GetAttachmentInput) (maildomain.AttachmentResult, error) {
+	return maildomain.AttachmentResult{}, nil
+}
+
+func (timeoutMail) StageAttachment(context.Context, maildomain.StageInput) (maildomain.StageResult, error) {
+	return maildomain.StageResult{}, nil
+}
+
+func (timeoutMail) CreateDraft(context.Context, maildomain.DraftInput) (maildomain.DraftResult, error) {
+	return maildomain.DraftResult{}, nil
+}
+
+type timeoutReminders struct{ mcptools.RemindersService }
+type timeoutDrive struct{ mcptools.DriveService }
+type timeoutPhotos struct{ mcptools.PhotosService }
 
 func timeoutMailCapabilities() config.CapabilitySet {
 	return config.CapabilitySet{MailRead: true, MailSend: true}
@@ -61,16 +80,90 @@ func timeoutPayload(t *testing.T, res *mcp.CallToolResult) map[string]any {
 	return payload
 }
 
+// TestToolEffectDeadlineCapIsTheDocumentedBound pins the hard cap that the
+// timeout middleware enforces for an effect that the user confirmed. It is the
+// tool deadline plus the confirmation bound, and docs/security.md,
+// docs/agent-hosts.md, and docs/error-codes.md state that number, so a change
+// here must change them in the same commit.
+func TestToolEffectDeadlineCapIsTheDocumentedBound(t *testing.T) {
+	if toolEffectDeadlineCap != 45*time.Second {
+		t.Fatalf("toolEffectDeadlineCap = %v, want the documented 45 seconds", toolEffectDeadlineCap)
+	}
+	if want := toolTimeout + mcptools.DefaultConfirmTimeout; toolEffectDeadlineCap != want {
+		t.Fatalf("toolEffectDeadlineCap = %v, want the tool deadline plus the confirmation bound %v", toolEffectDeadlineCap, want)
+	}
+}
+
+// TestEffectWaitBoundStopsAtTheCap pins the arithmetic that keeps a confirmed
+// call inside the documented bound: the grace after the moved deadline, and
+// never past the cap measured from the start of the call.
+func TestEffectWaitBoundStopsAtTheCap(t *testing.T) {
+	start := time.Now()
+	cases := []struct {
+		name   string
+		now    time.Duration
+		effect time.Duration
+		want   time.Duration
+	}{
+		{
+			name:   "grace-after-the-moved-deadline",
+			now:    25 * time.Second,
+			effect: 40 * time.Second,
+			want:   17 * time.Second,
+		},
+		{
+			name:   "clamped-by-the-cap",
+			now:    44 * time.Second,
+			effect: 60 * time.Second,
+			want:   time.Second,
+		},
+		{
+			name:   "past-the-cap",
+			now:    46 * time.Second,
+			effect: 60 * time.Second,
+			want:   0,
+		},
+		{
+			name:   "moved-deadline-already-past",
+			now:    27 * time.Second,
+			effect: 20 * time.Second,
+			want:   0,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := effectWaitBound(start, start.Add(tc.now), start.Add(tc.effect), toolTimeoutGrace)
+			if got != tc.want {
+				t.Fatalf("wait = %v, want %v", got, tc.want)
+			}
+			if got > 0 {
+				if bound := start.Add(tc.now).Add(got); bound.After(start.Add(toolEffectDeadlineCap)) {
+					t.Fatalf("wait ends at %v, past the cap", bound)
+				}
+			}
+		})
+	}
+}
+
 // Registration and read-only annotations are independent of the runtime classifier.
 // No second list of effectful tool names can silently omit a new tool here.
 func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 	plans := map[string]mcptools.CapabilityPlan{
 		"legacy-all": mcptools.NewCapabilityPlan(false, true, true, true, true),
 		"read-only":  mcptools.NewCapabilityPlan(true, true, true, true, true),
-		"permissions-all": mcptools.NewCapabilityPlanFromConfig(false, config.CapabilitySet{
+		// Every token, including the helper domains, so the manifest holds every
+		// tool this process can register.
+		"permissions-max": mcptools.NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 			CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+			CalendarCollections: true, CalendarCollectionsDelete: true,
 			ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 			MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
+			MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+			MailMailboxesWrite: true, MailMailboxesDelete: true,
+			RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+			RemindersLists: true, RemindersListsDelete: true,
+			DriveRead: true, DriveWrite: true, DriveDelete: true,
+			PhotosRead: true, PhotosWrite: true,
 		}),
 		"send-only": mcptools.NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 			MailSend: true,
@@ -85,6 +178,7 @@ func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 			s := newMCPServer(red, plan)
 			mcptools.RegisterUnified(s, mcptools.Deps{
 				Service: &icloud.MockService{}, ContactsService: &timeoutContacts{}, MailService: &timeoutMail{},
+				RemindersService: &timeoutReminders{}, DriveService: &timeoutDrive{}, PhotosService: &timeoutPhotos{},
 				Audit: security.NewAuditLogger(io.Discard), Redactor: red,
 			}, plan)
 			c := timeoutProtocolClient(t, s)
@@ -101,19 +195,9 @@ func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 						t.Fatal("registered tool has no read-only classification")
 					}
 					mutation := !*tool.Annotations.ReadOnlyHint
-					ctx, cancel := context.WithCancel(t.Context())
-					cancel()
-					h := timeoutMiddleware(toolTimeout)(func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-						t.Error("cancelled manifest probe dispatched a handler")
-						return nil, nil
-					})
-					var req mcp.CallToolRequest
-					req.Params.Name = tool.Name
-					res, err := h(ctx, req)
-					if err != nil || res == nil || !res.IsError {
-						t.Fatalf("result=%+v err=%v", res, err)
-					}
-					payload := timeoutPayload(t, res)
+					// The synthetic post-dispatch timeout is the result a tool
+					// gets when its handler did not answer before the deadline.
+					payload := timeoutPayload(t, toolTimeoutResult(tool.Name))
 					hint, _ := payload["reconciliation"].(string)
 					if payload["code"] != "timeout" || payload["retryable"] != false || (hint != "") != mutation {
 						t.Errorf("registered mutation=%v has incorrect timeout classification: %v", mutation, payload)

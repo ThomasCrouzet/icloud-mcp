@@ -34,13 +34,51 @@ PROJECT = "icloud-mcp"
 AUTHOR = "Thomas Crouzet"
 REPOSITORY_URL = "https://github.com/ThomasCrouzet/icloud-mcp"
 SUPPORTED_TARGETS = ("linux/amd64", "linux/arm64", "darwin/arm64")
-WINDOWS_TARGET = "windows/amd64"
 TEXT_FILES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 MAX_MANIFEST_BYTES = 64 * 1024
 MAX_BUNDLE_MEMBER_BYTES = 64 * 1024 * 1024
 VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z.-]+)?$")
 PLATFORM_NAMES = {"linux": "linux", "darwin": "darwin", "windows": "win32"}
+
+# The three macOS helper domains. The signed helper app serves them, and the
+# server refuses a helper capability unless the matching switch is true, so a
+# bundle that carries the app must offer the switch. A bundle without the app
+# must offer none of them.
+HELPER_GATES = (
+    (
+        "enable_reminders",
+        "ICLOUD_MCP_ENABLE_REMINDERS",
+        "Enable Reminders",
+        "true turns on Reminders on macOS 14 or later. Run "
+        '"icloud-mcp helper authorize" once at a terminal first, because the '
+        "host cannot show the macOS access prompt.",
+    ),
+    (
+        "enable_drive",
+        "ICLOUD_MCP_ENABLE_DRIVE",
+        "Enable iCloud Drive",
+        "true turns on iCloud Drive on macOS 14 or later. Run "
+        '"icloud-mcp helper authorize" once at a terminal first.',
+    ),
+    (
+        "enable_photos",
+        "ICLOUD_MCP_ENABLE_PHOTOS",
+        "Enable Photos",
+        "true turns on Photos on macOS 14 or later. Run "
+        '"icloud-mcp helper authorize" once at a terminal first.',
+    ),
+)
+HELPER_DESCRIPTION = (
+    "iCloud Calendar, Contacts, Mail, plus Reminders, Drive, and Photos "
+    "on macOS. Read-only by default."
+)
+PLAIN_DESCRIPTION = "iCloud Calendar, Contacts, and Mail. Read-only by default."
+HELPER_LONG_DESCRIPTION = (
+    " The bundled macOS helper app serves Reminders, iCloud Drive, and Photos:"
+    " set the matching switch, then run icloud-mcp helper authorize once at a"
+    " terminal to answer the macOS access prompt."
+)
 
 CREDENTIAL_PATTERNS = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
@@ -75,15 +113,8 @@ def release_name(version):
     return f"v{normalize_version(version)}"
 
 
-def parse_target(target, allow_untested_windows=False):
+def parse_target(target):
     value = str(target).strip()
-    if value == WINDOWS_TARGET:
-        if not allow_untested_windows:
-            raise BundleError(
-                "windows/amd64 bundles are not tested; pass "
-                "--allow-untested-windows only for an explicit experiment"
-            )
-        return "windows", "amd64"
     if value not in SUPPORTED_TARGETS:
         joined = ", ".join(SUPPORTED_TARGETS)
         raise BundleError(f"unsupported target {value!r}; use one of {joined}")
@@ -99,8 +130,8 @@ def bundle_filename(version, os_name, arch):
     return f"{PROJECT}-{release_name(version)}-{os_name}-{arch}.mcpb"
 
 
-def manifest_for(target, version, allow_untested_windows=False):
-    os_name, arch = parse_target(target, allow_untested_windows)
+def manifest_for(target, version):
+    os_name, arch = parse_target(target)
     normalized = normalize_version(version)
     entry = f"server/{binary_name(os_name)}"
     platform = PLATFORM_NAMES[os_name]
@@ -275,29 +306,40 @@ def manifest_for(target, version, allow_untested_windows=False):
         ),
     }
 
+    if os_name == "darwin":
+        for setting, variable, title, description in HELPER_GATES:
+            user_config[setting] = {
+                "type": "string",
+                "title": title,
+                "description": description,
+                "required": False,
+                "default": "false",
+                "sensitive": False,
+            }
+            env[variable] = f"${{user_config.{setting}}}"
+
     return {
         "manifest_version": MANIFEST_VERSION,
         "name": PROJECT,
         "display_name": "icloud-mcp",
         "version": normalized,
-        "description": (
-            "iCloud Calendar, Contacts, Mail, plus Reminders, Drive, and Photos "
-            "on macOS. Read-only by default."
-        ),
+        "description": HELPER_DESCRIPTION if os_name == "darwin" else PLAIN_DESCRIPTION,
         "long_description": (
             "Use one native Go process for iCloud Calendar, optional Contacts, "
             "and optional Mail. The Calendar read-only profile is the install "
             "default. Documented profiles are environment choices: Calendar "
             "read-only, Calendar plus Contacts read-only, Calendar scoped write, "
             "Mail read-only, and Mail exact send."
-        ),
+        )
+        + (HELPER_LONG_DESCRIPTION if os_name == "darwin" else ""),
         "author": {"name": AUTHOR},
         "repository": {"type": "git", "url": REPOSITORY_URL},
         "homepage": f"{REPOSITORY_URL}#quick-start",
         "documentation": f"{REPOSITORY_URL}/blob/main/docs/agent-hosts.md",
         "support": f"{REPOSITORY_URL}/issues",
         "license": "MIT",
-        "keywords": ["icloud", "calendar", "contacts", "mail", "caldav"],
+        "keywords": ["icloud", "calendar", "contacts", "mail", "caldav"]
+        + (["reminders", "photos"] if os_name == "darwin" else []),
         "tools_generated": True,
         "compatibility": {"platforms": [platform]},
         "server": {
@@ -495,11 +537,10 @@ def build_bundle(
     version,
     server,
     output=None,
-    allow_untested_windows=False,
     force=False,
     require_helper=False,
 ):
-    os_name, arch = parse_target(target, allow_untested_windows)
+    os_name, arch = parse_target(target)
     normalized = normalize_version(version)
     declared = server_version(server)
     if normalized != declared:
@@ -513,7 +554,7 @@ def build_bundle(
         )
     if require_helper and helper is None:
         raise BundleError(f"source has no {helper_bundle.APP_NAME}")
-    manifest = manifest_for(target, normalized, allow_untested_windows)
+    manifest = manifest_for(target, normalized)
     if output is None:
         output = Path("dist") / bundle_filename(normalized, os_name, arch)
     output = Path(output)
@@ -657,6 +698,33 @@ def validate_manifest(manifest, expected_version):
         # the literal "${user_config.<key>}" text, and the server rejects it.
         if option.get("required") is not True and "default" not in option:
             raise BundleError(f"user_config.{key} must have a default")
+
+    for setting, variable, _, _ in HELPER_GATES:
+        if platform == "darwin":
+            if env.get(variable) != "${user_config.%s}" % setting:
+                raise BundleError(
+                    f"a darwin manifest must set {variable} from "
+                    f"user_config.{setting}"
+                )
+            option = user_config.get(setting)
+            if not isinstance(option, dict) or option.get("default") != "false":
+                raise BundleError(f"user_config.{setting} must default to false")
+        elif variable in env or setting in user_config:
+            raise BundleError(
+                f"only a darwin manifest may set {variable}: no other platform "
+                "carries the helper app"
+            )
+    if platform != "darwin":
+        promised = " ".join(
+            str(manifest.get(key) or "")
+            for key in ("description", "long_description")
+        )
+        for word in ("Reminders", "Drive", "Photos", "helper"):
+            if word in promised:
+                raise BundleError(
+                    f"a {platform} manifest must not name {word!r}: no other "
+                    "platform carries the helper app"
+                )
 
     for value in walk_json(manifest):
         if isinstance(value, str):
@@ -835,7 +903,6 @@ def command_build(args):
         args.version or server_version(args.server),
         args.server,
         args.output or None,
-        args.allow_untested_windows,
         args.force,
         args.require_helper,
     )
@@ -858,7 +925,6 @@ def command_manifest(args):
     manifest = manifest_for(
         args.target,
         args.version or server_version(args.server),
-        args.allow_untested_windows,
     )
     print(json.dumps(manifest, indent=2, sort_keys=True))
     return 0
@@ -871,11 +937,6 @@ def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--server", type=Path, default=Path("server.json"), help="server.json path"
-    )
-    common.add_argument(
-        "--allow-untested-windows",
-        action="store_true",
-        help="permit a windows/amd64 experiment bundle",
     )
 
     build = subcommands.add_parser("build", parents=[common], help="build a bundle")

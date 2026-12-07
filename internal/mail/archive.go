@@ -17,8 +17,14 @@ const (
 	ArchivalUnknown      = "unknown"
 )
 
+// wellKnownSentMailbox is the Sent name that iCloud creates. The account marks
+// no mailbox with a SPECIAL-USE role, so this name is the only fallback target.
+const wellKnownSentMailbox = "Sent Messages"
+
 // resolveSentDestination must complete before any SMTP connection. The returned
 // name pins APPEND to the authorized mailbox, even if later discovery changes.
+// A SPECIAL-USE \Sent mailbox wins. Without one, the well-known iCloud name is
+// used only when LIST reports it as a selectable mailbox.
 func (s *Client) resolveSentDestination(ctx context.Context) (string, error) {
 	result, err := s.imapAttempt(ctx, nil, func(session imapSession) (any, error) {
 		mailboxes, err := session.List()
@@ -37,8 +43,19 @@ func (s *Client) resolveSentDestination(ctx context.Context) (string, error) {
 				}
 			}
 		}
-		if len(sent) != 1 {
+		if len(sent) > 1 {
 			return nil, newError(CodeProtocolError, "exactly one selectable SPECIAL-USE Sent mailbox is required")
+		}
+		if len(sent) == 0 {
+			for _, mailbox := range mailboxes {
+				if isSelectable(mailbox) && strings.EqualFold(mailbox.Name, wellKnownSentMailbox) {
+					sent = append(sent, mailbox.Name)
+					break
+				}
+			}
+			if len(sent) == 0 {
+				return nil, newError(CodeProtocolError, "no Sent mailbox was found: the server marks no SPECIAL-USE Sent mailbox and no mailbox named "+wellKnownSentMailbox+" exists, so archive_sent cannot store a copy")
+			}
 		}
 		if err := validateMailbox(sent[0]); err != nil {
 			return nil, newError(CodeProtocolError, "Sent mailbox name is invalid")

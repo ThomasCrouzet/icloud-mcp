@@ -89,6 +89,26 @@ These domains use the signed helper app and one macOS grant each. Run
 `icloud-mcp helper authorize` once at the Mac, then check the result with
 `icloud-mcp helper status`. See [macOS helper](macos-helper.md).
 
+### Tool list size
+
+A host reads the whole tool list before any work, so every tool definition costs
+context on every turn. These are the serialized `tools/list` sizes, measured by
+`TestToolListSizesStayWithinTheCeiling` in `internal/mcptools`:
+
+| Surface | Tools | Bytes |
+|---|---|---|
+| Default profile, without any optional domain | 8 | 16,097 |
+| Every domain through the legacy permission switch | 33 | 79,042 |
+| Preset `read-only` on macOS, Mail address confirmed | 19 | 40,556 |
+| Preset `assistant` on macOS, Mail address confirmed | 36 | 71,857 |
+| Preset `full` on macOS | 67 | 120,425 |
+
+The full profile must stay below 126,446 bytes, its measured size plus 5
+percent. A change that adds a tool or lengthens a description past that ceiling
+fails the test, so the list cannot grow without a decision. Descriptions state
+every limit, enum, and safety rule, so the way to make the list smaller is a
+shorter sentence, never a dropped rule.
+
 ## Credential storage
 
 The password goes to one of three stores. The generated host configuration
@@ -120,10 +140,11 @@ with a warning, so a missing `secret-tool` cannot block a first run.
 
 - `keychain` reads the macOS Keychain item.
 - `secret-service` reads the Secret Service item.
-- `file:PATH` resolves the path, then reads one regular file of 4 KiB or less
-  with mode 0600 or stricter. The file must belong to you or to root. A
-  symbolic link to that file works, so a Kubernetes or systemd secret mount
-  applies.
+- `file:PATH` requires an absolute path, because the MCP host chooses the
+  working directory. It resolves the path, then reads one regular file of
+  4 KiB or less with mode 0600 or stricter. The file must belong to you or to
+  root. A symbolic link to that file works, so a Kubernetes or systemd secret
+  mount applies.
 
 The variable needs `ICLOUD_EMAIL`, because the Apple ID is the account. It never
 combines with `ICLOUD_PASSWORD`: both set is a boot error. `ICLOUD_PASSWORD`
@@ -201,8 +222,11 @@ A host without a documented file, such as `generic`, always prints the block.
 
 ## Diagnostics
 
-Setup runs the same read-only diagnostic as `-doctor` and prints its result.
-Run it again later with the generated configuration:
+Setup runs the same read-only diagnostic as `-doctor` and prints its result. A
+helper domain that is not ready is reported here and does not change the setup
+exit status, because setup writes the profile before the signed helper is
+installed and authorized. Run `icloud-mcp helper authorize` for each of those
+domains. Run the diagnostic again later with the generated configuration:
 
 ```bash
 env ICLOUD_EMAIL=owner@example.com ICLOUD_MCP_CREDENTIAL_SOURCE=keychain \

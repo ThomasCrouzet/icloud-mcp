@@ -87,6 +87,11 @@ func drivePathProperty(description string) map[string]any {
 	return map[string]any{"type": "string", "minLength": 1, "maxLength": drive.MaxPathBytes, "description": description}
 }
 
+// driveTextProperty builds the content property of write_drive_file. JSON
+// Schema maxLength counts characters, while drive.MaxWriteBytes counts bytes.
+// A bound equal to the byte limit never refuses a text that the byte limit
+// allows, because every character is at least one byte; a larger bound would
+// promise text that the handler then refuses. Keep the two equal or lower.
 func driveTextProperty(description string) map[string]any {
 	return map[string]any{"type": "string", "maxLength": drive.MaxWriteBytes, "description": description}
 }
@@ -160,7 +165,7 @@ func newWriteDriveFileTool() mcp.Tool {
 		"Creates a text file, or replaces one only when if_modified equals its current modified value from get_drive_item. A replace without if_modified returns conflict with reason already_exists."+driveUntrusted,
 		false, true, false, driveSchema([]string{"path", "content"}, map[string]any{
 			"path":        drivePathProperty(drivePathHelp),
-			"content":     driveTextProperty("UTF-8 text to store; at most 262144 bytes"),
+			"content":     driveTextProperty("UTF-8 text to store; at most 262144 bytes, whatever the character count"),
 			"if_modified": map[string]any{"type": "string", "maxLength": 24, "pattern": `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$`, "description": "modified value of the file to replace, from get_drive_item"},
 		}))
 }
@@ -177,7 +182,7 @@ func newMoveDriveItemTool() mcp.Tool {
 func newDeleteDriveItemTool() mcp.Tool {
 	return driveTool("delete_drive_item",
 		"Moves one iCloud Drive item to the Trash. confirm_name must repeat the item name exactly, so a wrong path cannot delete another item. A folder that holds entries needs recursive true, and the whole subtree then goes to the Trash.",
-		false, true, false, driveSchema([]string{"path", "confirm_name"}, map[string]any{
+		false, true, true, driveSchema([]string{"path", "confirm_name"}, map[string]any{
 			"path":         drivePathProperty(drivePathHelp),
 			"confirm_name": map[string]any{"type": "string", "minLength": 1, "maxLength": drive.MaxNameBytes, "description": "Exact name of the item, the last path segment"},
 			"recursive":    map[string]any{"type": "boolean", "default": false, "description": "Delete a folder that holds entries, with its whole content; refused without it"},
@@ -511,7 +516,14 @@ func writeDriveFileHandler(deps Deps) server.ToolHandlerFunc {
 			return deny(canonical, fmt.Sprintf("required parameter %q not found", "content"))
 		}
 		if len(content) > drive.MaxWriteBytes {
-			return deny(canonical, "content must be at most 262144 bytes")
+			// The text bound is a size limit, not an argument check: report
+			// the code and reason that the helper uses for the same refusal.
+			driveAudit(deps, tool, canonical, "denied")
+			return driveErrorResult(deps.Redactor, "writing an iCloud Drive file", &drive.Error{
+				Code:    drive.CodePayloadTooLarge,
+				Reason:  "field_too_large",
+				Message: "content must be at most 262144 bytes, whatever the character count",
+			}), nil
 		}
 		precondition, _, err := args.string("if_modified")
 		if err != nil {

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,12 +33,6 @@ const (
 	// confirmRequestID names the elicitation request inside one tools/call
 	// round trip. A client returns the answer under the same key.
 	confirmRequestID = "confirm_effect"
-
-	// defaultConfirmTimeout bounds the wait for a user decision on a host that
-	// predates multi round-trip requests. It stays below the 25 second tool
-	// deadline, so a slow decision returns confirmation_timeout instead of a
-	// generic tool timeout.
-	defaultConfirmTimeout = 20 * time.Second
 
 	// confirmRetention keeps an accepted confirmation for as long as the update
 	// and send caches keep their results. An accepted confirmation with an
@@ -75,10 +70,13 @@ var alwaysConfirmToolNames = []string{"send_message", "reply_message"}
 
 // confirmTextFieldNames lists the arguments that identify the target of an
 // effect. Their values come from the tool call arguments only. The summary
-// quotes them and caps their length.
+// quotes them and caps their length. A move names both ends, so "from" and
+// "to" are here beside "destination", and a delete names the item it removes.
 var confirmTextFieldNames = []string{
-	"calendar", "address_book", "list", "mailbox", "uid", "subject",
-	"summary", "title", "display_name", "mode", "operation", "destination",
+	"calendar", "address_book", "list", "mailbox", "uid", "uid_validity", "id",
+	"list_id", "path", "from", "to", "destination", "name", "new_name",
+	"confirm_name", "album_id", "filename", "title", "summary", "display_name",
+	"subject", "mode", "operation",
 }
 
 // confirmCountFieldNames lists the container arguments. The summary reports how
@@ -177,7 +175,7 @@ func (s *confirmStore) issueState(fingerprint string, ttl time.Duration) string 
 		return ""
 	}
 	if ttl <= 0 {
-		ttl = defaultConfirmTimeout
+		ttl = DefaultConfirmTimeout
 	}
 	raw := make([]byte, confirmStateBytes)
 	if _, err := rand.Read(raw); err != nil {
@@ -296,7 +294,7 @@ func wrapConfirmedEffects(s *server.MCPServer, deps Deps) {
 	}
 	timeout := deps.ConfirmTimeout
 	if timeout <= 0 {
-		timeout = defaultConfirmTimeout
+		timeout = DefaultConfirmTimeout
 	}
 	if deps.confirm == nil {
 		deps.confirm = newConfirmStore()
@@ -350,10 +348,14 @@ func confirmHandler(s *server.MCPServer, deps Deps, name string, next server.Too
 		}
 		confirmCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
+		waitStarted := time.Now()
 		result, err := s.RequestElicitation(confirmCtx, mcp.ElicitationRequest{
 			Request: mcp.Request{Method: string(mcp.MethodElicitationCreate)},
 			Params:  params,
 		})
+		// The wait belongs to the user, not to the effect, so the effect gets
+		// the whole tool deadline back.
+		waited := time.Since(waitStarted)
 		if err != nil {
 			logConfirmDenied(deps.Audit, name, fingerprint)
 			if confirmTimedOut(confirmCtx, err) {
@@ -365,12 +367,47 @@ func confirmHandler(s *server.MCPServer, deps Deps, name string, next server.Too
 				"the confirmation request failed before a user decision",
 				"Check the host transport, then retry. The server ran no effect."), nil
 		}
-		return finishConfirmed(ctx, req, deps, name, key, fingerprint, result, next)
+		return finishConfirmed(ctx, req, deps, name, key, fingerprint, result, waited, next)
+	}
+}
+
+// confirmEffectContext returns the context of the effect itself. Time spent
+// waiting for the user decision must not consume the budget of the effect, so
+// the deadline moves by exactly that wait: the effect keeps the deadline it
+// would have had, and the whole call stays bounded by the tool deadline plus
+// the confirmation timeout. The context carries the values of the call and a
+// real cancellation still stops the effect; only the caller deadline is
+// replaced, because it already paid for the wait.
+//
+// The moved deadline is also published to the tool deadline middleware, which
+// would otherwise answer the host at the caller deadline with a synthetic
+// timeout while this effect keeps running. Only an accepted effect reaches this
+// function, so no other call can move its deadline.
+func confirmEffectContext(ctx context.Context, waited time.Duration) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if waited <= 0 || !ok {
+		return ctx, func() {}
+	}
+	moved := deadline.Add(waited)
+	effect, cancelEffect := context.WithDeadline(context.WithoutCancel(ctx), moved)
+	if extension := effectDeadlineFrom(ctx); extension != nil {
+		extension.set(moved)
+	}
+	stop := context.AfterFunc(ctx, func() {
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+			return
+		}
+		cancelEffect()
+	})
+	return effect, func() {
+		stop()
+		cancelEffect()
 	}
 }
 
 // finishConfirmed applies one user decision. Only accept runs the effect.
-func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, name, key, fingerprint string, answer *mcp.ElicitationResult, next server.ToolHandlerFunc) (*mcp.CallToolResult, error) {
+// waited is the time the answer took, which the effect gets back.
+func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, name, key, fingerprint string, answer *mcp.ElicitationResult, waited time.Duration, next server.ToolHandlerFunc) (*mcp.CallToolResult, error) {
 	if answer == nil {
 		logConfirmDenied(deps.Audit, name, fingerprint)
 		return confirmErrorResult(deps.Redactor, codeConfirmationInvalid,
@@ -379,7 +416,15 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 	}
 	switch answer.Action {
 	case mcp.ElicitationResponseActionAccept:
-		result, err := next(ctx, req)
+		if !confirmApproved(answer.Content) {
+			logConfirmDenied(deps.Audit, name, fingerprint)
+			return confirmErrorResult(deps.Redactor, codeDeclinedByUser,
+				"the confirmation form came back without a ticked confirm field, so the answer counts as a decline",
+				"Do not retry the same call. Ask the user what to change. The server ran no effect."), nil
+		}
+		effectCtx, cancel := confirmEffectContext(ctx, waited)
+		defer cancel()
+		result, err := next(effectCtx, req)
 		deps.confirm.record(name, key, fingerprint, confirmOutcomeUncertain(result))
 		return result, err
 	case mcp.ElicitationResponseActionDecline:
@@ -400,6 +445,23 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 	}
 }
 
+// confirmApproved reports whether an accepted answer also ticked the confirm
+// field of the form. A host that renders the form sends its content, so an
+// unticked box, a missing field, or a value that is not a boolean is not an
+// approval. A host that sends no content shows no box to untick, so its accept
+// stands.
+func confirmApproved(content any) bool {
+	if content == nil {
+		return true
+	}
+	form, ok := content.(map[string]any)
+	if !ok {
+		return false
+	}
+	ticked, ok := form["confirm"].(bool)
+	return ok && ticked
+}
+
 // finishModernAnswer applies the answer of a multi round-trip retry. The state
 // must be one this server issued for exactly these arguments, and it is retired
 // here, so a replay of the same retry is refused instead of running the effect
@@ -411,7 +473,7 @@ func finishModernAnswer(ctx context.Context, req mcp.CallToolRequest, deps Deps,
 			"the confirmation state is unknown, expired, or bound to different arguments",
 			"Retry the call and answer the prompt. The server ran no effect."), nil
 	}
-	return finishConfirmed(ctx, req, deps, name, key, fingerprint, server.ElicitationResponse(req.Params.InputResponses, confirmRequestID), next)
+	return finishConfirmed(ctx, req, deps, name, key, fingerprint, server.ElicitationResponse(req.Params.InputResponses, confirmRequestID), 0, next)
 }
 
 // clientSupportsElicitation reports whether the peer declared the elicitation
@@ -513,21 +575,22 @@ func buildConfirmMessage(name string, args map[string]any) string {
 			parts = append(parts, value)
 		}
 	}
-	// Counts and sizes come first so a long caller value can never hide how
-	// many recipients a send reaches.
+	// Counts come first so a long caller value can never hide how many
+	// recipients a send reaches. The quoted values follow, then the sizes, so a
+	// long body cannot push the subject out of the prompt.
 	for _, field := range confirmCountFieldNames {
 		if count, ok := confirmItemCount(args[field]); ok {
 			add(fmt.Sprintf("%s=%d", field, count))
 		}
 	}
+	for _, field := range confirmTextFieldNames {
+		if value, ok := confirmFieldValue(args[field]); ok {
+			add(field + "=" + confirmQuote(value))
+		}
+	}
 	for _, field := range confirmSizeFieldNames {
 		if value, ok := args[field].(string); ok && value != "" {
 			add(fmt.Sprintf("%s=%d bytes", field, len(value)))
-		}
-	}
-	for _, field := range confirmTextFieldNames {
-		if value, ok := args[field].(string); ok && value != "" {
-			add(field + "=" + confirmQuote(value))
 		}
 	}
 	message := "Confirm " + name + " on iCloud."
@@ -540,33 +603,69 @@ func buildConfirmMessage(name string, args map[string]any) string {
 	return boundedUTF8(message, maxConfirmMessageBytes)
 }
 
-func confirmItemCount(value any) (int, bool) {
+// confirmFieldValue renders one identifying argument. A Mail identity arrives
+// as text for a mailbox and as a number for a UID, so a whole number is quoted
+// like a text value and a fraction names nothing.
+func confirmFieldValue(value any) (string, bool) {
 	switch typed := value.(type) {
-	case []any:
-		return len(typed), true
 	case string:
-		if typed == "" {
-			return 0, false
+		return typed, typed != ""
+	case float64:
+		if typed != float64(int64(typed)) {
+			return "", false
 		}
-		return 1, true
+		return strconv.FormatInt(int64(typed), 10), true
+	case int:
+		return strconv.Itoa(typed), true
+	}
+	return "", false
+}
+
+// confirmItemCount reports how many entries a container argument holds. Only an
+// array counts: a string argument that happens to be named "to" is a path or a
+// name, and the summary quotes it instead.
+func confirmItemCount(value any) (int, bool) {
+	if items, ok := value.([]any); ok {
+		return len(items), true
 	}
 	return 0, false
 }
 
-// confirmQuote bounds one caller-supplied value and keeps it on one line.
+// confirmQuote bounds one caller-supplied value and keeps it on one line. It
+// replaces control characters, DEL, quotes, the Unicode line separators, and
+// every character that reorders text without breaking the line, so a caller
+// value cannot make the quoted target read as something else.
 func confirmQuote(value string) string {
 	if !utf8.ValidString(value) {
 		value = strings.ToValidUTF8(value, "")
 	}
 	var builder strings.Builder
 	for _, r := range value {
-		if r < 0x20 || r == 0x7f || r == '"' || r == 0x2028 || r == 0x2029 {
+		if r < 0x20 || r == 0x7f || r == '"' || confirmQuoteReplaced(r) {
 			builder.WriteByte('\'')
 			continue
 		}
 		builder.WriteRune(r)
 	}
 	return "\"" + boundedUTF8(builder.String(), maxConfirmFieldBytes) + "\""
+}
+
+// confirmQuoteReplaced reports whether one rune must not reach the prompt. The
+// line separators end a line. The direction controls (U+061C, U+200E, U+200F,
+// U+202A to U+202E, U+2066 to U+2069) keep a value on one line while reversing
+// its visual order, so they go too.
+func confirmQuoteReplaced(r rune) bool {
+	switch {
+	case r == 0x2028 || r == 0x2029:
+		return true
+	case r >= 0x202a && r <= 0x202e:
+		return true
+	case r >= 0x2066 && r <= 0x2069:
+		return true
+	case r == 0x200e, r == 0x200f, r == 0x061c:
+		return true
+	}
+	return false
 }
 
 // confirmErrorResult builds the stable structured error of a refused effect.

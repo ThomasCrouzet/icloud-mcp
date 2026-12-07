@@ -50,10 +50,10 @@ builds from the same executable and text files have the same SHA-256.
 | Linux amd64 | Native or cross build | Packaged. Verify runs the bundled binary on a Linux amd64 host. |
 | Linux arm64 | Cross build | Packaged. Native bundle smoke passes on `ubuntu-24.04-arm` in the tag workflow. |
 | macOS arm64 | Cross build | Packaged with the signed helper app. Native bundle smoke passes on `macos-15` in the tag workflow. |
-| Windows amd64 | Compile only | Not packaged. `build` refuses `windows/amd64` unless `--allow-untested-windows` is passed. |
+| Windows amd64 | Compile only | Not packaged. `build` and `manifest` refuse `windows/amd64`, and no flag overrides the refusal. |
 
-Only linux/amd64, linux/arm64, and darwin/arm64 are release targets. The Windows
-override exists for an explicit experiment and is not a support claim.
+Only linux/amd64, linux/arm64, and darwin/arm64 are bundle targets. Windows
+stays a compile check, so a bundle for it is not a support claim.
 
 ## Profiles
 
@@ -92,6 +92,20 @@ environment variable:
 | `enable_mail_write` | `ICLOUD_MCP_ENABLE_MAIL_WRITE` | No |
 | `enable_mail_send` | `ICLOUD_MCP_ENABLE_MAIL_SEND` | No |
 | `smtp_allowed_recipients` | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | No |
+| `enable_reminders` | `ICLOUD_MCP_ENABLE_REMINDERS` | No |
+| `enable_drive` | `ICLOUD_MCP_ENABLE_DRIVE` | No |
+| `enable_photos` | `ICLOUD_MCP_ENABLE_PHOTOS` | No |
+
+The last three settings are in the macOS bundle only. Each one defaults to
+`false`. A capability needs its switch: `reminders.read` in `Capability list`
+stops the server at startup unless `Enable Reminders` is `true`. The Linux
+bundles declare no helper setting and do not name the helper domains, because
+they carry no helper app.
+
+The macOS bundle carries the helper app, but the host cannot answer the macOS
+access prompt. The grant still needs one `icloud-mcp helper authorize` run at a
+terminal from an installed binary, once for the domains that the user switches
+on. See [macOS helper](../macos-helper.md).
 
 The two password settings have `sensitive: true`. The host must store and mask
 them. The manifest contains only `${user_config.NAME}` references. It contains
@@ -120,51 +134,53 @@ outside the repository for the source files.
 
 ```bash
 stage="$(mktemp -d)"
-go build -trimpath -ldflags='-s -w -X main.version=v1.9.0' \
+go build -trimpath -ldflags='-s -w -X main.version=v1.10.0' \
   -o "$stage/icloud-mcp" ./cmd/icloud-mcp
 cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
 python3 scripts/mcpb.py build \
-  --source "$stage" --target linux/amd64 --version v1.9.0
+  --source "$stage" --target linux/amd64 --version v1.10.0
 python3 scripts/mcpb.py verify \
-  dist/icloud-mcp-v1.9.0-linux-amd64.mcpb
+  dist/icloud-mcp-v1.10.0-linux-amd64.mcpb
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.9.0-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.10.0-linux-amd64.mcpb "$smoke"
 npx -y @anthropic-ai/mcpb@2.1.2 validate "$smoke/manifest.json"
 npx -y @anthropic-ai/mcpb@2.1.2 info \
-  dist/icloud-mcp-v1.9.0-linux-amd64.mcpb
+  dist/icloud-mcp-v1.10.0-linux-amd64.mcpb
 ```
 
 The build accepts a release archive instead of a directory:
 
 ```bash
 python3 scripts/mcpb.py build \
-  --source dist/icloud-mcp-v1.9.0-linux-amd64.tar.gz \
-  --target linux/amd64 --version v1.9.0
+  --source dist/icloud-mcp-v1.10.0-linux-amd64.tar.gz \
+  --target linux/amd64 --version v1.10.0
 ```
 
 `verify` prints one JSON object. It checks the entry set, manifest fields,
 version equality with `server.json`, executable mode, one platform, path and
-credential rules, and the extracted binary. It runs `-version` and requires the
-reported version to equal the manifest version. A failure prints a JSON error
-and exits with status 1. Use `--no-exec` on a host that cannot run the bundle
-architecture; that mode still checks every structural and hash rule.
+credential rules, and the extracted binary. It requires the three helper
+switches in a macOS manifest and rejects them in any other one. It runs
+`-version` and requires the reported version to equal the manifest version. A
+failure prints a JSON error and exits with status 1. Use `--no-exec` on a host
+that cannot run the bundle architecture; that mode still checks every structural
+and hash rule.
 
 Inspect the manifest without building:
 
 ```bash
-python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.9.0
+python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.10.0
 ```
 
 Smoke test an extracted bundle:
 
 ```bash
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.9.0-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.10.0-linux-amd64.mcpb "$smoke"
 chmod 755 "$smoke/server/icloud-mcp"
 "$smoke/server/icloud-mcp" -version
 ```
 
-The expected output is `v1.9.0`.
+The expected output is `v1.10.0`.
 
 `python3 scripts/check_release.py packages --dir dist` verifies every bundle
 claimed by `server.json`. It recomputes each SHA-256 and reads each manifest. It

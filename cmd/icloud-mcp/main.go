@@ -59,12 +59,22 @@ const toolTimeout = 25 * time.Second
 // handler result instead of a synthetic timeout.
 const toolTimeoutGrace = 2 * time.Second
 
+// toolEffectDeadlineCap bounds one confirmed call end to end. The confirmation
+// layer moves the deadline of an accepted effect past the caller deadline; this
+// cap is the hard stop the middleware enforces, so the host never waits longer
+// than the tool deadline plus the confirmation bound. docs/security.md,
+// docs/agent-hosts.md, and docs/error-codes.md state this bound.
+const toolEffectDeadlineCap = toolTimeout + mcptools.DefaultConfirmTimeout
+
 // maxInFlightHandlers caps handler goroutines so dependencies that ignore
 // cancellation cannot make abandoned work grow without bound.
 const maxInFlightHandlers = 32
 
 // handlerSlots bounds all in-flight handler goroutines. A slot remains held
 // after a client-visible timeout until the underlying handler actually exits.
+// An effect that the confirmation gate accepted can hold its slot until its
+// moved deadline plus the grace, so the bound on abandoned work is unchanged
+// and only the hold is longer.
 var handlerSlots = make(chan struct{}, maxInFlightHandlers)
 
 func main() {
@@ -81,17 +91,8 @@ func main() {
 	}
 	// Subcommands run before the configuration load: setup creates the
 	// configuration that a later boot reads.
-	if flag.NArg() > 0 {
-		switch flag.Arg(0) {
-		case "helper":
-			os.Exit(runHelperCommand(flag.Args()[1:], os.Stdout, os.Stderr))
-		case "reminders":
-			os.Exit(runRemindersCommand(flag.Args()[1:], os.Stdout, os.Stderr))
-		case "setup":
-			os.Exit(runSetupCommand(flag.Args()[1:], os.Stdin, os.Stdout, os.Stderr))
-		case "config":
-			os.Exit(runConfigCommand(flag.Args()[1:], os.Stdout, os.Stderr))
-		}
+	if code, handled := runSubcommand(flag.Args(), os.Stdin, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
 	}
 
 	auditFormat, err := security.ParseAuditFormat(*auditFormatFlag)
@@ -125,6 +126,32 @@ func main() {
 	if err != nil {
 		log.Printf("server failed: %s", newBootRedactor(cfg).Redact(err.Error()))
 		os.Exit(1)
+	}
+}
+
+// subcommandUsage names every form the binary accepts and the default form.
+const subcommandUsage = "usage: icloud-mcp [flags] [helper|reminders|setup|config] [arguments]; with no subcommand it serves MCP on stdio"
+
+// runSubcommand runs one subcommand and reports whether args named one. An
+// unknown first argument is an error: it prints the valid forms and returns 2
+// instead of falling through to the stdio server, which would wait on stdin
+// without a message.
+func runSubcommand(args []string, stdin *os.File, stdout, stderr io.Writer) (int, bool) {
+	if len(args) == 0 {
+		return 0, false
+	}
+	switch args[0] {
+	case "helper":
+		return runHelperCommand(args[1:], stdout, stderr), true
+	case "reminders":
+		return runRemindersCommand(args[1:], stdout, stderr), true
+	case "setup":
+		return runSetupCommand(args[1:], stdin, stdout, stderr), true
+	case "config":
+		return runConfigCommand(args[1:], stdout, stderr), true
+	default:
+		_, _ = fmt.Fprintf(stderr, "icloud-mcp: %q is not a subcommand\n%s\n", args[0], subcommandUsage)
+		return 2, true
 	}
 }
 
@@ -294,6 +321,14 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 // initialize instructions come from that plan, so a host never reads a domain
 // claim that the registration omitted.
 func newMCPServer(red *security.Redactor, plan mcptools.CapabilityPlan, extra ...server.ServerOption) *server.MCPServer {
+	return newMCPServerWithLimit(red, plan, toolTimeout, toolTimeoutGrace, handlerSlots, extra...)
+}
+
+// newMCPServerWithLimit builds the same stack with an explicit tool deadline,
+// cancellation grace, and handler slot budget, so a test can drive the
+// production middleware with durations it can wait for. Only newMCPServer and
+// tests call it.
+func newMCPServerWithLimit(red *security.Redactor, plan mcptools.CapabilityPlan, d, graceDuration time.Duration, slots chan struct{}, extra ...server.ServerOption) *server.MCPServer {
 	options := []server.ServerOption{
 		server.WithToolCapabilities(false),
 		server.WithInputSchemaValidation(),
@@ -303,7 +338,7 @@ func newMCPServer(red *security.Redactor, plan mcptools.CapabilityPlan, extra ..
 		// WithRecovery as a second safety layer.
 		server.WithRecovery(),
 		server.WithInstructions(plan.Instructions()),
-		server.WithToolHandlerMiddleware(timeoutMiddleware(toolTimeout)),
+		server.WithToolHandlerMiddleware(timeoutMiddlewareWithLimit(d, graceDuration, slots)),
 		server.WithToolHandlerMiddleware(mcptools.RecoverRedactMiddleware(red)),
 	}
 	// A caller adds the capabilities that depend on this configuration, such as
@@ -319,6 +354,10 @@ func newMCPServer(red *security.Redactor, plan mcptools.CapabilityPlan, extra ..
 // the handler context at the deadline. It then waits briefly for cancelled I/O
 // or work that just finished. If no result arrives, it returns a synthetic
 // timeout.
+// An effect that the user accepted through the confirmation layer gets the
+// deadline it would have had without the wait, and this middleware waits for it
+// up to toolEffectDeadlineCap. The host then receives the real result instead of
+// a synthetic timeout for work that is still running.
 // Mutation tools get reconciliation guidance because a late server apply is
 // still possible after the client-visible deadline.
 func timeoutMiddleware(d time.Duration) server.ToolHandlerMiddleware {
@@ -328,49 +367,123 @@ func timeoutMiddleware(d time.Duration) server.ToolHandlerMiddleware {
 func timeoutMiddlewareWithLimit(d, graceDuration time.Duration, slots chan struct{}) server.ToolHandlerMiddleware {
 	return func(next server.ToolHandlerFunc) server.ToolHandlerFunc {
 		return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			// caller keeps the caller cancellation. The timeout below adds the
+			// tool deadline, and only that deadline may let an accepted effect
+			// outlive the call.
+			caller := ctx
+			start := time.Now()
 			ctx, cancel := context.WithTimeout(ctx, d)
 			defer cancel()
 			if ctx.Err() != nil {
-				return toolTimeoutResult(req.Params.Name), nil
+				return toolQueuedTimeoutResult(), nil
 			}
 			select {
 			case slots <- struct{}{}:
 			case <-ctx.Done():
-				return toolTimeoutResult(req.Params.Name), nil
+				return toolQueuedTimeoutResult(), nil
 			}
 			if ctx.Err() != nil {
 				<-slots
-				return toolTimeoutResult(req.Params.Name), nil
+				return toolQueuedTimeoutResult(), nil
 			}
-			type outcome struct {
-				res *mcp.CallToolResult
-				err error
-			}
-			ch := make(chan outcome, 1)
+			// The confirmation layer publishes the deadline of an effect it
+			// accepted here. A handler that no user confirmed never writes to
+			// this holder, so it cannot move its own deadline.
+			extension := mcptools.NewEffectDeadline()
+			ctx = extension.With(ctx)
+			ch := make(chan toolOutcome, 1)
 			go func() {
 				defer func() { <-slots }()
 				res, err := next(ctx, req)
-				ch <- outcome{res: res, err: err}
+				ch <- toolOutcome{res: res, err: err}
 			}()
 			select {
 			case out := <-ch:
 				return out.res, out.err
 			case <-ctx.Done():
-				grace := time.NewTimer(graceDuration)
-				select {
-				case out := <-ch:
-					grace.Stop()
-					// Prefer a real handler result after cancel (success or
-					// classified error) over a synthetic timeout.
-					return out.res, out.err
-				case <-grace.C:
-					// The buffered channel lets the handler finish without a
-					// receiver; its slot is released by the handler goroutine.
-					return toolTimeoutResult(req.Params.Name), nil
+			}
+			// The caller deadline fired, or the caller canceled the call. A
+			// cancellation ends the call after the grace, because the effect is
+			// already being stopped. Only the caller deadline may wait for an
+			// accepted effect.
+			wait := graceDuration
+			deadlineFired := caller.Err() == nil
+			if deadlineFired {
+				wait = max(wait, extensionWait(start, time.Now(), graceDuration, extension))
+			}
+			if out, ok := awaitToolOutcome(ch, wait); ok {
+				// Prefer a real handler result after cancel (success or
+				// classified error) over a synthetic timeout.
+				return out.res, out.err
+			}
+			if deadlineFired {
+				// An accept that landed just after the caller deadline
+				// publishes its deadline during the grace. Read the holder once
+				// more so that accept also gets its result.
+				if extended := extensionWait(start, time.Now(), graceDuration, extension); extended > 0 {
+					if out, ok := awaitToolOutcome(ch, extended); ok {
+						return out.res, out.err
+					}
 				}
 			}
+			// The buffered channel lets the handler finish without a receiver;
+			// its slot is released by the handler goroutine.
+			return toolTimeoutResult(req.Params.Name), nil
 		}
 	}
+}
+
+// toolOutcome carries what one handler returned to the middleware.
+type toolOutcome struct {
+	res *mcp.CallToolResult
+	err error
+}
+
+// awaitToolOutcome waits up to wait for the handler result. A wait of zero or
+// less reads the channel once without blocking.
+func awaitToolOutcome(ch <-chan toolOutcome, wait time.Duration) (toolOutcome, bool) {
+	if wait <= 0 {
+		select {
+		case out := <-ch:
+			return out, true
+		default:
+			return toolOutcome{}, false
+		}
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case out := <-ch:
+		return out, true
+	case <-timer.C:
+		return toolOutcome{}, false
+	}
+}
+
+// extensionWait returns how long the middleware keeps waiting for an accepted
+// effect measured from now. Zero means no accepted effect moved its deadline.
+func extensionWait(start, now time.Time, graceDuration time.Duration, extension *mcptools.EffectDeadline) time.Duration {
+	deadline, ok := extension.Deadline()
+	if !ok {
+		return 0
+	}
+	return effectWaitBound(start, now, deadline, graceDuration)
+}
+
+// effectWaitBound returns how long the middleware keeps waiting from now for an
+// effect whose deadline is effectDeadline: up to the grace after that deadline,
+// and never past toolEffectDeadlineCap from the start of the call.
+func effectWaitBound(start, now, effectDeadline time.Time, graceDuration time.Duration) time.Duration {
+	wait := min(effectDeadline.Add(graceDuration).Sub(now), start.Add(toolEffectDeadlineCap).Sub(now))
+	return max(wait, 0)
+}
+
+// toolQueuedTimeoutResult answers a call whose deadline expired before its
+// handler started: either the context was already done, or every handler slot
+// stayed busy. Nothing ran, so the call is safe to retry and it gets no
+// reconciliation guidance.
+func toolQueuedTimeoutResult() *mcp.CallToolResult {
+	return mcp.NewToolResultError(`{"code":"timeout","message":"tool deadline exceeded before the call started","retryable":true}`)
 }
 
 func toolTimeoutResult(toolName string) *mcp.CallToolResult {
@@ -384,17 +497,39 @@ func toolTimeoutResult(toolName string) *mcp.CallToolResult {
 }
 
 // The read-only registration gate removes every effectful tool, including SMTP.
-// Derive this set from the manifest so new mutations cannot miss timeout guidance.
+// Derive this set from the full manifest so new mutations cannot miss timeout
+// guidance.
 var mutationToolNames = func() []string {
-	all := mcptools.NewCapabilityPlan(false, true, true, true, true).RegisteredTools()
-	reads := mcptools.NewCapabilityPlan(true, true, true, true, true).RegisteredTools()
-	remindersAll := config.CapabilitySet{RemindersRead: true, RemindersWrite: true, RemindersDelete: true}
-	all = append(all, mcptools.NewCapabilityPlanFromConfig(false, remindersAll).RegisteredTools()...)
-	reads = append(reads, mcptools.NewCapabilityPlanFromConfig(true, remindersAll).RegisteredTools()...)
-	all = slices.DeleteFunc(all, func(name string) bool { return slices.Contains(reads, name) })
-	slices.Sort(all)
-	return slices.Compact(all)
+	all := mcptools.NewCapabilityPlanFromConfig(false, allCapabilities()).RegisteredTools()
+	reads := mcptools.NewCapabilityPlanFromConfig(true, allCapabilities()).RegisteredTools()
+	names := slices.DeleteFunc(all, func(name string) bool { return slices.Contains(reads, name) })
+	names = append(names, effectfulReadToolNames...)
+	slices.Sort(names)
+	return names
 }()
+
+// effectfulReadToolNames names the tools that a read token registers and that
+// still change state: download_drive_item writes a local copy on the Mac. The
+// registered read-only annotation is false for each of them, and
+// TestProtocolTimeoutRegisteredManifest fails if this list is incomplete.
+var effectfulReadToolNames = []string{"download_drive_item"}
+
+// allCapabilities grants every capability token, so the plan built from it
+// holds every tool this process can register.
+func allCapabilities() config.CapabilitySet {
+	return config.CapabilitySet{
+		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
+		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
+		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
+		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+		MailMailboxesWrite: true, MailMailboxesDelete: true,
+		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+		RemindersLists: true, RemindersListsDelete: true,
+		DriveRead: true, DriveWrite: true, DriveDelete: true,
+		PhotosRead: true, PhotosWrite: true,
+	}
+}
 
 // newDriveService builds the production iCloud Drive client. Tests replace it.
 var newDriveService = func() mcptools.DriveService { return drive.NewDefaultClient() }

@@ -10,7 +10,6 @@ export const sidebar = [
       { slug: 'agent-hosts' },
       { slug: 'demo/read-only-transcript' },
       { slug: 'faq' },
-      { slug: 'compare' },
       // The French landing page. The escape keeps this file ASCII.
       { slug: 'fr', label: 'Fran\u00e7ais' },
     ],

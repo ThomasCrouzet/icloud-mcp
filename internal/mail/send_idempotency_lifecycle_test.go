@@ -398,55 +398,97 @@ func TestSendIdempotencyPendingClaimNeverExpires(t *testing.T) {
 	}
 }
 
-func TestSendIdempotencyPreDispatchDefinitiveFailuresExpire(t *testing.T) {
+// TestSendIdempotencyPreDispatchRefusalsReleaseTheKey keeps a local refusal out
+// of the cache. Nothing was dispatched for it, so it must not spend one of the
+// 128 slots and must not be replayed to a retry that arrives with the same key.
+func TestSendIdempotencyPreDispatchRefusalsReleaseTheKey(t *testing.T) {
 	t.Run("validation", func(t *testing.T) {
 		var log []string
-		service, clock := newLifecycleService(t, nil, &fakeSMTP{log: &log})
+		service, _ := newLifecycleService(t, nil, &fakeSMTP{log: &log})
 		_, err := lifecycleSend(service, "validation", "bad\x00body")
 		mustLifecycleCode(t, err, CodeValidation)
-		if got := lifecycleEntryCount(service); got != 1 {
-			t.Fatalf("validation entries = %d, want 1", got)
+		if got := lifecycleEntryCount(service); got != 0 {
+			t.Fatalf("validation kept %d idempotency entries", got)
 		}
-		clock.Advance(lifecycleRetention)
 		lifecycleMustSend(t, service, "validation", "good body")
 		if got := lifecycleDataCount(log); got != 1 {
-			t.Fatalf("validation did not expire: DATA = %d", got)
+			t.Fatalf("retry after validation refusal did not submit: DATA = %d", got)
 		}
 	})
 
 	t.Run("authorization", func(t *testing.T) {
 		var log []string
-		service, clock := newLifecycleService(t, nil, &fakeSMTP{log: &log})
+		service, _ := newLifecycleService(t, nil, &fakeSMTP{log: &log})
 		service.sendEnabled = false
 		_, err := lifecycleSend(service, "authorization", "body")
 		mustLifecycleCode(t, err, CodeAuthorization)
-		if got := lifecycleEntryCount(service); got != 1 {
-			t.Fatalf("authorization entries = %d, want 1", got)
+		if got := lifecycleEntryCount(service); got != 0 {
+			t.Fatalf("authorization kept %d idempotency entries", got)
 		}
-		clock.Advance(lifecycleRetention)
 		service.sendEnabled = true
 		lifecycleMustSend(t, service, "authorization", "body")
 		if got := lifecycleDataCount(log); got != 1 {
-			t.Fatalf("authorization did not expire: DATA = %d", got)
+			t.Fatalf("retry after authorization refusal did not submit: DATA = %d", got)
 		}
 	})
 
 	t.Run("rate limit", func(t *testing.T) {
 		var log []string
-		service, clock := newLifecycleService(t, nil, &fakeSMTP{log: &log})
+		service, _ := newLifecycleService(t, nil, &fakeSMTP{log: &log})
 		service.sendLimiter = rate.NewLimiter(rate.Every(time.Hour), 0)
 		_, err := lifecycleSend(service, "rate", "body")
 		mustLifecycleCode(t, err, CodeRateLimited)
-		if got := lifecycleEntryCount(service); got != 1 {
-			t.Fatalf("rate entries = %d, want 1", got)
+		if got := lifecycleEntryCount(service); got != 0 {
+			t.Fatalf("rate limit kept %d idempotency entries", got)
 		}
-		clock.Advance(lifecycleRetention)
 		service.sendLimiter = rate.NewLimiter(rate.Inf, 1)
 		lifecycleMustSend(t, service, "rate", "body")
 		if got := lifecycleDataCount(log); got != 1 {
-			t.Fatalf("rate limit did not expire: DATA = %d", got)
+			t.Fatalf("retry after rate limit did not submit: DATA = %d", got)
 		}
 	})
+
+	t.Run("send semaphore", func(t *testing.T) {
+		var log []string
+		service, _ := newLifecycleService(t, nil, &fakeSMTP{log: &log})
+		service.sendSem <- struct{}{}
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		_, err := service.SendMessage(ctx, SendInput{
+			To: []string{"to@example.invalid"}, Body: "body", IdempotencyKey: "semaphore",
+		})
+		mustLifecycleCode(t, err, CodeTimeout)
+		if got := lifecycleEntryCount(service); got != 0 {
+			t.Fatalf("semaphore wait kept %d idempotency entries", got)
+		}
+		<-service.sendSem
+		lifecycleMustSend(t, service, "semaphore", "body")
+		if got := lifecycleDataCount(log); got != 1 {
+			t.Fatalf("retry after semaphore wait did not submit: DATA = %d", got)
+		}
+	})
+}
+
+// TestSendIdempotencyLocalRefusalsKeepCapacity proves that refusals which
+// dispatched nothing cannot fill the cache and block keyed sends that follow.
+func TestSendIdempotencyLocalRefusalsKeepCapacity(t *testing.T) {
+	var log []string
+	service, _ := newLifecycleService(t, nil, &fakeSMTP{log: &log})
+	service.sendLimiter = rate.NewLimiter(rate.Every(time.Hour), 0)
+	for index := 0; index < maxSendIdempotencyEntries; index++ {
+		key := fmt.Sprintf("refused-%03d", index)
+		_, err := lifecycleSend(service, key, "body-"+key)
+		mustLifecycleCode(t, err, CodeRateLimited)
+	}
+	if got := lifecycleEntryCount(service); got != 0 {
+		t.Fatalf("local refusals filled %d idempotency entries", got)
+	}
+	service.sendLimiter = rate.NewLimiter(rate.Inf, 1)
+	lifecycleMustSend(t, service, "refused-000", "body-refused-000")
+	lifecycleMustSend(t, service, "after-saturation", "body")
+	if got := lifecycleDataCount(log); got != 2 {
+		t.Fatalf("keyed sends after local refusals: DATA = %d, want 2", got)
+	}
 }
 
 func TestSendIdempotencyDefinitiveSMTPRejectionExpires(t *testing.T) {

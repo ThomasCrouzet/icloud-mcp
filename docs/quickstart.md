@@ -45,7 +45,7 @@ platform from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/r
 Then verify and extract:
 
 ```bash
-VERSION=v1.9.0          # the release tag you downloaded
+VERSION=v1.10.0          # the release tag you downloaded
 PLATFORM=linux-arm64    # or linux-amd64, darwin-arm64
 shasum -a 256 -c --ignore-missing "icloud-mcp-$VERSION-checksums.txt"
 cosign verify-blob \
@@ -147,8 +147,8 @@ effect yourself when you need more. A token never replaces a domain gate.
 | Add and change events | `calendar.write` | none |
 | Delete events | `calendar.delete` | none |
 | Change events that have attendees | `calendar.schedule` | needs `calendar.write` or `calendar.delete` |
-| Create and rename calendars | `calendar.collections` | none |
-| Delete a calendar | `calendar.collections.delete` | none |
+| Create and rename calendars | `calendar.collections` | needs `calendar.read` |
+| Delete a calendar | `calendar.collections.delete` | needs `calendar.read` |
 | Write contacts | `contacts.write`, `contacts.delete` | `ICLOUD_MCP_ENABLE_CONTACTS=true` |
 | Change mail flags or move mail | `mail.mutate`, `mail.trash` | `ICLOUD_MCP_ENABLE_MAIL=true` |
 | Send mail | `mail.send` | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` with exact addresses |
@@ -176,8 +176,10 @@ profile files.
    the tool count.
 2. Call `list_calendars`. Copy one exact path if you plan a resource scope.
 3. Run the `daily_brief` prompt, or ask a plain question about tomorrow.
-4. Run `icloud-mcp -doctor` when you want a network check of each domain. It
-   reads only. See [authenticated diagnostics](agent-hosts.md#authenticated-diagnostics).
+4. Run `icloud-mcp -doctor` when you want a check of each enabled domain. It
+   reads only: the account probes are network reads, and the Reminders, Drive,
+   and Photos check asks the local helper for its status without changing
+   anything. See [authenticated diagnostics](agent-hosts.md#authenticated-diagnostics).
 
 ## Troubleshooting by what you see
 

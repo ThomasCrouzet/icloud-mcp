@@ -294,6 +294,27 @@ func TestSealRefusesOversizedInput(t *testing.T) {
 	}
 }
 
+// TestSealRefusesAValueOpenWouldRefuse proves the round-trip self-check: a pair
+// whose sealed form is larger than Open accepts is refused by Seal, so a caller
+// never receives a token that every later call rejects.
+func TestSealRefusesAValueOpenWouldRefuse(t *testing.T) {
+	collection := "/" + strings.Repeat("c", maxCollectionBytes-2) + "/"
+	token := strings.Repeat("t", maxServerTokenBytes)
+	if len(collection) != maxCollectionBytes {
+		t.Fatalf("fixture collection is %d bytes", len(collection))
+	}
+	sealed := sealWithKey(processKey, kindToken, collection, []string{token})
+	if len(sealed) <= maxSealedTokenBytes {
+		t.Fatalf("the fixture sealed to %d bytes, want more than %d", len(sealed), maxSealedTokenBytes)
+	}
+	if _, err := Open(collection, sealed); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Open of the fixture = %v, want ErrInvalid", err)
+	}
+	if _, err := Seal(collection, token); err == nil {
+		t.Fatal("Seal accepted a pair that seals to a value Open refuses")
+	}
+}
+
 func TestSealRefusesControlCharacters(t *testing.T) {
 	for name, test := range map[string]struct{ collection, token string }{
 		"collection newline": {"a\nb", "token"},

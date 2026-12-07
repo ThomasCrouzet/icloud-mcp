@@ -84,9 +84,13 @@ inside the iCloud Drive root. Photos values are album identifiers. A delete scop
 scope, then to the read scope. A write, delete, or mutate
 scope falls back to the domain read scope when unset. The Mail mailbox write
 scope falls back to `mail.mutate`, then to `mail.read`. The Mail mailbox delete
-scope falls back to the mailbox write scope first. Ambiguous or stale
-Contacts names fail closed. Unknown, duplicate, empty, or malformed entries fail
-before network access.
+scope falls back to the mailbox write scope first. The Reminders list scopes
+are the exception: `reminders.lists` falls back to no other scope, and
+`reminders.lists.delete` falls back to `reminders.lists` only. A
+`reminders.read` or `reminders.write` scope therefore does not restrict
+`update_reminder_list` or `delete_reminder_list`; name the two list scopes to
+restrict them. Ambiguous or stale Contacts names fail closed. Unknown,
+duplicate, empty, or malformed entries fail before network access.
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read`, `calendar.write`,
 `calendar.delete`, `calendar.schedule`, `calendar.collections`,
@@ -99,9 +103,10 @@ before network access.
 `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
 `photos.read`, and `photos.write`.
 `calendar.collections` adds `create_calendar` and `update_calendar`, and
-`calendar.collections.delete` adds `delete_calendar`. Neither token is implied
-by `calendar.write` or `calendar.delete`: a write permission names existing
-calendars, and creating a calendar is outside such a name.
+`calendar.collections.delete` adds `delete_calendar`. Both need
+`calendar.read`. Neither token is implied by `calendar.write` or
+`calendar.delete`: a write permission names existing calendars, and creating a
+calendar is outside such a name.
 `drive.write` and `drive.delete` need `drive.read`, and `photos.write` needs
 `photos.read`. Each Drive or Photos token needs its domain switch.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
@@ -302,6 +307,16 @@ It does not apply MCP resource filtering to these discovery probes.
 It never submits SMTP, verifies recipient delivery, or makes account changes.
 It prints no identities, passwords, secret paths, or resource names.
 
+Reminders, iCloud Drive, and Photos are checked locally when their gate and a
+permission enable them. Doctor asks the installed helper for its status, which
+proves that the app is present, that its signature is accepted, and that the
+privacy grant exists. That exchange changes nothing, and a disabled domain is
+never probed. A missing helper, a refused signature, or a missing grant makes
+doctor exit 1. On a platform other than macOS these domains report `unavailable`
+with reason `not_darwin`, not ready. The JSON report lists every capability
+token under `capabilities`, and each helper entry adds `helperVersion`,
+`macOSVersion`, and `authorization`.
+
 Only run it after separate authorization for those diagnostic reads.
 For the unrestricted Calendar read-only profile, use the same identity and permissions:
 
@@ -475,9 +490,16 @@ the capability from an earlier request.
 - A host on an earlier protocol receives one server-initiated
   `elicitation/create` request. The server waits at most 20 seconds, below the
   25 second tool deadline. No answer returns `confirmation_timeout` and runs
-  nothing. A late answer leaves only the rest of the tool deadline for the
-  effect itself, so a slow decision can end in `timeout` after the user
-  accepted.
+  nothing. The wait is not charged to the effect: after an accept the effect
+  keeps the tool deadline it would have had, moved by the time the answer took.
+  The server waits for that effect until its moved deadline plus the two second
+  grace, and never past 45 seconds from the start of the call, then returns the
+  real result to the host. A slow decision therefore leaves the effect with its
+  whole budget and the host receives what the effect returned, not a synthetic
+  `timeout`. An effect that outlasts that bound ends in the synthetic timeout,
+  and the server then keeps its handler slot until the effect exits. A caller
+  cancellation before the tool deadline ends the call after the grace and stops
+  the effect.
 
 ### Replay and idempotency
 
@@ -533,8 +555,8 @@ identify each tool set.
   `ICLOUD_MCP_DEFAULT_TZ` to the owner's IANA time zone.
 - Calendar responses use RFC3339 with an explicit offset in that zone. See
   `calendar_capabilities.outputFormat`.
-- For `create_event` and `create_contact`, use `client_uid` or its
-  `idempotency_key` alias as the resource UID.
+- For `create_event`, use `idempotency_key` as the resource UID. For
+  `create_contact`, use `client_uid` or its `idempotency_key` alias.
 - For `update_event` and `update_contact`, use `idempotency_key` with a strong
   `etag`.
 - For a Contact group, read `list_contact_groups` or `get_contact_group` first,
@@ -568,8 +590,10 @@ still enforces permissions, ETag preconditions, and allowlists on every call.
   Calendar and Contact updates change `SEQUENCE`, `DTSTAMP`, ETag, or
   synchronization state. A repeated conditional write can also fail with
   `concurrent_modification`.
-- `delete_event`, `delete_contact`, and `delete_contact_group` are idempotent in
-  outcome: the resource stays absent. A repeated call can still return `not_found` or an ETag
-  precondition error.
+- Every delete tool is idempotent in outcome: `delete_calendar`, `delete_contact`,
+  `delete_contact_group`, `delete_drive_item`, `delete_event`, `delete_mailbox`,
+  `delete_reminder`, and `delete_reminder_list` leave the resource absent, so a
+  repeated call has no additional effect. A repeated call can still return
+  `not_found` or a precondition error.
 - `send_message` and `reply_message` are never automatically retried, and their
   `idempotency_key` is process-local and time-bounded.

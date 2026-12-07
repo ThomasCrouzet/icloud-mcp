@@ -151,6 +151,9 @@ The server keeps reading `ICLOUD_MCP_REMINDERS_HELPER` and
 
 ## Troubleshooting
 
+Start with `icloud-mcp -doctor`. It reports the status of each enabled helper
+domain and exits 1 when one of them is not ready.
+
 - `unavailable` with reason `helper_not_found`: the app is not in any place
   from step 2. Copy it to `/Applications` or set `ICLOUD_MCP_HELPER`.
 - `unavailable` with reason `launch_failed`: macOS did not start the app, or its

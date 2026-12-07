@@ -86,8 +86,10 @@ Other methods:
 - **From source.** `go install github.com/ThomasCrouzet/icloud-mcp/cmd/icloud-mcp@latest`
   builds Calendar, Contacts, and Mail.
   [A binary that you build cannot use the helper app](docs/quickstart.md#from-source-with-go-install).
-- **Claude Desktop without a terminal.** Download the `darwin-arm64` `.mcpb`
-  file from the latest release and open it in Claude Desktop. See the
+- **Claude Desktop.** Download the `darwin-arm64` `.mcpb` file from the latest
+  release and open it in Claude Desktop. Calendar, Contacts, and Mail need no
+  terminal. Reminders, iCloud Drive, and Photos need one
+  `icloud-mcp helper authorize` run at a terminal. See the
   [MCPB guide](docs/distribution/mcpb.md).
 - **Windows.** There is no release archive and no support claim. See
   [Windows](docs/quickstart.md#windows).
@@ -115,6 +117,11 @@ configuration for the preset, the Mail answer, and the password store that
 you chose. Setup does not write a YAML or TOML host file and asks no write
 question there: it prints the file location with the block. Paste the block
 into `~/.hermes/config.yaml`. See the [setup guide](docs/setup.md).
+
+The subcommands are `setup`, `config`, `helper`, and `reminders`. With no
+subcommand the binary serves MCP on stdio. Any other first argument, such as
+`icloud-mcp doctor` (the doctor check is the `-doctor` flag), prints the valid
+forms and exits with status 2.
 
 Restart the host after the change. Then ask: "Call `icloud_capabilities`,
 then `list_calendars`." The first call must show `readOnly` as true and 14
@@ -298,7 +305,7 @@ from the `docs/` folder.
 
 - **Start:** [Quickstarts](docs/quickstart.md), [Setup](docs/setup.md),
   [Host integration](docs/agent-hosts.md), [FAQ](docs/faq.md),
-  [Choosing an iCloud MCP server](docs/compare.md), [En francais](docs/fr.md)
+  [En francais](docs/fr.md)
 - **Domains:** [Calendar](docs/caldav-compatibility.md),
   [Contacts](docs/carddav-compatibility.md),
   [Mail](docs/mail-compatibility.md), [Reminders](docs/reminders.md),

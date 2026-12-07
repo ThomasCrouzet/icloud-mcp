@@ -97,6 +97,18 @@ file that is in iCloud only returns `unavailable` with reason
 `not_downloaded`: call `download_drive_item` first, then read again. A binary
 file returns reason `not_text`.
 
+The helper bounds a reply by its encoded size, and JSON escapes some text
+longer than its bytes: a control character takes six bytes, and a quote or a
+backslash takes two. A read of such a text, above roughly 174,000 control
+characters, would exceed the 1 MiB reply. The helper then returns
+`payload_too_large` with reason `field_too_large`, before it builds the reply,
+instead of losing it to the frame. Read a smaller range with `max_bytes`, or
+open the file on the Mac.
+
+`write_drive_file` sends the whole text in one request line, and the server and
+the helper accept 2 MiB there, so a 262,144-byte text fits even when every byte
+escapes to six bytes.
+
 ## Conflict and write rules
 
 `get_drive_item` returns `modified`, a UTC timestamp with milliseconds. A
@@ -107,6 +119,11 @@ replace needs that value in `if_modified`:
 - The file changed since the read: `conflict` with reason `stale` and
   `details.current_last_modified`.
 - The file is absent and `if_modified` is present: `not_found`.
+
+The helper checks the existence and the `modified` token inside the
+coordinated write, so a change that lands after the read is a conflict and
+never a silent lost update, and a create uses an exclusive open, so it never
+replaces a file that another writer put there.
 
 A create, write, move, delete, or evict is never replayed. A reply that is lost
 after dispatch returns `outcome_unknown`, and the caller reads the item again
@@ -157,7 +174,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `conflict` | `already_exists`, `stale` | Read the item again. Retry a replace only with its new `modified`. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
-| `payload_too_large` | `field_too_large` | The file is above 4 MiB, or the text is above 256 KiB. |
+| `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
 
 ## Known limits
 

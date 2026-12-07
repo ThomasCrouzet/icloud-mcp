@@ -28,15 +28,15 @@ Contacts, Mail, and Reminders use the same public codes.
 | `concurrent_modification` | no | Re-read with `get_*`, then patch with fresh `etag`. |
 | `sync_token_invalid` | no | The CardDAV sync token is not one this process sealed for that address book, or the server no longer accepts it. Call `get_contact_changes` again without `sync_token` to take a new baseline. |
 | `rate_limited` | yes | For reads, wait `retry_after_seconds` (default 5) before retry. For keyed updates, use the recovery rules below. |
-| `timeout` | no (tool deadline) | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts`, `search_messages`, `search_events`, `find_free_slots`, `list_mailboxes`, and `get_message` also return this code when the client cancels the request; they return no data and keep no cursor. If the request context is already done when the tool starts, they make no request to iCloud. Argument, scope, and cursor errors keep priority over it. |
+| `timeout` | no after dispatch; yes before the handler starts | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts`, `search_messages`, `search_events`, `find_free_slots`, `list_mailboxes`, and `get_message` also return this code when the client cancels the request; they return no data and keep no cursor. If the request context is already done when the tool starts, they make no request to iCloud. A call whose deadline expires before its handler starts, either because the context is already done or because every handler slot is busy, returns `retryable: true` with no `reconciliation`: no handler ran, so the call is safe to retry. Argument, scope, and cursor errors keep priority over it. |
 | `unavailable` | yes | For reads, wait `retry_after_seconds` (default 2) before retry. For keyed updates, use the recovery rules below. |
 | `partial_failure` | no | Inspect warnings; do not assume full success. |
 | `protocol_error` | no | The library or server has a protocol gap. CONDSTORE flags are one example. Stored Calendar event data that iCalendar cannot encode for a write is another. A Mail command that the tool deadline or a cancel ends reports `timeout`, not this code. |
-| `payload_too_large` | no | Narrow read queries, ranges, or calendar selections. For a write result that exceeds the limit, read the resource before another update. |
+| `payload_too_large` | no | Narrow read queries, ranges, or calendar selections: use a cursor, a smaller `limit`, or a smaller `max_body_bytes` or `max_text_bytes`. For a write result that exceeds the limit, read the resource before another update. A calendar change set above the sync response limit follows `details.recovery`: take a new baseline. |
 | `sync_token_invalid` | no | The sync token is malformed, was not issued by this process, belongs to another collection, or iCloud no longer accepts it. Follow `details.recovery`: call the same change tool without a token to take a new baseline, then do one full read. |
 | `outcome_unknown` | no | The mutation might already have succeeded. Follow `reconciliation`. Read the resource before choosing a new update key. |
 | `internal_error` | no | Report the failure with redacted logs. If a mutation was possible, read the resource before another update. |
-| `declined_by_user` | no | The user declined the confirmation prompt. No effect ran. Do not retry the same call; ask the user what to change. |
+| `declined_by_user` | no | The user declined the confirmation prompt, or the form came back with the confirm box not ticked. No effect ran. Do not retry the same call; ask the user what to change. |
 | `canceled_by_user` | no | The user cancelled the confirmation prompt, so the decision is unknown. No effect ran. Do not retry automatically; ask the user first. |
 | `confirmation_unsupported` | no | `ICLOUD_MCP_CONFIRM_EFFECTS` is enabled but the host declared no MCP elicitation capability. No effect ran. Disable the setting, or use a host with elicitation. |
 | `confirmation_timeout` | no | The host did not answer the confirmation request in time. No effect ran. The server waits at most 20 seconds, below the tool deadline. |
@@ -62,6 +62,9 @@ Contacts, returns the same code with the same `recovery` detail. Every
 response carries no raw server token, no path, and no UID in the message. A truncated change set returns no token at all, so the caller cannot
 skip the omitted changes. A page that leaves changes behind returns
 `continuation` and no token; sending `continuation` alone reads the next page.
+A change set above the sync response limit, 4000 responses in one report,
+returns `payload_too_large` with the same `recovery` detail, because no token
+can deliver it.
 
 `search_events` cursor failures use `validation` with a bounded
 `details.cursor` reason. The reasons are `malformed`, `signature`, `expired`,
@@ -105,7 +108,7 @@ Reminders errors use the public codes above and add `details.reason`. A
 | `unavailable` | `dev_helper_not_pinned` | A development build has no valid `ICLOUD_MCP_DEV_HELPER_CDHASH`. Set it to the helper cdhash, see [Development builds](macos-helper.md#development-builds). |
 | `unavailable` | `launch_failed` | LaunchServices did not start the helper, or its socket did not appear in time: 5 seconds for a tool call, the whole authorize budget for `icloud-mcp helper authorize`. The first launch of a copy downloaded from the Internet waits for the macOS confirmation, so accept it and run the authorize command again. Check that the user session is logged in. |
 | `unavailable` | `helper_unreachable`, `helper_closed`, `bad_token` | The helper is not running, closed the connection without a reply to a read, or has another session token. For an unreachable helper or a token mismatch, the client already started a new helper and tried once more. Retry later. A write that lost its reply after dispatch returns `outcome_unknown` instead. |
-| `authorization` | `tcc_not_determined`, `tcc_denied`, `tcc_restricted`, `tcc_write_only` | The helper has no full access for the domain. Run `icloud-mcp helper authorize reminders` at the Mac, or change System Settings, Privacy and Security. |
+| `authorization` | `tcc_not_determined`, `tcc_denied`, `tcc_restricted`, `tcc_write_only` | The helper has no full access for the domain. Reminders, iCloud Drive, and Photos each need their own grant: run `icloud-mcp helper authorize` at the Mac, which asks for every domain, or name one. System Settings, Privacy and Security also changes an answer. |
 | `authorization` | `out_of_scope` | The list is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The server refused the call before the helper. |
 | `authorization` | `list_read_only` | The list does not allow changes. |
 | `authorization` | `not_allowed` | The helper got `request_access` without `--request-access`. Use the authorize command. |
@@ -141,7 +144,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `not_found` | `missing` | The item or its parent folder does not exist. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
-| `payload_too_large` | `field_too_large` | The file is above 4 MiB, or the text above 256 KiB. |
+| `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
 | `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch. Read the item again before a retry. |
 
 ## Photos
@@ -277,8 +280,9 @@ read because the parameters changed.
 ```
 
 Agent: call `get_event` with the create UID before another create attempt.
-For create tools, `client_uid` and its `idempotency_key` alias identify the
-resource. If that UID exists, another create returns `conflict`.
+For `create_event`, `idempotency_key` identifies the resource. For
+`create_contact`, `client_uid` and its `idempotency_key` alias identify it.
+If that UID exists, another create returns `conflict`.
 
 For an update, use the recovery procedure above. The same key can return a
 cached `outcome_unknown`, even when a read shows that the write succeeded.
@@ -312,11 +316,19 @@ have no deduplication guarantee.
 The tool deadline stays at 25 seconds with a two-second cancellation grace period.
 A definitive handler result within that grace period takes precedence over a synthetic
 timeout. Otherwise, the handler can still finish and retains its slot until it exits.
+An effect that the confirmation gate accepted keeps the deadline it would have had,
+moved by the time the answer took, and the server waits for it until that deadline plus
+the grace, up to 45 seconds from the start of the call. A send that outlasts that bound
+ends in the synthetic timeout and keeps its slot until it exits.
 Do not treat a synthetic timeout as a definitive SMTP rejection or acceptance.
 
 `send_message` validates `archive_sent` as a strict boolean, default false.
 Disabled archival returns `validation`. A forbidden Sent scope returns `authorization`.
 Missing, ambiguous, or invalid Sent discovery returns `protocol_error`.
+Discovery accepts a SPECIAL-USE `\Sent` mailbox, else the well-known iCloud name
+`Sent Messages` when it exists and is selectable, so an iCloud account can store
+a Sent copy. A missing Sent mailbox gives a `protocol_error` that says no Sent
+mailbox was found.
 These archival preflight failures occur before SMTP access and report `status: rejected`.
 
 After SMTP acceptance, archival failure is not a rejected send or a tool error.
@@ -326,7 +338,9 @@ Inspect Sent before recovery. Never resend or blindly repeat APPEND to repair ar
 
 Accepted and definitive rejected submission and archival results share the same
 15-minute completion-based retention. Pending, ambiguous, and unclassified state
-stays pinned until process exit. Changing `archive_sent` with the same key returns
+stays pinned until process exit. A refusal raised before the first SMTP command,
+including an archival preflight failure, keeps no claim and uses no slot, so the
+same key can submit once the cause is corrected. Changing `archive_sent` with the same key returns
 `conflict` while the key is retained, without another submission. Omission and false
 have the same preference. After expiry or restart the key is a new operation; it has
 no conflict guarantee and does not prove the earlier outcome failed. Restarting does

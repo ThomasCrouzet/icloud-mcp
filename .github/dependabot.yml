@@ -58,3 +58,17 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # Container images: the pinned digests in the Dockerfile, which the registry
+  # builds for introspection. Dependabot reads a Dockerfile at the directory it
+  # is given and nothing else, so its pull request leaves the builder digest in
+  # the Makefile alone. Copy the digest by hand; check_release_workflow.py fails
+  # while the two differ.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "docker"

@@ -1,6 +1,8 @@
 package mcptools
 
 import (
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -67,7 +69,7 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		"create_draft":        {false, false},
 		"create_reminder":     {false, false},
 		"update_reminder":     {true, false},
-		"delete_reminder":     {true, false},
+		"delete_reminder":     {true, true},
 		"create_calendar":     {false, false},
 		"update_calendar":     {true, false},
 		"delete_calendar":     {true, true},
@@ -78,7 +80,7 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		"write_drive_file":    {true, false},
 		"move_drive_item":     {true, false},
 		"evict_drive_item":    {false, true},
-		"delete_drive_item":   {true, false},
+		"delete_drive_item":   {true, true},
 		"update_photo":        {false, true},
 		"create_photo_album":  {false, false},
 		"add_photos_to_album": {false, true},
@@ -147,5 +149,50 @@ func TestEveryUpdateToolIsDestructive(t *testing.T) {
 	}
 	if updates < 3 {
 		t.Fatalf("found %d update tools, want update_event, update_contact, and update_reminder", updates)
+	}
+}
+
+// TestDeleteToolsDeclareIdempotent applies the MCP meaning of idempotentHint:
+// calling the tool again with the same arguments has no additional effect on
+// the account. A delete that already ran leaves the target missing, so a repeat
+// refuses and changes nothing. Every delete tool must say so, whatever the
+// domain or the helper it uses.
+func TestDeleteToolsDeclareIdempotent(t *testing.T) {
+	tools := []mcp.Tool{
+		newDeleteEventTool(time.UTC),
+		newDeleteContactTool(),
+		newDeleteContactGroupTool(),
+		newDeleteCalendarTool(),
+		newDeleteReminderTool(),
+		newDeleteReminderListTool(),
+		newDeleteDriveItemTool(),
+		newDeleteMailboxTool(),
+	}
+	want := []string{
+		"delete_calendar",
+		"delete_contact",
+		"delete_contact_group",
+		"delete_drive_item",
+		"delete_event",
+		"delete_mailbox",
+		"delete_reminder",
+		"delete_reminder_list",
+	}
+	got := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		got = append(got, tool.Name)
+		if tool.Annotations.IdempotentHint == nil || !*tool.Annotations.IdempotentHint {
+			t.Errorf("%s must declare idempotentHint=true", tool.Name)
+		}
+		if tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
+			t.Errorf("%s must declare destructiveHint=true", tool.Name)
+		}
+		if tool.Annotations.ReadOnlyHint == nil || *tool.Annotations.ReadOnlyHint {
+			t.Errorf("%s must declare readOnlyHint=false", tool.Name)
+		}
+	}
+	sort.Strings(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("delete tools = %v, want %v", got, want)
 	}
 }

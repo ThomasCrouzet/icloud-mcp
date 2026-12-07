@@ -58,17 +58,17 @@ type DeleteListResult struct {
 	DeletedReminders int    `json:"deleted_reminders"`
 }
 
-// check verifies a list mutation result, so a helper bug cannot reach a
+// Check verifies a list mutation result, so a helper bug cannot reach a
 // caller.
-func (r *ListMutationResult) check() error {
+func (r *ListMutationResult) Check() error {
 	if r.List.ID == "" {
 		return fmt.Errorf("list mutation result has no list")
 	}
 	return r.List.checkColor()
 }
 
-// check verifies a delete list result.
-func (r *DeleteListResult) check() error {
+// Check verifies a delete list result.
+func (r *DeleteListResult) Check() error {
 	if !r.Deleted {
 		return fmt.Errorf("list delete result is not a deletion")
 	}

@@ -6,8 +6,11 @@
 The tests use synthetic executables and archives. They do not use the network.
 """
 
+import contextlib
+import io
 import json
 import os
+import re
 import stat
 import sys
 import tarfile
@@ -20,6 +23,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mcpb  # noqa: E402
 
 VERSION = "0.5.1"
+CONFIG_SOURCE = Path(__file__).resolve().parent.parent / "internal" / "config" / "config.go"
+# The three macOS helper domains, as the manifest setting and the constant that
+# holds their environment variable in internal/config. The bundle must expose
+# each switch, because the server refuses a helper capability without it.
+HELPER_GATES = (
+    ("enable_reminders", "enableRemindersEnvVar"),
+    ("enable_drive", "enableDriveEnvVar"),
+    ("enable_photos", "enablePhotosEnvVar"),
+)
+HELPER_WORDS = ("Reminders", "Drive", "Photos")
 
 
 def write_server(path, version=VERSION):
@@ -90,8 +103,7 @@ class BundleTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def build(self, source=None, target="linux/amd64", version=VERSION, output=None,
-              allow_windows=False):
+    def build(self, source=None, target="linux/amd64", version=VERSION, output=None):
         output = output or self.root / mcpb.bundle_filename(version, *target.split("/"))
         return mcpb.build_bundle(
             source or self.source,
@@ -99,7 +111,6 @@ class BundleTests(unittest.TestCase):
             version,
             self.server,
             output,
-            allow_windows,
         )
 
     def test_build_and_verify_success(self):
@@ -223,18 +234,24 @@ class BundleTests(unittest.TestCase):
         with self.assertRaises(mcpb.BundleError):
             self.build(target="linux/386", output=self.root / "bad.mcpb")
 
-    def test_windows_bundle_requires_override(self):
-        with self.assertRaises(mcpb.BundleError):
+    def test_windows_target_is_refused(self):
+        # Windows is a compile check only, so no flag may produce a bundle.
+        with self.assertRaises(mcpb.BundleError) as raised:
             self.build(target="windows/amd64", output=self.root / "bad.mcpb")
-        summary = self.build(
-            target="windows/amd64",
-            allow_windows=True,
-            output=self.root / "windows.mcpb",
-        )
-        with zipfile.ZipFile(summary["bundle"]) as archive:
-            manifest = json.loads(archive.read("manifest.json"))
-        self.assertEqual(manifest["server"]["entry_point"], "server/icloud-mcp.exe")
-        self.assertEqual(manifest["compatibility"]["platforms"], ["win32"])
+        self.assertIn("unsupported target", str(raised.exception))
+
+    def test_the_windows_override_flag_is_gone(self):
+        parser = mcpb.build_parser()
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                parser.parse_args(
+                    [
+                        "manifest",
+                        "--target",
+                        "linux/amd64",
+                        "--allow-untested-windows",
+                    ]
+                )
 
     def test_absolute_path_entry_is_rejected(self):
         source = self.build(output=self.root / "good.mcpb")
@@ -326,6 +343,139 @@ class BundleTests(unittest.TestCase):
         self.assertEqual(manifest["server"]["entry_point"], "server/icloud-mcp")
         self.assertEqual(manifest["version"], VERSION)
         self.assertNotIn("/Users/", json.dumps(manifest))
+
+
+def gate_variables():
+    """Read the three gate names from the loader that validates them."""
+    text = CONFIG_SOURCE.read_text(encoding="utf-8")
+    names = {}
+    for setting, constant in HELPER_GATES:
+        match = re.search(rf'^\s*{constant}\s*=\s*"([A-Z0-9_]+)"', text, re.MULTILINE)
+        if match is None:
+            raise AssertionError(f"{constant} is absent from {CONFIG_SOURCE}")
+        names[setting] = match.group(1)
+    return names
+
+
+class HelperGateTests(unittest.TestCase):
+    """A darwin bundle must offer the three helper switches, others must not."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.server = self.root / "server.json"
+        write_server(self.server)
+        self.source = write_source(self.root)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def bundle(self, target="darwin/arm64"):
+        output = self.root / f"gates-{target.replace('/', '-')}.mcpb"
+        return mcpb.build_bundle(self.source, target, VERSION, self.server, output)["bundle"]
+
+    def mutate(self, bundle, change):
+        entries = []
+        for name, data, mode in read_entries(bundle):
+            if name == "manifest.json":
+                manifest = json.loads(data)
+                change(manifest)
+                data = mcpb.manifest_bytes(manifest)
+            entries.append((name, data, mode))
+        path = self.root / "mutated.mcpb"
+        write_zip(path, entries)
+        return path
+
+    def test_darwin_manifest_exposes_the_gates_the_server_reads(self):
+        variables = gate_variables()
+        self.assertEqual(
+            sorted(variables.values()),
+            [
+                "ICLOUD_MCP_ENABLE_DRIVE",
+                "ICLOUD_MCP_ENABLE_PHOTOS",
+                "ICLOUD_MCP_ENABLE_REMINDERS",
+            ],
+        )
+        manifest = mcpb.manifest_for("darwin/arm64", f"v{VERSION}")
+        env = manifest["server"]["mcp_config"]["env"]
+        for setting, variable in variables.items():
+            self.assertEqual(env.get(variable), "${user_config.%s}" % setting, variable)
+            option = manifest["user_config"][setting]
+            self.assertEqual(option["type"], "string", setting)
+            self.assertEqual(option["default"], "false", setting)
+            self.assertTrue(option["title"].strip(), setting)
+            self.assertTrue(option["description"].strip(), setting)
+            self.assertFalse(option["sensitive"], setting)
+
+    def test_non_darwin_manifests_offer_no_helper_domain(self):
+        variables = gate_variables()
+        for target in ("linux/amd64", "linux/arm64"):
+            with self.subTest(target=target):
+                manifest = mcpb.manifest_for(target, f"v{VERSION}")
+                env = manifest["server"]["mcp_config"]["env"]
+                text = mcpb.manifest_bytes(manifest).decode("utf-8")
+                for setting, variable in variables.items():
+                    self.assertNotIn(variable, env, variable)
+                    self.assertNotIn(setting, manifest["user_config"], setting)
+                for word in HELPER_WORDS:
+                    self.assertNotIn(word, manifest["description"], word)
+                    self.assertNotIn(word.lower(), manifest["keywords"], word)
+                self.assertNotIn("helper", text.lower())
+
+    def test_darwin_description_names_the_helper_domains(self):
+        manifest = mcpb.manifest_for("darwin/arm64", f"v{VERSION}")
+        for word in HELPER_WORDS:
+            self.assertIn(word, manifest["description"], word)
+        self.assertIn("helper authorize", manifest["long_description"])
+
+    def test_verify_requires_each_gate_on_darwin(self):
+        bundle = self.bundle()
+        self.assertEqual(
+            mcpb.verify_bundle(Path(bundle), self.server, execute=False)["status"], "ok"
+        )
+        for setting, variable in gate_variables().items():
+            with self.subTest(setting=setting):
+                stripped = self.mutate(
+                    bundle, lambda manifest, s=setting, v=variable: manifest[
+                        "server"
+                    ]["mcp_config"]["env"].pop(v)
+                )
+                with self.assertRaisesRegex(mcpb.BundleError, variable):
+                    mcpb.verify_bundle(stripped, self.server, execute=False)
+
+    def test_verify_rejects_a_gate_outside_darwin(self):
+        bundle = self.bundle("linux/amd64")
+        setting, variable = next(iter(gate_variables().items()))
+
+        def add(manifest):
+            manifest["server"]["mcp_config"]["env"][variable] = (
+                "${user_config.%s}" % setting
+            )
+            manifest["user_config"][setting] = {
+                "type": "string",
+                "title": "Enable Reminders",
+                "description": "Not for this platform.",
+                "required": False,
+                "default": "false",
+                "sensitive": False,
+            }
+
+        with self.assertRaisesRegex(mcpb.BundleError, variable):
+            mcpb.verify_bundle(self.mutate(bundle, add), self.server, execute=False)
+
+    def test_verify_rejects_a_helper_promise_outside_darwin(self):
+        bundle = self.bundle("linux/amd64")
+        mutated = self.mutate(
+            bundle,
+            lambda manifest: manifest.update(
+                description=(
+                    "iCloud Calendar, Contacts, and Mail, plus Reminders on macOS. "
+                    "Read-only by default."
+                )
+            ),
+        )
+        with self.assertRaisesRegex(mcpb.BundleError, "Reminders"):
+            mcpb.verify_bundle(mutated, self.server, execute=False)
 
 
 HELPER = "IcloudMcpHelper.app"
@@ -438,8 +588,9 @@ class HelperBundleTests(unittest.TestCase):
 
     def test_verify_rejects_a_helper_in_a_linux_bundle(self):
         entries = read_entries(self.build()["bundle"])
-        manifest = json.loads(dict((n, d) for n, d, _ in entries)["manifest.json"])
-        manifest["compatibility"]["platforms"] = ["linux"]
+        # A Linux manifest carries no helper switch, so the platform change
+        # alone must not be the reason this bundle is rejected.
+        manifest = mcpb.manifest_for("linux/amd64", f"v{VERSION}")
         entries = [
             (n, mcpb.manifest_bytes(manifest) if n == "manifest.json" else d, m)
             for n, d, m in entries

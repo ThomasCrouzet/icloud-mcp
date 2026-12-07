@@ -17,12 +17,23 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_docs  # noqa: E402
 
-ENV_EXAMPLE = "ICLOUD_EMAIL=\nICLOUD_MCP_READ_ONLY=true\n"
+ENV_EXAMPLE = (
+    "ICLOUD_EMAIL=\n"
+    "ICLOUD_MCP_READ_ONLY=true\n"
+    "ICLOUD_MCP_PERMISSIONS=\n"
+    "ICLOUD_MCP_ENABLE_REMINDERS=false\n"
+    "ICLOUD_MCP_ENABLE_DRIVE=false\n"
+    "ICLOUD_MCP_ENABLE_PHOTOS=false\n"
+)
 CONFIG_GO = '''package config
 
 const (
-	emailEnvVar    = "ICLOUD_EMAIL"
-	readOnlyEnvVar = "ICLOUD_MCP_READ_ONLY"
+	emailEnvVar     = "ICLOUD_EMAIL"
+	readOnlyEnvVar  = "ICLOUD_MCP_READ_ONLY"
+	permissionsVar  = "ICLOUD_MCP_PERMISSIONS"
+	remindersEnvVar = "ICLOUD_MCP_ENABLE_REMINDERS"
+	driveEnvVar     = "ICLOUD_MCP_ENABLE_DRIVE"
+	photosEnvVar    = "ICLOUD_MCP_ENABLE_PHOTOS"
 )
 
 func ParsePermissions(value string) (Permissions, error) {
@@ -43,12 +54,16 @@ const (
 '''
 README = """# fixture
 
-The binary reads exactly **2 product environment variables**.
+The binary reads exactly **6 product environment variables**.
 
 | Variable | Purpose |
 |---|---|
 | `ICLOUD_EMAIL` | identity |
 | `ICLOUD_MCP_READ_ONLY` | switch |
+| `ICLOUD_MCP_PERMISSIONS` | capability list |
+| `ICLOUD_MCP_ENABLE_REMINDERS` | Reminders gate |
+| `ICLOUD_MCP_ENABLE_DRIVE` | Drive gate |
+| `ICLOUD_MCP_ENABLE_PHOTOS` | Photos gate |
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read` and `mail.archive`.
 
@@ -58,21 +73,125 @@ See [host guide](docs/agent-hosts.md).
 """
 AGENT_HOSTS = """# Host guide
 
-Exactly **2** product environment variables:
+Exactly **6** product environment variables:
 
 | Variable | Default |
 |---|---|
 | `ICLOUD_EMAIL` | none |
 | `ICLOUD_MCP_READ_ONLY` | false |
+| `ICLOUD_MCP_PERMISSIONS` | empty |
+| `ICLOUD_MCP_ENABLE_REMINDERS` | false |
+| `ICLOUD_MCP_ENABLE_DRIVE` | false |
+| `ICLOUD_MCP_ENABLE_PHOTOS` | false |
 
-It applies for all 2 product variables.
+It applies for all 6 product variables.
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read` and `mail.archive`.
 
 `ICLOUD_MCP_RESOURCE_SCOPES` accepts `calendar.read` and `mail.archive`.
 """
-ARCHITECTURE = "# Architecture\n\n`config.Load` reads and validates the 2 environment variables.\n"
+ARCHITECTURE = "# Architecture\n\n`config.Load` reads and validates the 6 environment variables.\n"
+FUZZ_PAGE = """# Testing
+
+Each parser package must have native fuzz targets:
+
+| Package | Targets |
+|---------|---------|
+| `./internal/icloud` | `FuzzParseDateTime`, `FuzzValidateUID` |
+| `./internal/mail` | `FuzzParsePartID` |
+"""
+ICLOUD_FUZZ_MORE = """package icloud
+
+func FuzzParseDateTime(f *testing.F) {}
+
+func FuzzValidateUID(f *testing.F) {}
+"""
+MAIL_FUZZ = """package mail
+
+func FuzzParsePartID(f *testing.F) {}
+"""
+DOCKERIGNORE = """.github
+docs
+.env*
+!.env.example
+"""
+CONTRIBUTING = """# Contributing
+
+## Support and maintenance
+
+- **Supported versions:** the latest minor release line only.
+"""
+SECURITY = """# Security Policy
+
+## Security boundaries
+
+- **Global read-only:** `ICLOUD_MCP_READ_ONLY=true` removes every Calendar and
+  Contacts write, every Mail mutation, every Mail send, and every Reminders,
+  iCloud Drive and Photos write from `tools/list`.
+
+## Supported versions
+
+Security fixes target the latest minor release line only. The maintainer
+targets are in [CONTRIBUTING.md](CONTRIBUTING.md#support-and-maintenance).
+"""
 CHANGELOG = "# Changelog\n\n## [0.5.0] - 2026-01-01\n\n### Added\n- Fixture.\n"
+MAKEFILE = """check:
+\tbash scripts/check.sh
+
+lint: vet
+\tgo vet ./...
+
+vet:
+\tgo vet ./...
+
+check-release-metadata:
+\tpython3 scripts/check_release.py metadata
+
+protocol-evidence:
+\tpython3 scripts/protocol_evidence.py
+
+check-registry:
+\tpython3 scripts/check_release.py registry
+"""
+PULL_REQUEST_TEMPLATE = """## Checks
+
+- [ ] `make check`
+- [ ] `make lint`
+- [ ] `make check-release-metadata` when the change sets a version
+- [ ] `make protocol-evidence` when the change touches a protocol path
+- [ ] `make check-registry` only for a release pull request, after publication
+"""
+BUG_REPORT_FORM = """name: Bug report
+description: Report a reproducible defect in the MCP server.
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS 15
+        - Linux
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - Homebrew cask
+        - Release archive
+        - go install
+  - type: textarea
+    id: permissions
+    attributes:
+      label: Permission list and domain switches
+      description: Give ICLOUD_MCP_PERMISSIONS, ICLOUD_MCP_READ_ONLY, and the domain
+        switches that are true, such as ICLOUD_MCP_ENABLE_REMINDERS,
+        ICLOUD_MCP_ENABLE_DRIVE, or ICLOUD_MCP_ENABLE_PHOTOS.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: icloud-mcp -doctor output
+      description: Paste the redacted output of icloud-mcp -doctor.
+"""
 SERVER = {
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
     "name": "io.github.example/fixture",
@@ -93,7 +212,26 @@ def make_repo(root):
     (root / "docs" / "agent-hosts.md").write_text(AGENT_HOSTS, encoding="utf-8")
     (root / "docs" / "architecture.md").write_text(ARCHITECTURE, encoding="utf-8")
     (root / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
+    (root / "Makefile").write_text(MAKEFILE, encoding="utf-8")
+    (root / ".github").mkdir()
+    (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+        PULL_REQUEST_TEMPLATE, encoding="utf-8"
+    )
+    (root / ".github" / "ISSUE_TEMPLATE").mkdir()
+    (root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text(
+        BUG_REPORT_FORM, encoding="utf-8"
+    )
     (root / "server.json").write_text(json.dumps(SERVER), encoding="utf-8")
+    (root / "docs" / "testing.md").write_text(FUZZ_PAGE, encoding="utf-8")
+    (root / "SECURITY.md").write_text(SECURITY, encoding="utf-8")
+    (root / ".dockerignore").write_text(DOCKERIGNORE, encoding="utf-8")
+    (root / "CONTRIBUTING.md").write_text(CONTRIBUTING, encoding="utf-8")
+    (root / "internal" / "icloud").mkdir()
+    (root / "internal" / "icloud" / "fuzz_test.go").write_text(
+        ICLOUD_FUZZ_MORE, encoding="utf-8"
+    )
+    (root / "internal" / "mail").mkdir()
+    (root / "internal" / "mail" / "fuzz_test.go").write_text(MAIL_FUZZ, encoding="utf-8")
 
 
 class CheckDocsTest(unittest.TestCase):
@@ -125,9 +263,9 @@ class CheckDocsTest(unittest.TestCase):
         self.assertFails("README.md environment table disagrees")
 
     def test_stated_count_mismatch_fails(self):
-        text = README.replace("exactly **2 product", "exactly **3 product")
+        text = README.replace("exactly **6 product", "exactly **7 product")
         (self.root / "README.md").write_text(text, encoding="utf-8")
-        self.assertFails("states 3 environment variables")
+        self.assertFails("states 7 environment variables")
 
     def test_missing_permission_token_fails(self):
         text = AGENT_HOSTS.replace("`mail.archive`", "mail archive")
@@ -173,6 +311,154 @@ class CheckDocsTest(unittest.TestCase):
         self.assertEqual(check_docs.main([str(self.root)]), 0)
         page.write_text("# Page\n\nLecture \u2014 seule.\n", encoding="utf-8")
         self.assertFails("docs/fr.md:3 has the non-ASCII character U+2014")
+
+    def test_pull_request_template_without_make_check_fails(self):
+        text = PULL_REQUEST_TEMPLATE.replace("- [ ] `make check`\n", "")
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertFails("must ask for 'make check'")
+
+    def test_pull_request_template_without_make_lint_fails(self):
+        text = PULL_REQUEST_TEMPLATE.replace("- [ ] `make lint`\n", "")
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertFails("must ask for 'make lint'")
+
+    def test_pull_request_template_with_an_undefined_target_fails(self):
+        text = PULL_REQUEST_TEMPLATE.replace(
+            "`make protocol-evidence`", "`make protocol-check`"
+        )
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertFails(
+            "names 'make protocol-check', which the Makefile does not define"
+        )
+
+    def test_pull_request_template_asking_for_the_registry_check_fails(self):
+        text = PULL_REQUEST_TEMPLATE.replace(
+            "`make check-registry` only for a release pull request, after publication",
+            "`make check-registry` when the change touches release metadata",
+        )
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertFails("must qualify 'make check-registry' as a release step")
+
+    def test_pull_request_template_registry_line_reworded_passes(self):
+        # The guard requires the intent, not one wording: the line must say that
+        # the registry check belongs to a released pull request.
+        text = PULL_REQUEST_TEMPLATE.replace(
+            "`make check-registry` only for a release pull request, after publication",
+            "`make check-registry` for a release pull request, once published",
+        )
+        self.assertNotEqual(text, PULL_REQUEST_TEMPLATE)
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
+    def write_bug_form(self, text):
+        (self.root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text(
+            text, encoding="utf-8"
+        )
+
+    def test_bug_form_without_the_permission_list_fails(self):
+        self.write_bug_form(
+            BUG_REPORT_FORM.replace("ICLOUD_MCP_PERMISSIONS", "capability list")
+        )
+        self.assertFails("does not ask for ICLOUD_MCP_PERMISSIONS")
+
+    def test_bug_form_without_the_helper_gates_fails(self):
+        self.write_bug_form(BUG_REPORT_FORM.replace("ICLOUD_MCP_ENABLE_PHOTOS", "Photos"))
+        self.assertFails("does not ask for ICLOUD_MCP_ENABLE_PHOTOS")
+
+    def test_bug_form_without_the_install_method_fails(self):
+        self.write_bug_form(BUG_REPORT_FORM.replace("id: install", "id: how"))
+        self.assertFails("has no field for the install method")
+
+    def test_bug_form_without_the_doctor_output_fails(self):
+        self.write_bug_form(BUG_REPORT_FORM.replace("-doctor", "diagnostics"))
+        self.assertFails("does not ask for the -doctor output")
+
+    def test_bug_form_naming_an_unknown_variable_fails(self):
+        self.write_bug_form(
+            BUG_REPORT_FORM.replace(
+                "ICLOUD_MCP_ENABLE_DRIVE", "ICLOUD_MCP_ENABLE_DRIVE, ICLOUD_MCP_ENABLE_OLD"
+            )
+        )
+        self.assertFails(
+            "names ICLOUD_MCP_ENABLE_OLD, which .env.example does not define"
+        )
+
+    def write_fuzz_page(self, text):
+        (self.root / "docs" / "testing.md").write_text(text, encoding="utf-8")
+
+    def test_fuzz_table_that_omits_a_target_fails(self):
+        self.write_fuzz_page(FUZZ_PAGE.replace(", `FuzzValidateUID`", ""))
+        self.assertFails("omits the fuzz targets FuzzValidateUID of ./internal/icloud")
+
+    def test_fuzz_table_that_omits_a_package_fails(self):
+        self.write_fuzz_page(FUZZ_PAGE.replace("| `./internal/mail` | `FuzzParsePartID` |\n", ""))
+        self.assertFails("omits the fuzz table row for ./internal/mail")
+
+    def test_fuzz_table_with_a_target_the_code_lacks_fails(self):
+        self.write_fuzz_page(
+            FUZZ_PAGE.replace(
+                "| `./internal/mail` | `FuzzParsePartID` |",
+                "| `./internal/mail` | `FuzzParsePartID`, `FuzzMailboxName` |",
+            )
+        )
+        self.assertFails(
+            "lists the fuzz targets FuzzMailboxName of ./internal/mail, which the package does not define"
+        )
+
+    def test_fuzz_target_in_the_code_without_a_table_row_fails(self):
+        (self.root / "internal" / "mail" / "attachments_fuzz_test.go").write_text(
+            "package mail\n\nfunc FuzzDocxText(f *testing.F) {}\n", encoding="utf-8"
+        )
+        self.assertFails("omits the fuzz targets FuzzDocxText of ./internal/mail")
+
+    def test_a_fuzz_target_with_another_parameter_name_counts(self):
+        # CI discovers a target with go test -list, which accepts any parameter
+        # name, so the table must count it too.
+        (self.root / "internal" / "mail" / "attachments_fuzz_test.go").write_text(
+            "package mail\n\nfunc FuzzDocxText(ff *testing.F) {}\n", encoding="utf-8"
+        )
+        self.assertFails("omits the fuzz targets FuzzDocxText of ./internal/mail")
+
+    def write_security_page(self, text):
+        (self.root / "SECURITY.md").write_text(text, encoding="utf-8")
+
+    def test_security_read_only_bullet_without_the_helper_domains_fails(self):
+        self.write_security_page(SECURITY.replace("iCloud Drive and Photos", "Drive"))
+        self.assertFails("read-only bullet omits iCloud Drive")
+
+    def test_security_page_without_supported_versions_fails(self):
+        self.write_security_page(SECURITY.split("## Supported versions")[0])
+        self.assertFails("has no 'Supported versions' section")
+
+    def test_security_supported_versions_that_widen_the_policy_fails(self):
+        self.write_security_page(
+            SECURITY.replace(
+                "the latest minor release line only",
+                "the latest minor release line and the previous minor line",
+            )
+        )
+        self.assertFails("supported versions section must state the latest minor line only")
+
+    def write_dockerignore(self, text):
+        (self.root / ".dockerignore").write_text(text, encoding="utf-8")
+
+    def test_dockerignore_without_the_env_pattern_fails(self):
+        self.write_dockerignore(DOCKERIGNORE.replace(".env*\n", ""))
+        self.assertFails("must exclude .env files")
+
+    def test_dockerignore_that_drops_the_example_fails(self):
+        self.write_dockerignore(DOCKERIGNORE.replace("!.env.example\n", ""))
+        self.assertFails("must keep .env.example in the build context")
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")

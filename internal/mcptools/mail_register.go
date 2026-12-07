@@ -139,7 +139,7 @@ func newGetMessageTool() mcp.Tool {
 
 func newSetMessageFlagsTool() mcp.Tool {
 	tool := mcp.NewTool("set_message_flags",
-		mcp.WithDescription("Adds or removes only the documented flags and one Apple Mail flag color on one message identified by (mailbox, UIDVALIDITY, UID). The flags are seen, flagged, answered, forwarded, junk, and not_junk; the colors are red, orange, yellow, green, blue, purple, and gray, stored as the $MailFlagBit0-2 keywords. Adding a color also sets flagged, because clients ignore the color keywords without it. Removing a color clears all three color keywords. At least one of flags and color is required. It never replaces all flags and cannot set Deleted, Recent, or an arbitrary keyword. expected_modseq is required when the server advertises CONDSTORE. The adapter sends one UID STORE with UNCHANGEDSINCE, observes the tagged status of that command, and requires the returned FETCH metadata, so a stale MODSEQ returns concurrent_modification and an unverifiable return reports outcome_unknown. Mutations are never automatically retried."),
+		mcp.WithDescription("Adds or removes documented flags and one Apple Mail color on one message identified by (mailbox, UIDVALIDITY, UID). Flags: seen, flagged, answered, forwarded, junk, not_junk. Colors: red, orange, yellow, green, blue, purple, gray, stored as the $MailFlagBit0-2 keywords; adding a color also sets flagged, because clients ignore the keywords without it, and removing one clears all three. At least one of flags and color is required. It never replaces all flags and cannot set Deleted, Recent, or an arbitrary keyword. expected_modseq is required when the server advertises CONDSTORE. One UID STORE with UNCHANGEDSINCE must return FETCH metadata, so a stale MODSEQ returns concurrent_modification and an unverifiable return reports outcome_unknown. Mutations are never automatically retried."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),
@@ -214,7 +214,7 @@ func newSendMessageTool(withAttachments bool) mcp.Tool {
 		mcp.WithString("subject", mcp.MaxLength(maildomain.MaxSubjectBytes), mcp.Description("Optional UTF-8 subject, at most 998 bytes; CR, LF, NUL, and other controls are rejected")),
 		mcp.WithString("body", mcp.Required(), mcp.MaxLength(maildomain.MaxSendBodyBytes), mcp.Description("UTF-8 plain-text body, at most 102400 bytes; NUL is rejected")),
 		mcp.WithString("idempotency_key", mcp.MaxLength(255), mcp.Description("Optional process-local key. Identical calls reuse one submission and Message-ID for 15 minutes after a definitive outcome; changed content conflicts. Pending or uncertain outcomes stay until process exit; at most 128 keys. After expiry or restart, the same key can submit again.")),
-		mcp.WithBoolean("archive_sent", mcp.DefaultBool(false), mcp.Description("Append the exact accepted message to the unique SPECIAL-USE Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail")),
+		mcp.WithBoolean("archive_sent", mcp.DefaultBool(false), mcp.Description("Append the exact accepted message to the Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail. A SPECIAL-USE Sent mailbox wins, else the iCloud name Sent Messages; without either the send is refused before SMTP")),
 	}
 	if withAttachments {
 		options = append(options, mailAttachmentRefsProperty("Optional parts already on the mail server, attached by reference"))
@@ -294,7 +294,7 @@ func newDeleteMailboxTool() mcp.Tool {
 		mcp.WithOutputSchema[maildomain.DeleteMailboxResult](),
 		mcp.WithDescription("Deletes one empty iCloud Mail mailbox. It refuses a system mailbox, a mailbox that has child mailboxes, a mailbox that reports one or more messages, and a confirm_name that does not repeat the exact name. Requires the mail.mailboxes.delete permission and its resource scope. A delete is irreversible and is never automatically retried."),
 		mcp.WithReadOnlyHintAnnotation(false),
-		mcp.WithIdempotentHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithSchemaAdditionalProperties(false),
 		mailMailboxProperty("name", "Empty mailbox name returned by list_mailboxes", true),

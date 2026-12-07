@@ -126,6 +126,47 @@ func TestCallSendsTheDomainAndDecodesTheResult(t *testing.T) {
 	}
 }
 
+// releasingLauncher hands out a new socket per launch and records the
+// endpoints that the client released.
+type releasingLauncher struct {
+	mu       sync.Mutex
+	next     int
+	released []string
+}
+
+func (l *releasingLauncher) Launch(context.Context, LaunchOptions) (Endpoint, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.next++
+	return Endpoint{Socket: "/s/helper-" + string(rune('a'+l.next)) + ".sock", Token: strings.Repeat("0", TokenHexLength)}, nil
+}
+
+func (l *releasingLauncher) Release(endpoint Endpoint) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.released = append(l.released, endpoint.Socket)
+}
+
+// TestClientReleasesOnlyItsOwnEndpoints checks that a relaunch and Close hand
+// the replaced endpoint, and only that one, back to the launcher.
+func TestClientReleasesOnlyItsOwnEndpoints(t *testing.T) {
+	launcher := &releasingLauncher{}
+	client := NewClient(Options{Domain: "reminders", Launcher: launcher, Connector: &fakeTripper{}})
+	first, generation, err := client.currentEndpoint(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := client.relaunch(context.Background(), generation)
+	if err != nil || second.Socket == first.Socket {
+		t.Fatalf("relaunch: %v %v", second, err)
+	}
+	client.Close()
+	client.Close()
+	if strings.Join(launcher.released, ",") != first.Socket+","+second.Socket {
+		t.Fatalf("released = %v, want %s then %s", launcher.released, first.Socket, second.Socket)
+	}
+}
+
 func TestCallWithoutLauncherIsNotDarwin(t *testing.T) {
 	client := NewClient(Options{Domain: "drive", Connector: &fakeTripper{}})
 	err := client.Call(context.Background(), "status", nil, false, &sample{})
@@ -144,6 +185,27 @@ func TestCallRejectsAProtocolMismatch(t *testing.T) {
 	typed := AsError(err)
 	if typed == nil || typed.Reason != ReasonHelperVersionMismatch {
 		t.Fatalf("error = %v, want helper_version_mismatch", err)
+	}
+}
+
+// TestProtocolMismatchNamesTheVersionThisClientSpeaks keeps the mismatch
+// message true. An old helper must name the pair that disagrees, so a caller
+// that sees it installs the right app.
+func TestProtocolMismatchNamesTheVersionThisClientSpeaks(t *testing.T) {
+	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
+		return []byte(`{"v":2,"ok":true,"result":{}}`), nil
+	}}
+	client, _ := newTestClient(t, tripper)
+	err := client.Call(context.Background(), "get", nil, false, &sample{})
+	typed := AsError(err)
+	if typed == nil || typed.Reason != ReasonHelperVersionMismatch {
+		t.Fatalf("error = %v, want helper_version_mismatch", err)
+	}
+	if !strings.Contains(typed.Message, "version 3") {
+		t.Fatalf("message = %q, want the version this client speaks", typed.Message)
+	}
+	if strings.Contains(typed.Message, "version 2") {
+		t.Fatalf("message = %q, but this client speaks version 3", typed.Message)
 	}
 }
 

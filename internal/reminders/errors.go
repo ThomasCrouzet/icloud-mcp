@@ -54,10 +54,6 @@ const (
 // AsError returns the typed error in err, or nil.
 func AsError(err error) *Error { return machelper.AsError(err) }
 
-func unavailable(reason, message string) *Error {
-	return machelper.Unavailable(reason, message)
-}
-
 func protocolError(reason, message string) *Error {
 	return machelper.ProtocolError(reason, message)
 }

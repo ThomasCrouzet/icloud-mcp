@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +19,16 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
 
+// maxCalendarResultBytes bounds the text form of one result and every page a
+// pager assembles.
 const maxCalendarResultBytes = 256 << 10
+
+// MaxResultBytes bounds one tool result as JSON-RPC sends it: every content
+// item, including the duplicate text copy, plus structuredContent. It stays
+// below the 1 MiB stdio frame of cmd/icloud-mcp, so the writer never replaces
+// a result within this budget. A result that cannot fit returns the
+// payload_too_large tool error.
+const MaxResultBytes = 960 << 10
 
 const (
 	maxErrorMessageBytes = 64 << 10
@@ -86,17 +96,26 @@ func errResult(red *security.Redactor, context string, err error) *mcp.CallToolR
 			payload.RetryAfter = sec
 		}
 		if len(ie.Details) > 0 {
-			payload.Details = make(map[string]string, min(len(ie.Details), maxErrorDetails))
-			for key, value := range ie.Details {
-				if len(payload.Details) >= maxErrorDetails {
-					break
-				}
-				key = boundedUTF8(redact(red, key), maxErrorDetailBytes)
-				value = boundedUTF8(redact(red, value), maxErrorDetailBytes)
-				payload.Details[key] = value
+			// Keep a deterministic subset: map order would pick a different
+			// subset on every call and hide details between two identical
+			// failures.
+			keys := make([]string, 0, len(ie.Details))
+			for key := range ie.Details {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			if len(keys) > maxErrorDetails {
+				keys = keys[:maxErrorDetails]
+			}
+			payload.Details = make(map[string]string, len(keys))
+			for _, key := range keys {
+				payload.Details[boundedUTF8(redact(red, key), maxErrorDetailBytes)] =
+					boundedUTF8(redact(red, ie.Details[key]), maxErrorDetailBytes)
 			}
 			if ie.Code == icloud.CodeOutcomeUnknown {
-				payload.Reconciliation = payload.Details["reconciliation"]
+				// Read the hint from the error, so the detail limit never
+				// drops the only safe next step of an ambiguous mutation.
+				payload.Reconciliation = boundedUTF8(redact(red, ie.Details["reconciliation"]), maxErrorDetailBytes)
 			}
 		}
 	} else if isArgumentContext(context) {
@@ -146,18 +165,68 @@ func writeJSON(red *security.Redactor, payload any) *mcp.CallToolResult {
 	text := redact(red, string(b))
 	if len(text) > maxCalendarResultBytes {
 		return errResult(red, "formatting response", icloud.NewError(
-			icloud.CodePayloadTooLarge, 0, "serialized MCP result exceeded 256 KiB", nil,
+			icloud.CodePayloadTooLarge, 0, narrowResultMessage("MCP"), nil,
 		))
 	}
 	return structuredOrText(text)
 }
 
+// narrowResultMessage names the arguments that make a result smaller.
+func narrowResultMessage(domain string) string {
+	return "serialized " + domain + " result exceeded 256 KiB; narrow the request with a cursor, a smaller limit, or a smaller body limit"
+}
+
+// resultWireBytes returns the size of one result as JSON-RPC sends it.
+func resultWireBytes(result *mcp.CallToolResult) int {
+	b, err := json.Marshal(result)
+	if err != nil {
+		return 0
+	}
+	return len(b)
+}
+
+// structuredOrText sends the JSON payload as structured content plus the
+// duplicate text copy that hosts without structured-content support read. The
+// pair is measured as it goes on the wire: when both copies together exceed
+// MaxResultBytes, the text copy is sent alone, because it carries the same JSON
+// and it is the form every host reads. Every caller bounds that text form
+// below the budget first; textOnlyResult refuses the text form when a future
+// caller does not, so no result above the budget reaches the stdio writer.
 func structuredOrText(text string) *mcp.CallToolResult {
 	var value any
 	if err := json.Unmarshal([]byte(text), &value); err != nil || value == nil {
-		return mcp.NewToolResultText(text)
+		return textOnlyResult(text)
 	}
-	return mcp.NewToolResultStructured(value, text)
+	result := mcp.NewToolResultStructured(value, text)
+	if resultWireBytes(result) > MaxResultBytes {
+		return textOnlyResult(text)
+	}
+	return result
+}
+
+// textOnlyResult returns the text form when it fits the wire budget. A text
+// form that does not fit becomes the typed payload_too_large error: the stdio
+// writer would otherwise replace the frame with a protocol error, which carries
+// no tool code and no narrowing hint.
+func textOnlyResult(text string) *mcp.CallToolResult {
+	result := mcp.NewToolResultText(text)
+	if resultWireBytes(result) > MaxResultBytes {
+		return resultSizeRefusal()
+	}
+	return result
+}
+
+// resultSizeRefusal is the tool error for a result that no copy can carry.
+func resultSizeRefusal() *mcp.CallToolResult {
+	payload := toolErrorPayload{
+		Code:    string(icloud.CodePayloadTooLarge),
+		Message: "serialized MCP result exceeded the 960 KiB wire limit",
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return mcp.NewToolResultError(`{"code":"payload_too_large","message":"serialized result exceeded the wire limit"}`)
+	}
+	return mcp.NewToolResultError(string(encoded))
 }
 
 // writeCalendarJSON applies the Calendar-specific serialized result budget.
@@ -174,7 +243,7 @@ func writeCalendarEncoded(red *security.Redactor, encoded []byte) *mcp.CallToolR
 	text := redact(red, string(encoded))
 	if len(text) > maxCalendarResultBytes {
 		return errResult(red, "formatting response", icloud.NewError(
-			icloud.CodePayloadTooLarge, 0, "serialized Calendar result exceeded 256 KiB", nil,
+			icloud.CodePayloadTooLarge, 0, narrowResultMessage("Calendar"), nil,
 		))
 	}
 	return structuredOrText(text)

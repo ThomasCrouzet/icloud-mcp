@@ -42,9 +42,9 @@ jobs:
 
       - name: Fuzz every target
         env:
-          # Twenty seconds per target, split over the 22 targets of the five
-          # parser packages, is about seven minutes of fuzzing. Compilation and
-          # the runner handshake stay inside the job timeout.
+          # Twenty seconds per target, split over the targets of the five
+          # parser packages, is a few minutes of fuzzing. Compilation and the
+          # runner handshake stay inside the job timeout.
           FUZZTIME: 20s
         run: |
           set -uo pipefail

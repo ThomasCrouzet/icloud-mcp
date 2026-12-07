@@ -111,8 +111,8 @@ not change a successful discovery cache.
 | `internal/mail/imapadapter` | Narrow beta go-imap boundary and decode-time protocol guard |
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
 | `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
-| `internal/reminders` | Helper protocol v3 client for the Reminders domain: strict response decoder, retry and outcome rules |
-| `internal/helperclient` | Shared helper wire client for the Drive and Photos domains: request line, response decoder, retry and outcome rules |
+| `internal/reminders` | Reminders domain of the helper: operations, arguments, bounds, and result checks |
+| `internal/helperclient` | Shared helper wire client for the Reminders, Drive, and Photos domains: request line, response decoder, retry and outcome rules |
 | `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
 | `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |
 | `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |
@@ -318,7 +318,7 @@ domain. Before it
 sends the token, the client checks the socket owner and mode, the peer uid, and
 the peer code signature against the designated requirement. The helper checks
 the peer uid, the client code signature from the peer audit token, and then the
-token. Requests are at most 64 KiB, replies at most 1 MiB. A refused
+token. Requests are at most 2 MiB, replies at most 1 MiB. A refused
 connection or a `bad_token` reply means that the helper did not run the
 request, so the client starts a new helper and sends the request once more. A
 create, update, or delete
@@ -464,8 +464,18 @@ procedures, including full-cache conflicts.
 Calendar text, contact data, and Mail content are untrusted. The stdio reader
 accepts at most 1 MiB in each JSON-RPC frame. Protocol errors can reflect
 caller input. The server passes them through only up to 64 KiB. It replaces
-larger records with bounded local errors. Each serialized MCP result,
-including Calendar, has a 256 KiB limit.
+larger records with bounded local errors.
+
+The server measures each tool result as JSON-RPC sends it: every content item,
+including the duplicate text copy, plus `structuredContent`. One result is at
+most 960 KiB, which stays below the 1 MiB frame. A JSON payload is sent as
+structured content and as the text copy that hosts without structured-content
+support read. When both copies together exceed 960 KiB, the result keeps the
+text copy alone, because it carries the same JSON and every host reads it. The
+text form of one result, and of one page that a cursor assembles, is at most
+256 KiB, so the reduced form always fits. A result that cannot fit returns the
+`payload_too_large` tool error with the arguments that narrow it. The caller
+never receives a transport error for an ordinary result.
 
 mcp-go checks the input schema before any middleware or handler. Its refusal
 text can repeat caller values. `mcptools.ConfigureSchemaRefusals` adds an
@@ -500,11 +510,11 @@ responses in each session.
 | Area | Limits |
 |------|--------|
 | Tool deadline | 25 s (DAV HTTP 30 s) |
-| Stdio / MCP result | 1 MiB frame. 256 KiB result. Reflected protocol errors have a 64 KiB limit. |
+| Stdio / MCP result | 1 MiB frame. One result of at most 960 KiB: each content item, the duplicate text copy, and `structuredContent` together. Text form at most 256 KiB. Reflected protocol errors have a 64 KiB limit. |
 | Calendar | Search range: 366 days. Results: 400 total, 2,500 per calendar, and 10,000 materialized across calendars. Recurrence: 2,000 expansions, 100k steps per series, and 250k steps per search. Rate: 60 reads and 20 writes per minute. Concurrency: 4 reads and 2 writes. |
 | Contacts | 100 books. 100 summaries. 2000 cards scanned. Rate: 60 reads and 20 writes per minute. Concurrency: 4. |
 | Mail | Rate: 60 reads, 20 mutations, and 20 sends per minute. Semaphores: 2 reads, 1 mutation, and 1 send. No mutation or send retry. |
-| Reminders | 500 lists. Search: 200 results (default 50), 50 list ids, 256-byte text, 366-day due range. Title 1,024 bytes, notes 32 KiB, url 2,048 bytes. Helper request 64 KiB, reply 1 MiB, exchange 15 s, EventKit work 10 s, idle exit 60 s. No rate limiter: no network request leaves the Mac. |
+| Reminders | 500 lists. Search: 200 results (default 50), 50 list ids, 256-byte text, 366-day due range. Title 1,024 bytes, notes 32 KiB, url 2,048 bytes. Helper request 2 MiB, reply 1 MiB, exchange 15 s, EventKit work 10 s, idle exit 60 s. No rate limiter: no network request leaves the Mac. |
 | Writes | No automatic replay of Calendar PUT/DELETE, Contacts writes, IMAP mutations, SMTP, or Reminders writes after dispatch. Ambiguous outcomes use `outcome_unknown`. |
 
 The server discovers Calendar and Contacts when first used in each domain.

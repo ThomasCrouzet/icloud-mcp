@@ -39,12 +39,13 @@ func calendarEchoCases() []echoCase {
 			echoCase{tool, "rrule until", echoMarker, event(tool, map[string]any{"rrule": "FREQ=DAILY;UNTIL=" + echoMarker})},
 			echoCase{tool, "timezone", echoMarker, event(tool, map[string]any{"timezone": echoMarker + "/Nowhere"})},
 			echoCase{tool, "url", echoMarker, event(tool, map[string]any{"url": echoMarker})},
-			echoCase{tool, "client uid", echoMarker, event(tool, map[string]any{"client_uid": echoMarker + "/x"})},
-			echoCase{tool, "alarms list", "987654321", event(tool, map[string]any{"alarms_minutes": "987654321"})},
 			echoCase{tool, "reversed range", "2031-05-07", event(tool, map[string]any{"start": "2031-05-07T08:09:10Z", "end": "2031-05-07T07:00:00Z"})},
 		)
 	}
 	cases = append(cases,
+		// validate_event still publishes the two minute-offset names.
+		echoCase{"validate_event", "client uid", echoMarker, event("validate_event", map[string]any{"client_uid": echoMarker + "/x"})},
+		echoCase{"validate_event", "alarms list", "987654321", event("validate_event", map[string]any{"alarms_minutes": "987654321"})},
 		echoCase{"create_event", "second fold", "01:30", event("create_event", map[string]any{
 			"timezone": "America/New_York", "start": "2026-11-01T06:30:00Z", "end": "2026-11-01T07:30:00Z",
 		})},

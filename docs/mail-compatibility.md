@@ -131,8 +131,9 @@ no source in either group stays a candidate. A name below a protected name, with
 the `/` delimiter, inherits the protection, so `INBOX/Archive` is also refused.
 Every other name still needs its scope, and a delete still needs an empty
 mailbox. This name list is a safety net, not a role. It never makes a mailbox a
-Sent or Trash target, because the client still requires the SPECIAL-USE
-attribute for those tools.
+Sent or Trash target: the Trash and move tools require the SPECIAL-USE
+attribute, and `archive_sent` requires a SPECIAL-USE `\Sent` mailbox or the
+well-known `Sent Messages` name that the Sent-copy rule below defines.
 
 `create_mailbox` sends LIST, then one CREATE. It refuses a protected name,
 because that name already belongs to a real mailbox, and a present name returns
@@ -213,11 +214,20 @@ it can use, so a MIME tree never blocks a read that does not need it.
 | Projection | Used by | FETCH items |
 |------------|---------|-------------|
 | Summary | `search_messages` | UID, flags, envelope, internal date, RFC822 size, and MODSEQ when available |
-| Reply headers | `reply_message` | Summary items plus the header section for Message-ID, In-Reply-To, References, and Reply-To |
+| Reply headers | `reply_message` | Summary items plus the header section for Message-ID, In-Reply-To, References, and Reply-To, parsed strictly |
 | Thread headers | `get_thread` | Summary items plus the header section for Message-ID, In-Reply-To, and References, parsed without a hard failure |
-| Full message | `get_message` | Reply-header items plus extended BODYSTRUCTURE |
+| Full message | `get_message` | Summary items plus the same header section, parsed without a hard failure, and extended BODYSTRUCTURE |
 
 No projection requests a snippet or a whole body section.
+
+Only the reply projection parses the four curated headers strictly, because a
+reply or a send builds headers from them. A message whose Message-ID,
+In-Reply-To, References, or Reply-To value is malformed stays readable and keeps
+its attachments downloadable: `get_message` and `get_thread` report the values
+they can parse and leave the rest out, and `get_attachment` reads its part
+without them. An obsolete In-Reply-To phrase, an identifier without angle
+brackets, an identifier without a domain, an unterminated References entry, and
+a Reply-To without an address each cost only that value.
 
 ## Message retrieval
 
@@ -375,7 +385,7 @@ The modeled layer applies these additional limits:
 | Decoded plain text | 100 KiB default, 200 KiB maximum |
 | Addresses / attachments | 100 / 100 |
 | One metadata string | 4 KiB |
-| Serialized result | 256 KiB |
+| Serialized result | 960 KiB on the wire; the body text stays within 256 KiB |
 
 ## Flag mutation
 
@@ -619,9 +629,13 @@ against `mail.read` resource scopes before calling the Mail service. A denied
 source causes no message lookup, recipient resolution, or SMTP connection.
 Mutation and archival mailbox scopes do not grant source read access.
 It reads the source by `(mailbox, UIDVALIDITY, UID)` and rejects a changed
-UIDVALIDITY before SMTP. The default mode replies to Reply-To, else From.
-`reply_all` adds To and Cc, but never Bcc. The client excludes its own address
-and deduplicates the final recipients.
+UIDVALIDITY before SMTP. The default mode replies to Reply-To, else From. When
+neither header holds a third-party address, the reply goes to the To recipients
+of the source, as a mail client does. A message that the account itself sent
+always reaches this fallback, and so does a message whose Reply-To holds only
+the account address. `reply_all` adds To and Cc, but
+never Bcc. The client excludes its own address and deduplicates the final
+recipients, and the recipient policy applies to both modes.
 
 The reply reads curated headers and envelope metadata only. It never fetches a
 message body part, so a large or malformed source body cannot slow or fail a
@@ -656,6 +670,14 @@ A cancelled duplicate caller does not release the original claim. While a claim
 is pending or retained, a later call receives the recorded result, including
 `outcome_unknown`, and does not submit again.
 
+A refusal raised before the first SMTP command keeps no claim. A disabled send,
+a rejected argument, a recipient outside the policy, an unreadable attachment, a
+local rate limit, a send semaphore wait, and an unresolved Sent target each
+release the key, so they retain no result and use none of the 128 slots. The
+caller can retry with the same key and corrected parameters, and the retry
+submits. Every outcome that reached a connection, including `outcome_unknown`,
+keeps its claim as above.
+
 After the 15-minute window, an old key is a new operation. It can submit again
 with identical or different content, and no conflict is guaranteed. Expiry is
 not proof that the earlier operation failed. Process restart clears every claim
@@ -668,10 +690,14 @@ guarantee.
 Strings, numbers, null, arrays, and objects fail before service or network access.
 True requires the separate `mail.archive` permission and Mail send, not Mail mutation.
 
-After local recipient validation, IMAP discovery resolves one selectable SPECIAL-USE
-`\Sent` mailbox. Its name must be valid and allowed by the `mail.archive` resource scope.
-This preflight completes before any SMTP connection. Missing, duplicate, invalid,
-non-selectable, or forbidden Sent targets reject the send without SMTP access.
+After local recipient validation, IMAP discovery resolves one selectable Sent
+mailbox. A SPECIAL-USE `\Sent` mailbox wins. iCloud marks no mailbox with
+`\Sent`, so the client falls back to the well-known iCloud name `Sent Messages`,
+and uses it only when LIST reports it as a selectable mailbox; no environment
+variable sets it. Its name must be valid and allowed by the `mail.archive`
+resource scope. This preflight completes before any SMTP connection. Missing,
+duplicate, invalid, non-selectable, or forbidden Sent targets reject the send
+without SMTP access, and a missing target says that no Sent mailbox was found.
 The client never includes a forbidden mailbox name in the error or audit record.
 
 After definitive SMTP acceptance, one APPEND uses the exact prepared message and

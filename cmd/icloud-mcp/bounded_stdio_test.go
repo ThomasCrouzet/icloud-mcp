@@ -60,7 +60,7 @@ func TestBoundedErrorWriterReplacesOversizedToolError(t *testing.T) {
 		"jsonrpc": "2.0",
 		"id":      7,
 		"result": map[string]any{
-			"content": []map[string]string{{"type": "text", "text": sentinel + strings.Repeat("x", maxMCPErrorFrameBytes)}},
+			"content": []map[string]string{{"type": "text", "text": sentinel + strings.Repeat("x", maxMCPResultFrameBytes)}},
 			"isError": true,
 		},
 	})
@@ -72,7 +72,7 @@ func TestBoundedErrorWriterReplacesOversizedToolError(t *testing.T) {
 	if _, err := newBoundedErrorWriter(&output, security.NewRedactor("unused-secret")).Write(frame); err != nil {
 		t.Fatal(err)
 	}
-	if output.Len() > maxMCPErrorFrameBytes || strings.Contains(output.String(), sentinel) {
+	if output.Len() > maxMCPResultFrameBytes || strings.Contains(output.String(), sentinel) {
 		t.Fatalf("bounded output length=%d reflected=%t", output.Len(), strings.Contains(output.String(), sentinel))
 	}
 	var response struct {
@@ -160,14 +160,14 @@ func TestBoundedErrorWriterHardCapsOversizedSuccessFrame(t *testing.T) {
 		"jsonrpc": "2.0",
 		"id":      11,
 		"result": map[string]any{
-			"content": []map[string]string{{"type": "text", "text": sentinel + strings.Repeat("y", maxMCPErrorFrameBytes)}},
+			"content": []map[string]string{{"type": "text", "text": sentinel + strings.Repeat("y", maxMCPResultFrameBytes)}},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	frame = append(frame, '\n')
-	if len(frame) <= maxMCPErrorFrameBytes {
+	if len(frame) <= maxMCPResultFrameBytes {
 		t.Fatalf("input frame length = %d, want above hard cap", len(frame))
 	}
 

@@ -1681,6 +1681,39 @@ func TestReplyMessagePreservesConversationHeaders(t *testing.T) {
 	}
 }
 
+// TestReplySenderModeAnswersOwnSentMessage covers a reply to a message that this
+// account sent. Sender mode has no third-party sender to answer, so it uses the
+// original To recipients, as a mail client does, still inside the recipient
+// policy.
+func TestReplySenderModeAnswersOwnSentMessage(t *testing.T) {
+	t.Parallel()
+	var log []string
+	fake := &fakeSMTP{log: &log}
+	imap := &fakeIMAP{
+		selected: imapadapter.SelectedMailbox{UIDValidity: 7, UIDNext: 3},
+		metadata: []imapadapter.Message{{
+			UID: 2,
+			Envelope: imapadapter.Envelope{
+				Subject: "Original subject", MessageID: "<source@example.com>",
+				From: []imapadapter.Address{{Address: "sender@icloud.com"}},
+				To:   []imapadapter.Address{{Address: "bob@example.com"}},
+			},
+			Headers: imapadapter.CuratedHeaders{MessageID: "<source@example.com>"},
+		}},
+	}
+	service := testService(t, imap, fake, false, true)
+	result, err := service.ReplyMessage(context.Background(), ReplyInput{
+		Mailbox: "INBOX", UIDValidity: 7, UID: 2, Body: "reply body",
+	})
+	if err != nil || result.Status != SendAccepted {
+		t.Fatalf("self reply = %+v, %v", result, err)
+	}
+	joined := strings.Join(log, ",")
+	if !strings.Contains(joined, "rcpt:bob@example.com") || strings.Contains(joined, "rcpt:sender@icloud.com") {
+		t.Fatalf("self reply recipients = %s", joined)
+	}
+}
+
 func TestReplyMessageRejectsUnsafeSourceBeforeSMTP(t *testing.T) {
 	t.Parallel()
 	source := func(headers imapadapter.CuratedHeaders, envelope imapadapter.Envelope) *fakeIMAP {

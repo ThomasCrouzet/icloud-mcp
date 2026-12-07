@@ -6,6 +6,8 @@ import (
 	"math"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 )
 
 // Alarm and recurrence limits, shared with the helper.
@@ -87,7 +89,7 @@ var weekdayCodes = map[string]bool{
 // a missing form, and a value outside the bounds are refused.
 func ParseAlarms(raw json.RawMessage) ([]Alarm, error) {
 	var alarms []Alarm
-	if err := decodeStrict(raw, &alarms); err != nil {
+	if err := helperclient.DecodeStrict(raw, &alarms); err != nil {
 		return nil, fmt.Errorf("alarms must be an array of alarm objects")
 	}
 	if err := ValidAlarms(alarms); err != nil {
@@ -179,7 +181,7 @@ func ParseRecurrence(raw json.RawMessage) (*Recurrence, error) {
 		return nil, fmt.Errorf("recurrence must be an object")
 	}
 	var rule Recurrence
-	if err := decodeStrict(raw, &rule); err != nil {
+	if err := helperclient.DecodeStrict(raw, &rule); err != nil {
 		return nil, fmt.Errorf("recurrence must be an object with known fields")
 	}
 	if _, present := fields["interval"]; present {

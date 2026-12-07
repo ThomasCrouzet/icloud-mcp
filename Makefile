@@ -11,6 +11,8 @@ BENCH_EVIDENCE_DIR ?=
 # The module minimum is Go 1.26.0; this digest tracks golang:1.26.11.
 # To update the digest, use: docker pull golang:1.26.11 &&
 # docker image inspect golang:1.26.11 --format '{{index .RepoDigests 0}}'.
+# The Dockerfile FROM line must carry the same digest.
+# scripts/check_release_workflow.py fails while the two differ.
 GOLANG_IMAGE ?= golang:1.26.11@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e
 
 # Release archives: linux/amd64, linux/arm64, darwin/arm64.
@@ -32,7 +34,9 @@ build: ## Build a local binary with the host toolchain. Include VERSION (default
 	$(GO) build $(BUILDFLAGS) -o $(BIN_DIR)/$(PROJECT) ./cmd/$(PROJECT)
 
 # release builds linux/arm64 in the fixed Go container.
-# It does not need a host Go toolchain.
+# It does not need a host Go toolchain, and CONTRIBUTING.md and docs/testing.md
+# name it as the container path, so it stays: it is the only archive path that
+# a maintainer without a host Go toolchain can run.
 # release-all uses the host toolchain to build each TARGETS pair.
 # These pure-Go builds use CGO_ENABLED=0 and do not need Docker.
 check-release-version:
@@ -67,10 +71,19 @@ check-platforms: ## Check platform claims against Makefile TARGETS and the CI ma
 	python3 scripts/check_platforms.py
 	python3 -m unittest scripts/test_check_platforms.py
 
-check-workflows: ## Guard the release workflows and the release checks: secrets, isolation, gates.
+# Use a fixed actionlint version so local make check-workflows and CI use the
+# same version, like the golangci-lint pin below.
+ACTIONLINT_VERSION := v1.7.12
+
+check-workflows: ## Lint the workflows and guard the release checks: secrets, isolation, gates.
+	$(GO) run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION) \
+		.github/workflows/*.yml
 	python3 scripts/check_release_workflow.py .
 	python3 -m unittest scripts/test_check_release_workflow.py
 	python3 -m unittest scripts/test_check_release.py
+	python3 -m unittest scripts/test_scripts_hygiene.py
+	python3 -m unittest scripts/test_live_evidence.py
+	python3 scripts/test_benchmark_baseline.py
 	python3 -m unittest scripts/test_mcpb.py scripts/test_helper_bundle.py
 	python3 -m unittest scripts/test_package_release.py scripts/test_build_macos_helper.py
 

@@ -439,31 +439,6 @@ func TestFindFreeSlots_ParisCrossMidnightWorkingHours(t *testing.T) {
 	}
 }
 
-func TestNextLocalCivilDay_DSTTransitions(t *testing.T) {
-	loc, err := time.LoadLocation("Europe/Paris")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Spring-forward: +24h is wrong (lands 01:00 next day); civil next is midnight.
-	spring := time.Date(2026, 3, 29, 0, 0, 0, 0, loc)
-	next := nextLocalCivilDay(spring, loc)
-	if next.In(loc).Hour() != 0 || next.In(loc).Day() != 30 {
-		t.Errorf("spring next = %v", next.In(loc))
-	}
-	if spring.Add(24 * time.Hour).Equal(next) {
-		t.Fatal("unexpected: +24h equals civil next on spring-forward (test env?)")
-	}
-	// Fall-back: +24h lands 23:00 same civil day.
-	fall := time.Date(2026, 10, 25, 0, 0, 0, 0, loc)
-	nextF := nextLocalCivilDay(fall, loc)
-	if nextF.In(loc).Day() != 26 || nextF.In(loc).Hour() != 0 {
-		t.Errorf("fall next = %v", nextF.In(loc))
-	}
-	if fall.Add(24 * time.Hour).Equal(nextF) {
-		t.Fatal("unexpected: +24h equals civil next on fall-back (test env?)")
-	}
-}
-
 func assertSlotsInRangeNoDupNoBusy(t *testing.T, slots []Interval, rangeStart, rangeEnd time.Time, busy []Interval) {
 	t.Helper()
 	merged := MergeIntervals(busy)

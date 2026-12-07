@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Reproduce the shared local and CI checks without publishing anything.
-# CI-only checks remain golangci-lint, govulncheck, multi-architecture builds,
-# fuzz smoke tests, gitleaks, and the release and registry jobs.
+# Every script suite that the CI jobs run belongs to one of the make targets
+# below, so a local pass covers the same script checks. CI-only checks remain
+# golangci-lint, govulncheck, multi-architecture builds, fuzz smoke tests,
+# gitleaks, and the registry and publication jobs.
 set -euo pipefail
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/icloud-mcp-check.XXXXXX")"
@@ -16,12 +18,7 @@ fi
 
 go vet ./...
 python3 scripts/security_guards.py .
-python3 scripts/check_docs.py
-python3 -m unittest scripts/test_check_docs.py
-python3 scripts/check_platforms.py
-python3 -m unittest scripts/test_check_platforms.py
-python3 scripts/check_release_workflow.py .
-python3 -m unittest scripts/test_check_release_workflow.py
+make check-docs check-platforms check-workflows check-release-candidates check-release-metadata
 go test ./... -race -coverprofile="$tmp/coverage.out" -covermode=atomic
 python3 scripts/protocol_evidence.py --output "$tmp/protocol-evidence"
 python3 scripts/protocol_evidence.py --merge-coverage "$tmp/coverage.out" \

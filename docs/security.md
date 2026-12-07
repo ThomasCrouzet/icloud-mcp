@@ -169,8 +169,9 @@ one Unix socket. These darwin-only exceptions apply, in `internal/machelper`:
   Developer ID Application certificate of team `7LJSG2GM3X`. The audit token names one process
   instance, so the helper keeps no cache. A client that fails either check gets
   no reply, for every operation, `request_access` included. Then the helper
-  refuses a wrong token. One request per connection, at most 64 KiB in and
-  1 MiB out. No network request leaves the Mac.
+  refuses a wrong token. One request per connection, at most 2 MiB in and
+  1 MiB out. The request frame holds the largest write after JSON escaping.
+  No network request leaves the Mac.
 - A tokens-only permission list for a helper domain needs no Apple ID
   credential, so no iCloud secret is in that process.
 
@@ -283,7 +284,11 @@ it from an earlier request. Three outcomes are possible:
 - The user accepts. The wrapped handler runs, and the tool returns its normal
   result.
 - The user declines or cancels. The server returns `declined_by_user` or
-  `canceled_by_user` and runs no effect.
+  `canceled_by_user` and runs no effect. An accept whose form content reports an
+  unticked, missing, or non-boolean `confirm` field counts as a decline, so a
+  host that lets the user clear the box cannot run the effect. Only accept plus
+  `confirm` true runs it. A host that sends no form content at all, and so shows
+  no box to clear, keeps its accept.
 - The host declares no elicitation capability, or it never answers. The server
   returns `confirmation_unsupported`, `confirmation_timeout`, or
   `confirmation_failed` and runs no effect. It never skips the question.
@@ -292,7 +297,16 @@ The prompt is a security boundary, so its text is built only from the tool name
 and the call arguments. The server never copies Calendar, Contacts, or Mail text
 that it read from iCloud into a confirmation prompt, so remote data cannot
 address the person who answers. Each argument value is quoted, kept on one line,
-and capped. The complete message is capped at 512 bytes.
+and capped. Control characters and every character that reorders text without
+breaking the line are replaced, so a target name cannot read as a different one.
+The complete message is capped at 512 bytes.
+
+The prompt also names what the effect acts on, so a person never approves a
+blind delete: the item path or identity for a delete, both ends of a move, the
+mailbox, list, album, or calendar that receives a change, and the subject of a
+message. One prompt quotes at most six values. Recipient and attachment counts
+come first, then the quoted identifiers, then the size of a long body, so a long
+value cannot hide how many people a send reaches or what it targets.
 
 On protocol `2026-07-28` and later the server returns one `input_required`
 result that carries an `elicitation/create` request and an opaque
@@ -302,8 +316,18 @@ the answer arrives, so a replayed retry returns `confirmation_invalid` and runs
 nothing. An unknown, expired, or differently bound state fails the same way. The
 state expires with the confirmation bound. The host owns the wait for its user.
 On an earlier protocol the server sends one server-initiated request and waits
-at most 20 seconds, below the 25 second tool deadline. A late answer leaves only
-the rest of that deadline for the effect itself.
+at most 20 seconds, below the 25 second tool deadline. The wait is not charged
+to the effect: after an accept the effect gets the tool deadline it would have
+had, moved by exactly the time the answer took. The server publishes that moved
+deadline to its timeout middleware, so the host receives the real result of the
+accepted effect. The effect of a slow decision does not end in `timeout` or
+`outcome_unknown` for a budget it never spent. The middleware waits for that
+effect until the moved deadline plus the two second grace, and never past 45
+seconds from the start of the call. One confirmed call therefore stays bounded
+by 45 seconds end to end. An effect that outlasts that bound ends in the
+synthetic timeout. A caller cancellation before the tool deadline stops the
+effect and ends the call after the grace. Without an accept the call ends at the tool deadline plus
+the grace.
 
 An accepted decision is remembered for the tool and `idempotency_key` pair for
 15 minutes, and until process exit when the outcome is uncertain. A retry with
@@ -498,7 +522,10 @@ delete.
 
 ## Retries, rates, and deadlines
 
-All tool handlers have a 25 second deadline. The DAV HTTP timeout is 30 seconds.
+All tool handlers have a 25 second deadline. An effect that the confirmation
+gate accepted gets the deadline it would have had, moved by the time the answer
+took, and the server waits for it up to 45 seconds from the start of the call.
+The DAV HTTP timeout is 30 seconds.
 Calendar boot discovery has a 20 second deadline. Contacts lazy discovery uses
 at most 10 seconds of the tool deadline.
 

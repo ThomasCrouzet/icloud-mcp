@@ -3,15 +3,18 @@
 ## Development
 
 ```bash
-make check   # gofmt, vet, guards, race tests, protocol evidence, coverage floors
+make check   # gofmt, vet, guards, script gates, race tests, protocol evidence, coverage floors
 make test    # go test ./... -race -cover
 make lint    # go vet + golangci-lint (pinned in Makefile / CI)
 make build   # local binary under bin/
 ```
 
-`make check` uses the same versioned guard tools, protocol evidence runner, and
-coverage policy as CI. The guards fail with the file, location, and violated
-rule. `scripts/security_guards.py .` runs only the guards.
+`make check` uses the same versioned guard tools, protocol evidence runner,
+coverage policy, and script gate targets (`check-docs`, `check-platforms`,
+`check-workflows`, `check-release-candidates`, `check-release-metadata`) as CI,
+so a local pass runs every script suite that the CI jobs run. The guards fail
+with the file, location, and violated rule. `scripts/security_guards.py .` runs
+only the guards.
 
 You must use Go 1.26.0 or newer. `make release VERSION=v1.2.3` uses a
 digest-pinned Go 1.26.11 image. It builds and packages static linux/arm64.
@@ -55,12 +58,13 @@ published-state verification are separate checks.
    job runs on pull requests and `main`; it does not depend on the registry.
 6. Create and push the `vX.Y.Z` tag after the maintainer approves the version.
    The tag run first reruns CI, the secret scan, and release metadata, and
-   builds the binaries. It then pauses at the signing job until a required
-   reviewer approves the `release` environment. After approval it signs and
-   notarizes the darwin binary, packages the archives and bundles from those
-   signed bytes, runs the native bundle smoke matrix, checks the package hashes,
-   signs every asset, creates the GitHub Release, and dispatches Registry
-   publication.
+   checks that the tagged commit is an ancestor of `main`; a tag on any other
+   commit stops there. It builds the binaries. The signing job runs in the
+   `release` environment, which accepts the `main` branch and `v*` tags only and
+   requires no reviewer. It signs and notarizes the darwin binary, packages the
+   archives and bundles from those signed bytes, runs the native bundle smoke
+   matrix, checks the package hashes, signs every asset, creates the GitHub
+   Release, and dispatches Registry publication.
 7. Watch the Registry workflow. It verifies hashes and signatures with GitHub
    OIDC, reads the signed darwin hash from the published checksums file,
    publishes, and verifies the published packages.
@@ -76,11 +80,12 @@ published-state verification are separate checks.
 9. Read the registry API. Confirm the version, packages, and `updatedAt` value.
 
 A `workflow_dispatch` run with `native` builds, packages, and runs the native
-smoke matrix on every branch. It signs only on `main`, where the reviewer
-approval applies. On another branch it packages unsigned darwin bytes and does
-not compare them with the published hashes, so branch validation stays
-available. The smoke job keeps an explicit `needs.release-candidates.result`
-check, so a skipped signing job does not skip it. A dispatch never publishes.
+smoke matrix on every branch. It signs only on `main`, the only branch that the
+`release` environment accepts. On another branch it packages unsigned darwin
+bytes and does not compare them with the published hashes, so branch validation
+stays available. The smoke job keeps an explicit
+`needs.release-candidates.result` check, so a skipped signing job does not skip
+it. A dispatch never publishes.
 
 If the Registry workflow fails after the release exists, keep the tag and
 release. Fix the failed condition and rerun the workflow for that tag. Do not
@@ -213,11 +218,13 @@ These voluntary maintainer targets are not a paid SLA:
 - **Issue triage:** within 5 business days when capacity allows.
 - **PR review:** about 2 weeks for ordinary changes. We aim to review critical
   security fixes in a few days.
-- **Supported versions:** latest release plus one previous minor line.
+- **Supported versions:** the latest minor release line only. See
+  [SECURITY.md](SECURITY.md#supported-versions).
 - **Breaking changes:** announced in CHANGELOG at least one release in advance
   when practical.
-- **Security fixes:** expedited and backported to the prior supported line when
-  feasible. See [SECURITY.md](SECURITY.md).
+- **Security fixes:** expedited when feasible, on the latest minor release line
+  only. An earlier line receives no fix and no backport is promised. See
+  [SECURITY.md](SECURITY.md#supported-versions).
 
 ## Pull requests
 
