@@ -28,7 +28,7 @@ func TestContractPublishedDefaults(t *testing.T) {
 							args[key] = value
 						}
 						if name == "create_event" {
-							args["client_uid"] = "default-created"
+							args["idempotency_key"] = "default-created"
 						}
 						res := f.call(t, name, args)
 						if res.IsError {
