@@ -439,6 +439,26 @@ class CheckDocsTest(unittest.TestCase):
         self.write_dockerignore(DOCKERIGNORE.replace("!.env.example\n", ""))
         self.assertFails("must keep .env.example in the build context")
 
+    def test_page_naming_another_icloud_project_fails(self):
+        (self.root / "docs" / "page.md").write_text(
+            "# Page\n\nAnother server, MrGo2/icloud-mcp, does more.\n", encoding="utf-8"
+        )
+        self.assertFails("names another iCloud MCP project: MrGo2")
+
+    def test_readme_attribution_may_name_another_project(self):
+        (self.root / "README.md").write_text(
+            README + "\n## License\n\nInspired by langmail/caldav-mcp.\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
+    def test_notices_file_may_name_another_project(self):
+        (self.root / "THIRD_PARTY_NOTICES.md").write_text(
+            "# Notices\n\nWh1isper/mcp-email-server is not a dependency.\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
         self.assertFails("no dated section for 0.5.0")

@@ -116,32 +116,20 @@ Secret Service, or in a file with mode 0600. The host configuration names the
 store and contains no secret. Reminders, iCloud Drive, and Photos use macOS
 grants and no password. See [credential storage](setup.md#credential-storage).
 
-## What is the difference with apple-mcp?
-
-`supermemoryai/apple-mcp` runs on a Mac only and works through the Mac apps.
-It covers Messages, Notes, and Maps, which ThomasCrouzet/icloud-mcp does not.
-Its repository is archived.
-
-ThomasCrouzet/icloud-mcp calls iCloud directly for Calendar, Contacts, and
-Mail, so these domains also work on Linux. It is read-only by default, and
-its releases are signed. See the
-[comparison page](compare.md#supermemoryaiapple-mcp).
-
-## There are many icloud-mcp repositories. Which one is this?
+## Which server does this page describe?
 
 This documentation is for
 [ThomasCrouzet/icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp). It is
 the one written in Go that ships one binary, speaks stdio, and is listed in
 the official MCP Registry as `io.github.ThomasCrouzet/icloud-mcp`. Other
-repositories with the same name are separate projects. The
-[comparison page](compare.md) describes the main ones.
+repositories carry the same name and are separate projects. This page speaks
+only for that one.
 
 ## Does it support Apple Notes, Messages, or Find My?
 
 No. Notes, Messages, Find My, and Home are out of scope. Apple publishes no
 Notes framework. [Decision 0008](decisions/0008-apple-notes-no-go.md) records
-the other reasons. The
-[comparison page](compare.md) names servers that cover Notes and Messages.
+the other reasons.
 
 ## Does it work on Windows?
 
