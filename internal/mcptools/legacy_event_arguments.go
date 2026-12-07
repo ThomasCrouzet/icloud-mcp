@@ -31,6 +31,9 @@ const (
 //     same value.
 //   - alarm_minutes_before and alarms_minutes become entries of the alarms
 //     array, with the whole-minute bounds that the handler used to enforce.
+//   - beside the alarms array, alarm_minutes_before and alarms_minutes drop
+//     when they ask for no alarm, because the previous release read such a
+//     value as absent.
 //
 // A request that cannot be rewritten keeps the old name, and the input schema
 // then refuses it as an unknown argument, as for any other unpublished name.
@@ -94,6 +97,17 @@ func rewriteLegacyEventArguments(arguments map[string]any) bool {
 				}
 			}
 		}
+	} else {
+		// Beside the array, a legacy alarm name that asks for no alarm adds
+		// nothing to the request. The previous release read such a value as
+		// absent, so the pair stays accepted. A legacy name that asks for an
+		// alarm stays in place: two alarm forms at once were a refusal before,
+		// and the schema now refuses the old name.
+		for _, key := range []string{legacyAlarmMinutesKey, legacyAlarmsListKey} {
+			if value, present := arguments[key]; present && legacyAlarmAsksForNoAlarm(key, value) {
+				drops = append(drops, key)
+			}
+		}
 	}
 
 	if len(drops) == 0 && len(sets) == 0 {
@@ -148,6 +162,22 @@ func legacyAlarmItems(arguments map[string]any) ([]any, bool) {
 		return nil, false
 	}
 	return items, true
+}
+
+// legacyAlarmAsksForNoAlarm reports whether a legacy alarm name carries the
+// value that asks for no alarm: a zero single offset, or an empty list.
+func legacyAlarmAsksForNoAlarm(key string, value any) bool {
+	switch key {
+	case legacyAlarmMinutesKey:
+		minutes, err := optionalIntArg(mcp.CallToolRequest{Params: mcp.CallToolParams{
+			Arguments: map[string]any{key: value},
+		}}, key, 0)
+		return err == nil && minutes == 0
+	case legacyAlarmsListKey:
+		text, ok := value.(string)
+		return ok && text == ""
+	}
+	return false
 }
 
 // sameArgumentValue compares two decoded argument values. Only strings take

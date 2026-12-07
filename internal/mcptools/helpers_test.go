@@ -85,24 +85,29 @@ func TestErrResultKeepsTheSameDetailSubset(t *testing.T) {
 
 // TestErrResultKeepsTheReconciliationHintAtTheDetailLimit: the recovery hint is
 // the only safe next step of an ambiguous mutation, so the detail limit must
-// never drop it.
+// never drop it. A version that read the hint from the kept subset lost it only
+// on some map orders, so one call proved little. The details outnumber the kept
+// subset by far and the test checks every payload of a repeated call.
 func TestErrResultKeepsTheReconciliationHintAtTheDetailLimit(t *testing.T) {
 	red := testDeps(&icloud.MockService{}).Redactor
-	details := map[string]string{"reconciliation": "re-read the event before retrying"}
-	for index := 0; index < maxErrorDetails; index++ {
+	const hint = "re-read the event before retrying"
+	details := map[string]string{"reconciliation": hint}
+	for index := 0; index < maxErrorDetails*4; index++ {
 		details[fmt.Sprintf("field-%02d", index)] = "value"
 	}
-	res := errResult(red, "updating event", &icloud.Error{
+	err := &icloud.Error{
 		Code:    icloud.CodeOutcomeUnknown,
 		Message: "mutation outcome is unknown",
 		Details: details,
-	})
-	var payload toolErrorPayload
-	if err := json.Unmarshal([]byte(resultText(t, res)), &payload); err != nil {
-		t.Fatal(err)
 	}
-	if payload.Reconciliation != details["reconciliation"] {
-		t.Fatalf("reconciliation = %q, want %q", payload.Reconciliation, details["reconciliation"])
+	for attempt := 0; attempt < 40; attempt++ {
+		var payload toolErrorPayload
+		if unmarshalErr := json.Unmarshal([]byte(resultText(t, errResult(red, "updating event", err))), &payload); unmarshalErr != nil {
+			t.Fatalf("attempt %d: %v", attempt, unmarshalErr)
+		}
+		if payload.Reconciliation != hint {
+			t.Fatalf("attempt %d reconciliation = %q, want %q", attempt, payload.Reconciliation, hint)
+		}
 	}
 }
 

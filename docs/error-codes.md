@@ -280,8 +280,9 @@ read because the parameters changed.
 ```
 
 Agent: call `get_event` with the create UID before another create attempt.
-For create tools, `client_uid` and its `idempotency_key` alias identify the
-resource. If that UID exists, another create returns `conflict`.
+For `create_event`, `idempotency_key` identifies the resource. For
+`create_contact`, `client_uid` and its `idempotency_key` alias identify it.
+If that UID exists, another create returns `conflict`.
 
 For an update, use the recovery procedure above. The same key can return a
 cached `outcome_unknown`, even when a read shows that the write succeeded.
