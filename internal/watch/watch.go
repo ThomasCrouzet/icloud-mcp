@@ -220,6 +220,16 @@ type Verifier interface {
 	Verify(id string) error
 }
 
+// Forgetter is an optional Source capability: a source that keeps state across
+// restarts releases the state of one collection when a watch of it ends, so a
+// later subscription takes its own baseline instead of resuming what the ended
+// watch left. The engine calls Forget once, after it removes the watch and
+// stops it. A watch that only failed keeps its state: the next attempt resumes
+// from it.
+type Forgetter interface {
+	Forget(id string)
+}
+
 // Policy is the reachability rule of one subscription. It mirrors the read
 // gate of the domain tools: the same capability and the same resource scope.
 type Policy struct {
@@ -635,6 +645,12 @@ func (e *Engine) end(uri string, state *watched, failures int) {
 	e.reports++
 	e.mu.Unlock()
 	state.cancel()
+	// The watch is over, so the source drops what the next attempt would
+	// resume from. This runs before the report: a subscriber that resubscribes
+	// at once starts on a fresh baseline.
+	if forgetter, forgettable := e.sources[state.resource.Kind].(Forgetter); forgettable {
+		forgetter.Forget(state.resource.ID)
+	}
 	e.notify(uri)
 	e.logger.Warn("change watch ended",
 		"resource", uri,
