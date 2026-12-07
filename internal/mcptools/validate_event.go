@@ -36,7 +36,7 @@ func newValidateEventTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithInteger("alarm_minutes_before", mcp.Min(0), mcp.Max(maxAlarmMinutesBefore), mcp.Description("Legacy single alarm minutes before start")),
 		mcp.WithString("alarms_minutes", mcp.Description("Comma-separated alarm offsets in minutes (max 5 total)")),
 		mcp.WithString("client_uid", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Optional client-supplied UID for idempotent create validation")),
-		mcp.WithString("idempotency_key", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Alias of client_uid (same as create_event)")),
+		mcp.WithString("idempotency_key", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Alias of client_uid")),
 	)
 }
 

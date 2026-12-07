@@ -6,11 +6,52 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-07
+
+This release adds a Sent copy for `reply_message`, makes effect confirmation
+fail closed on an accept without content, removes the `create_event` names that
+1.10.0 kept for one release, gives `-doctor` enough time for a first helper
+launch, and moves the build to Go 1.27.4.
+
 ### Added
 - `reply_message` accepts the optional `archive_sent` boolean, default false,
   with the same rules as `send_message`: it needs the `mail.archive`
   permission, resolves the Sent mailbox before SMTP, and appends the exact
   accepted reply once. Before, a reply could not be stored in Sent.
+  Contributed by sNNNeaker. (#323, #324)
+
+### Changed
+- An effect confirmation runs the effect only when the accept carries the
+  `confirm` field set to true. An accept with no content, or with any other
+  value, counts as `declined_by_user` and runs nothing. Before, an accept
+  without content ran the effect. (#320)
+- `-doctor` gives each helper status exchange 30 seconds, the bound of
+  `icloud-mcp helper status`, and both commands give the helper launch that
+  whole bound for the open step and the socket wait. The first launch of a
+  quarantined helper copy is therefore no longer cut at 10 seconds. A tool
+  call keeps 10 seconds for the open step and 5 seconds for the socket wait,
+  and the network probes of `-doctor` keep 10 seconds. (#320)
+- On a platform other than macOS, `-doctor` keeps exit status 1 for an enabled
+  Reminders, iCloud Drive, or Photos domain, and now prints the next step:
+  disable those domains, or use a setup preset that leaves them out. (#320)
+- CI tests, CI builds, and the release builder image use Go 1.27.4. The
+  lint step keeps its own Go 1.27.3 toolchain. The builder digest is
+  pinned in the Makefile and the Dockerfile together, and the workflow check
+  rejects a change of one without the other. (#322)
+- CI runs govulncheck v1.10.0. The former v1.1.4 crashes on the Go 1.27.4
+  standard library.
+
+### Removed
+- `create_event` no longer accepts `alarm_minutes_before`, `alarms_minutes`,
+  or `client_uid`. 1.10.0 kept them for one release; use `alarms` and
+  `idempotency_key`. Input schema validation now refuses the old names.
+  `validate_event` and the Contacts create tools keep their own names. (#320)
+
+### Fixed
+- `get_attachment` drops the duplicate structured copy before it refuses or
+  shortens a result, so a text, image, or resource result that fits the
+  result limit on its own now arrives whole. The image and resource refusals
+  now say that the base64-encoded payload exceeds the limit. (#320)
 
 ## [1.10.0] - 2026-12-07
 

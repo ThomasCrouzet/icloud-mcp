@@ -45,7 +45,7 @@ platform from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/r
 Then verify and extract:
 
 ```bash
-VERSION=v1.10.0          # the release tag you downloaded
+VERSION=v1.11.0          # the release tag you downloaded
 PLATFORM=linux-arm64    # or linux-amd64, darwin-arm64
 shasum -a 256 -c --ignore-missing "icloud-mcp-$VERSION-checksums.txt"
 cosign verify-blob \
@@ -58,7 +58,7 @@ tar -xzf "icloud-mcp-$VERSION-$PLATFORM.tar.gz"
 sudo install -m 0755 icloud-mcp /usr/local/bin/icloud-mcp
 ```
 
-Starting with the release after 1.9.0, each archive, each MCPB bundle, and the
+Starting with 1.10.0, each archive, each MCPB bundle, and the
 checksums file also has a GitHub build provenance attestation. The 1.9.0 assets have no
 attestation, so use the checksum and the cosign signature for them. Check a
 later download with the GitHub CLI:

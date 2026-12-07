@@ -678,8 +678,11 @@ func TestSendClaimIsDefinitiveClassification(t *testing.T) {
 		{name: "accepted", result: SendResult{Status: SendAccepted}, want: true},
 		{name: "definitive rejected", result: SendResult{Status: SendRejected}, err: validationError("invalid"), want: true},
 		{name: "definitive internal rejection", result: SendResult{Status: SendRejected}, err: newError(CodeInternalError, "build failed"), want: true},
-		{name: "pre-dispatch authorization", result: SendResult{}, err: newError(CodeAuthorization, "disabled"), want: true},
-		{name: "pre-dispatch rate limit", result: SendResult{}, err: newRetryableError(CodeRateLimited, "limited"), want: true},
+		// A dispatch that started records a status. A refusal that dispatched
+		// nothing releases the key instead of completing a claim, so no
+		// completed claim carries an empty status.
+		{name: "empty status with an authorization error", result: SendResult{}, err: newError(CodeAuthorization, "disabled"), want: false},
+		{name: "empty status with a rate limit error", result: SendResult{}, err: newRetryableError(CodeRateLimited, "limited"), want: false},
 		{name: "unknown status", result: SendResult{Status: SendOutcomeUnknown}, err: newError(CodeOutcomeUnknown, "unknown"), want: false},
 		{name: "unknown code with rejected status", result: SendResult{Status: SendRejected}, err: newError(CodeOutcomeUnknown, "unknown"), want: false},
 		{name: "unclassified rejected code", result: SendResult{Status: SendRejected}, err: newError(CodeConflict, "unexpected"), want: false},
@@ -690,6 +693,69 @@ func TestSendClaimIsDefinitiveClassification(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if got := sendClaimIsDefinitive(test.result, test.err); got != test.want {
 				t.Fatalf("sendClaimIsDefinitive(%+v, %v) = %v, want %v", test.result, test.err, got, test.want)
+			}
+		})
+	}
+}
+
+// TestSendIdempotencyRetainedClaimsRecordAStatus proves the precondition of
+// the classification: every claim that the cache keeps carries a status,
+// because the send boundary sets one before it dispatches. A refusal that
+// dispatched nothing releases its key, so it leaves no claim to classify.
+func TestSendIdempotencyRetainedClaimsRecordAStatus(t *testing.T) {
+	tests := []struct {
+		name       string
+		fake       *fakeSMTP
+		disable    bool
+		limit      bool
+		body       string
+		dispatches bool
+	}{
+		{name: "accepted", fake: &fakeSMTP{}, dispatches: true},
+		{name: "recipient rejected", fake: &fakeSMTP{rcptErrors: map[string]error{
+			"to@example.invalid": &smtp.SMTPError{Code: 550, Message: "rejected"},
+		}}, dispatches: true},
+		{name: "envelope sender rejected", fake: &fakeSMTP{mailErr: &smtp.SMTPError{Code: 553, Message: "rejected"}}, dispatches: true},
+		{name: "authentication rejected", fake: &fakeSMTP{authErr: &smtp.SMTPError{Code: 535, Message: "rejected"}}, dispatches: true},
+		{name: "data outcome unknown", fake: &fakeSMTP{dataStarted: true, dataErr: io.ErrUnexpectedEOF}, dispatches: true},
+		{name: "send disabled", fake: &fakeSMTP{}, disable: true},
+		{name: "local rate limit", fake: &fakeSMTP{}, limit: true},
+		{name: "invalid body", fake: &fakeSMTP{}, body: "bad\x00body"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var log []string
+			test.fake.log = &log
+			service, _ := newLifecycleService(t, nil, test.fake)
+			service.sendEnabled = !test.disable
+			if test.limit {
+				service.sendLimiter = rate.NewLimiter(rate.Every(time.Hour), 0)
+			}
+			body := test.body
+			if body == "" {
+				body = "body"
+			}
+			_, _ = lifecycleSend(service, "claim", body)
+
+			service.sendCache.mu.Lock()
+			claim, present := service.sendCache.entries["claim"]
+			completed, status := false, SendStatus("")
+			if present {
+				completed, status = claim.completed, claim.result.Status
+			}
+			service.sendCache.mu.Unlock()
+
+			if !test.dispatches {
+				if present {
+					t.Fatalf("%s kept a claim, so a later retry cannot send", test.name)
+				}
+				return
+			}
+			if !present || !completed {
+				t.Fatalf("%s lost its completed claim: present %v completed %v", test.name, present, completed)
+			}
+			if status == "" {
+				t.Fatalf("%s completed a claim without a status, so the classification needs an empty-status branch", test.name)
 			}
 		})
 	}

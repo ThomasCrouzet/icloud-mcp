@@ -186,6 +186,8 @@ func (c *sendIdempotencyCache) expireLocked(now time.Time) {
 // sendClaimIsDefinitive reports whether a completed claim may be reclaimed
 // after the definitive retention window. Ambiguous outcomes, and any result the
 // send boundary did not classify explicitly, stay protected until process exit.
+// The send boundary records a status before it dispatches, and a refusal that
+// dispatched nothing releases its key, so a completed claim always has one.
 func sendClaimIsDefinitive(result SendResult, err error) bool {
 	public := AsError(err)
 	if result.Status == SendOutcomeUnknown || (public != nil && public.Code == CodeOutcomeUnknown) {
@@ -197,14 +199,10 @@ func sendClaimIsDefinitive(result SendResult, err error) bool {
 	if public == nil {
 		return false
 	}
-	switch result.Status {
-	case SendRejected:
+	if result.Status == SendRejected {
 		return definitiveSendErrorCode(public.Code)
-	case "":
-		return preDispatchSendErrorCode(public.Code)
-	default:
-		return false
 	}
+	return false
 }
 
 // definitiveSendErrorCode lists the codes of a rejected outcome that may
@@ -215,14 +213,6 @@ func definitiveSendErrorCode(code Code) bool {
 	case CodeValidation, CodeAuthorization, CodeRateLimited, CodeTimeout,
 		CodeUnavailable, CodeAuthentication, CodeProtocolError, CodePayloadTooLarge,
 		CodeNotFound, CodeInternalError, CodeConcurrentModification:
-		return true
-	}
-	return false
-}
-
-func preDispatchSendErrorCode(code Code) bool {
-	switch code {
-	case CodeValidation, CodeAuthorization, CodeRateLimited, CodeTimeout:
 		return true
 	}
 	return false

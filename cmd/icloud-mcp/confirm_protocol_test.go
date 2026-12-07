@@ -28,8 +28,10 @@ type confirmProtocolPeer struct {
 	lines    *bufio.Scanner
 	nextID   int
 	decision string
-	service  *icloud.MockService
-	prompts  []string
+	// withoutContent is a host that accepts and sends no form content.
+	withoutContent bool
+	service        *icloud.MockService
+	prompts        []string
 }
 
 func newConfirmProtocolPeer(t *testing.T, policy config.ConfirmPolicy, timeout time.Duration) *confirmProtocolPeer {
@@ -121,8 +123,19 @@ func (p *confirmProtocolPeer) answerPrompt(method string, frame map[string]any) 
 	p.write(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      frame["id"],
-		"result":  map[string]any{"action": p.decision},
+		"result":  confirmProtocolAnswer(p.decision, p.withoutContent),
 	})
+}
+
+// confirmProtocolAnswer builds the answer of one decision. An accept carries
+// the ticked confirm field that the gate requires, unless the host sends no
+// form content at all.
+func confirmProtocolAnswer(action string, withoutContent bool) map[string]any {
+	answer := map[string]any{"action": action}
+	if action == confirmProtocolDecisionAccept && !withoutContent {
+		answer["content"] = map[string]any{"confirm": true}
+	}
+	return answer
 }
 
 func (p *confirmProtocolPeer) initialize(capabilities map[string]any) {
@@ -184,18 +197,22 @@ func confirmElicitationCapabilities() map[string]any {
 // server-initiated elicitation request that hosts before 2026-07-28 use.
 func TestConfirmProtocolLegacyDecisions(t *testing.T) {
 	cases := []struct {
-		decision string
-		code     string
-		mutates  int
+		name           string
+		decision       string
+		withoutContent bool
+		code           string
+		mutates        int
 	}{
-		{decision: confirmProtocolDecisionAccept, code: "", mutates: 1},
-		{decision: "decline", code: "declined_by_user", mutates: 0},
-		{decision: "cancel", code: "canceled_by_user", mutates: 0},
+		{name: "accept", decision: confirmProtocolDecisionAccept, code: "", mutates: 1},
+		{name: "decline", decision: "decline", code: "declined_by_user", mutates: 0},
+		{name: "cancel", decision: "cancel", code: "canceled_by_user", mutates: 0},
+		{name: "accept-without-content", decision: confirmProtocolDecisionAccept, withoutContent: true, code: "declined_by_user", mutates: 0},
 	}
 	for _, tc := range cases {
-		t.Run(tc.decision, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			peer := newConfirmProtocolPeer(t, config.ConfirmDestructive, 2*time.Second)
 			peer.decision = tc.decision
+			peer.withoutContent = tc.withoutContent
 			peer.initialize(confirmElicitationCapabilities())
 			response := peer.request("tools/call", map[string]any{"name": "update_event", "arguments": confirmProtocolArgs()})
 			if code := confirmResultCode(t, responseResult(t, response)); code != tc.code {
@@ -265,16 +282,19 @@ func TestConfirmProtocolOffIsSilent(t *testing.T) {
 // answer.
 func TestConfirmProtocolModernDecisions(t *testing.T) {
 	cases := []struct {
-		action  string
-		code    string
-		mutates int
+		name           string
+		action         string
+		withoutContent bool
+		code           string
+		mutates        int
 	}{
-		{action: "accept", code: "", mutates: 1},
-		{action: "decline", code: "declined_by_user", mutates: 0},
-		{action: "cancel", code: "canceled_by_user", mutates: 0},
+		{name: "accept", action: "accept", code: "", mutates: 1},
+		{name: "decline", action: "decline", code: "declined_by_user", mutates: 0},
+		{name: "cancel", action: "cancel", code: "canceled_by_user", mutates: 0},
+		{name: "accept-without-content", action: "accept", withoutContent: true, code: "declined_by_user", mutates: 0},
 	}
 	for _, tc := range cases {
-		t.Run(tc.action, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			peer := newConfirmProtocolPeer(t, config.ConfirmDestructive, 2*time.Second)
 			meta := confirmModernMeta(confirmElicitationCapabilities())
 			first := responseResult(t, peer.request("tools/call", map[string]any{
@@ -305,7 +325,7 @@ func TestConfirmProtocolModernDecisions(t *testing.T) {
 				"arguments":      confirmProtocolArgs(),
 				"_meta":          meta,
 				"requestState":   state,
-				"inputResponses": map[string]any{"confirm_effect": map[string]any{"action": tc.action}},
+				"inputResponses": map[string]any{"confirm_effect": confirmProtocolAnswer(tc.action, tc.withoutContent)},
 			})
 			if code := confirmResultCode(t, responseResult(t, second)); code != tc.code {
 				t.Fatalf("code = %q, want %q", code, tc.code)
@@ -353,7 +373,7 @@ func TestConfirmProtocolModernStaleStateFailsClosed(t *testing.T) {
 		"arguments":      other,
 		"_meta":          meta,
 		"requestState":   first["requestState"],
-		"inputResponses": map[string]any{"confirm_effect": map[string]any{"action": "accept"}},
+		"inputResponses": map[string]any{"confirm_effect": confirmProtocolAnswer(confirmProtocolDecisionAccept, false)},
 	})
 	if code := confirmResultCode(t, responseResult(t, second)); code != "confirmation_invalid" {
 		t.Fatalf("code = %q, want confirmation_invalid", code)
@@ -381,7 +401,7 @@ func TestConfirmProtocolModernRetryIsSingleUse(t *testing.T) {
 		"arguments":      confirmProtocolArgs(),
 		"_meta":          meta,
 		"requestState":   state,
-		"inputResponses": map[string]any{"confirm_effect": map[string]any{"action": "accept"}},
+		"inputResponses": map[string]any{"confirm_effect": confirmProtocolAnswer(confirmProtocolDecisionAccept, false)},
 	}
 	if code := confirmResultCode(t, responseResult(t, peer.request("tools/call", retry))); code != "" {
 		t.Fatalf("accepted retry code = %q, want no error", code)
@@ -407,7 +427,7 @@ func TestConfirmProtocolModernUnknownStateFailsClosed(t *testing.T) {
 		"arguments":      confirmProtocolArgs(),
 		"_meta":          meta,
 		"requestState":   "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
-		"inputResponses": map[string]any{"confirm_effect": map[string]any{"action": "accept"}},
+		"inputResponses": map[string]any{"confirm_effect": confirmProtocolAnswer(confirmProtocolDecisionAccept, false)},
 	})
 	if code := confirmResultCode(t, responseResult(t, response)); code != "confirmation_invalid" {
 		t.Fatalf("code = %q, want confirmation_invalid", code)
@@ -437,7 +457,7 @@ func TestConfirmProtocolModernKeyedReplayAnswersFromCache(t *testing.T) {
 		"arguments":      args,
 		"_meta":          meta,
 		"requestState":   state,
-		"inputResponses": map[string]any{"confirm_effect": map[string]any{"action": "accept"}},
+		"inputResponses": map[string]any{"confirm_effect": confirmProtocolAnswer(confirmProtocolDecisionAccept, false)},
 	}
 	if code := confirmResultCode(t, responseResult(t, peer.request("tools/call", retry))); code != "" {
 		t.Fatalf("accepted retry code = %q, want no error", code)

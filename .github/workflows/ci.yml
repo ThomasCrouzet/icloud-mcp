@@ -46,7 +46,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.27.4'
           check-latest: false
 
       - name: Download Go modules
@@ -56,7 +56,7 @@ jobs:
         # actionlint pin in the Makefile and to the golangci-lint and
         # govulncheck steps.
         run: |
-          bash scripts/download_go_modules.sh golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          bash scripts/download_go_modules.sh golang.org/x/vuln/cmd/govulncheck@v1.10.0
           bash scripts/download_go_modules.sh \
             github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           GOTOOLCHAIN=go1.27.3 bash scripts/download_go_modules.sh \
@@ -148,7 +148,7 @@ jobs:
       - name: govulncheck (go.mod vulnerabilities)
         run: |
           # Use a fixed version to prevent unexpected CI changes from @latest.
-          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           "$(go env GOPATH)/bin/govulncheck" ./...
 
       - name: build (linux/amd64 + linux/arm64 + darwin/arm64 + windows/amd64 smoke)
@@ -344,7 +344,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.27.4'
           check-latest: false
 
       - name: Download Go modules
@@ -1129,7 +1129,7 @@ jobs:
       - name: Setup Go for pinned cosign
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.27.4'
           check-latest: false
 
       - name: Download the tested candidate bytes
@@ -1362,7 +1362,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26.11'
+          go-version: '1.27.4'
           check-latest: false
 
       - name: gitleaks

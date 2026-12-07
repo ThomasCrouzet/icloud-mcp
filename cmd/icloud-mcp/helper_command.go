@@ -24,7 +24,9 @@ const helperAuthorizeTimeout = 120 * time.Second
 const helperAuthorizeWaiting = "icloud-mcp helper authorize: waiting for the macOS helper; accept the confirmation and the privacy dialog on the Mac"
 
 // helperStatusTimeout bounds the status command of one domain. It covers the
-// first launch of the helper and the status exchange.
+// helper launch and the status exchange. The launch gets this whole bound for
+// the LaunchServices open step and for the socket wait, where a tool call keeps
+// 10 s for open and 5 s for the socket wait.
 const helperStatusTimeout = 30 * time.Second
 
 // helperDevBuildWarning names a development build that accepts an ad hoc
@@ -49,10 +51,30 @@ type helperClient interface {
 type helperDomain struct {
 	name      string
 	supported func() bool
-	newClient func() helperClient
+	// newClient builds the client of the helper status command. openTimeout is
+	// the bound of the helper launch of that command: the LaunchServices open
+	// step and the socket wait.
+	newClient func(openTimeout time.Duration) helperClient
 	// newAuthorizeClient builds a client whose helper starts with
 	// --request-access. The helper refuses the access request otherwise.
 	newAuthorizeClient func() helperClient
+}
+
+// newHelperLauncher builds the production launcher. Tests replace it to read the
+// launch bounds that a command sets.
+var newHelperLauncher = machelper.NewLauncher
+
+// statusLauncher returns the launcher of the status command and of the doctor,
+// with their launch bounds. A tool call builds its own launcher and keeps the
+// default bounds.
+func statusLauncher(openTimeout time.Duration) machelper.Launcher {
+	return machelper.WithOpenTimeout(newHelperLauncher(), openTimeout)
+}
+
+// statusClientOptions returns the options of a status client of a domain whose
+// client package takes the shared options directly.
+func statusClientOptions(openTimeout time.Duration) helperclient.Options {
+	return helperclient.Options{Launcher: statusLauncher(openTimeout), Verifier: machelper.NewVerifier()}
 }
 
 // helperDomains returns the domains that this helper build serves. The
@@ -60,21 +82,30 @@ type helperDomain struct {
 func helperDomains() []helperDomain {
 	return []helperDomain{
 		{
-			name:               machelper.DomainReminders,
-			supported:          reminders.Supported,
-			newClient:          func() helperClient { return reminders.NewDefaultClient() },
+			name:      machelper.DomainReminders,
+			supported: reminders.Supported,
+			newClient: func(openTimeout time.Duration) helperClient {
+				return reminders.NewClient(reminders.Options{
+					Launcher: statusLauncher(openTimeout),
+					Verifier: machelper.NewVerifier(),
+				})
+			},
 			newAuthorizeClient: func() helperClient { return reminders.NewAuthorizeClient() },
 		},
 		{
-			name:               driveDomain,
-			supported:          helperclient.Supported,
-			newClient:          func() helperClient { return drive.NewDefaultClient() },
+			name:      driveDomain,
+			supported: helperclient.Supported,
+			newClient: func(openTimeout time.Duration) helperClient {
+				return drive.NewClient(statusClientOptions(openTimeout))
+			},
 			newAuthorizeClient: func() helperClient { return drive.NewAuthorizeClient() },
 		},
 		{
-			name:               photosDomain,
-			supported:          helperclient.Supported,
-			newClient:          func() helperClient { return photos.NewDefaultClient() },
+			name:      photosDomain,
+			supported: helperclient.Supported,
+			newClient: func(openTimeout time.Duration) helperClient {
+				return photos.NewClient(statusClientOptions(openTimeout))
+			},
 			newAuthorizeClient: func() helperClient { return photos.NewAuthorizeClient() },
 		},
 	}
@@ -207,7 +238,7 @@ func runHelperStatus(ctx context.Context, domain helperDomain, stdout, stderr io
 	}
 	ctx, cancel := context.WithTimeout(ctx, helperStatusTimeout)
 	defer cancel()
-	client := domain.newClient()
+	client := domain.newClient(helperStatusTimeout)
 	if closer, ok := client.(interface{ Close() }); ok {
 		defer closer.Close()
 	}

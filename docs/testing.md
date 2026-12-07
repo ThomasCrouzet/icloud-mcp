@@ -9,7 +9,7 @@ release verification steps. For the contribution rules, see
 `make lint` uses golangci-lint v2.15.0 and supports Go 1.27.3.
 The linter requires Go 1.26 or newer to build. With an older host toolchain,
 Go can download a compatible version when automatic toolchain selection is enabled.
-The CI lint step uses Go 1.27.3. Other CI checks and release builds use Go 1.26.11.
+The CI lint step uses Go 1.27.3. Other CI checks and release builds use Go 1.27.4.
 
 Run the complete local gates:
 
@@ -17,7 +17,7 @@ Run the complete local gates:
 GOMAXPROCS=2 GOFLAGS=-p=1 make test # go test ./... -race -cover
 GOMAXPROCS=2 GOFLAGS=-p=1 make lint # go vet plus pinned golangci-lint
 GOMAXPROCS=2 GOFLAGS=-p=1 make build # host-toolchain development binary
-make release VERSION=v1.2.3 # packaged linux/arm64 in pinned Go 1.26.11 container
+make release VERSION=v1.2.3 # packaged linux/arm64 in pinned Go 1.27.4 container
 ```
 
 Useful focused commands for the unified domains:
@@ -523,7 +523,7 @@ Package coverage floors are:
 
 Tag releases build the candidate bytes once, then sign, package, and publish
 them in separate jobs. `release-build` compiles the three binaries with Go
-1.26.11 pinned (`check-latest: false`) and uploads them without a secret.
+1.27.4 pinned (`check-latest: false`) and uploads them without a secret.
 `sign-macos` runs on `macos-15` in the `release` environment, signs the
 `darwin-arm64` binary with Developer ID, notarizes it, checks the signature,
 the hardened runtime, the team identifier, the architecture, and the install
@@ -650,7 +650,7 @@ cosign verify-blob \
   icloud-mcp-vX.Y.Z-linux-amd64.tar.gz
 ```
 
-Starting with the release after 1.9.0, the tag workflow also attests the build
+Starting with 1.10.0, the tag workflow also attests the build
 provenance of each archive, each MCPB bundle, and the checksums file. The 1.9.0
 assets have no attestation. Check a later asset with the GitHub CLI:
 
