@@ -38,6 +38,8 @@ launch, and moves the build to Go 1.27.4.
   lint step keeps its own Go 1.27.3 toolchain. The builder digest is
   pinned in the Makefile and the Dockerfile together, and the workflow check
   rejects a change of one without the other. (#322)
+- CI runs govulncheck v1.10.0. The former v1.1.4 crashes on the Go 1.27.4
+  standard library.
 
 ### Removed
 - `create_event` no longer accepts `alarm_minutes_before`, `alarms_minutes`,
