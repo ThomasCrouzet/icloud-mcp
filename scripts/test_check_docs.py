@@ -110,6 +110,11 @@ MAIL_FUZZ = """package mail
 
 func FuzzParsePartID(f *testing.F) {}
 """
+DOCKERIGNORE = """.github
+docs
+.env*
+!.env.example
+"""
 CONTRIBUTING = """# Contributing
 
 ## Support and maintenance
@@ -219,6 +224,7 @@ def make_repo(root):
     (root / "server.json").write_text(json.dumps(SERVER), encoding="utf-8")
     (root / "docs" / "testing.md").write_text(FUZZ_PAGE, encoding="utf-8")
     (root / "SECURITY.md").write_text(SECURITY, encoding="utf-8")
+    (root / ".dockerignore").write_text(DOCKERIGNORE, encoding="utf-8")
     (root / "CONTRIBUTING.md").write_text(CONTRIBUTING, encoding="utf-8")
     (root / "internal" / "icloud").mkdir()
     (root / "internal" / "icloud" / "fuzz_test.go").write_text(
@@ -421,6 +427,17 @@ class CheckDocsTest(unittest.TestCase):
             )
         )
         self.assertFails("supported versions section must state the latest minor line only")
+
+    def write_dockerignore(self, text):
+        (self.root / ".dockerignore").write_text(text, encoding="utf-8")
+
+    def test_dockerignore_without_the_env_pattern_fails(self):
+        self.write_dockerignore(DOCKERIGNORE.replace(".env*\n", ""))
+        self.assertFails("must exclude .env files")
+
+    def test_dockerignore_that_drops_the_example_fails(self):
+        self.write_dockerignore(DOCKERIGNORE.replace("!.env.example\n", ""))
+        self.assertFails("must keep .env.example in the build context")
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")

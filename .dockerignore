@@ -15,3 +15,8 @@ coverage.out
 *.mcpb
 *.sig
 *.pem
+
+# Local secret files. `COPY . .` would put them in the build stage and the
+# local build cache. The example stays, because it holds no secret.
+.env*
+!.env.example

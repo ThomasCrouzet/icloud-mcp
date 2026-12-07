@@ -17,6 +17,8 @@ Checks:
     of the tree, and no target that the tree lacks.
     Security policy: SECURITY.md states which domains global read-only removes
     and which versions receive a security fix.
+    Docker context: .dockerignore keeps local .env files out of the build
+    context and keeps .env.example in it.
     Release metadata: server.json and CHANGELOG.md share one version.
 
 Tool counts and tool names are checked from Go by
@@ -63,6 +65,7 @@ FUZZ_PAGE = Path("docs/testing.md")
 FUZZ_FUNCTION = re.compile(r"^func (Fuzz[A-Za-z0-9_]*)\(f \*testing\.F\)", re.MULTILINE)
 FUZZ_ROW = re.compile(r"^\| `(\./[^`]+)` \| (.+) \|$", re.MULTILINE)
 FUZZ_NAME = re.compile(r"`(Fuzz[A-Za-z0-9_]+)`")
+DOCKERIGNORE = Path(".dockerignore")
 SECURITY_PAGE = Path("SECURITY.md")
 READ_ONLY_BULLET = "**Global read-only:**"
 SUPPORTED_VERSIONS = "## Supported versions"
@@ -373,6 +376,30 @@ def check_security_policy(root):
     return len(HELPER_DOMAINS)
 
 
+def check_docker_context(root):
+    """Local env files stay out of the Docker build context.
+
+    The Dockerfile copies the tree, so an ignored file reaches the build stage
+    and the local build cache. The example stays, because the build reads it.
+    """
+    relative = str(DOCKERIGNORE)
+    try:
+        text = read_text(root, relative)
+    except DocsError:
+        raise DocsError(f"{relative} is missing, so docker build copies local secrets")
+    lines = [line.strip() for line in text.splitlines()]
+    patterns = [line for line in lines if line and not line.startswith("#")]
+    if ".env*" not in patterns and ".env" not in patterns:
+        raise DocsError(f"{relative} must exclude .env files")
+    if ".env*" in patterns and "!.env.example" not in patterns:
+        raise DocsError(f"{relative} must keep .env.example in the build context")
+    if "!.env.example" in patterns and patterns.index("!.env.example") < patterns.index(
+        ".env*" if ".env*" in patterns else ".env"
+    ):
+        raise DocsError(f"{relative} must keep .env.example after the .env exclusion")
+    return len(patterns)
+
+
 def check_release_version(root):
     try:
         server = json.loads(read_text(root, "server.json"))
@@ -399,6 +426,7 @@ def main(argv=None):
         bug_fields = check_bug_report_form(root)
         fuzz = check_fuzz_targets(root)
         read_only_domains = check_security_policy(root)
+        docker_patterns = check_docker_context(root)
         version = check_release_version(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
@@ -409,7 +437,7 @@ def main(argv=None):
         f"{actions} scope actions, {links} relative links, "
         f"{make_targets} pull request make targets, {bug_fields} bug form "
         f"fields, {fuzz} fuzz targets, {read_only_domains} read-only domains, "
-        f"version {version}"
+        f"{docker_patterns} docker ignore patterns, version {version}"
     )
     return 0
 
