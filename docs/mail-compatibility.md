@@ -375,7 +375,7 @@ The modeled layer applies these additional limits:
 | Decoded plain text | 100 KiB default, 200 KiB maximum |
 | Addresses / attachments | 100 / 100 |
 | One metadata string | 4 KiB |
-| Serialized result | 256 KiB |
+| Serialized result | 960 KiB on the wire; the body text stays within 256 KiB |
 
 ## Flag mutation
 

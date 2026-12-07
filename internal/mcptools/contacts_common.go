@@ -42,9 +42,6 @@ const (
 	contactsMaxPhotoBytes      = 200 << 10
 	contactsMaxPhotoBase64     = 273068
 	contactsMaxResultBytes     = 256 << 10
-	// contactsMaxPhotoFrameBytes bounds one get_contact frame that carries the
-	// inline photo as image content, as get_attachment does for a file.
-	contactsMaxPhotoFrameBytes = 1 << 20
 )
 
 // ContactsDeps groups the dependencies used by Contacts tool handlers.

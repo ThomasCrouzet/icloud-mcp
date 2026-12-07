@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -444,5 +446,88 @@ func TestLazyDomainHelpers(t *testing.T) {
 	}
 	if got := startupDomainStatus(false); got != "disabled" {
 		t.Fatalf("startupDomainStatus(false) = %q", got)
+	}
+}
+
+// A call that arrives with a done context, or that waits for a handler slot
+// until its deadline, runs no handler. It must get a retryable timeout without
+// reconciliation guidance, even when the tool is a mutation.
+func TestQueuedCallGetsRetryableTimeoutWithoutReconciliation(t *testing.T) {
+	var calls atomic.Int32
+	slots := make(chan struct{}, 1)
+	h := timeoutMiddlewareWithLimit(time.Second, time.Millisecond, slots)(func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		calls.Add(1)
+		return mcp.NewToolResultText("ran"), nil
+	})
+	var request mcp.CallToolRequest
+	request.Params.Name = "delete_drive_item"
+
+	assertQueued := func(t *testing.T, res *mcp.CallToolResult, err error) {
+		t.Helper()
+		payload := timeoutPayload(t, res)
+		if payload["code"] != "timeout" || payload["retryable"] != true {
+			t.Fatalf("queued call payload = %v, want a retryable timeout", payload)
+		}
+		if _, present := payload["reconciliation"]; present {
+			t.Fatalf("queued call claims a mutation may have run: %v", payload)
+		}
+	}
+
+	t.Run("done-context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		res, err := h(ctx, request)
+		assertQueued(t, res, err)
+	})
+
+	t.Run("waiting-for-slot", func(t *testing.T) {
+		slots <- struct{}{}
+		defer func() { <-slots }()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Millisecond)
+		defer cancel()
+		res, err := h(ctx, request)
+		assertQueued(t, res, err)
+	})
+
+	if calls.Load() != 0 {
+		t.Fatalf("queued calls ran a handler %d times", calls.Load())
+	}
+}
+
+// An unknown positional argument must name the valid subcommands and fail,
+// instead of falling through to the stdio server, which waits on stdin.
+func TestUnknownSubcommandPrintsUsageAndFails(t *testing.T) {
+	for _, name := range []string{"doctor", "stup"} {
+		var stdout, stderr bytes.Buffer
+		code, handled := runSubcommand([]string{name}, os.Stdin, &stdout, &stderr)
+		if !handled || code != 2 {
+			t.Fatalf("%s: code=%d handled=%t, want 2 and handled", name, code, handled)
+		}
+		usage := stderr.String()
+		if !strings.Contains(usage, name) {
+			t.Fatalf("%s: error does not name the argument: %q", name, usage)
+		}
+		for _, form := range []string{"helper", "reminders", "setup", "config"} {
+			if !strings.Contains(usage, form) {
+				t.Fatalf("%s: error does not name the %s form: %q", name, form, usage)
+			}
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("%s: unknown subcommand wrote to stdout: %q", name, stdout.String())
+		}
+	}
+}
+
+// No argument keeps the stdio server path, and a known form is handled.
+func TestSubcommandDispatchKeepsTheDefaultForm(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code, handled := runSubcommand(nil, os.Stdin, &stdout, &stderr); handled || code != 0 {
+		t.Fatalf("no argument: code=%d handled=%t, want the stdio server", code, handled)
+	}
+	if code, handled := runSubcommand([]string{"config"}, os.Stdin, &stdout, &stderr); !handled || code != 2 {
+		t.Fatalf("config: code=%d handled=%t, want a handled configuration usage error", code, handled)
+	}
+	if stderr.Len() == 0 {
+		t.Fatal("an incomplete config command printed no usage")
 	}
 }

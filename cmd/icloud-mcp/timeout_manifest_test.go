@@ -21,6 +21,24 @@ import (
 type timeoutContacts struct{ contacts.Service }
 type timeoutMail struct{ maildomain.Service }
 
+// GetAttachment, StageAttachment, and CreateDraft keep the Mail fake a valid
+// attachment service, so a plan with the draft tokens registers.
+func (timeoutMail) GetAttachment(context.Context, maildomain.GetAttachmentInput) (maildomain.AttachmentResult, error) {
+	return maildomain.AttachmentResult{}, nil
+}
+
+func (timeoutMail) StageAttachment(context.Context, maildomain.StageInput) (maildomain.StageResult, error) {
+	return maildomain.StageResult{}, nil
+}
+
+func (timeoutMail) CreateDraft(context.Context, maildomain.DraftInput) (maildomain.DraftResult, error) {
+	return maildomain.DraftResult{}, nil
+}
+
+type timeoutReminders struct{ mcptools.RemindersService }
+type timeoutDrive struct{ mcptools.DriveService }
+type timeoutPhotos struct{ mcptools.PhotosService }
+
 func timeoutMailCapabilities() config.CapabilitySet {
 	return config.CapabilitySet{MailRead: true, MailSend: true}
 }
@@ -67,10 +85,19 @@ func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 	plans := map[string]mcptools.CapabilityPlan{
 		"legacy-all": mcptools.NewCapabilityPlan(false, true, true, true, true),
 		"read-only":  mcptools.NewCapabilityPlan(true, true, true, true, true),
-		"permissions-all": mcptools.NewCapabilityPlanFromConfig(false, config.CapabilitySet{
+		// Every token, including the helper domains, so the manifest holds every
+		// tool this process can register.
+		"permissions-max": mcptools.NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 			CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+			CalendarCollections: true, CalendarCollectionsDelete: true,
 			ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
 			MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
+			MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+			MailMailboxesWrite: true, MailMailboxesDelete: true,
+			RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+			RemindersLists: true, RemindersListsDelete: true,
+			DriveRead: true, DriveWrite: true, DriveDelete: true,
+			PhotosRead: true, PhotosWrite: true,
 		}),
 		"send-only": mcptools.NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 			MailSend: true,
@@ -85,6 +112,7 @@ func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 			s := newMCPServer(red, plan)
 			mcptools.RegisterUnified(s, mcptools.Deps{
 				Service: &icloud.MockService{}, ContactsService: &timeoutContacts{}, MailService: &timeoutMail{},
+				RemindersService: &timeoutReminders{}, DriveService: &timeoutDrive{}, PhotosService: &timeoutPhotos{},
 				Audit: security.NewAuditLogger(io.Discard), Redactor: red,
 			}, plan)
 			c := timeoutProtocolClient(t, s)
@@ -101,19 +129,9 @@ func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 						t.Fatal("registered tool has no read-only classification")
 					}
 					mutation := !*tool.Annotations.ReadOnlyHint
-					ctx, cancel := context.WithCancel(t.Context())
-					cancel()
-					h := timeoutMiddleware(toolTimeout)(func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-						t.Error("cancelled manifest probe dispatched a handler")
-						return nil, nil
-					})
-					var req mcp.CallToolRequest
-					req.Params.Name = tool.Name
-					res, err := h(ctx, req)
-					if err != nil || res == nil || !res.IsError {
-						t.Fatalf("result=%+v err=%v", res, err)
-					}
-					payload := timeoutPayload(t, res)
+					// The synthetic post-dispatch timeout is the result a tool
+					// gets when its handler did not answer before the deadline.
+					payload := timeoutPayload(t, toolTimeoutResult(tool.Name))
 					hint, _ := payload["reconciliation"].(string)
 					if payload["code"] != "timeout" || payload["retryable"] != false || (hint != "") != mutation {
 						t.Errorf("registered mutation=%v has incorrect timeout classification: %v", mutation, payload)

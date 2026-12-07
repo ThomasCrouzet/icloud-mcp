@@ -216,7 +216,12 @@ func TestProtocolReplyTimeoutSMTP(t *testing.T) {
 			req := timeoutReplyRequest("Synthetic reply body")
 			first := timeoutCallAsync(c, ctx, req)
 			if phase == "before-dispatch" {
-				assertMailTimeoutHint(t, timeoutCallPayload(t, timeoutAwait(t, first)))
+				// The deadline expired before any handler started, so the call
+				// gets the retryable timeout and no SMTP reconciliation text.
+				payload := timeoutCallPayload(t, timeoutAwait(t, first))
+				if payload["retryable"] != true || payload["reconciliation"] != nil {
+					t.Fatalf("pre-cancelled payload = %v, want a retryable timeout", payload)
+				}
 				if b.calls.Load() != 0 || dials.Load() != 0 || data.Load() != 0 || len(slots) != 0 {
 					t.Fatal("pre-cancelled request dispatched or retained a slot")
 				}

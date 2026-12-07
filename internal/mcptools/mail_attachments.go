@@ -17,10 +17,6 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
 
-// maxAttachmentResultBytes keeps one attachment result, with its JSON-RPC
-// envelope, below the 1 MiB stdio frame.
-const maxAttachmentResultBytes = 960 * 1024
-
 const partIDPattern = `^[1-9][0-9]{0,3}(\.[1-9][0-9]{0,3}){0,19}$`
 
 var stageHandlePattern = regexp.MustCompile(`^stg_[0-9a-f]{32}$`)
@@ -186,11 +182,11 @@ func attachmentToolResult(deps MailDeps, result maildomain.AttachmentResult) *mc
 		if err != nil {
 			return errResult(red, "formatting response", err)
 		}
-		if len(frame) <= maxAttachmentResultBytes {
+		if len(frame) <= MaxResultBytes {
 			return out
 		}
 		if result.Text == "" {
-			payload := mailErrorPayload{Code: string(maildomain.CodePayloadTooLarge), Message: "getting attachment: the result exceeds the 1 MiB transport limit"}
+			payload := mailErrorPayload{Code: string(maildomain.CodePayloadTooLarge), Message: "getting attachment: the result exceeds the 960 KiB result limit; lower max_text_bytes"}
 			failed := writeJSON(red, payload)
 			failed.IsError = true
 			return failed

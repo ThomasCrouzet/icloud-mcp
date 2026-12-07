@@ -116,6 +116,11 @@ you chose. Setup does not write a YAML or TOML host file and asks no write
 question there: it prints the file location with the block. Paste the block
 into `~/.hermes/config.yaml`. See the [setup guide](docs/setup.md).
 
+The subcommands are `setup`, `config`, `helper`, and `reminders`. With no
+subcommand the binary serves MCP on stdio. Any other first argument, such as
+`icloud-mcp doctor` (the doctor check is the `-doctor` flag), prints the valid
+forms and exits with status 2.
+
 Restart the host after the change. Then ask: "Call `icloud_capabilities`,
 then `list_calendars`." The first call must show `readOnly` as true and 14
 tools, or 19 tools if you confirmed an iCloud Mail address during setup.

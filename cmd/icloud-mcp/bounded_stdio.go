@@ -14,12 +14,17 @@ import (
 
 	"github.com/mark3labs/mcp-go/server"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/mcptools"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
 
 const maxStdioFrameBytes = 1 << 20
 
-const maxMCPErrorFrameBytes = 256 << 10
+// maxMCPResultFrameBytes bounds a success result frame that passes unchanged.
+// It is the per-result wire budget of internal/mcptools plus room for the
+// JSON-RPC envelope, and it stays below maxStdioFrameBytes, so a result within
+// that budget is never replaced by a transport error.
+const maxMCPResultFrameBytes = mcptools.MaxResultBytes + (1 << 10)
 
 const maxReflectedProtocolErrorBytes = 64 << 10
 
@@ -146,8 +151,8 @@ func (w *boundedErrorWriter) Write(p []byte) (int, error) {
 
 // sanitizeOutputFrame enforces the reflected-error threshold and the absolute
 // stdout frame budget. Caller-reflecting protocol/tool errors are replaced
-// above 64 KiB. Any remaining frame above 256 KiB is replaced so a missed
-// domain result cap cannot exceed the stdio limit.
+// above 64 KiB. Any remaining frame above maxMCPResultFrameBytes is replaced so
+// a missed domain result cap cannot exceed the stdio limit.
 func sanitizeOutputFrame(frame []byte) []byte {
 	if len(frame) <= maxReflectedProtocolErrorBytes {
 		return frame
@@ -160,7 +165,7 @@ func sanitizeOutputFrame(frame []byte) []byte {
 	}
 	var message envelope
 	if err := json.Unmarshal(bytes.TrimSpace(frame), &message); err != nil {
-		if len(frame) > maxMCPErrorFrameBytes {
+		if len(frame) > maxMCPResultFrameBytes {
 			return oversizedProtocolErrorFrame(json.RawMessage("null"), "MCP response exceeded its safe byte limit")
 		}
 		return frame
@@ -175,7 +180,7 @@ func sanitizeOutputFrame(frame []byte) []byte {
 	if len(message.Result) > 0 && json.Unmarshal(message.Result, &result) == nil && result.IsError {
 		return oversizedToolErrorFrame(id)
 	}
-	if len(frame) > maxMCPErrorFrameBytes {
+	if len(frame) > maxMCPResultFrameBytes {
 		return oversizedProtocolErrorFrame(id, "MCP response exceeded its safe byte limit")
 	}
 	return frame
@@ -218,7 +223,7 @@ func oversizedProtocolErrorFrame(id json.RawMessage, message string) []byte {
 			Message string `json:"message"`
 		}{Code: -32603, Message: message},
 	})
-	if len(replacement) > maxMCPErrorFrameBytes {
+	if len(replacement) > maxMCPResultFrameBytes {
 		replacement, _ = json.Marshal(struct {
 			JSONRPC string `json:"jsonrpc"`
 			ID      any    `json:"id"`

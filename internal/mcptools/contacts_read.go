@@ -347,10 +347,10 @@ func contactsPhotoResult(deps ContactsDeps, contact *contacts.Contact, image *co
 	}
 	out.Content = append(out.Content, mcp.NewImageContent(base64.StdEncoding.EncodeToString(image.Data), image.MIMEType))
 	frame, err := json.Marshal(out)
-	if err != nil || len(frame) > contactsMaxPhotoFrameBytes {
+	if err != nil || len(frame) > MaxResultBytes {
 		return contactsErrorResult(redactor, "getting contact", &contacts.Error{
 			Code:    contacts.CodePayloadTooLarge,
-			Message: "the contact photo result exceeds its 1 MiB frame limit",
+			Message: "the contact photo result exceeds its 960 KiB result limit",
 		})
 	}
 	return out
