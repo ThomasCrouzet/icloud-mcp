@@ -2923,7 +2923,7 @@
           "idempotentHint": false,
           "openWorldHint": true
         },
-        "description": "Replies to one validated source message through iCloud SMTP. The default mode replies to Reply-To or From; reply_all adds To and Cc but never Bcc. In-Reply-To and References come only from the source, with bounded validation. Recipients use the same exact policy as send_message. It does not mark the source Answered, move it, or append a Sent copy. Submission is never automatically retried. An optional idempotency_key follows the same 15-minute definitive and process-local retention rules as send_message; after expiry or restart, the same key can submit again.",
+        "description": "Replies to one validated source message through iCloud SMTP. The default mode replies to Reply-To or From, and to the source's original To recipients when this account sent it; reply_all adds To and Cc but never Bcc. In-Reply-To and References come only from the source, with bounded validation. Recipients use the same exact policy as send_message. It does not mark the source Answered, move it, or append a Sent copy. Submission is never automatically retried. An optional idempotency_key follows the same 15-minute definitive and process-local retention rules as send_message; after expiry or restart, the same key can submit again.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
@@ -3664,7 +3664,7 @@
           "properties": {
             "archive_sent": {
               "default": false,
-              "description": "Append the exact accepted message to the unique SPECIAL-USE Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail",
+              "description": "Append the exact accepted message to the Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail. A SPECIAL-USE Sent mailbox wins, else the iCloud name Sent Messages; without either the send is refused before SMTP",
               "type": "boolean"
             },
             "bcc": {

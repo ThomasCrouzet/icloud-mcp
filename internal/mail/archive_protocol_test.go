@@ -386,6 +386,44 @@ func TestProtocolArchivePreflightDeadline(t *testing.T) {
 	}
 }
 
+// icloudSentListing is the LIST shape of a real iCloud account. The server
+// marks no mailbox with a SPECIAL-USE role, so only the well-known name can
+// identify Sent.
+const icloudSentListing = "* LIST (\\HasNoChildren) \"/\" \"Sent Messages\"\r\n"
+
+// TestProtocolArchiveUsesTheWellKnownSentMailbox covers archive_sent on iCloud,
+// which advertises no \Sent attribute: the client falls back to the well-known
+// name, verified to exist in the listing.
+func TestProtocolArchiveUsesTheWellKnownSentMailbox(t *testing.T) {
+	f := newArchiveProtocol(t, icloudSentListing, "Sent Messages", ArchivalStored, true)
+	res, err := f.client.SendMessage(t.Context(), archiveInput())
+	if err != nil || res.Status != SendAccepted || res.ArchivalStatus != ArchivalStored || res.SentDestination != "Sent Messages" {
+		t.Fatalf("iCloud Sent target: %+v %v", res, err)
+	}
+	if f.counts() != [5]int32{2, 1, 1, 1, 1} {
+		t.Fatalf("Sent resolution and archival counts = %v, want [2 1 1 1 1]", f.counts())
+	}
+	f.mu.Lock()
+	target := f.target
+	f.mu.Unlock()
+	if target != `"Sent Messages"` {
+		t.Fatalf("APPEND target = %q", target)
+	}
+}
+
+// TestProtocolArchiveReportsAMissingSentMailbox fails before SMTP and says why.
+func TestProtocolArchiveReportsAMissingSentMailbox(t *testing.T) {
+	f := newArchiveProtocol(t, "* LIST (\\HasNoChildren) \"/\" INBOX\r\n", "", ArchivalStored, true)
+	res, err := f.client.SendMessage(t.Context(), archiveInput())
+	public := AsError(err)
+	if public == nil || public.Code != CodeProtocolError || !strings.Contains(public.Message, "no Sent mailbox") {
+		t.Fatalf("missing Sent mailbox error = %+v %v", public, res)
+	}
+	if f.counts() != [5]int32{1, 1, 0, 0, 0} {
+		t.Fatalf("missing Sent mailbox reached SMTP: %v", f.counts())
+	}
+}
+
 type panicArchiveSession struct{ imapSession }
 
 func (panicArchiveSession) AppendSent(string, []byte) (imapadapter.AppendData, error) {

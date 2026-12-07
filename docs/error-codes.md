@@ -320,6 +320,10 @@ Do not treat a synthetic timeout as a definitive SMTP rejection or acceptance.
 `send_message` validates `archive_sent` as a strict boolean, default false.
 Disabled archival returns `validation`. A forbidden Sent scope returns `authorization`.
 Missing, ambiguous, or invalid Sent discovery returns `protocol_error`.
+Discovery accepts a SPECIAL-USE `\Sent` mailbox, else the well-known iCloud name
+`Sent Messages` when it exists and is selectable, so an iCloud account can store
+a Sent copy. A missing Sent mailbox gives a `protocol_error` that says no Sent
+mailbox was found.
 These archival preflight failures occur before SMTP access and report `status: rejected`.
 
 After SMTP acceptance, archival failure is not a rejected send or a tool error.
@@ -329,7 +333,9 @@ Inspect Sent before recovery. Never resend or blindly repeat APPEND to repair ar
 
 Accepted and definitive rejected submission and archival results share the same
 15-minute completion-based retention. Pending, ambiguous, and unclassified state
-stays pinned until process exit. Changing `archive_sent` with the same key returns
+stays pinned until process exit. A refusal raised before the first SMTP command,
+including an archival preflight failure, keeps no claim and uses no slot, so the
+same key can submit once the cause is corrected. Changing `archive_sent` with the same key returns
 `conflict` while the key is retained, without another submission. Omission and false
 have the same preference. After expiry or restart the key is a new operation; it has
 no conflict guarantee and does not prove the earlier outcome failed. Restarting does

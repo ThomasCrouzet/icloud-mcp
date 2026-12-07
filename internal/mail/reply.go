@@ -76,23 +76,16 @@ func (s *Client) ReplyMessage(ctx context.Context, input ReplyInput) (SendResult
 		candidates = append(append([]Address(nil), candidates...), source.To...)
 		candidates = append(candidates, source.Cc...)
 	}
-	var recipients []string
-	seen := make(map[string]bool)
-	for _, candidate := range candidates {
-		address := strings.TrimSpace(candidate.Address)
-		if address == "" || canonicalAddrSpec(address) == canonicalAddrSpec(s.config.Address) || canonicalAddrSpec(address) == canonicalAddrSpec(s.config.From) {
-			continue
+	recipients, err := s.replyRecipients(candidates)
+	if err != nil {
+		return SendResult{}, err
+	}
+	if len(recipients) == 0 && mode == replyModeSender {
+		// The account sent the source message itself, so the original To
+		// recipients are the answer, as a mail client does.
+		if recipients, err = s.replyRecipients(source.To); err != nil {
+			return SendResult{}, err
 		}
-		normalized, err := validateAddrSpec(address)
-		if err != nil {
-			return SendResult{}, validationError("source reply recipient is not a plain addr-spec")
-		}
-		key := canonicalAddrSpec(normalized)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		recipients = append(recipients, normalized)
 	}
 	if len(recipients) == 0 {
 		return SendResult{}, validationError("source message has no valid reply recipient")
@@ -115,6 +108,30 @@ func (s *Client) ReplyMessage(ctx context.Context, input ReplyInput) (SendResult
 		To: recipients, Subject: subject, Body: input.Body, IdempotencyKey: input.IdempotencyKey,
 		InReplyTo: source.MessageID, References: references, Attachments: input.Attachments,
 	})
+}
+
+// replyRecipients drops empty and own addresses from one candidate list,
+// normalizes the rest, and keeps the first occurrence of each.
+func (s *Client) replyRecipients(candidates []Address) ([]string, error) {
+	var recipients []string
+	seen := make(map[string]bool)
+	for _, candidate := range candidates {
+		address := strings.TrimSpace(candidate.Address)
+		if address == "" || canonicalAddrSpec(address) == canonicalAddrSpec(s.config.Address) || canonicalAddrSpec(address) == canonicalAddrSpec(s.config.From) {
+			continue
+		}
+		normalized, err := validateAddrSpec(address)
+		if err != nil {
+			return nil, validationError("source reply recipient is not a plain addr-spec")
+		}
+		key := canonicalAddrSpec(normalized)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		recipients = append(recipients, normalized)
+	}
+	return recipients, nil
 }
 
 // replyReferences builds the bounded References chain from RFC 5322 section
