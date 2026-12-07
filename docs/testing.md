@@ -696,11 +696,21 @@ addresses, passwords, Authorization or SASL values, tokens, and message
 identifiers before it writes `live-evidence.json`, `live-evidence.md`, and
 `live-test.log`.
 
+The gate check reads the same credential settings as the server. The
+app-specific password comes from `ICLOUD_PASSWORD` or from
+`ICLOUD_MCP_CREDENTIAL_SOURCE` set to `keychain`, `secret-service`, or
+`file:<absolute path>`. The file form needs an absolute path and a regular file
+with mode `0600` or stricter. A run refuses a credential source and
+`ICLOUD_PASSWORD` together, as boot does.
+
 Run the harness regression tests with:
 
 ```bash
 python3 -m unittest scripts/test_live_evidence.py -v
 ```
+
+The harness suite also runs in `make check-workflows`, so continuous
+integration runs it.
 
 Complete [the live run template](evidence/live-run-template.md) after a run.
 Keep private values and raw transcripts outside the repository.

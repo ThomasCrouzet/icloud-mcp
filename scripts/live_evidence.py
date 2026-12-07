@@ -37,7 +37,12 @@ BOOLEAN_GATES = (
     "ICLOUD_MCP_ENABLE_MAIL_SEND",
     "ICLOUD_MCP_INTEGRATION_WRITES",
 )
-CALENDAR_CREDENTIALS = ("ICLOUD_EMAIL", "ICLOUD_PASSWORD")
+# The server reads the app-specific password from ICLOUD_PASSWORD or from this
+# variable: keychain, secret-service, or file:<absolute path>.
+CREDENTIAL_SOURCE = "ICLOUD_MCP_CREDENTIAL_SOURCE"
+CREDENTIAL_SOURCE_UNSET = "unset"
+CREDENTIAL_SOURCE_STORES = ("keychain", "secret-service")
+CREDENTIAL_SOURCE_FILE_PREFIX = "file:"
 
 
 class GateError(ValueError):
@@ -60,31 +65,59 @@ def parse_boolean(env, name):
     raise GateError(f"{name} must be unset, 0, false, 1, or true")
 
 
+def check_private_file(path_text, label):
+    """Validate a secret-file reference. The check never reads the file."""
+    if not path_text:
+        raise GateError(f"{label} has no path")
+    path = Path(path_text)
+    if not path.is_absolute():
+        raise GateError(f"{label} path must be absolute")
+    try:
+        info = path.stat()
+    except OSError:
+        raise GateError(f"{label} target is not a readable regular file")
+    if not stat.S_ISREG(info.st_mode):
+        raise GateError(f"{label} target is not a regular file")
+    if info.st_size == 0:
+        raise GateError(f"{label} target is empty")
+    if info.st_size > SECRET_LIMIT:
+        raise GateError(f"{label} target exceeds {SECRET_LIMIT} bytes")
+    if stat.S_IMODE(info.st_mode) & 0o077:
+        raise GateError(f"{label} target mode must be 0600 or stricter")
+
+
 def check_secret_reference(env, name):
     """Return the configured reference or None, without returning its content."""
     raw = env_text(env, name)
     if not raw:
         return None
     if raw.startswith("file://"):
-        path_text = raw[len("file://") :]
-        if not path_text:
-            raise GateError(f"{name} file:// reference has no path")
-        path = Path(path_text)
-        if not path.is_absolute():
-            raise GateError(f"{name} file:// path must be absolute")
-        try:
-            info = path.stat()
-        except OSError:
-            raise GateError(f"{name} file:// target is not a readable regular file")
-        if not stat.S_ISREG(info.st_mode):
-            raise GateError(f"{name} file:// target is not a regular file")
-        if info.st_size == 0:
-            raise GateError(f"{name} file:// target is empty")
-        if info.st_size > SECRET_LIMIT:
-            raise GateError(f"{name} file:// target exceeds {SECRET_LIMIT} bytes")
-        if stat.S_IMODE(info.st_mode) & 0o077:
-            raise GateError(f"{name} file:// target mode must be 0600 or stricter")
+        check_private_file(raw[len("file://") :], f"{name} file://")
     return raw
+
+
+def parse_credential_source(env):
+    """Return the accepted credential-source form, or CREDENTIAL_SOURCE_UNSET.
+
+    The value names where the server reads the app-specific password, so a live
+    run matches the integration configuration that config.Load accepts. The
+    stored secret stays unread.
+    """
+    raw = env_text(env, CREDENTIAL_SOURCE)
+    if not raw:
+        return CREDENTIAL_SOURCE_UNSET
+    if raw in CREDENTIAL_SOURCE_STORES:
+        return raw
+    if not raw.startswith(CREDENTIAL_SOURCE_FILE_PREFIX):
+        raise GateError(
+            f"{CREDENTIAL_SOURCE} must be keychain, secret-service, or "
+            "file:<absolute path>"
+        )
+    path_text = raw[len(CREDENTIAL_SOURCE_FILE_PREFIX) :]
+    if ".." in Path(path_text).parts:
+        raise GateError(f"{CREDENTIAL_SOURCE} file path must not contain '..'")
+    check_private_file(path_text, f"{CREDENTIAL_SOURCE} file:<path>")
+    return "file"
 
 
 def secret_text(env, name):
@@ -138,14 +171,42 @@ def evaluate_gates(env, destructive=False):
     writes = flags["ICLOUD_MCP_INTEGRATION_WRITES"]
 
     calendar_present = True
-    for name in CALENDAR_CREDENTIALS:
-        try:
-            if check_secret_reference(env, name) is None:
-                calendar_present = False
-                problems.append(f"{name} is required for Calendar integration")
-        except GateError as error:
+    try:
+        if check_secret_reference(env, "ICLOUD_EMAIL") is None:
             calendar_present = False
-            problems.append(str(error))
+            problems.append("ICLOUD_EMAIL is required for Calendar integration")
+    except GateError as error:
+        calendar_present = False
+        problems.append(str(error))
+
+    # The app-specific password comes from ICLOUD_PASSWORD or from
+    # ICLOUD_MCP_CREDENTIAL_SOURCE. Boot refuses both at once, so a live run
+    # must refuse them too. Neither branch reads the secret.
+    source = CREDENTIAL_SOURCE_UNSET
+    source_invalid = False
+    try:
+        source = parse_credential_source(env)
+    except GateError as error:
+        source_invalid = True
+        problems.append(str(error))
+
+    password_present = False
+    try:
+        password_present = check_secret_reference(env, "ICLOUD_PASSWORD") is not None
+    except GateError as error:
+        calendar_present = False
+        problems.append(str(error))
+
+    source_present = source not in (CREDENTIAL_SOURCE_UNSET, "") and not source_invalid
+    if source_present and password_present:
+        problems.append(f"{CREDENTIAL_SOURCE} cannot be combined with ICLOUD_PASSWORD")
+    if source_invalid or not (password_present or source_present):
+        calendar_present = False
+        if not source_invalid:
+            problems.append(
+                "ICLOUD_PASSWORD is required for Calendar integration unless "
+                f"{CREDENTIAL_SOURCE} supplies the app-specific password"
+            )
 
     mail_present = True
     mail_password_name = None
@@ -164,12 +225,16 @@ def evaluate_gates(env, destructive=False):
             mail_password_name = "ICLOUD_MAIL_PASSWORD"
         elif env_text(env, "ICLOUD_PASSWORD"):
             mail_password_name = "ICLOUD_PASSWORD"
+        elif source_present:
+            mail_password_name = CREDENTIAL_SOURCE
         else:
             mail_present = False
             problems.append(
-                "ICLOUD_MAIL_PASSWORD or ICLOUD_PASSWORD is required when Mail is enabled"
+                "ICLOUD_MAIL_PASSWORD or ICLOUD_PASSWORD is required when Mail "
+                f"is enabled unless {CREDENTIAL_SOURCE} supplies the "
+                "app-specific password"
             )
-        if mail_password_name:
+        if mail_password_name and mail_password_name != CREDENTIAL_SOURCE:
             try:
                 check_secret_reference(env, mail_password_name)
             except GateError as error:

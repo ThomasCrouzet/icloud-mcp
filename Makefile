@@ -80,6 +80,8 @@ check-workflows: ## Lint the workflows and guard the release checks: secrets, is
 	python3 -m unittest scripts/test_check_release_workflow.py
 	python3 -m unittest scripts/test_check_release.py
 	python3 -m unittest scripts/test_scripts_hygiene.py
+	python3 -m unittest scripts/test_live_evidence.py
+	python3 scripts/test_benchmark_baseline.py
 	python3 -m unittest scripts/test_mcpb.py scripts/test_helper_bundle.py
 	python3 -m unittest scripts/test_package_release.py scripts/test_build_macos_helper.py
 
