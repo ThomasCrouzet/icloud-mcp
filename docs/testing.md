@@ -487,11 +487,15 @@ manual workflow dispatch can run the same tests. CI builds for multiple
 architectures and applies a 20 MiB binary limit. It also runs gitleaks and
 versioned security AST guards.
 
-`make check` runs the same guards, protocol evidence, and coverage floors as CI.
-The guard sources live in `scripts/guards/`. The runner keeps a negative network
-fixture: unresolved direct dial and HTTP destinations must fail with both
-diagnostics. CI-only checks remain golangci-lint, govulncheck, multi-architecture
-builds, fuzz smoke, gitleaks, and release publication.
+`make check` runs the same checks as CI for the Go code and for the scripts:
+the guards, the protocol evidence run, the coverage floors, and every script
+gate target (`check-docs`, `check-platforms`, `check-workflows`,
+`check-release-candidates`, and `check-release-metadata`). A local pass
+therefore runs every script suite that the CI jobs run. The guard sources live
+in `scripts/guards/`. The runner keeps a negative network fixture: unresolved
+direct dial and HTTP destinations must fail with both diagnostics. CI-only
+checks remain golangci-lint, govulncheck, multi-architecture builds, fuzz smoke,
+gitleaks, and release publication.
 
 The `reminders-helper` job runs `swift test` for `helper/macos` and builds
 an ad hoc signed helper bundle with `scripts/build-macos-helper.sh` on
@@ -696,11 +700,21 @@ addresses, passwords, Authorization or SASL values, tokens, and message
 identifiers before it writes `live-evidence.json`, `live-evidence.md`, and
 `live-test.log`.
 
+The gate check reads the same credential settings as the server. The
+app-specific password comes from `ICLOUD_PASSWORD` or from
+`ICLOUD_MCP_CREDENTIAL_SOURCE` set to `keychain`, `secret-service`, or
+`file:<absolute path>`. The file form needs an absolute path and a regular file
+with mode `0600` or stricter. A run refuses a credential source and
+`ICLOUD_PASSWORD` together, as boot does.
+
 Run the harness regression tests with:
 
 ```bash
 python3 -m unittest scripts/test_live_evidence.py -v
 ```
+
+The harness suite also runs in `make check-workflows`, so continuous
+integration runs it.
 
 Complete [the live run template](evidence/live-run-template.md) after a run.
 Keep private values and raw transcripts outside the repository.
