@@ -82,7 +82,7 @@ func (s *CalendarSource) Verify(id string) error {
 
 // Watch polls calendarPath until ctx ends. The first call takes a baseline, so
 // a watch that starts after an old change does not report it.
-func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed func()) error {
+func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed func()) (err error) {
 	if s.Changes == nil {
 		return errors.New("watch: calendar changes are required")
 	}
@@ -95,9 +95,11 @@ func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed
 
 	path := CalendarPath(calendarPath)
 	defer func() {
-		// A watch that a caller stopped keeps nothing: the next subscription
-		// takes its own baseline and reports nothing of the past.
-		if ctx.Err() != nil {
+		// A watch that ends keeps nothing: either a caller stopped it, or an
+		// error the engine cannot retry ended it after the source returned, so
+		// ctx is still live here. Either way the next subscription takes its
+		// own baseline and reports nothing of the past.
+		if ctx.Err() != nil || permanentWatchError(err) {
 			s.forgetProgress(path)
 		}
 	}()

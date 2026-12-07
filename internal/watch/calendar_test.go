@@ -432,3 +432,83 @@ func TestExpiredCalendarTokenReportsOneResync(t *testing.T) {
 		t.Fatalf("reports = %v, want one resync report of %q", reports, uri)
 	}
 }
+
+// vanishedChanges answers one baseline, then the 404 of a calendar the account
+// deleted. The engine ends such a watch after a bounded number of attempts.
+type vanishedChanges struct {
+	mu        sync.Mutex
+	baselines int
+	polls     int
+}
+
+func (v *vanishedChanges) GetCalendarChanges(_ context.Context, calendarPath string, opts *icloud.CalendarSyncOptions) (icloud.CalendarSyncResult, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if opts == nil || (opts.SyncToken == "" && opts.Continuation == "") {
+		v.baselines++
+		return icloud.CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: "sealed-0"}, nil
+	}
+	v.polls++
+	return icloud.CalendarSyncResult{}, icloud.NewError(icloud.CodeNotFound, 404, "calendar is gone", nil)
+}
+
+func (v *vanishedChanges) count() (baselines, polls int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.baselines, v.polls
+}
+
+// TestCalendarSourceForgetsTheProgressOfAnEndedWatch proves a watch that the
+// engine ended takes nothing with it: the progress map stays bounded by the
+// subscriptions, and a later subscription of the same calendar takes its own
+// baseline instead of resuming a token the ended watch will never poll.
+func TestCalendarSourceForgetsTheProgressOfAnEndedWatch(t *testing.T) {
+	withFastInterval(t)
+	changes := &vanishedChanges{}
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	recorder := newRecorder()
+	engine, err := New(Options{
+		Notifier: recorder,
+		Sources:  map[Kind]Source{KindCalendar: source},
+		Policy:   Policy{CalendarRead: true},
+		Backoff:  func(int) time.Duration { return time.Millisecond },
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer engine.Close()
+	uri := Resource{KindCalendar, "1234/calendars/home/"}.URI()
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && engine.Watching(uri) {
+		time.Sleep(2 * time.Millisecond)
+	}
+	if engine.Watching(uri) {
+		t.Fatal("the watch of a vanished calendar is still running")
+	}
+	baselines, polls := changes.count()
+	if baselines < 1 || polls < 1 {
+		t.Fatalf("calls = %d baselines, %d polls, want a baseline then the 404", baselines, polls)
+	}
+	source.mu.Lock()
+	entries := len(source.progress)
+	source.mu.Unlock()
+	if entries != 0 {
+		t.Fatalf("progress entries after the ended watch = %d, want 0", entries)
+	}
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe after the ended watch: %v", err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if next, _ := changes.count(); next > baselines {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if next, polls := changes.count(); next == baselines {
+		t.Fatalf("baselines = %d after the resubscription, want a fresh baseline (polls %d)", next, polls)
+	}
+}
