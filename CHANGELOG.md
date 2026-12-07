@@ -34,7 +34,8 @@ launch, and moves the build to Go 1.27.4.
 - On a platform other than macOS, `-doctor` keeps exit status 1 for an enabled
   Reminders, iCloud Drive, or Photos domain, and now prints the next step:
   disable those domains, or use a setup preset that leaves them out. (#320)
-- CI and the release builder image use Go 1.27.4. The builder digest is
+- CI tests, CI builds, and the release builder image use Go 1.27.4. The
+  lint step keeps its own Go 1.27.3 toolchain. The builder digest is
   pinned in the Makefile and the Dockerfile together, and the workflow check
   rejects a change of one without the other. (#322)
 
@@ -45,10 +46,10 @@ launch, and moves the build to Go 1.27.4.
   `validate_event` and the Contacts create tools keep their own names. (#320)
 
 ### Fixed
-- `get_attachment` no longer shortens a text part that fits the result limit
-  on its own: it drops the duplicate structured copy first and measures the
-  text form. The image and resource refusals name the base64 payload size.
-  (#320)
+- `get_attachment` drops the duplicate structured copy before it refuses or
+  shortens a result, so a text, image, or resource result that fits the
+  result limit on its own now arrives whole. The image and resource refusals
+  now say that the base64-encoded payload exceeds the limit. (#320)
 
 ## [1.10.0] - 2026-12-07
 

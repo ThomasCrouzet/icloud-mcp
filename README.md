@@ -36,9 +36,8 @@ Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>
   Calendar and Contacts and changes nothing. Each kind of change needs its
   own permission.
 - **Releases that you can verify.** Each release asset has a SHA-256 checksum
-  and a cosign signature from the release workflow. Starting with
-  1.10.0, each asset also has a GitHub build provenance
-  attestation.
+  and a cosign signature from the release workflow. Starting with 1.10.0,
+  each asset also has a GitHub build provenance attestation.
 - **Recorded evidence.** The
   [decision records](docs/decisions/0001-recurrence-and-invitations.md)
   state what a live iCloud account accepted in each probe. The
