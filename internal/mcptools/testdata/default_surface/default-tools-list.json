@@ -983,7 +983,7 @@
               "type": "string"
             },
             "idempotency_key": {
-              "description": "Alias of client_uid (same as create_event)",
+              "description": "Alias of client_uid",
               "maxLength": 255,
               "type": "string"
             },

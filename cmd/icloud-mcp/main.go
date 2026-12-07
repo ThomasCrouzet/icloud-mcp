@@ -491,7 +491,7 @@ func toolTimeoutResult(toolName string) *mcp.CallToolResult {
 		if toolName == "send_message" || toolName == "reply_message" {
 			return mcp.NewToolResultError(`{"code":"timeout","message":"tool deadline exceeded after SMTP submission may have been dispatched","retryable":false,"reconciliation":"Do not resend automatically. Check Sent and confirm with recipients; absence from Sent does not prove submission failed. For keyed calls, keep the same idempotency_key and unchanged parameters in this process when checking the original outcome. Do not change keys or restart to retry an uncertain submission."}`)
 		}
-		return mcp.NewToolResultError(`{"code":"timeout","message":"tool deadline exceeded after a mutation may have been dispatched","retryable":false,"reconciliation":"Re-read the target before retrying. Prefer client_uid, idempotency_key, and etag on writes."}`)
+		return mcp.NewToolResultError(`{"code":"timeout","message":"tool deadline exceeded after a mutation may have been dispatched","retryable":false,"reconciliation":"Re-read the target before retrying. Prefer idempotency_key and etag on writes; Contacts creates also accept client_uid."}`)
 	}
 	return mcp.NewToolResultError(`{"code":"timeout","message":"tool deadline exceeded","retryable":false}`)
 }

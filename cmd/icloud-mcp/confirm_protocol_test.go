@@ -282,16 +282,19 @@ func TestConfirmProtocolOffIsSilent(t *testing.T) {
 // answer.
 func TestConfirmProtocolModernDecisions(t *testing.T) {
 	cases := []struct {
-		action  string
-		code    string
-		mutates int
+		name           string
+		action         string
+		withoutContent bool
+		code           string
+		mutates        int
 	}{
-		{action: "accept", code: "", mutates: 1},
-		{action: "decline", code: "declined_by_user", mutates: 0},
-		{action: "cancel", code: "canceled_by_user", mutates: 0},
+		{name: "accept", action: "accept", code: "", mutates: 1},
+		{name: "decline", action: "decline", code: "declined_by_user", mutates: 0},
+		{name: "cancel", action: "cancel", code: "canceled_by_user", mutates: 0},
+		{name: "accept-without-content", action: "accept", withoutContent: true, code: "declined_by_user", mutates: 0},
 	}
 	for _, tc := range cases {
-		t.Run(tc.action, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			peer := newConfirmProtocolPeer(t, config.ConfirmDestructive, 2*time.Second)
 			meta := confirmModernMeta(confirmElicitationCapabilities())
 			first := responseResult(t, peer.request("tools/call", map[string]any{
@@ -322,7 +325,7 @@ func TestConfirmProtocolModernDecisions(t *testing.T) {
 				"arguments":      confirmProtocolArgs(),
 				"_meta":          meta,
 				"requestState":   state,
-				"inputResponses": map[string]any{"confirm_effect": confirmProtocolAnswer(tc.action, false)},
+				"inputResponses": map[string]any{"confirm_effect": confirmProtocolAnswer(tc.action, tc.withoutContent)},
 			})
 			if code := confirmResultCode(t, responseResult(t, second)); code != tc.code {
 				t.Fatalf("code = %q, want %q", code, tc.code)
