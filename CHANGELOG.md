@@ -12,6 +12,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   permission, resolves the Sent mailbox before SMTP, and appends the exact
   accepted reply once. Before, a reply could not be stored in Sent.
 
+### Changed
+- An effect confirmation runs the effect only when the accept carries the
+  `confirm` field set to true. An accept with no content, or with any other
+  value, counts as `declined_by_user` and runs nothing. Before, an accept
+  without content ran the effect. (#320)
+- `-doctor` gives each helper status exchange 30 seconds, the bound of
+  `icloud-mcp helper status`, and both commands give the helper launch that
+  whole bound for the open step and the socket wait. The first launch of a
+  quarantined helper copy is therefore no longer cut at 10 seconds. A tool
+  call keeps 10 seconds for the open step and 5 seconds for the socket wait,
+  and the network probes of `-doctor` keep 10 seconds. (#320)
+- On a platform other than macOS, `-doctor` keeps exit status 1 for an enabled
+  Reminders, iCloud Drive, or Photos domain, and now prints the next step:
+  disable those domains, or use a setup preset that leaves them out. (#320)
+- CI and the release builder image use Go 1.27.4. The builder digest is
+  pinned in the Makefile and the Dockerfile together, and the workflow check
+  rejects a change of one without the other. (#322)
+
+### Removed
+- `create_event` no longer accepts `alarm_minutes_before`, `alarms_minutes`,
+  or `client_uid`. 1.10.0 kept them for one release; use `alarms` and
+  `idempotency_key`. Input schema validation now refuses the old names.
+  `validate_event` and the Contacts create tools keep their own names. (#320)
+
+### Fixed
+- `get_attachment` no longer shortens a text part that fits the result limit
+  on its own: it drops the duplicate structured copy first and measures the
+  text form. The image and resource refusals name the base64 payload size.
+  (#320)
+
 ## [1.10.0] - 2026-12-07
 
 This release applies a full review of 1.9.0. It fixes result size, confirmation,

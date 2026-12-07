@@ -470,7 +470,9 @@ one line and capped at 512 bytes.
 
 The decision has three outcomes:
 
-- Accept runs the effect, and the tool returns its normal result.
+- Accept with the `confirm` field set to true runs the effect, and the tool
+  returns its normal result. An accept without that field, or with any other
+  value, counts as a decline: it returns `declined_by_user` and runs nothing.
 - Decline returns `declined_by_user` and runs nothing.
 - Cancel returns `canceled_by_user` and runs nothing.
 
