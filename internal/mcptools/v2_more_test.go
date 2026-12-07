@@ -125,7 +125,7 @@ func TestCreateEventHandler_EnrichedOptionalFields(t *testing.T) {
 			"title": "T", "calendar": "/cal/home/",
 			"start": "2026-07-01T10:00:00Z", "end": "2026-07-01T11:00:00Z",
 			"status": "CONFIRMED", "transparency": "OPAQUE",
-			"url": "https://example.com", "client_uid": "my-client-uid",
+			"url": "https://example.com", "idempotency_key": "my-client-uid",
 		}},
 	})
 	if err != nil || res.IsError {

@@ -65,12 +65,13 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"location NUL", "location", set("create_event", map[string]any{"location": "a\x00b"})},
 			{"notes NUL", "notes", set("create_event", map[string]any{"notes": "a\x00b"})},
 			{"title CR", "title", set("create_event", map[string]any{"title": "a\rb"})},
-			{"alarms list", "alarms_minutes", set("create_event", map[string]any{"alarms_minutes": "soon"})},
+			// client_uid left the published schema and reaches the handler
+			// through the one-release bridge.
+			{"client uid", "client_uid", set("create_event", map[string]any{"client_uid": "a/b"})},
 			{"rrule frequency", "rrule", set("create_event", map[string]any{"rrule": "FREQ=SOMETIMES"})},
 			{"rrule prefix", "rrule", set("create_event", map[string]any{"rrule": "RRULE:FREQ=DAILY"})},
 			{"start", "start", set("create_event", map[string]any{"start": "tomorrow"})},
 			{"timezone", "timezone", set("create_event", map[string]any{"timezone": "Nowhere/Invalid"})},
-			{"client uid", "client_uid", set("create_event", map[string]any{"client_uid": "a/b"})},
 		},
 		"update_event": {
 			{"uid separator", "uid", set("update_event", map[string]any{"uid": "a/b"})},
@@ -358,6 +359,7 @@ func TestSchemaRefusalsUseValidationCode(t *testing.T) {
 		{"bound", "find_free_slots", set("find_free_slots", map[string]any{"duration_minutes": 98765}), "invalid value for duration_minutes"},
 		{"length", "search_events", set("search_events", map[string]any{"query": strings.Repeat(echoMarker, 30)}), "invalid value for query"},
 		{"unknown key", "search_events", set("search_events", map[string]any{echoMarker: true}), "unknown argument"},
+		{"unpublished alarm minutes", "create_event", set("create_event", map[string]any{"alarms_minutes": "soon"}), "unknown argument"},
 		{"unknown nested key", "create_contact", set("create_contact", map[string]any{"name": map[string]any{echoMarker: "x"}}), "invalid value for name; unknown argument"},
 		{"missing required", "get_event", map[string]any{"calendar": contractCalendar}, "missing required argument uid"},
 		{"missing all required", "search_events", map[string]any{}, "missing required argument end, start"},
@@ -459,7 +461,6 @@ func TestValidationMessagesNameArgumentAndRule(t *testing.T) {
 		{"create_event timezone", "create_event", set("create_event", map[string]any{"timezone": "Nowhere/Invalid"}), "timezone must be an IANA timezone name, for example Europe/Paris"},
 		{"validate_event timezone", "validate_event", set("validate_event", map[string]any{"timezone": "Nowhere/Invalid"}), "timezone must be an IANA timezone name, for example Europe/Paris"},
 		{"find_free_slots timezone", "find_free_slots", set("find_free_slots", map[string]any{"timezone": "Nowhere/Invalid"}), "timezone must be an IANA timezone name, for example Europe/Paris"},
-		{"create_event alarms_minutes", "create_event", set("create_event", map[string]any{"alarms_minutes": "soon"}), "alarms_minutes must be a comma-separated list of whole minutes from 0 to 40320"},
 		{"validate_event alarms_minutes", "validate_event", set("validate_event", map[string]any{"alarms_minutes": "soon"}), "alarms_minutes must be a comma-separated list of whole minutes from 0 to 40320"},
 		{"days_of_week entry", "find_free_slots", set("find_free_slots", map[string]any{"days_of_week": "someday"}), "days_of_week must be a comma-separated list of days: sun to sat, sunday to saturday, or 0 to 6 with 0 for Sunday"},
 		{"create_event url", "create_event", set("create_event", map[string]any{"url": "http://[x"}), "url must be an absolute http or https URL"},

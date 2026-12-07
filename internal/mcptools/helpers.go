@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -95,17 +96,26 @@ func errResult(red *security.Redactor, context string, err error) *mcp.CallToolR
 			payload.RetryAfter = sec
 		}
 		if len(ie.Details) > 0 {
-			payload.Details = make(map[string]string, min(len(ie.Details), maxErrorDetails))
-			for key, value := range ie.Details {
-				if len(payload.Details) >= maxErrorDetails {
-					break
-				}
-				key = boundedUTF8(redact(red, key), maxErrorDetailBytes)
-				value = boundedUTF8(redact(red, value), maxErrorDetailBytes)
-				payload.Details[key] = value
+			// Keep a deterministic subset: map order would pick a different
+			// subset on every call and hide details between two identical
+			// failures.
+			keys := make([]string, 0, len(ie.Details))
+			for key := range ie.Details {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			if len(keys) > maxErrorDetails {
+				keys = keys[:maxErrorDetails]
+			}
+			payload.Details = make(map[string]string, len(keys))
+			for _, key := range keys {
+				payload.Details[boundedUTF8(redact(red, key), maxErrorDetailBytes)] =
+					boundedUTF8(redact(red, ie.Details[key]), maxErrorDetailBytes)
 			}
 			if ie.Code == icloud.CodeOutcomeUnknown {
-				payload.Reconciliation = payload.Details["reconciliation"]
+				// Read the hint from the error, so the detail limit never
+				// drops the only safe next step of an ambiguous mutation.
+				payload.Reconciliation = boundedUTF8(redact(red, ie.Details["reconciliation"]), maxErrorDetailBytes)
 			}
 		}
 	} else if isArgumentContext(context) {
@@ -180,17 +190,43 @@ func resultWireBytes(result *mcp.CallToolResult) int {
 // pair is measured as it goes on the wire: when both copies together exceed
 // MaxResultBytes, the text copy is sent alone, because it carries the same JSON
 // and it is the form every host reads. Every caller bounds that text form
-// below the budget first, so the reduced result always fits.
+// below the budget first; textOnlyResult refuses the text form when a future
+// caller does not, so no result above the budget reaches the stdio writer.
 func structuredOrText(text string) *mcp.CallToolResult {
 	var value any
 	if err := json.Unmarshal([]byte(text), &value); err != nil || value == nil {
-		return mcp.NewToolResultText(text)
+		return textOnlyResult(text)
 	}
 	result := mcp.NewToolResultStructured(value, text)
 	if resultWireBytes(result) > MaxResultBytes {
-		return mcp.NewToolResultText(text)
+		return textOnlyResult(text)
 	}
 	return result
+}
+
+// textOnlyResult returns the text form when it fits the wire budget. A text
+// form that does not fit becomes the typed payload_too_large error: the stdio
+// writer would otherwise replace the frame with a protocol error, which carries
+// no tool code and no narrowing hint.
+func textOnlyResult(text string) *mcp.CallToolResult {
+	result := mcp.NewToolResultText(text)
+	if resultWireBytes(result) > MaxResultBytes {
+		return resultSizeRefusal()
+	}
+	return result
+}
+
+// resultSizeRefusal is the tool error for a result that no copy can carry.
+func resultSizeRefusal() *mcp.CallToolResult {
+	payload := toolErrorPayload{
+		Code:    string(icloud.CodePayloadTooLarge),
+		Message: "serialized MCP result exceeded the 960 KiB wire limit",
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return mcp.NewToolResultError(`{"code":"payload_too_large","message":"serialized result exceeded the wire limit"}`)
+	}
+	return mcp.NewToolResultError(string(encoded))
 }
 
 // writeCalendarJSON applies the Calendar-specific serialized result budget.

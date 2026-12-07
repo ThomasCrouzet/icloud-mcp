@@ -1,6 +1,7 @@
 package mcptools
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -188,6 +189,37 @@ func TestProtocolGetAttachmentContent(t *testing.T) {
 	result := callAttachmentTool(t, f, "get_attachment", map[string]any{"mailbox": "Private", "uid_validity": 1, "uid": 2, "part_id": "2"})
 	if !result.IsError || svc.attachmentCalls != 0 {
 		t.Fatal("get_attachment ignored the mail.read resource scope")
+	}
+}
+
+// TestProtocolGetAttachmentRefusalNamesTheLimitItHit: the branch without text
+// runs only for the image and resource forms. Their payload alone fills the
+// budget, so the refusal must name the wire limit and must not offer
+// max_text_bytes, which the caller cannot use there.
+func TestProtocolGetAttachmentRefusalNamesTheLimitItHit(t *testing.T) {
+	large := bytes.Repeat([]byte{0x41}, 800<<10)
+	for _, tc := range []struct {
+		name   string
+		result maildomain.AttachmentResult
+	}{
+		{"resource", maildomain.AttachmentResult{Delivery: maildomain.DeliveryResource, Data: large, DataMIME: "application/octet-stream", ContentType: "application/octet-stream", PartID: "3", Filename: "big.bin"}},
+		{"image", maildomain.AttachmentResult{Delivery: maildomain.DeliveryImage, Data: large, DataMIME: "image/png", ContentType: "image/png", PartID: "2", Filename: "big.png"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &attachmentFakeService{getAttachment: tc.result}
+			f := newReplyScopeProtocol(t, svc, replyScopePlan(t, "mail.read,mail.attachments.read", false), "")
+			result := callAttachmentTool(t, f, "get_attachment", map[string]any{"mailbox": "INBOX", "uid_validity": 1, "uid": 2, "part_id": tc.result.PartID})
+			if !result.IsError {
+				t.Fatalf("oversized %s form was delivered", tc.name)
+			}
+			text := resultText(t, result)
+			if !strings.Contains(text, "960 KiB") {
+				t.Fatalf("refusal does not name the wire limit: %s", text)
+			}
+			if strings.Contains(text, "max_text_bytes") {
+				t.Fatalf("refusal names max_text_bytes on the %s form, which ignores it: %s", tc.name, text)
+			}
+		})
 	}
 }
 

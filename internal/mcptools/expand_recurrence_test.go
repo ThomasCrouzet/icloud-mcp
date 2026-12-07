@@ -81,7 +81,10 @@ func TestCreateEventHandler_MultiAlarmAndStructuredRecurrence(t *testing.T) {
 		Params: mcp.CallToolParams{Arguments: map[string]any{
 			"title": "Standup", "calendar": "/cal/home/",
 			"start": "2026-07-01T10:00:00Z", "end": "2026-07-01T10:30:00Z",
-			"alarms_minutes":       "15,60",
+			"alarms": []any{
+				map[string]any{"trigger": "-PT15M"},
+				map[string]any{"trigger": "-PT60M"},
+			},
 			"recurrence_frequency": "weekly",
 			"recurrence_interval":  1,
 			"recurrence_count":     4,

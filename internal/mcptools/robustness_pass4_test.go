@@ -84,14 +84,6 @@ func TestCalendarNumericArgumentsRejectFractions(t *testing.T) {
 		calls   func(*icloud.MockService) int
 	}{
 		{
-			name: "create alarm", handler: func(s *icloud.MockService) server.ToolHandlerFunc { return createEventHandler(testDeps(s)) },
-			args: map[string]any{
-				"title": "x", "start": "2026-07-01T10:00:00Z", "end": "2026-07-01T11:00:00Z",
-				"calendar": "/cal/home/", "alarm_minutes_before": 1.5,
-			},
-			calls: func(s *icloud.MockService) int { return s.CreateCallCount },
-		},
-		{
 			name: "create recurrence interval", handler: func(s *icloud.MockService) server.ToolHandlerFunc { return createEventHandler(testDeps(s)) },
 			args: map[string]any{
 				"title": "x", "start": "2026-07-01T10:00:00Z", "end": "2026-07-01T11:00:00Z",
@@ -143,7 +135,7 @@ func TestCalendarNumericSchemasUseInteger(t *testing.T) {
 		tool  mcp.Tool
 		names []string
 	}{
-		{newCreateEventTool(time.UTC), []string{"alarm_minutes_before", "recurrence_interval", "recurrence_count"}},
+		{newCreateEventTool(time.UTC), []string{"recurrence_interval", "recurrence_count"}},
 		{newValidateEventTool(time.UTC), []string{"alarm_minutes_before", "recurrence_interval", "recurrence_count"}},
 		{newSearchEventsTool(time.UTC), []string{"limit", "offset"}},
 		{newFindFreeSlotsTool(time.UTC), []string{"duration_minutes", "buffer_before_minutes", "buffer_after_minutes", "limit"}},

@@ -2,6 +2,8 @@ package mcptools
 
 import (
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -51,6 +53,59 @@ func TestErrResult_OutcomeUnknownIncludesReconciliation(t *testing.T) {
 	}
 }
 
+// TestErrResultKeepsTheSameDetailSubset: an error with more details than the
+// payload keeps must repeat the same subset on every call. Map order would
+// otherwise pick a different subset each time.
+func TestErrResultKeepsTheSameDetailSubset(t *testing.T) {
+	red := testDeps(&icloud.MockService{}).Redactor
+	details := map[string]string{}
+	want := map[string]string{}
+	for index := 0; index < maxErrorDetails+8; index++ {
+		key := fmt.Sprintf("field-%02d", index)
+		details[key] = fmt.Sprintf("value-%02d", index)
+		if index < maxErrorDetails {
+			want[key] = details[key]
+		}
+	}
+	err := &icloud.Error{Code: icloud.CodeUnavailable, Status: 503, Message: "the server is busy", Details: details}
+	first := resultText(t, errResult(red, "searching events", err))
+	for attempt := 0; attempt < 20; attempt++ {
+		if got := resultText(t, errResult(red, "searching events", err)); got != first {
+			t.Fatalf("attempt %d payload = %s, want %s", attempt, got, first)
+		}
+	}
+	var payload toolErrorPayload
+	if err := json.Unmarshal([]byte(first), &payload); err != nil {
+		t.Fatalf("error payload is not JSON: %v\n%s", err, first)
+	}
+	if !reflect.DeepEqual(payload.Details, want) {
+		t.Fatalf("details = %v, want the %d sorted keys %v", payload.Details, maxErrorDetails, want)
+	}
+}
+
+// TestErrResultKeepsTheReconciliationHintAtTheDetailLimit: the recovery hint is
+// the only safe next step of an ambiguous mutation, so the detail limit must
+// never drop it.
+func TestErrResultKeepsTheReconciliationHintAtTheDetailLimit(t *testing.T) {
+	red := testDeps(&icloud.MockService{}).Redactor
+	details := map[string]string{"reconciliation": "re-read the event before retrying"}
+	for index := 0; index < maxErrorDetails; index++ {
+		details[fmt.Sprintf("field-%02d", index)] = "value"
+	}
+	res := errResult(red, "updating event", &icloud.Error{
+		Code:    icloud.CodeOutcomeUnknown,
+		Message: "mutation outcome is unknown",
+		Details: details,
+	})
+	var payload toolErrorPayload
+	if err := json.Unmarshal([]byte(resultText(t, res)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Reconciliation != details["reconciliation"] {
+		t.Fatalf("reconciliation = %q, want %q", payload.Reconciliation, details["reconciliation"])
+	}
+}
+
 // TestStructuredOrTextKeepsTheTextFormAtTheWireBudget: the duplicate text copy
 // must not push a result above the wire budget. The text form carries the same
 // JSON and is the form every host reads, so it is the copy that stays.
@@ -74,5 +129,28 @@ func TestStructuredOrTextKeepsTheTextFormAtTheWireBudget(t *testing.T) {
 	}
 	if resultText(t, single) != large {
 		t.Fatal("reduced result lost the text form")
+	}
+}
+
+// TestStructuredOrTextRefusesATextFormAboveTheWireBudget: the reduced text form
+// is the last copy. A text form that is itself above the wire budget must
+// become the typed payload_too_large error, because the stdio writer would
+// otherwise replace the frame with a protocol error and the caller would get no
+// tool error and no narrowing hint.
+func TestStructuredOrTextRefusesATextFormAboveTheWireBudget(t *testing.T) {
+	text := `{"body":"` + strings.Repeat("b", MaxResultBytes) + `"}`
+	res := structuredOrText(text)
+	if !res.IsError {
+		t.Fatalf("text form above the wire budget was delivered: size=%d, budget=%d", resultWireBytes(res), MaxResultBytes)
+	}
+	var payload toolErrorPayload
+	if err := json.Unmarshal([]byte(resultText(t, res)), &payload); err != nil {
+		t.Fatalf("refusal is not the project error payload: %v\n%s", err, resultText(t, res))
+	}
+	if payload.Code != string(icloud.CodePayloadTooLarge) {
+		t.Fatalf("code = %q, want %q", payload.Code, icloud.CodePayloadTooLarge)
+	}
+	if resultWireBytes(res) > MaxResultBytes {
+		t.Fatalf("refusal size = %d, want at most %d", resultWireBytes(res), MaxResultBytes)
 	}
 }

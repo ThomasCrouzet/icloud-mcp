@@ -555,8 +555,8 @@ identify each tool set.
   `ICLOUD_MCP_DEFAULT_TZ` to the owner's IANA time zone.
 - Calendar responses use RFC3339 with an explicit offset in that zone. See
   `calendar_capabilities.outputFormat`.
-- For `create_event` and `create_contact`, use `client_uid` or its
-  `idempotency_key` alias as the resource UID.
+- For `create_event`, use `idempotency_key` as the resource UID. For
+  `create_contact`, use `client_uid` or its `idempotency_key` alias.
 - For `update_event` and `update_contact`, use `idempotency_key` with a strong
   `etag`.
 - For a Contact group, read `list_contact_groups` or `get_contact_group` first,
@@ -590,8 +590,10 @@ still enforces permissions, ETag preconditions, and allowlists on every call.
   Calendar and Contact updates change `SEQUENCE`, `DTSTAMP`, ETag, or
   synchronization state. A repeated conditional write can also fail with
   `concurrent_modification`.
-- `delete_event`, `delete_contact`, and `delete_contact_group` are idempotent in
-  outcome: the resource stays absent. A repeated call can still return `not_found` or an ETag
-  precondition error.
+- Every delete tool is idempotent in outcome: `delete_calendar`, `delete_contact`,
+  `delete_contact_group`, `delete_drive_item`, `delete_event`, `delete_mailbox`,
+  `delete_reminder`, and `delete_reminder_list` leave the resource absent, so a
+  repeated call has no additional effect. A repeated call can still return
+  `not_found` or a precondition error.
 - `send_message` and `reply_message` are never automatically retried, and their
   `idempotency_key` is process-local and time-bounded.

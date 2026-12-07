@@ -158,7 +158,7 @@ func TestCreateEventHandler_ClientUIDConflict(t *testing.T) {
 		Params: mcp.CallToolParams{Arguments: map[string]any{
 			"title": "T", "calendar": "/cal/home/",
 			"start": "2026-07-01T10:00:00Z", "end": "2026-07-01T11:00:00Z",
-			"client_uid": "client-1",
+			"idempotency_key": "client-1",
 		}},
 	})
 	if err != nil {

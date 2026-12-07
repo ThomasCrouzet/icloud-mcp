@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -448,6 +449,35 @@ func TestDriveWriteNeedsTheModifiedValueAndAudits(t *testing.T) {
 	}
 	if strings.Contains(audit, "/note.txt") {
 		t.Fatalf("audit leaks the raw path: %s", audit)
+	}
+}
+
+// TestDriveWriteRefusesMultibyteContentAboveTheByteLimit: the input schema
+// maxLength counts characters while the enforced limit counts bytes, so a
+// three-byte character passes the character bound well before the byte limit.
+// The refusal must be the typed payload_too_large error: a schema refusal or a
+// frame error would hide the limit and the next action.
+func TestDriveWriteRefusesMultibyteContentAboveTheByteLimit(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	// Three-byte characters: 87,382 of them are 262,146 bytes.
+	content := strings.Repeat("\u2192", drive.MaxWriteBytes/3+1)
+	characters := utf8.RuneCountInString(content)
+	if len(content) <= drive.MaxWriteBytes || characters > drive.MaxWriteBytes {
+		t.Fatalf("fixture content = %d bytes in %d characters, want above %d bytes and within the character bound", len(content), characters, drive.MaxWriteBytes)
+	}
+	written := fixture.call(t, "write_drive_file", map[string]any{"path": "/big.txt", "content": content})
+	if written.result == nil || !written.result.IsError {
+		t.Fatalf("content above the byte limit was accepted: %+v", written.result)
+	}
+	payload := written.errorPayload(t)
+	if payload.Code != string(drive.CodePayloadTooLarge) {
+		t.Fatalf("code = %q, want %q: %s", payload.Code, drive.CodePayloadTooLarge, payload.Message)
+	}
+	if payload.Details["reason"] != "field_too_large" {
+		t.Fatalf("reason = %q, want field_too_large", payload.Details["reason"])
+	}
+	if fixture.drive.Count() != 0 {
+		t.Fatal("content above the byte limit reached the helper")
 	}
 }
 

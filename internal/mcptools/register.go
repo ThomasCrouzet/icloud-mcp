@@ -657,6 +657,7 @@ func registerCalendar(s *server.MCPServer, deps Deps, allowRead, allowWrite, all
 	}
 	if allowWrite {
 		s.AddTool(newCreateEventTool(deps.DefaultLocation), createEventHandler(deps))
+		configureLegacyEventArguments(s)
 		s.AddTool(newUpdateEventTool(deps.DefaultLocation), updateEventHandler(deps))
 		names = append(names, "create_event", "update_event")
 	}

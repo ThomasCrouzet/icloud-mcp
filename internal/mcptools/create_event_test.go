@@ -104,10 +104,6 @@ func TestCreateEventHandler_ValidationErrors(t *testing.T) {
 			args: map[string]any{"title": "x", "start": "not a date", "end": "2026-07-01T11:00:00Z", "calendar": "/cal/"},
 		},
 		{
-			name: "alarm out of bounds",
-			args: map[string]any{"title": "x", "start": "2026-07-01T10:00:00Z", "end": "2026-07-01T11:00:00Z", "calendar": "/cal/", "alarm_minutes_before": float64(-5)},
-		},
-		{
 			name: "all-day end before start",
 			args: map[string]any{"title": "x", "start": "2026-07-02", "end": "2026-07-01", "calendar": "/cal/", "all_day": true},
 		},
@@ -223,28 +219,6 @@ func TestCreateEventHandler_RejectsBadRRule(t *testing.T) {
 	}
 	if svc.CreateCallCount != 0 {
 		t.Error("CreateEvent should not have been called")
-	}
-}
-
-func TestCreateEventRejectsConflictingAliasesBeforeService(t *testing.T) {
-	svc := &icloud.MockService{CreatedUID: "alias-uid"}
-	handler := createEventHandler(testDeps(svc))
-	res, err := handler(context.Background(), newReq(map[string]any{
-		"title":           "Meeting",
-		"start":           "2026-07-01T10:00:00Z",
-		"end":             "2026-07-01T11:00:00Z",
-		"calendar":        "/cal/home/",
-		"client_uid":      "uid-a",
-		"idempotency_key": "uid-b",
-	}))
-	if err != nil {
-		t.Fatalf("unexpected protocol error: %v", err)
-	}
-	if !res.IsError {
-		t.Fatal("conflicting aliases were accepted")
-	}
-	if svc.CreateCallCount != 0 {
-		t.Fatalf("conflicting aliases reached CreateEvent %d times", svc.CreateCallCount)
 	}
 }
 
