@@ -6,11 +6,19 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-07
+
+This release adds a Sent copy for `reply_message`, makes effect confirmation
+fail closed on an accept without content, removes the `create_event` names that
+1.10.0 kept for one release, gives `-doctor` enough time for a first helper
+launch, and moves the build to Go 1.27.4.
+
 ### Added
 - `reply_message` accepts the optional `archive_sent` boolean, default false,
   with the same rules as `send_message`: it needs the `mail.archive`
   permission, resolves the Sent mailbox before SMTP, and appends the exact
   accepted reply once. Before, a reply could not be stored in Sent.
+  Contributed by sNNNeaker. (#323, #324)
 
 ### Changed
 - An effect confirmation runs the effect only when the accept carries the
