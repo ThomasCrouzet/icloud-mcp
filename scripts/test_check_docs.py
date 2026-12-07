@@ -17,12 +17,23 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_docs  # noqa: E402
 
-ENV_EXAMPLE = "ICLOUD_EMAIL=\nICLOUD_MCP_READ_ONLY=true\n"
+ENV_EXAMPLE = (
+    "ICLOUD_EMAIL=\n"
+    "ICLOUD_MCP_READ_ONLY=true\n"
+    "ICLOUD_MCP_PERMISSIONS=\n"
+    "ICLOUD_MCP_ENABLE_REMINDERS=false\n"
+    "ICLOUD_MCP_ENABLE_DRIVE=false\n"
+    "ICLOUD_MCP_ENABLE_PHOTOS=false\n"
+)
 CONFIG_GO = '''package config
 
 const (
-	emailEnvVar    = "ICLOUD_EMAIL"
-	readOnlyEnvVar = "ICLOUD_MCP_READ_ONLY"
+	emailEnvVar     = "ICLOUD_EMAIL"
+	readOnlyEnvVar  = "ICLOUD_MCP_READ_ONLY"
+	permissionsVar  = "ICLOUD_MCP_PERMISSIONS"
+	remindersEnvVar = "ICLOUD_MCP_ENABLE_REMINDERS"
+	driveEnvVar     = "ICLOUD_MCP_ENABLE_DRIVE"
+	photosEnvVar    = "ICLOUD_MCP_ENABLE_PHOTOS"
 )
 
 func ParsePermissions(value string) (Permissions, error) {
@@ -43,12 +54,16 @@ const (
 '''
 README = """# fixture
 
-The binary reads exactly **2 product environment variables**.
+The binary reads exactly **6 product environment variables**.
 
 | Variable | Purpose |
 |---|---|
 | `ICLOUD_EMAIL` | identity |
 | `ICLOUD_MCP_READ_ONLY` | switch |
+| `ICLOUD_MCP_PERMISSIONS` | capability list |
+| `ICLOUD_MCP_ENABLE_REMINDERS` | Reminders gate |
+| `ICLOUD_MCP_ENABLE_DRIVE` | Drive gate |
+| `ICLOUD_MCP_ENABLE_PHOTOS` | Photos gate |
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read` and `mail.archive`.
 
@@ -58,20 +73,24 @@ See [host guide](docs/agent-hosts.md).
 """
 AGENT_HOSTS = """# Host guide
 
-Exactly **2** product environment variables:
+Exactly **6** product environment variables:
 
 | Variable | Default |
 |---|---|
 | `ICLOUD_EMAIL` | none |
 | `ICLOUD_MCP_READ_ONLY` | false |
+| `ICLOUD_MCP_PERMISSIONS` | empty |
+| `ICLOUD_MCP_ENABLE_REMINDERS` | false |
+| `ICLOUD_MCP_ENABLE_DRIVE` | false |
+| `ICLOUD_MCP_ENABLE_PHOTOS` | false |
 
-It applies for all 2 product variables.
+It applies for all 6 product variables.
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read` and `mail.archive`.
 
 `ICLOUD_MCP_RESOURCE_SCOPES` accepts `calendar.read` and `mail.archive`.
 """
-ARCHITECTURE = "# Architecture\n\n`config.Load` reads and validates the 2 environment variables.\n"
+ARCHITECTURE = "# Architecture\n\n`config.Load` reads and validates the 6 environment variables.\n"
 CHANGELOG = "# Changelog\n\n## [0.5.0] - 2026-01-01\n\n### Added\n- Fixture.\n"
 MAKEFILE = """check:
 \tbash scripts/check.sh
@@ -99,6 +118,37 @@ PULL_REQUEST_TEMPLATE = """## Checks
 - [ ] `make protocol-evidence` when the change touches a protocol path
 - [ ] `make check-registry` only for a release pull request, after publication
 """
+BUG_REPORT_FORM = """name: Bug report
+description: Report a reproducible defect in the MCP server.
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS 15
+        - Linux
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - Homebrew cask
+        - Release archive
+        - go install
+  - type: textarea
+    id: permissions
+    attributes:
+      label: Permission list and domain switches
+      description: Give ICLOUD_MCP_PERMISSIONS, ICLOUD_MCP_READ_ONLY, and the domain
+        switches that are true, such as ICLOUD_MCP_ENABLE_REMINDERS,
+        ICLOUD_MCP_ENABLE_DRIVE, or ICLOUD_MCP_ENABLE_PHOTOS.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: icloud-mcp -doctor output
+      description: Paste the redacted output of icloud-mcp -doctor.
+"""
 SERVER = {
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
     "name": "io.github.example/fixture",
@@ -123,6 +173,10 @@ def make_repo(root):
     (root / ".github").mkdir()
     (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
         PULL_REQUEST_TEMPLATE, encoding="utf-8"
+    )
+    (root / ".github" / "ISSUE_TEMPLATE").mkdir()
+    (root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text(
+        BUG_REPORT_FORM, encoding="utf-8"
     )
     (root / "server.json").write_text(json.dumps(SERVER), encoding="utf-8")
 
@@ -156,9 +210,9 @@ class CheckDocsTest(unittest.TestCase):
         self.assertFails("README.md environment table disagrees")
 
     def test_stated_count_mismatch_fails(self):
-        text = README.replace("exactly **2 product", "exactly **3 product")
+        text = README.replace("exactly **6 product", "exactly **7 product")
         (self.root / "README.md").write_text(text, encoding="utf-8")
-        self.assertFails("states 3 environment variables")
+        self.assertFails("states 7 environment variables")
 
     def test_missing_permission_token_fails(self):
         text = AGENT_HOSTS.replace("`mail.archive`", "mail archive")
@@ -239,6 +293,39 @@ class CheckDocsTest(unittest.TestCase):
             text, encoding="utf-8"
         )
         self.assertFails("only for a release pull request after publication")
+
+    def write_bug_form(self, text):
+        (self.root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text(
+            text, encoding="utf-8"
+        )
+
+    def test_bug_form_without_the_permission_list_fails(self):
+        self.write_bug_form(
+            BUG_REPORT_FORM.replace("ICLOUD_MCP_PERMISSIONS", "capability list")
+        )
+        self.assertFails("does not ask for ICLOUD_MCP_PERMISSIONS")
+
+    def test_bug_form_without_the_helper_gates_fails(self):
+        self.write_bug_form(BUG_REPORT_FORM.replace("ICLOUD_MCP_ENABLE_PHOTOS", "Photos"))
+        self.assertFails("does not ask for ICLOUD_MCP_ENABLE_PHOTOS")
+
+    def test_bug_form_without_the_install_method_fails(self):
+        self.write_bug_form(BUG_REPORT_FORM.replace("id: install", "id: how"))
+        self.assertFails("has no field for the install method")
+
+    def test_bug_form_without_the_doctor_output_fails(self):
+        self.write_bug_form(BUG_REPORT_FORM.replace("-doctor", "diagnostics"))
+        self.assertFails("does not ask for the -doctor output")
+
+    def test_bug_form_naming_an_unknown_variable_fails(self):
+        self.write_bug_form(
+            BUG_REPORT_FORM.replace(
+                "ICLOUD_MCP_ENABLE_DRIVE", "ICLOUD_MCP_ENABLE_DRIVE, ICLOUD_MCP_ENABLE_OLD"
+            )
+        )
+        self.assertFails(
+            "names ICLOUD_MCP_ENABLE_OLD, which .env.example does not define"
+        )
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")

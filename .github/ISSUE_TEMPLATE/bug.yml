@@ -15,7 +15,34 @@ body:
     attributes:
       label: MCP host and version
       description: Name the host and its version.
-      placeholder: Claude Desktop 0.12.0
+      placeholder: Claude Desktop
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      description: The macOS version decides whether the Reminders, Drive and Photos domains can run.
+      options:
+        - macOS 15 or later
+        - macOS 14
+        - macOS 13 or earlier
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      description: Only the Homebrew cask and the release archive carry the signed helper app.
+      options:
+        - Homebrew cask
+        - Release archive
+        - Claude Desktop bundle
+        - go install or a local build
+        - Other
     validations:
       required: true
   - type: dropdown
@@ -27,17 +54,22 @@ body:
         - Other
     validations:
       required: true
-  - type: checkboxes
-    id: capabilities
+  - type: textarea
+    id: permissions
     attributes:
-      label: Enabled capability flags
-      description: Select every flag that was set to true or 1.
-      options:
-        - label: ICLOUD_MCP_READ_ONLY
-        - label: ICLOUD_MCP_ENABLE_CONTACTS
-        - label: ICLOUD_MCP_ENABLE_MAIL
-        - label: ICLOUD_MCP_ENABLE_MAIL_WRITE
-        - label: ICLOUD_MCP_ENABLE_MAIL_SEND
+      label: Permission list and domain switches
+      description: >-
+        Paste the value of ICLOUD_MCP_PERMISSIONS and of ICLOUD_MCP_READ_ONLY,
+        and name the domain switches that are true. The Reminders, Drive and
+        Photos domains also need ICLOUD_MCP_ENABLE_REMINDERS,
+        ICLOUD_MCP_ENABLE_DRIVE or ICLOUD_MCP_ENABLE_PHOTOS. Remove every
+        secret before you paste.
+      placeholder: |
+        ICLOUD_MCP_READ_ONLY=true
+        ICLOUD_MCP_PERMISSIONS=calendar.read,contacts.read
+        ICLOUD_MCP_ENABLE_REMINDERS=false
+    validations:
+      required: true
   - type: input
     id: tool
     attributes:
@@ -51,9 +83,20 @@ body:
     attributes:
       label: Server version
       description: Use the output of icloud-mcp -version.
-      placeholder: v0.4.3
+      placeholder: v1.9.0
     validations:
       required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: icloud-mcp -doctor output
+      description: Paste the redacted output of icloud-mcp -doctor, or of icloud-mcp -doctor -doctor-format json.
+      placeholder: |
+        calendar: ok
+        contacts: ok
+        mail: disabled
+    validations:
+      required: false
   - type: textarea
     id: expected
     attributes:

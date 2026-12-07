@@ -10,6 +10,9 @@ Checks:
     Pull request template: the contributor checklist names local make targets
     that the Makefile defines, and the registry check only for a release pull
     request after publication.
+    Bug report form: the form asks for the operating system, the install
+    method, the ICLOUD_MCP_PERMISSIONS list with the domain switches, and the
+    -doctor output, and it names no environment key that .env.example lacks.
     Release metadata: server.json and CHANGELOG.md share one version.
 
 Tool counts and tool names are checked from Go by
@@ -42,6 +45,21 @@ SKIPPED_DIRS = {".git", "bin", "dist", "node_modules", ".astro"}
 PULL_REQUEST_TEMPLATE = Path(".github/PULL_REQUEST_TEMPLATE.md")
 MAKE_CALL = re.compile(r"`make ([a-z][a-z0-9-]*)")
 MAKE_TARGET_DEFINITION = re.compile(r"^([a-z][a-z0-9-]*):", re.MULTILINE)
+BUG_REPORT_FORM = Path(".github/ISSUE_TEMPLATE/bug.yml")
+ENV_NAME = re.compile(r"\bICLOUD_[A-Z0-9_]+\b")
+FIELD_ID = re.compile(r"^\s+id: ([a-z][a-z0-9_]*)$", re.MULTILINE)
+# The fields that decide whether a reported defect can be diagnosed.
+BUG_FORM_FIELDS = {
+    "os": "the operating system",
+    "install": "the install method",
+    "permissions": "the permission list and the domain switches",
+    "doctor": "the -doctor output",
+}
+HELPER_GATES = (
+    "ICLOUD_MCP_ENABLE_REMINDERS",
+    "ICLOUD_MCP_ENABLE_DRIVE",
+    "ICLOUD_MCP_ENABLE_PHOTOS",
+)
 COUNT_PATTERNS = (
     (Path("README.md"), re.compile(r"exactly \*\*(\d+) product environment variables\*\*")),
     (Path("docs/agent-hosts.md"), re.compile(r"Exactly \*\*(\d+)\*\* product environment variables")),
@@ -230,6 +248,37 @@ def check_pull_request_template(root):
     return len(named)
 
 
+def check_bug_report_form(root):
+    """The bug form asks for what decides the diagnosis of a report.
+
+    A form that predates the permission model hides the cause: the capability
+    list, the domain switches, the install path, and the -doctor output decide
+    whether the macOS domains can work at all.
+    """
+    relative = str(BUG_REPORT_FORM)
+    try:
+        text = read_text(root, relative)
+    except DocsError:
+        raise DocsError(f"{relative} is missing, so no report can use the form")
+    keys = env_source_keys(root)
+    for name in sorted(set(ENV_NAME.findall(text)) - keys):
+        raise DocsError(
+            f"{relative} names {name}, which .env.example does not define"
+        )
+    fields = set(FIELD_ID.findall(text))
+    for field, purpose in sorted(BUG_FORM_FIELDS.items()):
+        if field not in fields:
+            raise DocsError(f"{relative} has no field for {purpose}")
+    if "ICLOUD_MCP_PERMISSIONS" not in text:
+        raise DocsError(f"{relative} does not ask for ICLOUD_MCP_PERMISSIONS")
+    for gate in HELPER_GATES:
+        if gate not in text:
+            raise DocsError(f"{relative} does not ask for {gate}")
+    if "-doctor" not in text:
+        raise DocsError(f"{relative} does not ask for the -doctor output")
+    return len(fields)
+
+
 def check_release_version(root):
     try:
         server = json.loads(read_text(root, "server.json"))
@@ -253,6 +302,7 @@ def main(argv=None):
         links = check_relative_links(root)
         check_text_policy(root)
         make_targets = check_pull_request_template(root)
+        bug_fields = check_bug_report_form(root)
         version = check_release_version(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
@@ -261,7 +311,8 @@ def main(argv=None):
         "documentation checks passed: "
         f"{keys} environment keys, {permissions} capability tokens, "
         f"{actions} scope actions, {links} relative links, "
-        f"{make_targets} pull request make targets, version {version}"
+        f"{make_targets} pull request make targets, {bug_fields} bug form "
+        f"fields, version {version}"
     )
     return 0
 
