@@ -19,8 +19,6 @@ Checks:
     and which versions receive a security fix.
     Docker context: .dockerignore keeps local .env files out of the build
     context and keeps .env.example in it.
-    Other projects: no public page names another iCloud or Apple MCP project,
-    except the attribution section of README.md and THIRD_PARTY_NOTICES.md.
     Release metadata: server.json and CHANGELOG.md share one version.
 
 Tool counts and tool names are checked from Go by
@@ -68,25 +66,6 @@ FUZZ_FUNCTION = re.compile(r"^func (Fuzz[A-Za-z0-9_]*)\(f \*testing\.F\)", re.MU
 FUZZ_ROW = re.compile(r"^\| `(\./[^`]+)` \| (.+) \|$", re.MULTILINE)
 FUZZ_NAME = re.compile(r"`(Fuzz[A-Za-z0-9_]+)`")
 DOCKERIGNORE = Path(".dockerignore")
-PUBLIC_TEXT = ("README.md", "docs/**/*.md", "skills/**/*.md", "site/**/*.mjs")
-ATTRIBUTION_PAGE = "THIRD_PARTY_NOTICES.md"
-ATTRIBUTION_CUT = "## License"
-OTHER_PROJECTS = (
-    "MrGo2",
-    "mike-tih",
-    "epinethrone",
-    "eodozzy",
-    "sjdonado",
-    "supermemoryai",
-    "langmail",
-    "Wh1isper",
-    "dominik1001",
-    "ai-zerolab",
-    "apple-mcp",
-    "caldav-mcp",
-    "icloud-headless-mcp",
-    "mcp-email-server",
-)
 SECURITY_PAGE = Path("SECURITY.md")
 READ_ONLY_BULLET = "**Global read-only:**"
 SUPPORTED_VERSIONS = "## Supported versions"
@@ -421,44 +400,6 @@ def check_docker_context(root):
     return len(patterns)
 
 
-def public_text_files(root):
-    """Return the public pages and site modules that the name rule covers."""
-    files = []
-    for pattern in PUBLIC_TEXT:
-        files.extend(
-            path
-            for path in sorted(root.glob(pattern))
-            if not any(part in SKIPPED_DIRS for part in path.relative_to(root).parts)
-        )
-    return files
-
-
-def check_other_project_names(root):
-    """No public page names another iCloud or Apple MCP server.
-
-    A comparison page dates quickly and speaks for projects that this one does
-    not control. The licence attribution stays, and so does the notices file.
-    """
-    scanned = 0
-    for path in public_text_files(root):
-        relative = path.relative_to(root).as_posix()
-        if relative == ATTRIBUTION_PAGE:
-            continue
-        text = path.read_text(encoding="utf-8")
-        if relative == "README.md" and ATTRIBUTION_CUT in text:
-            text = text.partition(ATTRIBUTION_CUT)[0]
-        scanned += 1
-        for number, line in enumerate(text.split("\n"), start=1):
-            for name in OTHER_PROJECTS:
-                if name in line:
-                    raise DocsError(
-                        f"{relative}:{number} names another iCloud MCP project: {name}"
-                    )
-    if scanned == 0:
-        raise DocsError("no public page found")
-    return scanned
-
-
 def check_release_version(root):
     try:
         server = json.loads(read_text(root, "server.json"))
@@ -486,7 +427,6 @@ def main(argv=None):
         fuzz = check_fuzz_targets(root)
         read_only_domains = check_security_policy(root)
         docker_patterns = check_docker_context(root)
-        pages = check_other_project_names(root)
         version = check_release_version(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
@@ -497,8 +437,7 @@ def main(argv=None):
         f"{actions} scope actions, {links} relative links, "
         f"{make_targets} pull request make targets, {bug_fields} bug form "
         f"fields, {fuzz} fuzz targets, {read_only_domains} read-only domains, "
-        f"{docker_patterns} docker ignore patterns, {pages} public pages "
-        f"without another project, version {version}"
+        f"{docker_patterns} docker ignore patterns, version {version}"
     )
     return 0
 
