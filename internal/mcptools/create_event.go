@@ -2,7 +2,6 @@ package mcptools
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -27,7 +26,7 @@ func hasExplicitDateTimeOffset(value string) bool {
 
 func newCreateEventTool(defaultLoc *time.Location) mcp.Tool {
 	return mcp.NewTool("create_event",
-		mcp.WithDescription("Creates a timed or all-day event with recurrence, up to 5 alarms, and optional idempotent client UID. Existing UIDs conflict; attendees are unsupported."),
+		mcp.WithDescription("Creates a timed or all-day event with recurrence, up to 5 alarms, and an optional idempotency_key that becomes the resource UID. An existing UID conflicts; attendees are unsupported."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
@@ -37,8 +36,6 @@ func newCreateEventTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithString("calendar", mcp.Required(), mcp.MaxLength(1024), mcp.Description("Calendar path from list_calendars; max 1024 UTF-8 bytes")),
 		mcp.WithString("location", mcp.MaxLength(icloud.MaxLocationLen), mcp.Description("Location; max 1000 UTF-8 bytes")),
 		mcp.WithString("notes", mcp.MaxLength(icloud.MaxNotesLen), mcp.Description("Notes; max 4000 UTF-8 bytes")),
-		mcp.WithInteger("alarm_minutes_before", mcp.Min(0), mcp.Max(maxAlarmMinutesBefore), mcp.Description("Single alarm minutes before start")),
-		mcp.WithString("alarms_minutes", mcp.Description("Comma-separated alarm offsets; max 5 total")),
 		mcp.WithArray("alarms", mcp.MaxItems(icloud.MaxAlarms), mcp.Items(alarmItemsSchema()), mcp.Description(alarmsParamDescription)),
 		withStructuredLocation("Apple map pin: title, address, latitude, longitude, and radius in metres. LOCATION follows the title unless location is set."),
 		mcp.WithString("travel_duration", mcp.MaxLength(32), mcp.Description("Travel time as an iCalendar duration such as PT30M; up to 24 hours")),
@@ -54,8 +51,7 @@ func newCreateEventTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithString("transparency", mcp.Enum("OPAQUE", "TRANSPARENT"), mcp.Description("Time transparency")),
 		mcp.WithString("url", mcp.MaxLength(icloud.MaxURLLen), mcp.Description("http(s) URL; max 2000 UTF-8 bytes")),
 		mcp.WithString("timezone", mcp.MaxLength(255), mcp.Description("IANA timezone for timed writes; defaults to ICLOUD_MCP_DEFAULT_TZ for recurrence")),
-		mcp.WithString("client_uid", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Idempotent client UID; existing UID conflicts")),
-		mcp.WithString("idempotency_key", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Alias of client_uid")),
+		mcp.WithString("idempotency_key", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Resource UID. An existing UID conflicts; keep the same key to reconcile an uncertain outcome")),
 	)
 }
 
@@ -101,10 +97,6 @@ func createEventHandler(deps Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return deny("validation", err)
 		}
-		alarm, err := optionalIntArg(req, "alarm_minutes_before", 0)
-		if err != nil {
-			return deny("validation", err)
-		}
 		allDay, err := optionalBoolArg(req, "all_day", false)
 		if err != nil {
 			return deny("validation", err)
@@ -129,19 +121,9 @@ func createEventHandler(deps Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return deny("validation", err)
 		}
-		clientUID, err := optionalStringArg(req, "client_uid", "")
+		clientUID, err := optionalStringArg(req, "idempotency_key", "")
 		if err != nil {
 			return deny("validation", err)
-		}
-		idempotencyKey, err := optionalStringArg(req, "idempotency_key", "")
-		if err != nil {
-			return deny("validation", err)
-		}
-		if idempotencyKey != "" {
-			if clientUID != "" && clientUID != idempotencyKey {
-				return deny("validation", errors.New("client_uid and idempotency_key must be identical when both are supplied"))
-			}
-			clientUID = idempotencyKey
 		}
 
 		if err := icloud.ValidateCalendarPath(calendarPath); err != nil {
@@ -162,23 +144,9 @@ func createEventHandler(deps Deps) server.ToolHandlerFunc {
 		if err := icloud.ValidateWriteTextField("notes", notes, icloud.MaxNotesLen); err != nil {
 			return deny("notes parameter", err)
 		}
-		if alarm < 0 || alarm > maxAlarmMinutesBefore {
-			return deny("alarm_minutes_before parameter", fmt.Errorf("must be between 0 and %d (4 weeks)", maxAlarmMinutesBefore))
-		}
-		alarmList, aerr := optionalStringArg(req, "alarms_minutes", "")
+		alarmSpecs, _, aerr := parseAlarmsArg(req)
 		if aerr != nil {
-			return deny("validation", aerr)
-		}
-		alarms, aerr := parseAlarmsMinutesList(alarmList)
-		if aerr != nil {
-			return deny("alarms_minutes parameter", aerr)
-		}
-		alarmSpecs, alarmsPresent, aerr2 := parseAlarmsArg(req)
-		if aerr2 != nil {
-			return deny("alarms parameter", aerr2)
-		}
-		if alarmsPresent && (alarmList != "" || alarm != 0) {
-			return deny("alarms parameter", fmt.Errorf("alarms cannot be combined with alarm_minutes_before or alarms_minutes"))
+			return deny("alarms parameter", aerr)
 		}
 		structuredLocation, lerr := parseStructuredLocationArg(req)
 		if lerr != nil {
@@ -227,14 +195,11 @@ func createEventHandler(deps Deps) server.ToolHandlerFunc {
 			return deny("validation", err)
 		}
 
-		if !alarmsPresent {
-			alarmSpecs = alarms
-		}
 		input := &icloud.EventInput{
 			Title: title, Location: location, Notes: notes,
 			StartTime: start, EndTime: end, AllDay: allDay,
 			Timezone: timezone, Status: status, Transparency: transp,
-			URL: eventURL, Recurrence: rrule, AlarmMinutes: alarm,
+			URL: eventURL, Recurrence: rrule,
 			Alarms: alarmSpecs, Structured: structured, ClientUID: clientUID,
 			StructuredLocation: structuredLocation, TravelDuration: travelDuration,
 		}
@@ -298,7 +263,6 @@ func createEventHandler(deps Deps) server.ToolHandlerFunc {
 			Notes:              notes,
 			StartTime:          start,
 			EndTime:            end,
-			AlarmMinutesBefore: alarm,
 			Alarms:             alarmSpecs,
 			StructuredLocation: structuredLocation,
 			TravelDuration:     travelDuration,

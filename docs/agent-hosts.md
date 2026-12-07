@@ -538,8 +538,8 @@ identify each tool set.
   `ICLOUD_MCP_DEFAULT_TZ` to the owner's IANA time zone.
 - Calendar responses use RFC3339 with an explicit offset in that zone. See
   `calendar_capabilities.outputFormat`.
-- For `create_event` and `create_contact`, use `client_uid` or its
-  `idempotency_key` alias as the resource UID.
+- For `create_event`, use `idempotency_key` as the resource UID. For
+  `create_contact`, use `client_uid` or its `idempotency_key` alias.
 - For `update_event` and `update_contact`, use `idempotency_key` with a strong
   `etag`.
 - For a Contact group, read `list_contact_groups` or `get_contact_group` first,

@@ -545,15 +545,9 @@
           "idempotentHint": false,
           "openWorldHint": true
         },
-        "description": "Creates a timed or all-day event with recurrence, up to 5 alarms, and optional idempotent client UID. Existing UIDs conflict; attendees are unsupported.",
+        "description": "Creates a timed or all-day event with recurrence, up to 5 alarms, and an optional idempotency_key that becomes the resource UID. An existing UID conflicts; attendees are unsupported.",
         "inputSchema": {
           "properties": {
-            "alarm_minutes_before": {
-              "description": "Single alarm minutes before start",
-              "maximum": 40320,
-              "minimum": 0,
-              "type": "integer"
-            },
             "alarms": {
               "description": "Up to 5 DISPLAY alarms. One TRIGGER per entry: -PT15M before, PT30M after, or an absolute UTC value. Replaces every alarm.",
               "items": {
@@ -583,10 +577,6 @@
               "maxItems": 5,
               "type": "array"
             },
-            "alarms_minutes": {
-              "description": "Comma-separated alarm offsets; max 5 total",
-              "type": "string"
-            },
             "all_day": {
               "default": false,
               "description": "If true, write an all-day event (VALUE=DATE)",
@@ -597,17 +587,12 @@
               "maxLength": 1024,
               "type": "string"
             },
-            "client_uid": {
-              "description": "Idempotent client UID; existing UID conflicts",
-              "maxLength": 255,
-              "type": "string"
-            },
             "end": {
               "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. Must be after start. For all_day, exclusive end date (day after the last day of the event).",
               "type": "string"
             },
             "idempotency_key": {
-              "description": "Alias of client_uid",
+              "description": "Resource UID. An existing UID conflicts; keep the same key to reconcile an uncertain outcome",
               "maxLength": 255,
               "type": "string"
             },
