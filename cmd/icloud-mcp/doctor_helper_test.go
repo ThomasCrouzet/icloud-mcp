@@ -225,7 +225,7 @@ func TestDoctorHelperDomainWaitsForAFirstLaunch(t *testing.T) {
 	domain := helperDomain{
 		name:      machelper.DomainReminders,
 		supported: func() bool { return true },
-		newClient: func() helperClient { return client },
+		newClient: func(time.Duration) helperClient { return client },
 	}
 	entry := doctorHelperDomain(&config.Config{}, domain, helperStatusTimeout)
 	if entry.Status != "ready" {
@@ -320,4 +320,41 @@ func doctorFindDomain(report doctorReport, name string) (doctorDomain, bool) {
 		}
 	}
 	return doctorDomain{}, false
+}
+
+// TestDoctorLaunchGetsTheHelperStatusBudget proves that the doctor gives the
+// helper launch the bound of the helper status command, for the LaunchServices
+// open step and for the socket wait, where a tool call keeps 10 s and 5 s.
+func TestDoctorLaunchGetsTheHelperStatusBudget(t *testing.T) {
+	recorder := recordLaunches(t)
+	var domain helperDomain
+	for _, candidate := range helperDomains() {
+		if candidate.name == machelper.DomainReminders {
+			domain = candidate
+		}
+	}
+	if domain.newClient == nil {
+		t.Fatal("the helper command serves no reminders domain")
+	}
+	// The platform gate is off on a build that is not for macOS. This test
+	// reads the launch bound, which the gate does not change.
+	domain.supported = func() bool { return true }
+
+	entry := doctorHelperDomain(&config.Config{}, domain, helperStatusTimeout)
+	if entry.Status != "unavailable" {
+		t.Fatalf("helper status = %q, want unavailable; %+v", entry.Status, entry)
+	}
+	if len(recorder.options) != 1 {
+		t.Fatalf("launches = %d, want 1", len(recorder.options))
+	}
+	open, poll, message := recorder.options[0].Bounds()
+	if open != helperStatusTimeout {
+		t.Fatalf("doctor launch open bound = %s, want %s", open, helperStatusTimeout)
+	}
+	if poll != helperStatusTimeout {
+		t.Fatalf("doctor launch socket wait = %s, want %s", poll, helperStatusTimeout)
+	}
+	if !strings.Contains(message, "30 s") {
+		t.Fatalf("doctor launch failure message = %q, want the effective bound", message)
+	}
 }

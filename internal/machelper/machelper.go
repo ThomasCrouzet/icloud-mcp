@@ -32,6 +32,9 @@ const (
 	HelperEnvVar = config.HelperPathEnvVar
 	// DeprecatedHelperEnvVar is the previous name of HelperEnvVar.
 	DeprecatedHelperEnvVar = "ICLOUD_MCP_REMINDERS_HELPER"
+	// openTimeout is how long a tool call waits for /usr/bin/open. The doctor
+	// and the helper status command give the open step their own budget.
+	openTimeout = 10 * time.Second
 	// socketPollLimit is how long a tool call waits for the helper socket.
 	// An authorize launch waits for the whole command budget instead.
 	socketPollLimit = 5 * time.Second
@@ -151,6 +154,13 @@ type LaunchOptions struct {
 	Domains []string
 	// RequestAccess adds --request-access. Only the authorize command sets it.
 	RequestAccess bool
+	// OpenTimeout replaces the default launch bounds. It bounds the
+	// LaunchServices open step, where macOS assesses a quarantined copy before
+	// the helper process starts, and it bounds the socket wait of a launch that
+	// does not request access. A zero value selects the bounds of a tool call:
+	// 10 s for open and 5 s for the socket wait. Only the doctor and the helper
+	// status command set it, through WithOpenTimeout.
+	OpenTimeout time.Duration
 }
 
 // Launcher starts a new helper and returns its endpoint once the socket

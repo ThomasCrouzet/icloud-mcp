@@ -3,6 +3,7 @@ package machelper
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"time"
 )
@@ -80,15 +81,53 @@ func validDomainName(value string) bool {
 	return true
 }
 
-// socketPollPlan returns the poll limit and the failure message of one launch.
-// An authorize launch waits for the person at the Mac, so it polls for the
-// whole command budget and reports that the confirmation can be on screen. A
-// tool call never waits for a dialog: it gives up after five seconds.
-func socketPollPlan(requestAccess bool) (time.Duration, string) {
-	if requestAccess {
-		return 0, "macOS helper socket did not appear in time; accept the macOS confirmation to open the app, then run the authorize command again"
+// authorizeSocketMessage tells the person at the Mac what to do when an
+// authorize launch finds no socket.
+const authorizeSocketMessage = "macOS helper socket did not appear in time; accept the macOS confirmation to open the app, then run the authorize command again"
+
+// Bounds returns the bound of the LaunchServices open step of this launch, the
+// bound of its socket wait, and the failure message of that wait. A zero
+// OpenTimeout keeps the bounds of a tool call. An authorize launch waits for
+// the person at the Mac, so its socket wait follows the command budget alone.
+func (o LaunchOptions) Bounds() (open, poll time.Duration, message string) {
+	open = openTimeout
+	if o.OpenTimeout > 0 {
+		open = o.OpenTimeout
 	}
-	return socketPollLimit, "macOS helper socket did not appear within 5 s"
+	if o.RequestAccess {
+		return open, 0, authorizeSocketMessage
+	}
+	poll = socketPollLimit
+	if o.OpenTimeout > 0 {
+		poll = o.OpenTimeout
+	}
+	return open, poll, fmt.Sprintf("macOS helper socket did not appear within %d s", int(poll/time.Second))
+}
+
+// WithOpenTimeout returns a launcher that starts its helper within the launch
+// bounds of one command. The doctor and the helper status command use it: the
+// first launch of a quarantined helper copy can exceed the open step of a tool
+// call, and only those commands wait for it.
+func WithOpenTimeout(launcher Launcher, timeout time.Duration) Launcher {
+	return boundedLauncher{launcher: launcher, timeout: timeout}
+}
+
+// boundedLauncher sets the launch bounds of one command on every launch, and it
+// forwards the release of an endpoint to the launcher that it wraps.
+type boundedLauncher struct {
+	launcher Launcher
+	timeout  time.Duration
+}
+
+func (l boundedLauncher) Launch(ctx context.Context, options LaunchOptions) (Endpoint, error) {
+	options.OpenTimeout = l.timeout
+	return l.launcher.Launch(ctx, options)
+}
+
+func (l boundedLauncher) Release(endpoint Endpoint) {
+	if releaser, ok := l.launcher.(interface{ Release(Endpoint) }); ok {
+		releaser.Release(endpoint)
+	}
 }
 
 // pollForSocket calls probe until it returns true, the limit passes, or the

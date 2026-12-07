@@ -60,8 +60,9 @@ func runDoctor(cfg *config.Config, format string, stdout io.Writer) int {
 
 func runDoctorWithProbe(cfg *config.Config, format string, stdout io.Writer, probe func(*config.Config, string) doctorDomain) int {
 	// The helper probe gets the bound of the helper status command: the first
-	// launch of a quarantined helper copy can exceed the network probe bound.
-	// The MCP server path keeps its own timeouts.
+	// launch of a quarantined helper copy can exceed the network probe bound,
+	// inside the LaunchServices open step and after it. The MCP server path
+	// keeps its own timeouts.
 	return runDoctorReport(cfg, format, stdout, probe, helperStatusTimeout, true)
 }
 
@@ -215,7 +216,8 @@ func doctorHelperDomains(cfg *config.Config, helperTimeout time.Duration) []doct
 // doctorHelperDomain checks one enabled helper domain, within helperTimeout.
 // The status exchange launches the signed helper and reads its state, so it
 // proves that the app is present, that its signature is accepted, and that the
-// privacy grant exists. It changes nothing.
+// privacy grant exists. The launch gets the same bound for the LaunchServices
+// open step and for the socket wait. It changes nothing.
 func doctorHelperDomain(_ *config.Config, domain helperDomain, helperTimeout time.Duration) doctorDomain {
 	entry := doctorDomain{Domain: domain.name, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
 	if !domain.supported() {
@@ -226,7 +228,7 @@ func doctorHelperDomain(_ *config.Config, domain helperDomain, helperTimeout tim
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), helperTimeout)
 	defer cancel()
-	client := domain.newClient()
+	client := domain.newClient(helperTimeout)
 	if closer, ok := client.(interface{ Close() }); ok {
 		defer closer.Close()
 	}

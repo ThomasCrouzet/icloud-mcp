@@ -298,10 +298,12 @@ review those exact values in your local configuration as well.
 
 `-doctor` is a separate authenticated read-only **network operation**, not an
 offline profile validator. It runs bounded probes and exits. Each enabled
-network domain has a 10-second probe timeout, and each enabled helper domain
-waits up to 30 seconds for the helper status exchange, the same bound as
-`icloud-mcp helper status`. Exit status is 0 when all enabled domains are ready,
-1 on a failed probe, and 2 for an invalid output format.
+network domain has a 10-second probe timeout. Each enabled helper domain has 30
+seconds for the helper launch and the status exchange, the same bound as
+`icloud-mcp helper status`: the LaunchServices open step and the helper socket
+wait each get that whole 30 seconds, where a tool call keeps 10 seconds for the
+open step and 5 seconds for the socket wait. Exit status is 0 when all enabled
+domains are ready, 1 on a failed probe, and 2 for an invalid output format.
 
 The diagnostic discovers Calendar collections and Contacts address books.
 For Mail, it lists mailboxes and can select one read-only to inspect capabilities.

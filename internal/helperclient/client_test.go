@@ -363,3 +363,17 @@ func TestBoundedTextDropsControls(t *testing.T) {
 		t.Fatalf("length = %d, want 10", len(got))
 	}
 }
+
+// TestDefaultClientsKeepTheToolLaunchBounds proves that the tool path keeps the
+// default helper launch bounds: only the doctor and the helper status command
+// raise the LaunchServices open step and the socket wait.
+func TestDefaultClientsKeepTheToolLaunchBounds(t *testing.T) {
+	for name, client := range map[string]*Client{
+		"default":   NewDefaultClient("reminders"),
+		"authorize": NewAuthorizeClient("reminders"),
+	} {
+		if client.launch.OpenTimeout != 0 {
+			t.Fatalf("the %s client launch bound = %s, want the default bounds", name, client.launch.OpenTimeout)
+		}
+	}
+}
