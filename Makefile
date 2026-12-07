@@ -11,6 +11,8 @@ BENCH_EVIDENCE_DIR ?=
 # The module minimum is Go 1.26.0; this digest tracks golang:1.26.11.
 # To update the digest, use: docker pull golang:1.26.11 &&
 # docker image inspect golang:1.26.11 --format '{{index .RepoDigests 0}}'.
+# The Dockerfile FROM line must carry the same digest.
+# scripts/check_release_workflow.py fails while the two differ.
 GOLANG_IMAGE ?= golang:1.26.11@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e
 
 # Release archives: linux/amd64, linux/arm64, darwin/arm64.

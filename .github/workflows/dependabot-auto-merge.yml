@@ -151,8 +151,21 @@ jobs:
             esac
             return 0
           }
+          pre_release() {
+            case "$1" in
+              *-*) return 0 ;;
+            esac
+            return 1
+          }
           case "$UPDATE_TYPE" in
-            version-update:semver-patch) auto_merge=true ;;
+            version-update:semver-patch)
+              # Dependabot labels a beta-to-beta bump as a patch, so the patch
+              # rule needs the pre-release test the minor rule already holds.
+              # An empty version stays automatic: a pinned action has none.
+              if ! pre_release "$previous" && ! pre_release "$new"; then
+                auto_merge=true
+              fi
+              ;;
             version-update:semver-minor)
               if stable "$previous" && stable "$new"; then
                 auto_merge=true

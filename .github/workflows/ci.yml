@@ -353,9 +353,12 @@ jobs:
       - name: Resolve release version
         id: version
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            version="${{ github.ref_name }}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="$TAG"
           else
             version="v$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')"
           fi
@@ -411,9 +414,12 @@ jobs:
       - name: Resolve release version
         id: version
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            version="${{ github.ref_name }}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="$TAG"
           else
             version="v$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')"
           fi
@@ -829,9 +835,12 @@ jobs:
       - name: Resolve release version
         id: version
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            version="${{ github.ref_name }}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="$TAG"
           else
             version="v$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')"
           fi
@@ -1009,9 +1018,12 @@ jobs:
       - name: Resolve release version
         id: version
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            version="${{ github.ref_name }}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="$TAG"
           else
             version="v$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')"
           fi
