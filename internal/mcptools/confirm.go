@@ -446,14 +446,10 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 }
 
 // confirmApproved reports whether an accepted answer also ticked the confirm
-// field of the form. A host that renders the form sends its content, so an
-// unticked box, a missing field, or a value that is not a boolean is not an
-// approval. A host that sends no content shows no box to untick, so its accept
-// stands.
+// field of the form. Only a form that carries a true confirm field approves the
+// effect: an accept with no content, an unticked box, a missing field, or a
+// value that is not a boolean is not an approval, so the gate fails closed.
 func confirmApproved(content any) bool {
-	if content == nil {
-		return true
-	}
 	form, ok := content.(map[string]any)
 	if !ok {
 		return false

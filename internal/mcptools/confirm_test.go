@@ -77,6 +77,12 @@ func (h *confirmAnswerHandler) Elicit(ctx context.Context, request mcp.Elicitati
 	return &mcp.ElicitationResult{ElicitationResponse: mcp.ElicitationResponse{Action: action, Content: content}}, nil
 }
 
+// confirmAccepted is the answer of a host that accepts and ticks the confirm
+// box, so the gate runs the effect.
+func confirmAccepted() *confirmAnswerHandler {
+	return &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept, content: map[string]any{"confirm": true}}
+}
+
 type confirmRuntimeOptions struct {
 	policy          config.ConfirmPolicy
 	timeout         time.Duration
@@ -250,7 +256,7 @@ func confirmSameCounts(before, after map[string]any) bool {
 // TestConfirmAcceptsAndRunsOnce covers the accept path: the effect runs, the
 // prompt names the tool, and the wrapped handler is the only one that ran.
 func TestConfirmAcceptsAndRunsOnce(t *testing.T) {
-	handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept}
+	handler := confirmAccepted()
 	f := newConfirmRuntime(t, confirmRuntimeOptions{policy: config.ConfirmDestructive, handler: handler})
 	args := f.arguments("delete_event", "")
 	res := f.call(t, "delete_event", args)
@@ -348,7 +354,7 @@ func TestConfirmDeclineOnLegacyProtocol(t *testing.T) {
 // that the existing cache answers does not ask the user a second time, and a
 // changed argument asks again.
 func TestConfirmIdempotencyRule(t *testing.T) {
-	handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept}
+	handler := confirmAccepted()
 	f := newConfirmRuntime(t, confirmRuntimeOptions{policy: config.ConfirmDestructive, handler: handler})
 	args := f.arguments("send_message", "idempotency_key")
 	first := f.call(t, "send_message", args)
@@ -540,7 +546,7 @@ func TestConfirmMessageIsRedacted(t *testing.T) {
 // TestConfirmAcceptOnLegacyProtocol covers an accepted decision on the
 // server-initiated request path.
 func TestConfirmAcceptOnLegacyProtocol(t *testing.T) {
-	handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept}
+	handler := confirmAccepted()
 	f := newConfirmRuntime(t, confirmRuntimeOptions{
 		policy:          config.ConfirmAll,
 		timeout:         2 * time.Second,
@@ -642,8 +648,9 @@ func TestConfirmStateStaysBounded(t *testing.T) {
 }
 
 // TestConfirmRequiresTheTickedBox proves that the form answer alone decides the
-// outcome: an accept that carries an unticked, missing, or non-boolean confirm
-// field is a decline, and only accept plus confirm true runs the effect.
+// outcome: an accept that carries no content, an unticked, a missing, or a
+// non-boolean confirm field is a decline, and only accept plus confirm true
+// runs the effect.
 func TestConfirmRequiresTheTickedBox(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -654,7 +661,7 @@ func TestConfirmRequiresTheTickedBox(t *testing.T) {
 		{name: "unticked", content: map[string]any{"confirm": false}, wantCode: codeDeclinedByUser},
 		{name: "field-absent", content: map[string]any{"other": "value"}, wantCode: codeDeclinedByUser},
 		{name: "not-boolean", content: map[string]any{"confirm": "true"}, wantCode: codeDeclinedByUser},
-		{name: "no-content", wantCode: ""},
+		{name: "no-content", wantCode: codeDeclinedByUser},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -683,6 +690,36 @@ func TestConfirmRequiresTheTickedBox(t *testing.T) {
 				t.Fatalf("an unapproved accept wrote no denied audit record: %q", audit.String())
 			}
 		})
+	}
+}
+
+// TestConfirmRefusesEmptyAcceptOnLegacyProtocol covers the whole earlier
+// protocol path, from the wrapped handler through the server-initiated
+// elicitation request: an accept that carries no form content cannot tick the
+// confirm field, so it is a decline and no effect runs.
+func TestConfirmRefusesEmptyAcceptOnLegacyProtocol(t *testing.T) {
+	var audit bytes.Buffer
+	handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept}
+	f := newConfirmRuntime(t, confirmRuntimeOptions{
+		policy:          config.ConfirmDestructive,
+		timeout:         2 * time.Second,
+		handler:         handler,
+		protocolVersion: "2025-11-25",
+		audit:           &audit,
+	})
+	before := f.counts()
+	res := f.call(t, "delete_event", f.arguments("delete_event", ""))
+	if code := confirmErrorCode(t, res); code != codeDeclinedByUser {
+		t.Fatalf("code = %q, want %q; result %s", code, codeDeclinedByUser, resultText(t, res))
+	}
+	if handler.asked() != 1 {
+		t.Fatalf("user was asked %d times, want 1", handler.asked())
+	}
+	if after := f.counts(); !confirmSameCounts(before, after) {
+		t.Fatalf("an accept without content changed backend state: %v then %v", before, after)
+	}
+	if !strings.Contains(audit.String(), `"status":"denied"`) {
+		t.Fatalf("an accept without content wrote no denied audit record: %q", audit.String())
 	}
 }
 
@@ -782,7 +819,8 @@ func TestConfirmEffectContextMovesOnlyTheDeadline(t *testing.T) {
 // the user decision does not shorten the budget of the effect itself: after a
 // slow accept the wrapped handler still starts with the full tool deadline.
 func TestConfirmSlowAnswerKeepsTheEffectBudget(t *testing.T) {
-	handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept, delay: 400 * time.Millisecond}
+	handler := confirmAccepted()
+	handler.delay = 400 * time.Millisecond
 	peer := confirmDeadlineServer(t, handler, time.Second, 2*time.Second)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -812,7 +850,7 @@ func TestConfirmSlowAnswerKeepsTheEffectBudget(t *testing.T) {
 // TestConfirmLegacyAcceptanceIsSingleUse proves a legacy accept is not reused:
 // the same call asked twice asks the user twice.
 func TestConfirmLegacyAcceptanceIsSingleUse(t *testing.T) {
-	handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept}
+	handler := confirmAccepted()
 	f := newConfirmRuntime(t, confirmRuntimeOptions{
 		policy:          config.ConfirmDestructive,
 		timeout:         2 * time.Second,

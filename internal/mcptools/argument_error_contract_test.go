@@ -65,9 +65,6 @@ func argumentErrorCases() map[string][]argumentErrorCase {
 			{"location NUL", "location", set("create_event", map[string]any{"location": "a\x00b"})},
 			{"notes NUL", "notes", set("create_event", map[string]any{"notes": "a\x00b"})},
 			{"title CR", "title", set("create_event", map[string]any{"title": "a\rb"})},
-			// client_uid left the published schema and reaches the handler
-			// through the one-release bridge.
-			{"client uid", "client_uid", set("create_event", map[string]any{"client_uid": "a/b"})},
 			{"rrule frequency", "rrule", set("create_event", map[string]any{"rrule": "FREQ=SOMETIMES"})},
 			{"rrule prefix", "rrule", set("create_event", map[string]any{"rrule": "RRULE:FREQ=DAILY"})},
 			{"start", "start", set("create_event", map[string]any{"start": "tomorrow"})},
@@ -443,7 +440,6 @@ func TestValidationMessagesNameArgumentAndRule(t *testing.T) {
 		{"get_event uid", "get_event", set("get_event", map[string]any{"uid": "a/b"}), "uid parameter: " + uidRule},
 		{"search_events uid", "search_events", set("search_events", map[string]any{"uid": "a/b"}), "uid parameter: " + uidRule},
 		{"delete_event uid", "delete_event", set("delete_event", map[string]any{"uid": "a\x01b"}), "uid parameter: " + uidRule},
-		{"create_event client_uid", "create_event", set("create_event", map[string]any{"client_uid": "a/b"}), "client_uid: " + uidRule},
 		{"uid traversal", "get_event", set("get_event", map[string]any{"uid": "a..b"}), "uid parameter: UID must not contain a directory traversal sequence ('..')"},
 		{"mailbox", "get_message", map[string]any{"mailbox": "IN\x01BOX", "uid_validity": 9, "uid": 2}, "mailbox must be valid UTF-8 of at most 4096 bytes without control characters other than tab"},
 		{"search value", "search_messages", set("search_messages", map[string]any{"query": "a\x01b"}), "query must be valid UTF-8 of at most 512 bytes without control characters"},

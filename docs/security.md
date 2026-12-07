@@ -286,9 +286,10 @@ it from an earlier request. Three outcomes are possible:
 - The user declines or cancels. The server returns `declined_by_user` or
   `canceled_by_user` and runs no effect. An accept whose form content reports an
   unticked, missing, or non-boolean `confirm` field counts as a decline, so a
-  host that lets the user clear the box cannot run the effect. Only accept plus
-  `confirm` true runs it. A host that sends no form content at all, and so shows
-  no box to clear, keeps its accept.
+  host that lets the user clear the box cannot run the effect. An accept that
+  carries no form content at all counts as a decline too, so a host that renders
+  no box to tick cannot run the effect either. Only accept plus `confirm` true
+  runs it.
 - The host declares no elicitation capability, or it never answers. The server
   returns `confirmation_unsupported`, `confirmation_timeout`, or
   `confirmation_failed` and runs no effect. It never skips the question.

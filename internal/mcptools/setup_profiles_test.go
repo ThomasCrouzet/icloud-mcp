@@ -337,7 +337,7 @@ func TestSetupProfilesScopedCalendarEffects(t *testing.T) {
 			t.Logf("scope_deny=%s counters=%s result=%s", name, contractReplayJSON(t, f.counts()), resultText(t, denied))
 			args["calendar"] = contractCalendar
 			if name == "create_event" {
-				args["client_uid"] = "profile-created"
+				args["idempotency_key"] = "profile-created"
 			}
 			allowed := f.call(t, name, args)
 			if allowed.IsError {
