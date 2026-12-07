@@ -52,10 +52,13 @@ jobs:
       - name: Download Go modules
         # Download before the checks with bounded retries. This step retries
         # a proxy stream error. The lint and test steps then find the module
-        # files in the module cache. Keep the tool versions
-        # equal to the golangci-lint and govulncheck steps.
+        # files in the module cache. Keep the tool versions equal to the
+        # actionlint pin in the Makefile and to the golangci-lint and
+        # govulncheck steps.
         run: |
           bash scripts/download_go_modules.sh golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          bash scripts/download_go_modules.sh \
+            github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           GOTOOLCHAIN=go1.27.3 bash scripts/download_go_modules.sh \
             github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
@@ -307,7 +310,9 @@ jobs:
 
   # Build the candidate binaries once at the tagged commit, without a secret.
   # Only tag pushes and explicit manual native runs reach this job, so artifact
-  # bytes produced by an untrusted pull request cannot be promoted.
+  # bytes produced by an untrusted pull request cannot be promoted. A tag run
+  # first proves that the tagged commit is an ancestor of main, so a tag on an
+  # unmerged commit stops before any signing, packaging, or publication step.
   release-build:
     name: build unsigned release binaries
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
@@ -319,6 +324,22 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The tag guard compares the tagged commit with the history of main.
+          fetch-depth: 0
+
+      - name: Verify the tag is on the main branch
+        # A tag can name any commit. The signing, packaging, and publication
+        # jobs all need this one, so a tag outside main stops here.
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --force origin "refs/heads/main:refs/remotes/origin/main"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "The tagged commit $GITHUB_SHA is not an ancestor of main." >&2
+            exit 1
+          fi
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -433,9 +454,10 @@ jobs:
   # build must not choose the entitlements of a Developer ID signature. The
   # workflow guard compares them with helper/macos/IcloudMcpHelper.entitlements.
   #
-  # A tag run pauses here until a required reviewer approves the release
-  # environment. A manual dispatch signs only on main; on another branch the
-  # build is validated without the Apple material.
+  # The release environment holds the Apple material and the tap deploy key. It
+  # accepts the main branch and v* tags only, and it requires no reviewer, so a
+  # tag run starts this job without a pause. A manual dispatch signs only on
+  # main; on another branch the build is validated without the Apple material.
   sign-macos:
     name: sign and notarize darwin arm64
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native && github.ref == 'refs/heads/main')

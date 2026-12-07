@@ -129,11 +129,43 @@ jobs:
         with:
           github-token: ${{ github.token }}
 
+      - name: Classify the update
+        # A 0.x minor update may break the API, and a pre-release may change
+        # without notice. Both keep a human decision. A patch update keeps the
+        # API. A GitHub expression cannot compare a version, so this step
+        # decides and both later steps read its output.
+        id: update_class
+        shell: bash
+        env:
+          NEW_VERSION: ${{ steps.metadata.outputs.new-version }}
+          PREVIOUS_VERSION: ${{ steps.metadata.outputs.previous-version }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        run: |
+          set -euo pipefail
+          previous="${PREVIOUS_VERSION#[vV]}"
+          new="${NEW_VERSION#[vV]}"
+          auto_merge=false
+          stable() {
+            case "$1" in
+              ''|0.*|*-*) return 1 ;;
+            esac
+            return 0
+          }
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch) auto_merge=true ;;
+            version-update:semver-minor)
+              if stable "$previous" && stable "$new"; then
+                auto_merge=true
+              fi
+              ;;
+          esac
+          echo "auto_merge=$auto_merge" >>"$GITHUB_OUTPUT"
+          echo "update $UPDATE_TYPE $previous -> $new: auto-merge $auto_merge"
+
       - name: Approve configured routine updates
         if: >-
           vars.DEPENDABOT_AUTO_APPROVE == 'true' &&
-          (steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor')
+          steps.update_class.outputs.auto_merge == 'true'
         shell: bash
         env:
           TOKEN: ${{ github.token }}
@@ -143,10 +175,8 @@ jobs:
             "/repos/$REPOSITORY/pulls/$PR_NUMBER/reviews" \
             "$JOB_TEMP/approval.json" >/dev/null
 
-      - name: Enable auto-merge for patch and minor updates
-        if: >-
-          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+      - name: Enable auto-merge for an accepted update
+        if: steps.update_class.outputs.auto_merge == 'true'
         shell: bash
         env:
           TOKEN: ${{ github.token }}

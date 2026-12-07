@@ -83,6 +83,25 @@ AUTO_MERGE_CONDITION = " && ".join(
         "github.event.pull_request.draft == false",
     )
 )
+# A 0.x minor update may break the API, and a pre-release may change without
+# notice, so both keep a human decision. A GitHub expression cannot compare the
+# previous version, so one step classifies the update and both later steps read
+# its output. A missing classification leaves auto-merge off.
+AUTO_MERGE_JOB = "enable-auto-merge"
+UPDATE_CLASS_STEP = "Classify the update"
+AUTO_MERGE_STEP = "Enable auto-merge for an accepted update"
+AUTO_APPROVE_STEP = "Approve configured routine updates"
+AUTO_MERGE_GATE = "steps.update_class.outputs.auto_merge == 'true'"
+AUTO_APPROVE_GATE = "vars.DEPENDABOT_AUTO_APPROVE == 'true' && " + AUTO_MERGE_GATE
+UPDATE_CLASS_REQUIRED = (
+    "set -euo pipefail",
+    "auto_merge=false",
+    "''|0.*|*-*) return 1",
+    "version-update:semver-patch) auto_merge=true ;;",
+    "version-update:semver-minor)",
+    'if stable "$previous" && stable "$new"; then',
+    'echo "auto_merge=$auto_merge" >>"$GITHUB_OUTPUT"',
+)
 # needs.secrets.result names a job, not a secret, so it must not match.
 SECRET_REFERENCE = re.compile(
     r"toJSON\s*\(\s*secrets\s*\)|(?<!needs\.)secrets\s*[.\[]"
@@ -103,6 +122,8 @@ TAP_SECRET_STEP = "Update the tap repository"
 HELPER_ARTIFACT = "release-helper-unsigned-"
 ENTITLEMENTS_FILE = Path("helper/macos/IcloudMcpHelper.entitlements")
 CASK_TEMPLATE = Path(".github/homebrew/icloud-mcp.rb.template")
+# The helper domains that need a macOS privacy grant.
+CAVEAT_DOMAINS = ("Reminders", "iCloud Drive", "Photos")
 ANY_PINNED_ACTION = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 BUILD_CONDITION = (
     "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
@@ -127,6 +148,20 @@ GITHUB_HOST_KEY = (
 )
 PACKAGING_JOB = "release-candidates"
 RELEASE_JOB = "release"
+BUILD_JOB = "release-build"
+# A tag name reaches the signing job from any commit. The first release job
+# fails a tag that is not an ancestor of origin/main, before any signing,
+# notarization, or publication step runs.
+TAG_GUARD_STEP = "Verify the tag is on the main branch"
+TAG_GUARD_CONDITION = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+TAG_GUARD_BODY = (
+    "set -euo pipefail",
+    'git fetch --no-tags --force origin "refs/heads/main:refs/remotes/origin/main"',
+    'if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then',
+    'echo "The tagged commit $GITHUB_SHA is not an ancestor of main." >&2',
+    "exit 1",
+    "fi",
+)
 RELEASE_CONDITION = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
 # The dispatch leg of the signing job names main. A substring test would accept
 # a widened condition, so the whole expression is compared.
@@ -268,6 +303,9 @@ ALLOWED_STEP_CONDITIONS = {
     },
     RELEASE_JOB: {},
     HELPER_JOB: {},
+    BUILD_JOB: {
+        TAG_GUARD_STEP: TAG_GUARD_CONDITION,
+    },
     TAP_JOB: {
         "Remove the deploy key": "always()",
     },
@@ -987,6 +1025,125 @@ def check_cask_template(root, errors):
             errors.append(f"{CASK_TEMPLATE}: the cask lacks {required!r}")
     if re.search(r"depends_on macos: [\"'>=]", text):
         errors.append(f"{CASK_TEMPLATE}: depends_on macos must use a bare symbol")
+    # Every helper domain needs its own macOS grant, so the caveats that every
+    # brew user reads must name all three and the command that grants them.
+    caveats = text.partition("caveats <<~EOS")[2]
+    if not caveats:
+        errors.append(f"{CASK_TEMPLATE}: the cask has no caveats block")
+        return
+    for domain in CAVEAT_DOMAINS:
+        if domain not in caveats:
+            errors.append(
+                f"{CASK_TEMPLATE}: the caveats omit {domain}, which needs a macOS grant"
+            )
+    lines = {line.strip() for line in caveats.splitlines()}
+    if "icloud-mcp helper authorize" not in lines:
+        errors.append(
+            f"{CASK_TEMPLATE}: the caveats must name the bare "
+            "'icloud-mcp helper authorize' command, which grants every domain"
+        )
+
+
+def check_auto_merge_policy(label, workflow, errors):
+    """Only a patch or a minor of a stable dependency merges without a human.
+
+    The classifier step is compared by its decisive lines: fail closed by
+    default, a patch stays automatic, and a 0.x or a pre-release version stops
+    the minor rule.
+    """
+    job = jobs(workflow, label).get(AUTO_MERGE_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {AUTO_MERGE_JOB!r} is absent")
+        return
+    step = step_by_name(job, label, UPDATE_CLASS_STEP)
+    if step is None:
+        errors.append(
+            f"{label}: {AUTO_MERGE_JOB} has no step {UPDATE_CLASS_STEP!r}, so a "
+            "0.x minor update or a pre-release update merges without a decision"
+        )
+        return
+    if step.get("id") != "update_class":
+        errors.append(f"{label}: the {UPDATE_CLASS_STEP!r} step must set id: update_class")
+    environment = step.get("env") or {}
+    for name, source in (
+        ("UPDATE_TYPE", "update-type"),
+        ("PREVIOUS_VERSION", "previous-version"),
+        ("NEW_VERSION", "new-version"),
+    ):
+        expected = "${{ steps.metadata.outputs." + source + " }}"
+        if " ".join(str(environment.get(name) or "").split()) != expected:
+            errors.append(
+                f"{label}: the {UPDATE_CLASS_STEP!r} step must read "
+                f"{source} into {name}"
+            )
+    body = "\n".join(logical_lines(step.get("run") or ""))
+    for required in UPDATE_CLASS_REQUIRED:
+        if required not in body:
+            errors.append(f"{label}: the update classification lacks {required!r}")
+    if "semver-minor) auto_merge=true" in body:
+        errors.append(
+            f"{label}: the update classification merges a minor update without "
+            "the version rule"
+        )
+    for name, condition in (
+        (AUTO_MERGE_STEP, AUTO_MERGE_GATE),
+        (AUTO_APPROVE_STEP, AUTO_APPROVE_GATE),
+    ):
+        later = step_by_name(job, label, name)
+        if later is None:
+            errors.append(f"{label}: {AUTO_MERGE_JOB} has no step {name!r}")
+            continue
+        found = " ".join(str(later.get("if") or "").split())
+        if found != condition:
+            errors.append(
+                f"{label}: step {name!r} must run only if {condition!r}, "
+                f"found {found!r}"
+            )
+
+
+def check_tag_guard(label, workflow, errors):
+    """The build job must reject a tag that is not an ancestor of main.
+
+    The checkout needs the full history and the remote branch, or the ancestor
+    test cannot answer. The step condition keeps a branch dispatch out of the
+    comparison, which it would fail on a commit main does not hold.
+    """
+    build = jobs(workflow, label).get(BUILD_JOB)
+    if not isinstance(build, dict):
+        errors.append(f"{label}: job {BUILD_JOB!r} is absent")
+        return
+    checkouts = [
+        step
+        for step in steps(build, label)
+        if str(step.get("uses") or "").startswith("actions/checkout")
+    ]
+    if not checkouts:
+        errors.append(f"{label}: {BUILD_JOB} has no checkout step")
+    else:
+        depth = str((checkouts[0].get("with") or {}).get("fetch-depth", "")).strip()
+        if unquote(depth) != "0":
+            errors.append(
+                f"{label}: the {BUILD_JOB} checkout must set fetch-depth: 0, "
+                "so the tag guard can read the history of origin/main"
+            )
+    step = step_by_name(build, label, TAG_GUARD_STEP)
+    if step is None:
+        errors.append(
+            f"{label}: {BUILD_JOB} has no step {TAG_GUARD_STEP!r}, so a tag "
+            "outside main can be signed and published"
+        )
+        return
+    lines = logical_lines(step.get("run") or "")
+    if step.get("if") != TAG_GUARD_CONDITION:
+        errors.append(
+            f"{label}: the tag guard condition must be exactly "
+            f"{TAG_GUARD_CONDITION!r}"
+        )
+    if tuple(lines) != TAG_GUARD_BODY:
+        errors.append(
+            f"{label}: the tag guard must reject a commit that is not an "
+            f"ancestor of origin/main, found {lines!r}"
+        )
 
 
 def check_pipeline(label, workflow, errors):
@@ -1375,6 +1532,7 @@ def main(argv=None):
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
         check_helper_job("ci.yml", loaded["ci.yml"], errors)
+        check_tag_guard("ci.yml", loaded["ci.yml"], errors)
         check_helper_identity("ci.yml", loaded["ci.yml"], root, errors)
         check_tap_job("ci.yml", loaded["ci.yml"], errors)
         check_action_pinning("ci.yml", loaded["ci.yml"], errors)
@@ -1386,6 +1544,10 @@ def main(argv=None):
         for filename, workflow in loaded.items():
             check_cosign_installs(filename, workflow, errors)
             check_fetch_metadata_skip(root, filename, workflow, errors)
+        if "dependabot-auto-merge.yml" in loaded:
+            check_auto_merge_policy(
+                "dependabot-auto-merge.yml", loaded["dependabot-auto-merge.yml"], errors
+            )
     except WorkflowError as exc:
         print(f"release workflow error: {exc}", file=sys.stderr)
         return 1

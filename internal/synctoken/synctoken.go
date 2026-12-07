@@ -194,47 +194,38 @@ func open(expectedKind byte, maxSealed int, collectionID, token string) ([]strin
 	return fields, nil
 }
 
+// sealWithKeyChecked seals one value and opens it again with the rules Open
+// applies, so Seal never returns a value that Open would refuse.
 func sealWithKeyChecked(key []byte, kind byte, collectionID string, fields []string) (string, error) {
 	sealed := sealWithKey(key, kind, collectionID, fields)
-	open, err := openWithKey(key, kind, collectionID, sealed)
-	if err != nil || len(open) != len(fields) {
+	bound := sealedBound(kind)
+	if len(sealed) > bound {
+		return "", fmt.Errorf("synctoken: sealed value exceeds %d bytes", bound)
+	}
+	opened, err := open(kind, bound, collectionID, sealed)
+	if err != nil || len(opened) != len(fields) {
 		return "", fmt.Errorf("synctoken: sealed value does not round-trip")
 	}
 	for i := range fields {
-		if open[i] != fields[i] {
+		if opened[i] != fields[i] {
 			return "", fmt.Errorf("synctoken: sealed value does not round-trip")
 		}
 	}
 	return sealed, nil
 }
 
+// sealedBound returns the size Open accepts for one kind of sealed value.
+func sealedBound(kind byte) int {
+	if kind == kindCursor {
+		return maxSealedCursorBytes
+	}
+	return maxSealedTokenBytes
+}
+
 func sealWithKey(key []byte, kind byte, collectionID string, fields []string) string {
 	payload := encodePayload(kind, collectionID, fields)
 	encoded := base64.RawURLEncoding.EncodeToString(payload)
 	return version + "." + encoded + "." + base64.RawURLEncoding.EncodeToString(sign(key, encoded))
-}
-
-func openWithKey(key []byte, kind byte, collectionID, token string) ([]string, error) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return nil, ErrInvalid
-	}
-	payload, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
-	if err != nil {
-		return nil, ErrInvalid
-	}
-	mac, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
-	if err != nil || !hmac.Equal(mac, sign(key, parts[1])) {
-		return nil, ErrInvalid
-	}
-	decodedKind, collection, fields, ok := decodePayload(payload)
-	if !ok || decodedKind != kind {
-		return nil, ErrInvalid
-	}
-	if collection != collectionID {
-		return nil, ErrCollectionMismatch
-	}
-	return fields, nil
 }
 
 // encodePayload writes the kind, then the collection identity and every field

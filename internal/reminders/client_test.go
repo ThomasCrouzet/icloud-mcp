@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders/reminderstest"
 )
@@ -264,10 +265,12 @@ func TestClientHelperErrorsAreBoundedAndClassified(t *testing.T) {
 	requireCode(t, err, reminders.CodeAuthorization, reminders.ReasonTCCDenied)
 }
 
+// TestClientRefusesOversizedRequest checks the shared request frame: a line
+// above it fails before any byte reaches the helper.
 func TestClientRefusesOversizedRequest(t *testing.T) {
 	helper := reminderstest.NewHelper(t, statusReply)
 	client, _, _ := reminderstest.NewClient(helper, 0)
-	notes := strings.Repeat("\n", reminders.MaxNotesBytes)
+	notes := strings.Repeat("\n", helperclient.MaxRequestBytes)
 	_, err := client.Create(context.Background(), reminders.CreateArgs{ListID: "L1", Title: "x", Notes: &notes})
 	requireCode(t, err, reminders.CodePayloadTooLarge, "request_too_large")
 	if helper.Requests() != 0 {
@@ -312,6 +315,22 @@ func TestClientWithoutPlatformIsUnavailable(t *testing.T) {
 	client := reminders.NewClient(reminders.Options{})
 	_, err := client.Status(context.Background())
 	requireCode(t, err, reminders.CodeUnavailable, reminders.ReasonNotDarwin)
+}
+
+// TestClientWithoutVerifierIsUnavailable keeps the refusal of a miswired
+// client. The production transport checks the helper identity before it sends
+// the token, so a client with a launcher and no verifier has no usable
+// transport: it must refuse the call with not_darwin, and never start a helper
+// nor reach the socket.
+func TestClientWithoutVerifierIsUnavailable(t *testing.T) {
+	helper := reminderstest.NewHelper(t, statusReply)
+	launcher := &reminderstest.Launcher{Helper: helper}
+	client := reminders.NewClient(reminders.Options{Launcher: launcher})
+	_, err := client.Status(context.Background())
+	requireCode(t, err, reminders.CodeUnavailable, reminders.ReasonNotDarwin)
+	if launcher.Launches() != 0 || helper.Requests() != 0 {
+		t.Fatalf("launches=%d requests=%d, want 0 and 0", launcher.Launches(), helper.Requests())
+	}
 }
 
 func TestClientHelperTimeoutOnWriteIsOutcomeUnknown(t *testing.T) {

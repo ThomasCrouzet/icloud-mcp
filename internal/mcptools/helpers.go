@@ -18,7 +18,16 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
 
+// maxCalendarResultBytes bounds the text form of one result and every page a
+// pager assembles.
 const maxCalendarResultBytes = 256 << 10
+
+// MaxResultBytes bounds one tool result as JSON-RPC sends it: every content
+// item, including the duplicate text copy, plus structuredContent. It stays
+// below the 1 MiB stdio frame of cmd/icloud-mcp, so the writer never replaces
+// a result within this budget. A result that cannot fit returns the
+// payload_too_large tool error.
+const MaxResultBytes = 960 << 10
 
 const (
 	maxErrorMessageBytes = 64 << 10
@@ -146,18 +155,42 @@ func writeJSON(red *security.Redactor, payload any) *mcp.CallToolResult {
 	text := redact(red, string(b))
 	if len(text) > maxCalendarResultBytes {
 		return errResult(red, "formatting response", icloud.NewError(
-			icloud.CodePayloadTooLarge, 0, "serialized MCP result exceeded 256 KiB", nil,
+			icloud.CodePayloadTooLarge, 0, narrowResultMessage("MCP"), nil,
 		))
 	}
 	return structuredOrText(text)
 }
 
+// narrowResultMessage names the arguments that make a result smaller.
+func narrowResultMessage(domain string) string {
+	return "serialized " + domain + " result exceeded 256 KiB; narrow the request with a cursor, a smaller limit, or a smaller body limit"
+}
+
+// resultWireBytes returns the size of one result as JSON-RPC sends it.
+func resultWireBytes(result *mcp.CallToolResult) int {
+	b, err := json.Marshal(result)
+	if err != nil {
+		return 0
+	}
+	return len(b)
+}
+
+// structuredOrText sends the JSON payload as structured content plus the
+// duplicate text copy that hosts without structured-content support read. The
+// pair is measured as it goes on the wire: when both copies together exceed
+// MaxResultBytes, the text copy is sent alone, because it carries the same JSON
+// and it is the form every host reads. Every caller bounds that text form
+// below the budget first, so the reduced result always fits.
 func structuredOrText(text string) *mcp.CallToolResult {
 	var value any
 	if err := json.Unmarshal([]byte(text), &value); err != nil || value == nil {
 		return mcp.NewToolResultText(text)
 	}
-	return mcp.NewToolResultStructured(value, text)
+	result := mcp.NewToolResultStructured(value, text)
+	if resultWireBytes(result) > MaxResultBytes {
+		return mcp.NewToolResultText(text)
+	}
+	return result
 }
 
 // writeCalendarJSON applies the Calendar-specific serialized result budget.
@@ -174,7 +207,7 @@ func writeCalendarEncoded(red *security.Redactor, encoded []byte) *mcp.CallToolR
 	text := redact(red, string(encoded))
 	if len(text) > maxCalendarResultBytes {
 		return errResult(red, "formatting response", icloud.NewError(
-			icloud.CodePayloadTooLarge, 0, "serialized Calendar result exceeded 256 KiB", nil,
+			icloud.CodePayloadTooLarge, 0, narrowResultMessage("Calendar"), nil,
 		))
 	}
 	return structuredOrText(text)

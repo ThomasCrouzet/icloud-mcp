@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 )
 
@@ -189,7 +190,7 @@ func (h *Helper) handle(conn net.Conn) {
 			chunk[i] = 'a'
 		}
 		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		for written := 0; written <= reminders.MaxResponseBytes+len(chunk); written += len(chunk) {
+		for written := 0; written <= helperclient.MaxResponseBytes+len(chunk); written += len(chunk) {
 			if _, err := conn.Write(chunk); err != nil {
 				return
 			}

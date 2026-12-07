@@ -147,8 +147,8 @@ effect yourself when you need more. A token never replaces a domain gate.
 | Add and change events | `calendar.write` | none |
 | Delete events | `calendar.delete` | none |
 | Change events that have attendees | `calendar.schedule` | needs `calendar.write` or `calendar.delete` |
-| Create and rename calendars | `calendar.collections` | none |
-| Delete a calendar | `calendar.collections.delete` | none |
+| Create and rename calendars | `calendar.collections` | needs `calendar.read` |
+| Delete a calendar | `calendar.collections.delete` | needs `calendar.read` |
 | Write contacts | `contacts.write`, `contacts.delete` | `ICLOUD_MCP_ENABLE_CONTACTS=true` |
 | Change mail flags or move mail | `mail.mutate`, `mail.trash` | `ICLOUD_MCP_ENABLE_MAIL=true` |
 | Send mail | `mail.send` | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` with exact addresses |

@@ -50,7 +50,12 @@ func TestReplyTimeoutRetainsFullHandlerCapacity(t *testing.T) {
 		waiting, stop := context.WithTimeout(t.Context(), 5*time.Millisecond)
 		res, err := h(waiting, req)
 		stop()
-		assertMailTimeoutHint(t, timeoutCallPayload(t, timeoutCallOutcome{res, err}))
+		// A waiter never reached the handler, so it gets the retryable timeout
+		// and no SMTP reconciliation text.
+		payload := timeoutCallPayload(t, timeoutCallOutcome{res, err})
+		if payload["retryable"] != true || payload["reconciliation"] != nil {
+			t.Fatalf("waiter payload = %v, want a retryable timeout", payload)
+		}
 	}
 	if calls.Load() != maxInFlightHandlers || len(slots) != maxInFlightHandlers {
 		t.Fatalf("overload escaped budget: handlers=%d held_slots=%d", calls.Load(), len(slots))

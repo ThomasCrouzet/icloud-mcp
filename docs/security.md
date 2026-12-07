@@ -169,8 +169,9 @@ one Unix socket. These darwin-only exceptions apply, in `internal/machelper`:
   Developer ID Application certificate of team `7LJSG2GM3X`. The audit token names one process
   instance, so the helper keeps no cache. A client that fails either check gets
   no reply, for every operation, `request_access` included. Then the helper
-  refuses a wrong token. One request per connection, at most 64 KiB in and
-  1 MiB out. No network request leaves the Mac.
+  refuses a wrong token. One request per connection, at most 2 MiB in and
+  1 MiB out. The request frame holds the largest write after JSON escaping.
+  No network request leaves the Mac.
 - A tokens-only permission list for a helper domain needs no Apple ID
   credential, so no iCloud secret is in that process.
 

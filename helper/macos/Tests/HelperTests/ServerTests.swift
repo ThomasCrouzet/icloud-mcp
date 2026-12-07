@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import XCTest
+@testable import DriveDomain
 @testable import HelperCore
 @testable import RemindersDomain
 
@@ -15,6 +16,7 @@ final class RunningServer: @unchecked Sendable {
     init(
         directory: String,
         store: FakeStore = FakeStore(),
+        registry: DomainRegistry? = nil,
         verifier: any ClientVerifying = CodeRequirementVerifier(requirement: selfRequirement),
         configure: (inout ServerConfig) -> Void = { _ in }
     ) throws {
@@ -23,7 +25,7 @@ final class RunningServer: @unchecked Sendable {
         configure(&config)
         server = SocketServer(
             config: config,
-            handler: DomainRouter(registry: makeRegistry(store)),
+            handler: DomainRouter(registry: registry ?? makeRegistry(store)),
             verifier: verifier
         )
         try server.bind()
@@ -118,7 +120,7 @@ final class ServerTests: XCTestCase {
         let running = try RunningServer(directory: directory)
         defer { running.shutdown() }
 
-        // Exactly 64 KiB before the newline is accepted.
+        // Exactly one frame before the newline is accepted.
         let prefix = "{\"v\":3,\"domain\":\"reminders\",\"token\":\"\(testToken)\",\"op\":\"search\",\"args\":{\"text\":\"a\"}"
         let padding = String(repeating: " ", count: Limits.maxRequestBytes - prefix.utf8.count - 1)
         let exact = Data((prefix + padding + "}\n").utf8)
@@ -133,9 +135,85 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(field(refused, "error", "reason"), .string(ErrorReason.requestTooLarge))
 
         // A large stream without a newline is refused too.
-        let flood = Data(repeating: 0x20, count: 300 * 1024)
+        let flood = Data(repeating: 0x20, count: Limits.maxRequestBytes + 64 * 1024)
         let flooded = parseResponse(try exchange(running.path, flood)) ?? .null
         XCTAssertEqual(field(flooded, "error", "code"), .string("payload_too_large"))
+    }
+
+    /// The advertised write bound reaches the Drive router over the real
+    /// socket framing, including the worst case of JSON escaping.
+    func testDriveWriteAtTheAdvertisedBoundOverTheSocket() throws {
+        let store = FakeDriveStore()
+        store.items["/big.txt"] = DriveItem(
+            path: "/big.txt", name: "big.txt", kind: .file, size: DriveLimits.maxWriteBytes,
+            modified: Date(timeIntervalSince1970: 1_800_000_000), downloadState: .current
+        )
+        let running = try RunningServer(directory: directory, registry: makeDriveRegistry(store))
+        defer { running.shutdown() }
+
+        let cases: [(String, String)] = [
+            ("70 KiB", String(repeating: "x", count: 70 * 1024)),
+            ("200 KiB", String(repeating: "x", count: 200 * 1024)),
+            ("maximum", String(repeating: "x", count: DriveLimits.maxWriteBytes)),
+            // One content byte of a control character escapes to six bytes.
+            ("escaped maximum", String(repeating: "\u{01}", count: DriveLimits.maxWriteBytes)),
+            ("quotes", String(repeating: "\"", count: DriveLimits.maxWriteBytes)),
+        ]
+        for (label, content) in cases {
+            let args = "{\"path\":\"/big.txt\",\"content\":\(quotedArgument(content))}"
+            let line = requestLine(domain: DriveDomain.domainName, op: "write_file", args: args)
+            XCTAssertGreaterThan(line.count, 64 * 1024, label)
+            let response = parseResponse(try exchange(running.path, line)) ?? .null
+            XCTAssertEqual(field(response, "ok"), .bool(true), label)
+            XCTAssertEqual(field(response, "result", "item", "path"), .string("/big.txt"), label)
+        }
+
+        // One byte over the advertised bound is refused before the store runs.
+        let overContent = String(repeating: "x", count: DriveLimits.maxWriteBytes + 1)
+        let overArgs = "{\"path\":\"/big.txt\",\"content\":\(quotedArgument(overContent))}"
+        let over = parseResponse(try exchange(
+            running.path,
+            requestLine(domain: DriveDomain.domainName, op: "write_file", args: overArgs)
+        )) ?? .null
+        XCTAssertEqual(field(over, "error", "code"), .string("validation"))
+        XCTAssertEqual(field(over, "error", "reason"), .string(ErrorReason.fieldTooLarge))
+    }
+
+    /// A read whose text escapes above the reply frame returns
+    /// payload_too_large with the Drive hint, not the framing failure.
+    func testDriveReadBoundsTheReplyByEncodedSize() throws {
+        let store = FakeDriveStore()
+        for (path, content) in [
+            ("/plain.txt", String(repeating: "x", count: DriveLimits.maxReadBytes)),
+            ("/control.txt", String(repeating: "\u{01}", count: DriveLimits.maxReadBytes)),
+        ] {
+            store.items[path] = DriveItem(
+                path: path, name: String(path.dropFirst()), kind: .file, size: content.utf8.count,
+                modified: Date(timeIntervalSince1970: 1_800_000_000), downloadState: .current
+            )
+            store.text[path] = DriveText(
+                path: path, content: content, size: content.utf8.count, bytes: content.utf8.count,
+                truncated: false, downloadState: .current
+            )
+        }
+        let running = try RunningServer(directory: directory, registry: makeDriveRegistry(store))
+        defer { running.shutdown() }
+
+        let plain = parseResponse(try exchange(
+            running.path,
+            requestLine(domain: DriveDomain.domainName, op: "read_file", args: "{\"path\":\"/plain.txt\",\"max_bytes\":\(DriveLimits.maxReadBytes)}")
+        )) ?? .null
+        XCTAssertEqual(field(plain, "ok"), .bool(true))
+        XCTAssertEqual(field(plain, "result", "bytes"), .number(Double(DriveLimits.maxReadBytes)))
+
+        let control = parseResponse(try exchange(
+            running.path,
+            requestLine(domain: DriveDomain.domainName, op: "read_file", args: "{\"path\":\"/control.txt\",\"max_bytes\":\(DriveLimits.maxReadBytes)}")
+        )) ?? .null
+        XCTAssertEqual(field(control, "error", "code"), .string("payload_too_large"))
+        XCTAssertEqual(field(control, "error", "reason"), .string(ErrorReason.fieldTooLarge))
+        let message = field(control, "error", "message")?.stringValue ?? ""
+        XCTAssertTrue(message.contains("Mac"), message)
     }
 
     func testResponseCap() throws {

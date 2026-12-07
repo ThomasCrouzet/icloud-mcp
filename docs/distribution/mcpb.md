@@ -92,6 +92,20 @@ environment variable:
 | `enable_mail_write` | `ICLOUD_MCP_ENABLE_MAIL_WRITE` | No |
 | `enable_mail_send` | `ICLOUD_MCP_ENABLE_MAIL_SEND` | No |
 | `smtp_allowed_recipients` | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | No |
+| `enable_reminders` | `ICLOUD_MCP_ENABLE_REMINDERS` | No |
+| `enable_drive` | `ICLOUD_MCP_ENABLE_DRIVE` | No |
+| `enable_photos` | `ICLOUD_MCP_ENABLE_PHOTOS` | No |
+
+The last three settings are in the macOS bundle only. Each one defaults to
+`false`. A capability needs its switch: `reminders.read` in `Capability list`
+stops the server at startup unless `Enable Reminders` is `true`. The Linux
+bundles declare no helper setting and do not name the helper domains, because
+they carry no helper app.
+
+The macOS bundle carries the helper app, but the host cannot answer the macOS
+access prompt. The grant still needs one `icloud-mcp helper authorize` run at a
+terminal from an installed binary, once for the domains that the user switches
+on. See [macOS helper](../macos-helper.md).
 
 The two password settings have `sensitive: true`. The host must store and mask
 them. The manifest contains only `${user_config.NAME}` references. It contains
@@ -144,10 +158,12 @@ python3 scripts/mcpb.py build \
 
 `verify` prints one JSON object. It checks the entry set, manifest fields,
 version equality with `server.json`, executable mode, one platform, path and
-credential rules, and the extracted binary. It runs `-version` and requires the
-reported version to equal the manifest version. A failure prints a JSON error
-and exits with status 1. Use `--no-exec` on a host that cannot run the bundle
-architecture; that mode still checks every structural and hash rule.
+credential rules, and the extracted binary. It requires the three helper
+switches in a macOS manifest and rejects them in any other one. It runs
+`-version` and requires the reported version to equal the manifest version. A
+failure prints a JSON error and exits with status 1. Use `--no-exec` on a host
+that cannot run the bundle architecture; that mode still checks every structural
+and hash rule.
 
 Inspect the manifest without building:
 

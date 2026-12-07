@@ -249,18 +249,27 @@ func (s *Client) SendMessage(ctx context.Context, input SendInput) (SendResult, 
 		return SendResult{}, err
 	}
 	if input.IdempotencyKey == "" {
-		return s.sendOnce(ctx, input)
+		result, _, err := s.sendOnce(ctx, input)
+		return result, err
 	}
 	claim, owner, result, err := s.sendCache.claim(ctx, s.config.Address, input, s.now())
 	if !owner {
 		return result, err
 	}
-	result, err = s.sendOnce(ctx, input)
+	result, dispatched, err := s.sendOnce(ctx, input)
+	if !dispatched {
+		// A local refusal sent no SMTP command, so the key keeps no slot and
+		// stays usable for a retry.
+		s.sendCache.release(claim, result, err)
+		return result, err
+	}
 	s.sendCache.complete(claim, result, err, s.now())
 	return result, err
 }
 
-func (s *Client) sendOnce(ctx context.Context, input SendInput) (result SendResult, err error) {
+// sendOnce reports dispatched false when a local check refused the request
+// before any SMTP command.
+func (s *Client) sendOnce(ctx context.Context, input SendInput) (result SendResult, dispatched bool, err error) {
 	var conn net.Conn
 	var dataPhase smtpDataPhase
 	defer func() {
@@ -280,36 +289,36 @@ func (s *Client) sendOnce(ctx context.Context, input SendInput) (result SendResu
 	}()
 
 	if !s.sendEnabled {
-		return SendResult{}, newError(CodeAuthorization, "mail send is disabled")
+		return SendResult{}, false, newError(CodeAuthorization, "mail send is disabled")
 	}
 	if input.ArchiveSent && !s.config.EnableSentCopy {
-		return SendResult{}, validationError("Sent-copy archival is not enabled")
+		return SendResult{}, false, validationError("Sent-copy archival is not enabled")
 	}
 	var attachments []outboundAttachment
 	if len(input.Attachments) > 0 {
 		if !s.config.EnableAttachmentSend {
-			return SendResult{Status: SendRejected}, newError(CodeAuthorization, "mail attachment sending is disabled")
+			return SendResult{Status: SendRejected}, false, newError(CodeAuthorization, "mail attachment sending is disabled")
 		}
 		// Validate recipients and text before any attachment read.
 		if _, err := s.buildMessage(input, nil); err != nil {
-			return SendResult{Status: SendRejected}, err
+			return SendResult{Status: SendRejected}, false, err
 		}
 		attachments, err = s.fetchOutbound(ctx, input.Attachments)
 		if err != nil {
-			return SendResult{Status: SendRejected}, err
+			return SendResult{Status: SendRejected}, false, err
 		}
 	}
 	prepared, err := s.buildMessage(input, attachments)
 	if err != nil {
-		return SendResult{Status: SendRejected}, err
+		return SendResult{Status: SendRejected}, false, err
 	}
 	ctx, cancel := boundedContext(ctx)
 	defer cancel()
 	if !s.sendLimiter.Allow() {
-		return SendResult{}, newRetryableError(CodeRateLimited, "local mail send rate limit reached")
+		return SendResult{}, false, newRetryableError(CodeRateLimited, "local mail send rate limit reached")
 	}
 	if err := acquire(ctx, s.sendSem); err != nil {
-		return SendResult{}, err
+		return SendResult{}, false, err
 	}
 	defer func() { <-s.sendSem }()
 	result = SendResult{Status: SendRejected, MessageID: prepared.messageID}
@@ -317,24 +326,25 @@ func (s *Client) sendOnce(ctx context.Context, input SendInput) (result SendResu
 	if input.ArchiveSent {
 		sentDestination, err = s.resolveSentDestination(ctx)
 		if err != nil {
-			return result, err
+			return result, false, err
 		}
 	}
+	dispatched = true
 	conn, err = s.smtpDial(ctx)
 	if err != nil {
-		return result, mapSMTPError(err, ctx, false, "submission connection failed")
+		return result, true, mapSMTPError(err, ctx, false, "submission connection failed")
 	}
 	session, err := s.smtpFactory(ctx, conn)
 	if err != nil {
 		_ = conn.Close()
-		return result, mapSMTPError(err, ctx, false, "STARTTLS negotiation failed")
+		return result, true, mapSMTPError(err, ctx, false, "STARTTLS negotiation failed")
 	}
 	defer safeCloseSMTPSession(session, conn)
 	if err := session.Auth(s.config.Address, s.config.Password); err != nil {
-		return result, mapSMTPAuthError(err, ctx)
+		return result, true, mapSMTPAuthError(err, ctx)
 	}
 	if err := session.Mail(s.config.From, int64(len(prepared.bytes)), prepared.smtpUTF8); err != nil {
-		return result, mapSMTPError(err, ctx, false, "envelope sender was rejected")
+		return result, true, mapSMTPError(err, ctx, false, "envelope sender was rejected")
 	}
 	var firstRejection error
 	for index, recipient := range prepared.recipients {
@@ -352,23 +362,23 @@ func (s *Client) sendOnce(ctx context.Context, input SendInput) (result SendResu
 				result.Recipients = append(result.Recipients, RecipientStatus{Index: remaining, Category: "not_attempted"})
 			}
 			_ = session.Reset()
-			return result, mapSMTPError(rcptErr, ctx, false, "recipient command failed")
+			return result, true, mapSMTPError(rcptErr, ctx, false, "recipient command failed")
 		}
 	}
 	if firstRejection != nil {
 		_ = session.Reset()
-		return result, mapSMTPError(firstRejection, ctx, false, "one or more recipients were rejected")
+		return result, true, mapSMTPError(firstRejection, ctx, false, "one or more recipients were rejected")
 	}
 	err = session.Data(prepared.bytes, &dataPhase)
 	if err != nil {
 		if dataPhase.started && !definitiveSMTPReply(err) {
-			return result, unknownSMTPOutcome(&result)
+			return result, true, unknownSMTPOutcome(&result)
 		}
 		message := "DATA command failed"
 		if dataPhase.started {
 			message = "message data was rejected"
 		}
-		return result, mapSMTPError(err, ctx, dataPhase.started, message)
+		return result, true, mapSMTPError(err, ctx, dataPhase.started, message)
 	}
 	result.Status = SendAccepted
 	result.SentCopyUnavailable = true
@@ -388,7 +398,7 @@ func (s *Client) sendOnce(ctx context.Context, input SendInput) (result SendResu
 	} else if s.config.EnableSentCopy {
 		result.ArchivalStatus = ArchivalNotAttempted
 	}
-	return result, nil
+	return result, true, nil
 }
 
 func unknownSMTPOutcome(result *SendResult) error {

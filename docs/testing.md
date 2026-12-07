@@ -39,17 +39,17 @@ go test ./internal/mcptools -run TestRegister -race -v
 go test ./internal/icloud -run TestExpandOccurrences -race -v
 ```
 
-All five parser and security packages must have native fuzz targets:
+Each parser and security package must have native fuzz targets:
 
 | Package | Targets |
 |---------|---------|
 | `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref` |
 | `./internal/security` | `FuzzRedactor`, `FuzzRedactingWriter`, `FuzzIsICloudHost` |
 | `./internal/contacts` | `FuzzContactsDAVXML`, `FuzzStrictVCardDecode` |
-| `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody` |
-| `./internal/mail/imapadapter` | `FuzzIMAPInboundGuard`, `FuzzCompactUIDSetExpansion` |
+| `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody`, `FuzzParsePartID`, `FuzzDecodeTransferEncoding`, `FuzzDocxText`, `FuzzOutboundFilename`, `FuzzHTMLToText` |
+| `./internal/mail/imapadapter` | `FuzzIMAPInboundGuard`, `FuzzCompactUIDSetExpansion`, `FuzzStoreObservation` |
 
-Use the CI discovery loop to run each target in all five packages:
+Use the CI discovery loop to run every target of these packages:
 
 ```bash
 for package in ./internal/icloud ./internal/security ./internal/contacts ./internal/mail ./internal/mail/imapadapter; do
@@ -482,16 +482,20 @@ Mail:
 runs race tests with a 78% total coverage threshold. It also runs
 `govulncheck`, module verification, and tidy checks.
 
-Release-tag CI runs a fuzz smoke test for each target in all five packages. A
+Release-tag CI runs a fuzz smoke test for each target of the parser packages. A
 manual workflow dispatch can run the same tests. CI builds for multiple
 architectures and applies a 20 MiB binary limit. It also runs gitleaks and
 versioned security AST guards.
 
-`make check` runs the same guards, protocol evidence, and coverage floors as CI.
-The guard sources live in `scripts/guards/`. The runner keeps a negative network
-fixture: unresolved direct dial and HTTP destinations must fail with both
-diagnostics. CI-only checks remain golangci-lint, govulncheck, multi-architecture
-builds, fuzz smoke, gitleaks, and release publication.
+`make check` runs the same checks as CI for the Go code and for the scripts:
+the guards, the protocol evidence run, the coverage floors, and every script
+gate target (`check-docs`, `check-platforms`, `check-workflows`,
+`check-release-candidates`, and `check-release-metadata`). A local pass
+therefore runs every script suite that the CI jobs run. The guard sources live
+in `scripts/guards/`. The runner keeps a negative network fixture: unresolved
+direct dial and HTTP destinations must fail with both diagnostics. CI-only
+checks remain golangci-lint, govulncheck, multi-architecture builds, fuzz smoke,
+gitleaks, and release publication.
 
 The `reminders-helper` job runs `swift test` for `helper/macos` and builds
 an ad hoc signed helper bundle with `scripts/build-macos-helper.sh` on
@@ -544,8 +548,11 @@ rule against the published checksums file, which it verifies with cosign, so
 `main` needs no follow-up commit. The Linux bundle hashes stay reproducible and
 are checked against the committed `server.json`.
 
-A tag run pauses at `sign-macos` until a required reviewer approves the
-`release` environment. A manual `native` dispatch signs only on `main`; on
+The `release` environment accepts the `main` branch and `v*` tags only and
+requires no reviewer, so `sign-macos` starts as soon as both build jobs finish.
+`release-build` first checks that the tagged commit is an ancestor of
+`origin/main`, and stops a tag on any other commit before a signing step runs.
+A manual `native` dispatch signs only on `main`; on
 another branch it packages unsigned darwin bytes and skips the published-hash
 comparison, so branch validation does not need the Apple material. The smoke
 job keeps an explicit `needs.release-candidates.result` check, so the skipped
@@ -693,11 +700,21 @@ addresses, passwords, Authorization or SASL values, tokens, and message
 identifiers before it writes `live-evidence.json`, `live-evidence.md`, and
 `live-test.log`.
 
+The gate check reads the same credential settings as the server. The
+app-specific password comes from `ICLOUD_PASSWORD` or from
+`ICLOUD_MCP_CREDENTIAL_SOURCE` set to `keychain`, `secret-service`, or
+`file:<absolute path>`. The file form needs an absolute path and a regular file
+with mode `0600` or stricter. A run refuses a credential source and
+`ICLOUD_PASSWORD` together, as boot does.
+
 Run the harness regression tests with:
 
 ```bash
 python3 -m unittest scripts/test_live_evidence.py -v
 ```
+
+The harness suite also runs in `make check-workflows`, so continuous
+integration runs it.
 
 Complete [the live run template](evidence/live-run-template.md) after a run.
 Keep private values and raw transcripts outside the repository.

@@ -25,6 +25,9 @@ const icloudTimeout = 30 * time.Second
 const (
 	maxCredentialFileBytes     = 4 << 10
 	minRedactableIdentityBytes = 4
+	// minSecretBytes is the shortest app-specific password the server accepts,
+	// from ICLOUD_PASSWORD or from a credential source.
+	minSecretBytes = 8
 )
 
 var (
@@ -727,6 +730,11 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A stored secret has no environment variable to blame in the length
+		// error, so the source names itself.
+		if len(password) < minSecretBytes {
+			return nil, fmt.Errorf("%s: the stored secret is shorter than %d characters: store an app-specific password generated on appleid.apple.com", credentialSourceEnvVar, minSecretBytes)
+		}
 	}
 
 	loc, err := loadDefaultLocation(lookup(defaultTZEnvVar))
@@ -855,7 +863,7 @@ func (c *Config) Validate() error {
 		if hasCredentialControl(c.Password) {
 			return fmt.Errorf("invalid ICLOUD_PASSWORD: must not contain CR, LF, or NUL")
 		}
-		if len(c.Password) < 8 {
+		if len(c.Password) < minSecretBytes {
 			return fmt.Errorf("ICLOUD_PASSWORD must be at least 8 characters: use an app-specific password generated on appleid.apple.com")
 		}
 	}
@@ -905,6 +913,15 @@ func (c *Config) Validate() error {
 		}
 		if c.Permissions.mailDrafts && !c.Permissions.mailRead {
 			return fmt.Errorf("%s requires mail.read for mail.drafts", permissionsEnvVar)
+		}
+		if (c.Permissions.mailMailboxesWrite || c.Permissions.mailMailboxesDelete) && !c.Permissions.mailRead {
+			return fmt.Errorf("%s requires mail.read for mail.mailboxes.write and mail.mailboxes.delete", permissionsEnvVar)
+		}
+		if (c.Permissions.calendarCollections || c.Permissions.calendarCollectionsDelete) && !c.Permissions.calendarRead {
+			return fmt.Errorf("%s requires calendar.read for calendar.collections and calendar.collections.delete", permissionsEnvVar)
+		}
+		if (c.Permissions.remindersLists || c.Permissions.remindersListsDelete) && !c.Permissions.remindersRead {
+			return fmt.Errorf("%s requires reminders.read for reminders.lists and reminders.lists.delete", permissionsEnvVar)
 		}
 	}
 	if c.DraftsMailbox != "" {

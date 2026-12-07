@@ -25,8 +25,12 @@ import (
 const ProtocolVersion = 3
 
 const (
-	// MaxRequestBytes bounds one request line, newline included.
-	MaxRequestBytes = 64 << 10
+	// MaxRequestBytes bounds one request line, newline included. A JSON
+	// escape grows one content byte to six bytes (\u0001), so the frame holds
+	// the largest write of any domain after escaping: 256 KiB of control
+	// characters need 1.5 MiB. It must stay above the worst case of every
+	// domain's largest field, and the Swift helper declares the same value.
+	MaxRequestBytes = 2 << 20
 	// MaxResponseBytes bounds one response line, newline included.
 	MaxResponseBytes = machelper.MaxResponseBytes
 	// TokenHexLength is the length of the hex encoded 32-byte token.
@@ -96,11 +100,14 @@ type Client struct {
 	launch     LaunchOptions
 }
 
-// NewClient returns a client for one domain. A client with no launcher and no
-// verifier refuses every call with reason not_darwin.
+// NewClient returns a client for one domain. The production transport checks
+// the identity of the helper before it writes the token, so a client with no
+// verifier has no usable transport: it refuses every call with reason
+// not_darwin, exactly as a client with no launcher does. An injected connector
+// brings its own transport and needs no verifier.
 func NewClient(options Options) *Client {
 	connector := options.Connector
-	if connector == nil {
+	if connector == nil && options.Verifier != nil {
 		connector = &machelper.Connector{
 			Verifier:        options.Verifier,
 			ConnectTimeout:  options.ConnectTimeout,
@@ -150,6 +157,14 @@ func (c *Client) Close() {
 	c.endpoint = Endpoint{}
 }
 
+// ResultChecker is a decoded result that checks and normalizes its values. A
+// domain type implements it to refuse a result that its own contract does not
+// allow. A failure counts as a protocol failure: a mutation reports
+// outcome_unknown, and a read protocol_error.
+type ResultChecker interface {
+	Check() error
+}
+
 // Call sends one request and decodes its result into out. mutation marks a
 // request that changes user data: an unconfirmed exchange then returns
 // outcome_unknown instead of a retryable failure.
@@ -167,7 +182,10 @@ func (c *Client) Call(ctx context.Context, op string, args any, mutation bool, o
 	for attempt := 0; ; attempt++ {
 		result, retry, err := c.exchange(ctx, endpoint, op, args, mutation)
 		if err == nil {
-			decodeErr := decodeStrict(result, out)
+			decodeErr := DecodeStrict(result, out)
+			if checked, ok := out.(ResultChecker); ok && decodeErr == nil {
+				decodeErr = checked.Check()
+			}
 			if decodeErr != nil {
 				if mutation {
 					return outcomeUnknown("the macOS helper result is not valid; read the item again before a retry")
@@ -316,14 +334,18 @@ func encodeRequest(token, domain, op string, args any) ([]byte, error) {
 		return nil, &Error{Code: CodeInternal, Message: "macOS helper request encoding failed"}
 	}
 	if buffer.Len() > MaxRequestBytes {
-		return nil, &Error{Code: CodePayloadTooLarge, Reason: "request_too_large", Message: "the macOS helper request exceeds 64 KiB"}
+		return nil, &Error{
+			Code:    CodePayloadTooLarge,
+			Reason:  "request_too_large",
+			Message: fmt.Sprintf("the macOS helper request exceeds %d bytes; shorten the text", MaxRequestBytes),
+		}
 	}
 	return buffer.Bytes(), nil
 }
 
-// decodeStrict decodes one JSON value and rejects unknown fields and trailing
-// data.
-func decodeStrict(data []byte, target any) error {
+// DecodeStrict decodes one JSON value and rejects unknown fields and trailing
+// data. A domain uses it on a raw result that it parses itself.
+func DecodeStrict(data []byte, target any) error {
 	if !utf8.Valid(data) {
 		return fmt.Errorf("invalid UTF-8")
 	}
@@ -346,13 +368,16 @@ func decodeStrict(data []byte, target any) error {
 // or the typed helper error of a failure.
 func decodeResponse(line []byte) (json.RawMessage, error) {
 	var envelope response
-	if err := decodeStrict(line, &envelope); err != nil {
+	if err := DecodeStrict(line, &envelope); err != nil {
 		return nil, protocolError(ReasonBadResponse, "the macOS helper response is not a valid envelope")
 	}
 	if envelope.V != ProtocolVersion {
 		return nil, protocolError(
 			ReasonHelperVersionMismatch,
-			"macOS helper protocol mismatch: this client speaks version 2; install the current IcloudMcpHelper.app",
+			fmt.Sprintf(
+				"macOS helper protocol mismatch: this client speaks version %d; install the current IcloudMcpHelper.app",
+				ProtocolVersion,
+			),
 		)
 	}
 	if envelope.OK == nil {

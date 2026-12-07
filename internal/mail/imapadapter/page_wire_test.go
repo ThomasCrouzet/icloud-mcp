@@ -64,6 +64,7 @@ type imapPageSession struct {
 	messages int
 	parts    int
 	depth    int
+	headers  []byte
 	fetches  atomic.Int64
 	structs  atomic.Int64
 }
@@ -140,7 +141,10 @@ func (s *imapPageSession) writeSection(message *imapserver.FetchResponseWriter, 
 	var data []byte
 	switch {
 	case section.Specifier == imap.PartSpecifierHeader:
-		data = imapPageHeaders
+		data = s.headers
+		if data == nil {
+			data = imapPageHeaders
+		}
 	case section.Specifier == imap.PartSpecifierMIME:
 		data = imapPagePartMIME
 	case len(section.Part) > 0:
@@ -229,6 +233,8 @@ type pageOptions struct {
 	messages int
 	parts    int
 	depth    int
+	// headers replaces the curated header section one read receives.
+	headers []byte
 }
 
 func newPageFixture(tb testing.TB, options pageOptions) *pageFixture {
@@ -242,7 +248,7 @@ func newPageFixture(tb testing.TB, options pageOptions) *pageFixture {
 	serverConn, clientConn := net.Pipe()
 	responses := &byteCountingConn{Conn: serverConn}
 	commands := &commandRecordingConn{Conn: clientConn}
-	fake := &imapPageSession{messages: options.messages, parts: options.parts, depth: options.depth}
+	fake := &imapPageSession{messages: options.messages, parts: options.parts, depth: options.depth, headers: options.headers}
 	server := imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			return fake, &imapserver.GreetingData{}, nil

@@ -2,6 +2,8 @@ import Darwin
 import Foundation
 import Security
 import XCTest
+@testable import DomainSupport
+@testable import DriveDomain
 @testable import HelperCore
 @testable import RemindersDomain
 
@@ -400,6 +402,38 @@ func makeRegistry(
 
 func object(_ pairs: [(String, JSONValue)]) -> JSONObject {
     JSONObject(pairs)
+}
+
+/// The domain modules of a test helper with a Drive store, so the socket tests
+/// drive the real Drive router.
+func makeDriveRegistry(_ store: any DriveStore) -> DomainRegistry {
+    DomainRegistry(
+        handlers: [
+            RemindersDomain(
+                store: FakeStore(),
+                context: RouterContext(
+                    helperVersion: "test",
+                    macOSVersion: "14.0.0",
+                    allowRequestAccess: false,
+                    defaultTimeZone: "Europe/Paris"
+                )
+            ),
+            DriveDomain(
+                store: store,
+                context: DomainContext(
+                    helperVersion: "test",
+                    macOSVersion: "14.0.0",
+                    allowRequestAccess: false
+                )
+            ),
+        ],
+        enabled: [RemindersDomain.domainName, DriveDomain.domainName]
+    )
+}
+
+/// Encodes one string as a JSON string for a request argument.
+func quotedArgument(_ text: String) -> String {
+    JSONWriter.quote(text)
 }
 
 func reminder(

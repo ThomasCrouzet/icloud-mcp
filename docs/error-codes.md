@@ -28,11 +28,11 @@ Contacts, Mail, and Reminders use the same public codes.
 | `concurrent_modification` | no | Re-read with `get_*`, then patch with fresh `etag`. |
 | `sync_token_invalid` | no | The CardDAV sync token is not one this process sealed for that address book, or the server no longer accepts it. Call `get_contact_changes` again without `sync_token` to take a new baseline. |
 | `rate_limited` | yes | For reads, wait `retry_after_seconds` (default 5) before retry. For keyed updates, use the recovery rules below. |
-| `timeout` | no (tool deadline) | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts`, `search_messages`, `search_events`, `find_free_slots`, `list_mailboxes`, and `get_message` also return this code when the client cancels the request; they return no data and keep no cursor. If the request context is already done when the tool starts, they make no request to iCloud. Argument, scope, and cursor errors keep priority over it. |
+| `timeout` | no after dispatch; yes before the handler starts | A mutation can still finish after the caller times out. Read the resource again. A waiting duplicate does not release the original claim. `search_contacts`, `search_messages`, `search_events`, `find_free_slots`, `list_mailboxes`, and `get_message` also return this code when the client cancels the request; they return no data and keep no cursor. If the request context is already done when the tool starts, they make no request to iCloud. A call whose deadline expires before its handler starts, either because the context is already done or because every handler slot is busy, returns `retryable: true` with no `reconciliation`: no handler ran, so the call is safe to retry. Argument, scope, and cursor errors keep priority over it. |
 | `unavailable` | yes | For reads, wait `retry_after_seconds` (default 2) before retry. For keyed updates, use the recovery rules below. |
 | `partial_failure` | no | Inspect warnings; do not assume full success. |
 | `protocol_error` | no | The library or server has a protocol gap. CONDSTORE flags are one example. Stored Calendar event data that iCalendar cannot encode for a write is another. A Mail command that the tool deadline or a cancel ends reports `timeout`, not this code. |
-| `payload_too_large` | no | Narrow read queries, ranges, or calendar selections. For a write result that exceeds the limit, read the resource before another update. |
+| `payload_too_large` | no | Narrow read queries, ranges, or calendar selections: use a cursor, a smaller `limit`, or a smaller `max_body_bytes` or `max_text_bytes`. For a write result that exceeds the limit, read the resource before another update. A calendar change set above the sync response limit follows `details.recovery`: take a new baseline. |
 | `sync_token_invalid` | no | The sync token is malformed, was not issued by this process, belongs to another collection, or iCloud no longer accepts it. Follow `details.recovery`: call the same change tool without a token to take a new baseline, then do one full read. |
 | `outcome_unknown` | no | The mutation might already have succeeded. Follow `reconciliation`. Read the resource before choosing a new update key. |
 | `internal_error` | no | Report the failure with redacted logs. If a mutation was possible, read the resource before another update. |
@@ -62,6 +62,9 @@ Contacts, returns the same code with the same `recovery` detail. Every
 response carries no raw server token, no path, and no UID in the message. A truncated change set returns no token at all, so the caller cannot
 skip the omitted changes. A page that leaves changes behind returns
 `continuation` and no token; sending `continuation` alone reads the next page.
+A change set above the sync response limit, 4000 responses in one report,
+returns `payload_too_large` with the same `recovery` detail, because no token
+can deliver it.
 
 `search_events` cursor failures use `validation` with a bounded
 `details.cursor` reason. The reasons are `malformed`, `signature`, `expired`,
@@ -141,7 +144,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `not_found` | `missing` | The item or its parent folder does not exist. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
-| `payload_too_large` | `field_too_large` | The file is above 4 MiB, or the text above 256 KiB. |
+| `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
 | `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch. Read the item again before a retry. |
 
 ## Photos
@@ -317,6 +320,10 @@ Do not treat a synthetic timeout as a definitive SMTP rejection or acceptance.
 `send_message` validates `archive_sent` as a strict boolean, default false.
 Disabled archival returns `validation`. A forbidden Sent scope returns `authorization`.
 Missing, ambiguous, or invalid Sent discovery returns `protocol_error`.
+Discovery accepts a SPECIAL-USE `\Sent` mailbox, else the well-known iCloud name
+`Sent Messages` when it exists and is selectable, so an iCloud account can store
+a Sent copy. A missing Sent mailbox gives a `protocol_error` that says no Sent
+mailbox was found.
 These archival preflight failures occur before SMTP access and report `status: rejected`.
 
 After SMTP acceptance, archival failure is not a rejected send or a tool error.
@@ -326,7 +333,9 @@ Inspect Sent before recovery. Never resend or blindly repeat APPEND to repair ar
 
 Accepted and definitive rejected submission and archival results share the same
 15-minute completion-based retention. Pending, ambiguous, and unclassified state
-stays pinned until process exit. Changing `archive_sent` with the same key returns
+stays pinned until process exit. A refusal raised before the first SMTP command,
+including an archival preflight failure, keeps no claim and uses no slot, so the
+same key can submit once the cause is corrected. Changing `archive_sent` with the same key returns
 `conflict` while the key is retained, without another submission. Omission and false
 have the same preference. After expiry or restart the key is a new operation; it has
 no conflict guarantee and does not prove the earlier outcome failed. Restarting does

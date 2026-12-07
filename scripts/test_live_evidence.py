@@ -71,7 +71,11 @@ class GateValidationTests(unittest.TestCase):
     def test_empty_environment_reports_calendar_credentials(self):
         problems, state = live_evidence.evaluate_gates({})
         self.assertIn("ICLOUD_EMAIL is required for Calendar integration", problems)
-        self.assertIn("ICLOUD_PASSWORD is required for Calendar integration", problems)
+        self.assertIn(
+            "ICLOUD_PASSWORD is required for Calendar integration unless "
+            "ICLOUD_MCP_CREDENTIAL_SOURCE supplies the app-specific password",
+            problems,
+        )
         self.assertEqual(len(problems), 2)
         self.assertFalse(state["credentials"]["calendar"])
 
@@ -103,6 +107,74 @@ class GateValidationTests(unittest.TestCase):
             self.assertTrue(
                 any("mode must be 0600 or stricter" in problem for problem in problems)
             )
+
+    def test_keychain_credential_source_replaces_the_password(self):
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="keychain",
+            ICLOUD_MCP_READ_ONLY="true",
+        )
+        problems, state = live_evidence.evaluate_gates(env)
+        self.assertEqual(problems, [])
+        self.assertTrue(state["credentials"]["calendar"])
+
+    def test_file_credential_source_is_checked_like_a_secret_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            secret = Path(temp) / "password"
+            secret.write_text("app-specific-password", encoding="ascii")
+            os.chmod(secret, 0o600)
+            env = clean_env(
+                ICLOUD_EMAIL="user@example.com",
+                ICLOUD_MCP_CREDENTIAL_SOURCE=f"file:{secret}",
+                ICLOUD_MCP_READ_ONLY="true",
+            )
+            problems, state = live_evidence.evaluate_gates(env)
+            self.assertEqual(problems, [])
+            self.assertTrue(state["credentials"]["calendar"])
+
+            os.chmod(secret, 0o644)
+            problems, _state = live_evidence.evaluate_gates(env)
+            self.assertTrue(
+                any("mode must be 0600 or stricter" in problem for problem in problems)
+            )
+
+    def test_credential_source_refuses_an_explicit_password(self):
+        env = valid_calendar_env(ICLOUD_MCP_CREDENTIAL_SOURCE="keychain")
+        problems, _state = live_evidence.evaluate_gates(env)
+        self.assertIn(
+            "ICLOUD_MCP_CREDENTIAL_SOURCE cannot be combined with ICLOUD_PASSWORD",
+            problems,
+        )
+
+    def test_invalid_credential_source_is_reported(self):
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="vault",
+            ICLOUD_MCP_READ_ONLY="true",
+        )
+        problems, state = live_evidence.evaluate_gates(env)
+        self.assertIn(
+            "ICLOUD_MCP_CREDENTIAL_SOURCE must be keychain, secret-service, or "
+            "file:<absolute path>",
+            problems,
+        )
+        self.assertFalse(state["credentials"]["calendar"])
+
+    def test_mail_password_falls_back_to_the_credential_source(self):
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="keychain",
+            ICLOUD_MCP_READ_ONLY="false",
+            ICLOUD_MCP_ENABLE_MAIL="true",
+            ICLOUD_MAIL_ADDRESS="user@example.com",
+        )
+        problems, state = live_evidence.evaluate_gates(env)
+        self.assertEqual(problems, [])
+        self.assertTrue(state["credentials"]["mail"])
+        self.assertEqual(
+            state["credentials"]["mail_password_source"],
+            "ICLOUD_MCP_CREDENTIAL_SOURCE",
+        )
 
     def test_mail_requires_address_when_enabled(self):
         env = valid_calendar_env(ICLOUD_MCP_ENABLE_MAIL="true")
