@@ -19,8 +19,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = ROOT / "scripts"
+CHECK_SCRIPT = SCRIPTS_DIR / "check.sh"
 MAKEFILE = ROOT / "Makefile"
-WORKFLOW_DIR = ROOT / ".github" / "workflows"
 HELPER_SUFFIXES = (".py", ".sh")
 # Targets that reproduce the script checks of the continuous integration jobs.
 GATE_TARGETS = (
@@ -160,6 +160,32 @@ class GateCoverageTests(unittest.TestCase):
             [],
             "no gate target runs these suites, so continuous integration never "
             "sees their drift: add them to a target in GATE_TARGETS",
+        )
+
+
+class LocalGateParityTests(unittest.TestCase):
+    def test_check_script_covers_every_gate(self):
+        recipes = makefile_recipes()
+        text = CHECK_SCRIPT.read_text(encoding="utf-8")
+        called = set(called_targets(text))
+        self.assertEqual(
+            [target for target in GATE_TARGETS if target not in called],
+            [],
+            "scripts/check.sh must call these targets, so a local pass covers "
+            "the same script checks as continuous integration",
+        )
+        local = reachable_scripts(text, recipes)
+        missing = [
+            suite
+            for suite in sorted(gate_scripts())
+            if suite.startswith("scripts/test_") and suite not in local
+        ]
+        self.assertEqual(
+            missing,
+            [],
+            "make check does not reach these suites that a gate target runs: "
+            "call the target from scripts/check.sh instead of repeating its "
+            "commands",
         )
 
 

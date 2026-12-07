@@ -487,11 +487,15 @@ manual workflow dispatch can run the same tests. CI builds for multiple
 architectures and applies a 20 MiB binary limit. It also runs gitleaks and
 versioned security AST guards.
 
-`make check` runs the same guards, protocol evidence, and coverage floors as CI.
-The guard sources live in `scripts/guards/`. The runner keeps a negative network
-fixture: unresolved direct dial and HTTP destinations must fail with both
-diagnostics. CI-only checks remain golangci-lint, govulncheck, multi-architecture
-builds, fuzz smoke, gitleaks, and release publication.
+`make check` runs the same checks as CI for the Go code and for the scripts:
+the guards, the protocol evidence run, the coverage floors, and every script
+gate target (`check-docs`, `check-platforms`, `check-workflows`,
+`check-release-candidates`, and `check-release-metadata`). A local pass
+therefore runs every script suite that the CI jobs run. The guard sources live
+in `scripts/guards/`. The runner keeps a negative network fixture: unresolved
+direct dial and HTTP destinations must fail with both diagnostics. CI-only
+checks remain golangci-lint, govulncheck, multi-architecture builds, fuzz smoke,
+gitleaks, and release publication.
 
 The `reminders-helper` job runs `swift test` for `helper/macos` and builds
 an ad hoc signed helper bundle with `scripts/build-macos-helper.sh` on
