@@ -32,7 +32,9 @@ build: ## Build a local binary with the host toolchain. Include VERSION (default
 	$(GO) build $(BUILDFLAGS) -o $(BIN_DIR)/$(PROJECT) ./cmd/$(PROJECT)
 
 # release builds linux/arm64 in the fixed Go container.
-# It does not need a host Go toolchain.
+# It does not need a host Go toolchain, and CONTRIBUTING.md and docs/testing.md
+# name it as the container path, so it stays: it is the only archive path that
+# a maintainer without a host Go toolchain can run.
 # release-all uses the host toolchain to build each TARGETS pair.
 # These pure-Go builds use CGO_ENABLED=0 and do not need Docker.
 check-release-version:
@@ -77,6 +79,7 @@ check-workflows: ## Lint the workflows and guard the release checks: secrets, is
 	python3 scripts/check_release_workflow.py .
 	python3 -m unittest scripts/test_check_release_workflow.py
 	python3 -m unittest scripts/test_check_release.py
+	python3 -m unittest scripts/test_scripts_hygiene.py
 	python3 -m unittest scripts/test_mcpb.py scripts/test_helper_bundle.py
 	python3 -m unittest scripts/test_package_release.py scripts/test_build_macos_helper.py
 
