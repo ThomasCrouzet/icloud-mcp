@@ -30,7 +30,11 @@ icloud-mcp helper authorize reminders
 The server reads and changes reminders through EventKit, in a signed helper
 app. It does not use CalDAV for this domain, because the Apple Reminders
 application does not read tasks that a CalDAV client writes. Reminders are
-not available on Linux. See [Reminders](reminders.md) and
+not available on Linux.
+
+The grant is per domain. Reminders, iCloud Drive, and Photos each need their
+own macOS prompt, so name `reminders`, `drive`, or `photos` in the command, or
+leave the name out to grant all three. See [Reminders](reminders.md) and
 [macOS helper](macos-helper.md).
 
 ## Can an agent on a Linux server read my iCloud calendar and contacts?

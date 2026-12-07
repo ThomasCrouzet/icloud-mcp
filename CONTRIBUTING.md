@@ -222,8 +222,9 @@ These voluntary maintainer targets are not a paid SLA:
   [SECURITY.md](SECURITY.md#supported-versions).
 - **Breaking changes:** announced in CHANGELOG at least one release in advance
   when practical.
-- **Security fixes:** expedited and backported to the prior supported line when
-  feasible. See [SECURITY.md](SECURITY.md).
+- **Security fixes:** expedited when feasible, on the latest minor release line
+  only. An earlier line receives no fix and no backport is promised. See
+  [SECURITY.md](SECURITY.md#supported-versions).
 
 ## Pull requests
 

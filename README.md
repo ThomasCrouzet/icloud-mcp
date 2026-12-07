@@ -86,8 +86,10 @@ Other methods:
 - **From source.** `go install github.com/ThomasCrouzet/icloud-mcp/cmd/icloud-mcp@latest`
   builds Calendar, Contacts, and Mail.
   [A binary that you build cannot use the helper app](docs/quickstart.md#from-source-with-go-install).
-- **Claude Desktop without a terminal.** Download the `darwin-arm64` `.mcpb`
-  file from the latest release and open it in Claude Desktop. See the
+- **Claude Desktop.** Download the `darwin-arm64` `.mcpb` file from the latest
+  release and open it in Claude Desktop. Calendar, Contacts, and Mail need no
+  terminal. Reminders, iCloud Drive, and Photos need one
+  `icloud-mcp helper authorize` run at a terminal. See the
   [MCPB guide](docs/distribution/mcpb.md).
 - **Windows.** There is no release archive and no support claim. See
   [Windows](docs/quickstart.md#windows).
