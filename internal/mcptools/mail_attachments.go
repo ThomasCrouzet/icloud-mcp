@@ -164,19 +164,11 @@ func attachmentToolResult(deps MailDeps, result maildomain.AttachmentResult) *mc
 			Blob:     base64.StdEncoding.EncodeToString(result.Data),
 		})
 	}
+	paired := true
 	for {
-		encoded, err := json.Marshal(result)
+		out, err := attachmentFrame(red, result, extra, paired)
 		if err != nil {
 			return errResult(red, "formatting response", err)
-		}
-		text := redact(red, string(encoded))
-		var structured any
-		if err := json.Unmarshal([]byte(text), &structured); err != nil {
-			return errResult(red, "formatting response", err)
-		}
-		out := &mcp.CallToolResult{Content: []mcp.Content{mcp.NewTextContent(text)}, StructuredContent: structured}
-		if extra != nil {
-			out.Content = append(out.Content, extra)
 		}
 		frame, err := json.Marshal(out)
 		if err != nil {
@@ -185,11 +177,20 @@ func attachmentToolResult(deps MailDeps, result maildomain.AttachmentResult) *mc
 		if len(frame) <= MaxResultBytes {
 			return out
 		}
+		if paired {
+			// The structured copy repeats the text copy, and it is the text
+			// copy that every host reads, as structuredOrText applies. Drop the
+			// duplicate and measure the text form before shortening anything.
+			paired = false
+			continue
+		}
 		if result.Text == "" {
 			// Only the image and resource forms reach this branch, and
-			// max_text_bytes does not bound their payload. Name the limit
-			// that the caller cannot lower.
-			payload := mailErrorPayload{Code: string(maildomain.CodePayloadTooLarge), Message: "getting attachment: the file data alone exceeds the 960 KiB result limit"}
+			// max_text_bytes does not bound their payload. The frame carries
+			// the file as base64, which is a third larger than the file, so
+			// name the encoded payload and the limit that the caller cannot
+			// lower.
+			payload := mailErrorPayload{Code: string(maildomain.CodePayloadTooLarge), Message: "getting attachment: the base64-encoded file data exceeds the 960 KiB result limit"}
 			failed := writeJSON(red, payload)
 			failed.IsError = true
 			return failed
@@ -197,6 +198,29 @@ func attachmentToolResult(deps MailDeps, result maildomain.AttachmentResult) *mc
 		result.Text = truncateText(result.Text, len(result.Text)*3/4)
 		result.TextTruncated = true
 	}
+}
+
+// attachmentFrame builds one get_attachment result from the redacted metadata
+// as text, the same metadata as structured content when paired, and the file
+// as image or resource content when it has one.
+func attachmentFrame(red *security.Redactor, result maildomain.AttachmentResult, extra mcp.Content, paired bool) (*mcp.CallToolResult, error) {
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	text := redact(red, string(encoded))
+	out := &mcp.CallToolResult{Content: []mcp.Content{mcp.NewTextContent(text)}}
+	if paired {
+		var structured any
+		if err := json.Unmarshal([]byte(text), &structured); err != nil {
+			return nil, err
+		}
+		out.StructuredContent = structured
+	}
+	if extra != nil {
+		out.Content = append(out.Content, extra)
+	}
+	return out, nil
 }
 
 func truncateText(value string, limit int) string {

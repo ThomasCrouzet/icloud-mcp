@@ -774,8 +774,10 @@ With `format: "auto"`, the result depends on the type:
 
 With `format: "original"`, the bytes return unchanged as image or resource
 content up to 600 KiB. A larger part fails with `payload_too_large`. The whole
-result stays below 960 KiB, so it fits the 1 MiB stdio frame. Long extracted
-text is shortened to fit and sets `textTruncated`.
+result stays below 960 KiB, so it fits the 1 MiB stdio frame. The file data
+travels as base64, which is a third larger than the file, so a result that
+reaches the limit first drops the duplicate structured copy and keeps the text
+copy. Extracted text is then shortened to fit and sets `textTruncated`.
 
 ### Attaching by reference
 
