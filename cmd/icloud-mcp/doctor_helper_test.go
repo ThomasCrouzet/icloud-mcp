@@ -1,0 +1,203 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
+)
+
+// doctorDisabledDomainProbe reports every network domain as disabled, so a test
+// stays offline and reads only the helper lines.
+func doctorDisabledDomainProbe(_ *config.Config, name string) doctorDomain {
+	return doctorDomain{Domain: name, Status: "disabled"}
+}
+
+// doctorHelperStub replaces the local helper probe of one run. A domain that the
+// configuration does not enable must never reach it, so a missing entry fails
+// the test.
+func doctorHelperStub(t *testing.T, status map[string]doctorDomain) {
+	t.Helper()
+	previous := doctorHelperDomainProbe
+	doctorHelperDomainProbe = func(_ *config.Config, domain helperDomain) doctorDomain {
+		entry, ok := status[domain.name]
+		if !ok {
+			t.Fatalf("doctor probed the helper domain %q without a reviewed case", domain.name)
+		}
+		return entry
+	}
+	t.Cleanup(func() { doctorHelperDomainProbe = previous })
+}
+
+// TestDoctorReportsHelperDomains proves that doctor covers Reminders, iCloud
+// Drive, and Photos when they are enabled: it prints their state, returns it in
+// JSON, and exits 1 when one of them is not ready.
+func TestDoctorReportsHelperDomains(t *testing.T) {
+	cases := []struct {
+		name     string
+		status   string
+		probe    doctorDomain
+		wantExit int
+		wantText []string
+	}{
+		{
+			name:     "ready",
+			status:   "ready",
+			probe:    doctorDomain{Domain: "reminders", Status: "ready", HelperVersion: "1.9.0", MacOSVersion: "14.5", Authorization: "full_access"},
+			wantExit: 0,
+			wantText: []string{"reminders: ready", "authorization=full_access", "helper_version=1.9.0"},
+		},
+		{
+			name:     "helper-missing",
+			status:   "unavailable",
+			probe:    doctorDomain{Domain: "reminders", Status: "unavailable", ErrorCode: "unavailable", Reason: "helper_not_found"},
+			wantExit: 1,
+			wantText: []string{"reminders: unavailable", "reason=helper_not_found"},
+		},
+		{
+			name:     "grant-missing",
+			status:   "authorization_required",
+			probe:    doctorDomain{Domain: "reminders", Status: "authorization_required", ErrorCode: "authorization", Authorization: "denied"},
+			wantExit: 1,
+			wantText: []string{"reminders: authorization_required"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			doctorHelperStub(t, map[string]doctorDomain{
+				"reminders": tc.probe,
+				"drive":     {Domain: "drive", Status: "disabled"},
+				"photos":    {Domain: "photos", Status: "disabled"},
+			})
+			cfg := &config.Config{EnableReminders: true}
+
+			var text bytes.Buffer
+			if got := runDoctorWithProbe(cfg, "text", &text, doctorDisabledDomainProbe); got != tc.wantExit {
+				t.Fatalf("text exit = %d, want %d; %s", got, tc.wantExit, text.String())
+			}
+			for _, want := range tc.wantText {
+				if !strings.Contains(text.String(), want) {
+					t.Fatalf("text output omits %q: %s", want, text.String())
+				}
+			}
+
+			var encoded bytes.Buffer
+			if got := runDoctorWithProbe(cfg, "json", &encoded, doctorDisabledDomainProbe); got != tc.wantExit {
+				t.Fatalf("json exit = %d, want %d; %s", got, tc.wantExit, encoded.String())
+			}
+			var report doctorReport
+			if err := json.Unmarshal(encoded.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			entry, ok := doctorFindDomain(report, "reminders")
+			if !ok {
+				t.Fatalf("json report has no reminders entry: %s", encoded.String())
+			}
+			if entry.Status != tc.status {
+				t.Fatalf("json reminders status = %q, want %q", entry.Status, tc.status)
+			}
+			if tc.status == "ready" && (entry.HelperVersion != "1.9.0" || entry.Authorization != "full_access") {
+				t.Fatalf("json reminders entry lost the status fields: %+v", entry)
+			}
+			if tc.status != "ready" && entry.ErrorCode == "" {
+				t.Fatalf("json reminders entry carries no error code: %+v", entry)
+			}
+		})
+	}
+}
+
+// TestDoctorHelperReportKeepsSetupExitCode proves that a helper domain which is
+// not ready is reported without failing setup, which writes the profile before
+// the signed helper is installed and authorized.
+func TestDoctorHelperReportKeepsSetupExitCode(t *testing.T) {
+	doctorHelperStub(t, map[string]doctorDomain{
+		"reminders": {Domain: "reminders", Status: "unavailable", ErrorCode: "unavailable", Reason: "helper_not_found"},
+	})
+	cfg := &config.Config{EnableReminders: true}
+	var out bytes.Buffer
+	if got := runDoctorReport(cfg, "text", &out, doctorDisabledDomainProbe, false); got != 0 {
+		t.Fatalf("setup exit = %d, want 0; %s", got, out.String())
+	}
+	if !strings.Contains(out.String(), "reminders: unavailable reason=helper_not_found") {
+		t.Fatalf("setup diagnostic omitted the helper line: %s", out.String())
+	}
+	var flagged bytes.Buffer
+	if got := runDoctorReport(cfg, "text", &flagged, doctorDisabledDomainProbe, true); got != 1 {
+		t.Fatalf("doctor exit = %d, want 1; %s", got, flagged.String())
+	}
+}
+
+// TestDoctorSkipsDisabledHelperDomains proves doctor makes no local helper call
+// for a domain that the configuration does not enable.
+func TestDoctorSkipsDisabledHelperDomains(t *testing.T) {
+	doctorHelperStub(t, map[string]doctorDomain{})
+	var out bytes.Buffer
+	if got := runDoctorWithProbe(&config.Config{}, "json", &out, doctorDisabledDomainProbe); got != 0 {
+		t.Fatalf("exit = %d, want 0; %s", got, out.String())
+	}
+	var report doctorReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"reminders", "drive", "photos"} {
+		entry, ok := doctorFindDomain(report, name)
+		if !ok {
+			t.Fatalf("json report has no %s entry", name)
+		}
+		if entry.Status != "disabled" {
+			t.Fatalf("%s status = %q, want disabled", name, entry.Status)
+		}
+	}
+}
+
+// TestDoctorListsEveryCapabilityToken proves the report lists every capability
+// token that the configuration accepts, not a subset.
+func TestDoctorListsEveryCapabilityToken(t *testing.T) {
+	cfg := &config.Config{EnableReminders: true}
+	doctorHelperStub(t, map[string]doctorDomain{
+		"reminders": {Domain: "reminders", Status: "ready", Authorization: "full_access"},
+	})
+	var out bytes.Buffer
+	if got := runDoctorWithProbe(cfg, "json", &out, doctorDisabledDomainProbe); got != 0 {
+		t.Fatalf("exit = %d, want 0; %s", got, out.String())
+	}
+	var report doctorReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	// One token, calendar.schedule, is a separate grant without its own
+	// CapabilitySet field.
+	want := reflect.TypeOf(config.CapabilitySet{}).NumField() + 1
+	if len(report.Capabilities) != want {
+		t.Fatalf("capabilities = %d, want %d", len(report.Capabilities), want)
+	}
+	fields := reflect.TypeOf(config.CapabilitySet{})
+	for index := 0; index < fields.NumField(); index++ {
+		name := fields.Field(index).Name
+		key := strings.ToLower(name[:1]) + name[1:]
+		if _, ok := report.Capabilities[key]; !ok {
+			t.Fatalf("capabilities omit %q", key)
+		}
+	}
+	if value, ok := report.Capabilities["calendarSchedule"]; !ok {
+		t.Fatal("capabilities omit calendarSchedule")
+	} else if value {
+		t.Fatal("calendarSchedule reported granted without the token")
+	}
+	if !report.Capabilities["remindersRead"] {
+		t.Fatalf("capabilities lost the enabled Reminders read token: %v", report.Capabilities)
+	}
+}
+
+// doctorFindDomain returns one domain entry of a report.
+func doctorFindDomain(report doctorReport, name string) (doctorDomain, bool) {
+	for _, domain := range report.Domains {
+		if domain.Domain == name {
+			return domain, true
+		}
+	}
+	return doctorDomain{}, false
+}

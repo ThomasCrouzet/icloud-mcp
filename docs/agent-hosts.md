@@ -302,6 +302,16 @@ It does not apply MCP resource filtering to these discovery probes.
 It never submits SMTP, verifies recipient delivery, or makes account changes.
 It prints no identities, passwords, secret paths, or resource names.
 
+Reminders, iCloud Drive, and Photos are checked locally when their gate and a
+permission enable them. Doctor asks the installed helper for its status, which
+proves that the app is present, that its signature is accepted, and that the
+privacy grant exists. That exchange changes nothing, and a disabled domain is
+never probed. A missing helper, a refused signature, or a missing grant makes
+doctor exit 1. On a platform other than macOS these domains report `unavailable`
+with reason `not_darwin`, not ready. The JSON report lists every capability
+token under `capabilities`, and each helper entry adds `helperVersion`,
+`macOSVersion`, and `authorization`.
+
 Only run it after separate authorization for those diagnostic reads.
 For the unrestricted Calendar read-only profile, use the same identity and permissions:
 

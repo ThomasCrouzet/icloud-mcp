@@ -9,9 +9,13 @@ import (
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/contacts"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
 	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/mail/imapadapter"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/watch"
 )
 
@@ -31,6 +35,12 @@ type doctorDomain struct {
 	SpecialUse     bool     `json:"specialUse,omitempty"`
 	AddressBooks   int      `json:"addressBooks,omitempty"`
 	SupportedVCard []string `json:"supportedVCard,omitempty"`
+	// HelperVersion, MacOSVersion, and Authorization come from the read-only
+	// status exchange with the local signed helper. They are set only on the
+	// Reminders, iCloud Drive, and Photos entries.
+	HelperVersion string `json:"helperVersion,omitempty"`
+	MacOSVersion  string `json:"macOSVersion,omitempty"`
+	Authorization string `json:"authorization,omitempty"`
 	// WatchLimits states the change-notification bounds in force. It is set
 	// only on the watcher entry, which makes no network request.
 	WatchLimits string `json:"watchLimits,omitempty"`
@@ -48,6 +58,14 @@ func runDoctor(cfg *config.Config, format string, stdout io.Writer) int {
 }
 
 func runDoctorWithProbe(cfg *config.Config, format string, stdout io.Writer, probe func(*config.Config, string) doctorDomain) int {
+	return runDoctorReport(cfg, format, stdout, probe, true)
+}
+
+// runDoctorReport builds and prints the report. helperStatus makes an enabled
+// helper domain that is not ready a failure of the run. Setup passes false,
+// because it writes the profile before the signed helper is installed and
+// authorized, and still prints the helper lines.
+func runDoctorReport(cfg *config.Config, format string, stdout io.Writer, probe func(*config.Config, string) doctorDomain, helperStatus bool) int {
 	if format != "text" && format != "json" {
 		_, _ = fmt.Fprintln(stdout, "doctor: format must be text or json")
 		return 2
@@ -64,6 +82,12 @@ func runDoctorWithProbe(cfg *config.Config, format string, stdout io.Writer, pro
 		}
 		report.Domains = append(report.Domains, domain)
 	}
+	for _, domain := range doctorHelperDomains(cfg) {
+		if helperStatus && domain.Status != "disabled" && domain.Status != "ready" {
+			status = 1
+		}
+		report.Domains = append(report.Domains, domain)
+	}
 	report.Domains = append(report.Domains, doctorWatchDomain(cfg))
 	if format == "json" {
 		encoder := json.NewEncoder(stdout)
@@ -75,11 +99,22 @@ func runDoctorWithProbe(cfg *config.Config, format string, stdout io.Writer, pro
 		_, _ = fmt.Fprintf(stdout, "version: %s\nread_only: %t\n", report.Version, report.ReadOnly)
 		for _, domain := range report.Domains {
 			line := fmt.Sprintf("%s: %s", domain.Domain, domain.Status)
-			if domain.ErrorCode != "" {
+			if domain.ErrorCode != "" && domain.ErrorCode != domain.Status {
 				line += " (" + domain.ErrorCode + ")"
 			}
 			if domain.Stage != "" && domain.Reason != "" {
 				line += " stage=" + domain.Stage + " reason=" + domain.Reason
+			} else if domain.Reason != "" {
+				line += " reason=" + domain.Reason
+			}
+			if domain.HelperVersion != "" {
+				line += " helper_version=" + domain.HelperVersion
+			}
+			if domain.MacOSVersion != "" {
+				line += " macos_version=" + domain.MacOSVersion
+			}
+			if domain.Authorization != "" {
+				line += " authorization=" + domain.Authorization
 			}
 			if domain.Mailboxes > 0 {
 				line += fmt.Sprintf(" mailboxes=%d condstore=%t move=%t uidplus=%t special_use=%t", domain.Mailboxes, domain.CondStore, domain.Move, domain.UIDPlus, domain.SpecialUse)
@@ -114,12 +149,103 @@ func doctorWatchDomain(cfg *config.Config) doctorDomain {
 	}
 }
 
+// configuredCapabilities reports every capability token that the configuration
+// accepts, so the report never hides a granted effect.
+// doctorHelperDomainProbe reports one helper domain from local checks only.
+// Tests replace it.
+var doctorHelperDomainProbe = doctorHelperDomain
+
+// doctorHelperDomains reports the helper domains this build serves. A domain
+// that the configuration does not enable reports disabled and is never probed,
+// so doctor makes no local helper call the operator did not configure.
+func doctorHelperDomains(cfg *config.Config) []doctorDomain {
+	set := cfg.Capabilities()
+	domains := helperDomains()
+	report := make([]doctorDomain, 0, len(domains))
+	for _, domain := range domains {
+		enabled := false
+		switch domain.name {
+		case machelper.DomainReminders:
+			enabled = set.RemindersRead || set.RemindersWrite || set.RemindersDelete ||
+				set.RemindersLists || set.RemindersListsDelete
+		case driveDomain:
+			enabled = set.DriveRead || set.DriveWrite || set.DriveDelete
+		case photosDomain:
+			enabled = set.PhotosRead || set.PhotosWrite
+		}
+		if !enabled {
+			report = append(report, doctorDomain{Domain: domain.name, Status: "disabled"})
+			continue
+		}
+		report = append(report, doctorHelperDomainProbe(cfg, domain))
+	}
+	return report
+}
+
+// doctorHelperDomain checks one enabled helper domain. The status exchange
+// launches the signed helper and reads its state, so it proves that the app is
+// present, that its signature is accepted, and that the privacy grant exists.
+// It changes nothing.
+func doctorHelperDomain(_ *config.Config, domain helperDomain) doctorDomain {
+	entry := doctorDomain{Domain: domain.name, CheckedAt: time.Now().UTC().Format(time.RFC3339)}
+	if !domain.supported() {
+		entry.Status = "unavailable"
+		entry.ErrorCode = "unavailable"
+		entry.Reason = helperclient.ReasonNotDarwin
+		return entry
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), doctorProbeTimeout)
+	defer cancel()
+	client := domain.newClient()
+	if closer, ok := client.(interface{ Close() }); ok {
+		defer closer.Close()
+	}
+	status, err := client.Status(ctx)
+	if err != nil {
+		entry.Status = "unavailable"
+		entry.ErrorCode = "unavailable"
+		if typed := reminders.AsError(err); typed != nil {
+			entry.ErrorCode = string(typed.Code)
+			entry.Reason = typed.Reason
+		}
+		return entry
+	}
+	entry.HelperVersion = status.HelperVersion
+	entry.MacOSVersion = status.MacOSVersion
+	entry.Authorization = status.Authorization
+	if !doctorHelperAuthorized(domain.name, status.Authorization) {
+		entry.Status = "authorization_required"
+		entry.ErrorCode = "authorization"
+		return entry
+	}
+	entry.Status = "ready"
+	return entry
+}
+
+// doctorHelperAuthorized reports whether one status grants the access the domain
+// needs. Photos also works with a limited library for reads.
+func doctorHelperAuthorized(name, authorization string) bool {
+	if authorization == reminders.AuthorizationFullAccess {
+		return true
+	}
+	return name == photosDomain && authorization == photos.AuthorizationLimited
+}
+
 func configuredCapabilities(cfg *config.Config) map[string]bool {
 	set := cfg.Capabilities()
 	return map[string]bool{
 		"calendarRead": set.CalendarRead, "calendarWrite": set.CalendarWrite, "calendarDelete": set.CalendarDelete,
+		"calendarSchedule":    cfg.EffectivePermissions().ExplicitCalendarSchedule(),
+		"calendarCollections": set.CalendarCollections, "calendarCollectionsDelete": set.CalendarCollectionsDelete,
 		"contactsRead": set.ContactsRead, "contactsWrite": set.ContactsWrite, "contactsDelete": set.ContactsDelete,
 		"mailRead": set.MailRead, "mailMutate": set.MailMutate, "mailTrash": set.MailTrash, "mailSend": set.MailSend,
+		"mailArchive": set.MailArchive, "mailAttachmentsRead": set.MailAttachmentsRead,
+		"mailAttachmentsSend": set.MailAttachmentsSend, "mailDrafts": set.MailDrafts,
+		"mailMailboxesWrite": set.MailMailboxesWrite, "mailMailboxesDelete": set.MailMailboxesDelete,
+		"remindersRead": set.RemindersRead, "remindersWrite": set.RemindersWrite, "remindersDelete": set.RemindersDelete,
+		"remindersLists": set.RemindersLists, "remindersListsDelete": set.RemindersListsDelete,
+		"driveRead": set.DriveRead, "driveWrite": set.DriveWrite, "driveDelete": set.DriveDelete,
+		"photosRead": set.PhotosRead, "photosWrite": set.PhotosWrite,
 	}
 }
 
