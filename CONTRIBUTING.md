@@ -215,7 +215,8 @@ These voluntary maintainer targets are not a paid SLA:
 - **Issue triage:** within 5 business days when capacity allows.
 - **PR review:** about 2 weeks for ordinary changes. We aim to review critical
   security fixes in a few days.
-- **Supported versions:** latest release plus one previous minor line.
+- **Supported versions:** the latest minor release line only. See
+  [SECURITY.md](SECURITY.md#supported-versions).
 - **Breaking changes:** announced in CHANGELOG at least one release in advance
   when practical.
 - **Security fixes:** expedited and backported to the prior supported line when

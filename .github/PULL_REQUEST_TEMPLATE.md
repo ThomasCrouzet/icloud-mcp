@@ -8,10 +8,11 @@ State the affected domain and capability gate. Name any protocol change.
 
 ## Checks
 
-- [ ] `make test`
-- [ ] `make vet`
+- [ ] `make check` (gofmt, vet, docs, guards, race tests, coverage floors)
 - [ ] `make lint`
-- [ ] `make check-registry` when the change touches release metadata
+- [ ] `make check-release-metadata` when the change sets a version in `server.json`
+      or adds a `CHANGELOG.md` section
+- [ ] `make check-registry` only for a release pull request, after publication
 - [ ] `make protocol-evidence EVIDENCE_DIR=/absolute/path/outside/repository`
       when the change touches a protocol path. Keep the evidence local.
 - [ ] `CHANGELOG.md` and the applicable document under `docs/` are updated.

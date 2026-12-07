@@ -14,6 +14,89 @@ import (
 // profileDirectory holds the shipped host profiles.
 const profileDirectory = "../../examples/profiles"
 
+// installPathPage states the command path that each shipped profile assumes.
+const installPathPage = profileDirectory + "/README.md"
+
+// releaseBinaryCommand is the Homebrew cask link. Only a binary from the
+// release pipeline can start the signed helper app, so a profile that enables
+// a helper domain must point here.
+const releaseBinaryCommand = "/opt/homebrew/bin/icloud-mcp"
+
+// profileCommand reads the command path of one shipped profile.
+func profileCommand(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(profileDirectory, name+".json"))
+	if err != nil {
+		t.Fatalf("read the shipped profile: %v", err)
+	}
+	var profile struct {
+		Servers map[string]struct {
+			Command string `json:"command"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(data, &profile); err != nil {
+		t.Fatalf("parse the shipped profile: %v", err)
+	}
+	entry, ok := profile.Servers["icloud"]
+	if !ok {
+		t.Fatal("the profile has no icloud entry")
+	}
+	return entry.Command
+}
+
+// TestShippedHelperProfilesUseTheReleaseBinary keeps the copy-paste path of the
+// macOS domains usable: a profile that enables Reminders, Drive or Photos must
+// name the binary that the helper accepts.
+func TestShippedHelperProfilesUseTheReleaseBinary(t *testing.T) {
+	for _, preset := range Presets() {
+		if !preset.Reminders && !preset.Drive && !preset.Photos {
+			continue
+		}
+		t.Run(preset.Name, func(t *testing.T) {
+			if command := profileCommand(t, preset.Name); command != releaseBinaryCommand {
+				t.Fatalf("profile %s command = %q, want %q, because only the signed release binary starts the helper", preset.Name, command, releaseBinaryCommand)
+			}
+		})
+	}
+}
+
+// TestEveryShippedProfileStatesItsInstallPath keeps every profile file and the
+// page that names its install path in step.
+func TestEveryShippedProfileStatesItsInstallPath(t *testing.T) {
+	page, err := os.ReadFile(installPathPage)
+	if err != nil {
+		t.Fatalf("read the install path page: %v", err)
+	}
+	stated := make(map[string]string)
+	for _, line := range strings.Split(string(page), "\n") {
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		if len(cells) < 2 {
+			continue
+		}
+		name, _, found := strings.Cut(strings.TrimPrefix(strings.TrimSpace(cells[0]), "["), "]")
+		if !found || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		stated[name] = strings.Trim(strings.TrimSpace(cells[1]), "`")
+	}
+	entries, err := os.ReadDir(profileDirectory)
+	if err != nil {
+		t.Fatalf("list the shipped profiles: %v", err)
+	}
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		command, ok := stated[entry.Name()]
+		if !ok {
+			t.Fatalf("%s states no install path for %s", installPathPage, entry.Name())
+		}
+		if want := profileCommand(t, strings.TrimSuffix(entry.Name(), ".json")); command != want {
+			t.Fatalf("%s states the install path %q for %s, but the profile uses %q", installPathPage, command, entry.Name(), want)
+		}
+	}
+}
+
 // tokenCase matches one accepted capability token in the permission parser.
 var tokenCase = regexp.MustCompile(`case "([a-z][a-z.]+)":`)
 

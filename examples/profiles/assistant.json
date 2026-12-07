@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "icloud": {
-      "command": "/Users/you/go/bin/icloud-mcp",
+      "command": "/opt/homebrew/bin/icloud-mcp",
       "env": {
         "ICLOUD_EMAIL": "file:///Users/you/.config/icloud-mcp/email",
         "ICLOUD_PASSWORD": "file:///Users/you/.config/icloud-mcp/password",

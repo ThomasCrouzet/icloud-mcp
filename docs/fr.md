@@ -85,7 +85,6 @@ permissions. Les détails sont dans les
 ## Pour aller plus loin
 
 - [Questions fréquentes](faq.md) (en anglais)
-- [Comparaison avec les autres serveurs MCP iCloud](compare.md) (en anglais)
 - [Code source et versions](https://github.com/ThomasCrouzet/icloud-mcp)
 
 ThomasCrouzet/icloud-mcp est un projet indépendant sous licence MIT. Il n'est
