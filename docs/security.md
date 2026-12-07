@@ -325,8 +325,8 @@ accepted effect. The effect of a slow decision does not end in `timeout` or
 effect until the moved deadline plus the two second grace, and never past 45
 seconds from the start of the call. One confirmed call therefore stays bounded
 by 45 seconds end to end. An effect that outlasts that bound ends in the
-synthetic timeout. A caller cancellation still stops the effect and ends the
-call after the grace. Without an accept the call ends at the tool deadline plus
+synthetic timeout. A caller cancellation before the tool deadline stops the
+effect and ends the call after the grace. Without an accept the call ends at the tool deadline plus
 the grace.
 
 An accepted decision is remembered for the tool and `idempotency_key` pair for

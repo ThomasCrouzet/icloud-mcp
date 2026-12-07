@@ -498,7 +498,8 @@ the capability from an earlier request.
   whole budget and the host receives what the effect returned, not a synthetic
   `timeout`. An effect that outlasts that bound ends in the synthetic timeout,
   and the server then keeps its handler slot until the effect exits. A caller
-  cancellation ends the call after the grace and stops the effect.
+  cancellation before the tool deadline ends the call after the grace and stops
+  the effect.
 
 ### Replay and idempotency
 
