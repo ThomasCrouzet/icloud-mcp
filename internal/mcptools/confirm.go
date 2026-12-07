@@ -354,10 +354,14 @@ func confirmHandler(s *server.MCPServer, deps Deps, name string, next server.Too
 		}
 		confirmCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
+		waitStarted := time.Now()
 		result, err := s.RequestElicitation(confirmCtx, mcp.ElicitationRequest{
 			Request: mcp.Request{Method: string(mcp.MethodElicitationCreate)},
 			Params:  params,
 		})
+		// The wait belongs to the user, not to the effect, so the effect gets
+		// the whole tool deadline back.
+		waited := time.Since(waitStarted)
 		if err != nil {
 			logConfirmDenied(deps.Audit, name, fingerprint)
 			if confirmTimedOut(confirmCtx, err) {
@@ -369,12 +373,38 @@ func confirmHandler(s *server.MCPServer, deps Deps, name string, next server.Too
 				"the confirmation request failed before a user decision",
 				"Check the host transport, then retry. The server ran no effect."), nil
 		}
-		return finishConfirmed(ctx, req, deps, name, key, fingerprint, result, next)
+		return finishConfirmed(ctx, req, deps, name, key, fingerprint, result, waited, next)
+	}
+}
+
+// confirmEffectContext returns the context of the effect itself. Time spent
+// waiting for the user decision must not consume the budget of the effect, so
+// the deadline moves by exactly that wait: the effect keeps the deadline it
+// would have had, and the whole call stays bounded by the tool deadline plus
+// the confirmation timeout. The context carries the values of the call and a
+// real cancellation still stops the effect; only the caller deadline is
+// replaced, because it already paid for the wait.
+func confirmEffectContext(ctx context.Context, waited time.Duration) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if waited <= 0 || !ok {
+		return ctx, func() {}
+	}
+	effect, cancelEffect := context.WithDeadline(context.WithoutCancel(ctx), deadline.Add(waited))
+	stop := context.AfterFunc(ctx, func() {
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+			return
+		}
+		cancelEffect()
+	})
+	return effect, func() {
+		stop()
+		cancelEffect()
 	}
 }
 
 // finishConfirmed applies one user decision. Only accept runs the effect.
-func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, name, key, fingerprint string, answer *mcp.ElicitationResult, next server.ToolHandlerFunc) (*mcp.CallToolResult, error) {
+// waited is the time the answer took, which the effect gets back.
+func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, name, key, fingerprint string, answer *mcp.ElicitationResult, waited time.Duration, next server.ToolHandlerFunc) (*mcp.CallToolResult, error) {
 	if answer == nil {
 		logConfirmDenied(deps.Audit, name, fingerprint)
 		return confirmErrorResult(deps.Redactor, codeConfirmationInvalid,
@@ -389,7 +419,9 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 				"the confirmation form came back without a ticked confirm field, so the answer counts as a decline",
 				"Do not retry the same call. Ask the user what to change. The server ran no effect."), nil
 		}
-		result, err := next(ctx, req)
+		effectCtx, cancel := confirmEffectContext(ctx, waited)
+		defer cancel()
+		result, err := next(effectCtx, req)
 		deps.confirm.record(name, key, fingerprint, confirmOutcomeUncertain(result))
 		return result, err
 	case mcp.ElicitationResponseActionDecline:
@@ -438,7 +470,7 @@ func finishModernAnswer(ctx context.Context, req mcp.CallToolRequest, deps Deps,
 			"the confirmation state is unknown, expired, or bound to different arguments",
 			"Retry the call and answer the prompt. The server ran no effect."), nil
 	}
-	return finishConfirmed(ctx, req, deps, name, key, fingerprint, server.ElicitationResponse(req.Params.InputResponses, confirmRequestID), next)
+	return finishConfirmed(ctx, req, deps, name, key, fingerprint, server.ElicitationResponse(req.Params.InputResponses, confirmRequestID), 0, next)
 }
 
 // clientSupportsElicitation reports whether the peer declared the elicitation

@@ -313,8 +313,12 @@ the answer arrives, so a replayed retry returns `confirmation_invalid` and runs
 nothing. An unknown, expired, or differently bound state fails the same way. The
 state expires with the confirmation bound. The host owns the wait for its user.
 On an earlier protocol the server sends one server-initiated request and waits
-at most 20 seconds, below the 25 second tool deadline. A late answer leaves only
-the rest of that deadline for the effect itself.
+at most 20 seconds, below the 25 second tool deadline. The wait is not charged
+to the effect: after an accept the effect gets the tool deadline it would have
+had, moved by exactly the time the answer took. One confirmed call therefore
+stays bounded by 45 seconds, and the effect of a slow decision does not end in
+`timeout` or `outcome_unknown` for a budget it never spent. A caller
+cancellation still stops the effect.
 
 An accepted decision is remembered for the tool and `idempotency_key` pair for
 15 minutes, and until process exit when the outcome is uncertain. A retry with

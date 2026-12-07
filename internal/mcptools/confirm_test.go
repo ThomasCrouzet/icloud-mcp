@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
@@ -622,6 +625,129 @@ func TestConfirmRequiresTheTickedBox(t *testing.T) {
 				t.Fatalf("an unapproved accept wrote no denied audit record: %q", audit.String())
 			}
 		})
+	}
+}
+
+// confirmDeadlineServer registers one effectful tool under a fixed tool
+// deadline, so a test can read the budget the effect receives.
+func confirmDeadlineServer(t *testing.T, handler *confirmAnswerHandler, toolDeadline, confirmTimeout time.Duration) *client.Client {
+	t.Helper()
+	deadline := func(next server.ToolHandlerFunc) server.ToolHandlerFunc {
+		return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			ctx, cancel := context.WithTimeout(ctx, toolDeadline)
+			defer cancel()
+			return next(ctx, req)
+		}
+	}
+	s := server.NewMCPServer("confirm-deadline", "test",
+		server.WithToolCapabilities(false),
+		server.WithToolHandlerMiddleware(deadline),
+	)
+	// The effect reports the budget it starts with, which is what a slow user
+	// answer must not consume.
+	effect := func(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		remaining := int64(0)
+		if deadline, ok := ctx.Deadline(); ok {
+			remaining = time.Until(deadline).Milliseconds()
+		}
+		encoded, err := json.Marshal(map[string]int64{"remaining_ms": remaining})
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		return mcp.NewToolResultText(string(encoded)), nil
+	}
+	s.AddTool(mcp.NewTool("synthetic_effect",
+		mcp.WithDescription("A synthetic effect that reports its remaining budget."),
+		mcp.WithReadOnlyHintAnnotation(false),
+		mcp.WithDestructiveHintAnnotation(true),
+	), effect)
+	wrapConfirmedEffects(s, Deps{
+		ConfirmEffects:  config.ConfirmDestructive,
+		ConfirmTimeout:  confirmTimeout,
+		Redactor:        security.NewRedactor("synthetic-confirm-secret"),
+		Audit:           security.NewAuditLogger(io.Discard),
+		DefaultLocation: time.UTC,
+	})
+	peer, err := client.NewInProcessClientWithOptions(s, client.WithElicitationHandler(handler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = peer.Close() })
+	if err := peer.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	init := mcp.InitializeRequest{}
+	init.Params.ProtocolVersion = "2025-11-25"
+	init.Params.ClientInfo = mcp.Implementation{Name: "confirm-deadline", Version: "test"}
+	if _, err := peer.Initialize(t.Context(), init); err != nil {
+		t.Fatal(err)
+	}
+	return peer
+}
+
+// TestConfirmEffectContextMovesOnlyTheDeadline pins the two properties of the
+// effect context: the caller deadline moves by the wait, and a real caller
+// cancellation still stops the effect.
+func TestConfirmEffectContextMovesOnlyTheDeadline(t *testing.T) {
+	parent, cancelParent := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancelParent()
+	parentDeadline, _ := parent.Deadline()
+	effect, stop := confirmEffectContext(parent, 400*time.Millisecond)
+	defer stop()
+	effectDeadline, ok := effect.Deadline()
+	if !ok {
+		t.Fatal("the effect context carries no deadline")
+	}
+	if want := parentDeadline.Add(400 * time.Millisecond); !effectDeadline.Equal(want) {
+		t.Fatalf("effect deadline = %v, want %v", effectDeadline, want)
+	}
+	<-parent.Done()
+	if err := effect.Err(); err != nil {
+		t.Fatalf("the caller deadline ended the effect: %v", err)
+	}
+
+	canceled, cancel := context.WithTimeout(t.Context(), time.Minute)
+	canceledEffect, stopCanceled := confirmEffectContext(canceled, time.Second)
+	defer stopCanceled()
+	cancel()
+	select {
+	case <-canceledEffect.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("a canceled caller left the effect running")
+	}
+	if !errors.Is(canceledEffect.Err(), context.Canceled) {
+		t.Fatalf("effect error = %v, want context.Canceled", canceledEffect.Err())
+	}
+}
+
+// TestConfirmSlowAnswerKeepsTheEffectBudget proves that time spent waiting for
+// the user decision does not shorten the budget of the effect itself: after a
+// slow accept the wrapped handler still starts with the full tool deadline.
+func TestConfirmSlowAnswerKeepsTheEffectBudget(t *testing.T) {
+	handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionAccept, delay: 400 * time.Millisecond}
+	peer := confirmDeadlineServer(t, handler, time.Second, 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req := mcp.CallToolRequest{}
+	req.Params.Name = "synthetic_effect"
+	req.Params.Arguments = map[string]any{}
+	res, err := peer.CallTool(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("accepted effect failed: %s", resultText(t, res))
+	}
+	var budget struct {
+		Remaining int64 `json:"remaining_ms"`
+	}
+	if err := json.Unmarshal([]byte(resultText(t, res)), &budget); err != nil {
+		t.Fatal(err)
+	}
+	// The user took 400 ms of the 1 s tool deadline. The effect must still see
+	// about the whole deadline, not the 600 ms that are left.
+	if budget.Remaining < 900 {
+		t.Fatalf("the effect started with %d ms of budget, want about 1000", budget.Remaining)
 	}
 }
 

@@ -475,9 +475,10 @@ the capability from an earlier request.
 - A host on an earlier protocol receives one server-initiated
   `elicitation/create` request. The server waits at most 20 seconds, below the
   25 second tool deadline. No answer returns `confirmation_timeout` and runs
-  nothing. A late answer leaves only the rest of the tool deadline for the
-  effect itself, so a slow decision can end in `timeout` after the user
-  accepted.
+  nothing. The wait is not charged to the effect: after an accept the effect
+  keeps the tool deadline it would have had, moved by the time the answer took,
+  so one confirmed call stays bounded by 45 seconds and a slow decision does not
+  leave the effect with a spent budget.
 
 ### Replay and idempotency
 
