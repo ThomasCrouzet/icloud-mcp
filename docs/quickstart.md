@@ -176,8 +176,10 @@ profile files.
    the tool count.
 2. Call `list_calendars`. Copy one exact path if you plan a resource scope.
 3. Run the `daily_brief` prompt, or ask a plain question about tomorrow.
-4. Run `icloud-mcp -doctor` when you want a network check of each domain. It
-   reads only. See [authenticated diagnostics](agent-hosts.md#authenticated-diagnostics).
+4. Run `icloud-mcp -doctor` when you want a check of each enabled domain. It
+   reads only: the account probes are network reads, and the Reminders, Drive,
+   and Photos check asks the local helper for its status without changing
+   anything. See [authenticated diagnostics](agent-hosts.md#authenticated-diagnostics).
 
 ## Troubleshooting by what you see
 

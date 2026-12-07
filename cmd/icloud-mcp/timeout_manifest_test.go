@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -77,6 +78,71 @@ func timeoutPayload(t *testing.T, res *mcp.CallToolResult) map[string]any {
 	}
 	t.Logf("mcp_result=%s isError=%v", text.Text, res.IsError)
 	return payload
+}
+
+// TestToolEffectDeadlineCapIsTheDocumentedBound pins the hard cap that the
+// timeout middleware enforces for an effect that the user confirmed. It is the
+// tool deadline plus the confirmation bound, and docs/security.md,
+// docs/agent-hosts.md, and docs/error-codes.md state that number, so a change
+// here must change them in the same commit.
+func TestToolEffectDeadlineCapIsTheDocumentedBound(t *testing.T) {
+	if toolEffectDeadlineCap != 45*time.Second {
+		t.Fatalf("toolEffectDeadlineCap = %v, want the documented 45 seconds", toolEffectDeadlineCap)
+	}
+	if want := toolTimeout + mcptools.DefaultConfirmTimeout; toolEffectDeadlineCap != want {
+		t.Fatalf("toolEffectDeadlineCap = %v, want the tool deadline plus the confirmation bound %v", toolEffectDeadlineCap, want)
+	}
+}
+
+// TestEffectWaitBoundStopsAtTheCap pins the arithmetic that keeps a confirmed
+// call inside the documented bound: the grace after the moved deadline, and
+// never past the cap measured from the start of the call.
+func TestEffectWaitBoundStopsAtTheCap(t *testing.T) {
+	start := time.Now()
+	cases := []struct {
+		name   string
+		now    time.Duration
+		effect time.Duration
+		want   time.Duration
+	}{
+		{
+			name:   "grace-after-the-moved-deadline",
+			now:    25 * time.Second,
+			effect: 40 * time.Second,
+			want:   17 * time.Second,
+		},
+		{
+			name:   "clamped-by-the-cap",
+			now:    44 * time.Second,
+			effect: 60 * time.Second,
+			want:   time.Second,
+		},
+		{
+			name:   "past-the-cap",
+			now:    46 * time.Second,
+			effect: 60 * time.Second,
+			want:   0,
+		},
+		{
+			name:   "moved-deadline-already-past",
+			now:    27 * time.Second,
+			effect: 20 * time.Second,
+			want:   0,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := effectWaitBound(start, start.Add(tc.now), start.Add(tc.effect), toolTimeoutGrace)
+			if got != tc.want {
+				t.Fatalf("wait = %v, want %v", got, tc.want)
+			}
+			if got > 0 {
+				if bound := start.Add(tc.now).Add(got); bound.After(start.Add(toolEffectDeadlineCap)) {
+					t.Fatalf("wait ends at %v, past the cap", bound)
+				}
+			}
+		})
+	}
 }
 
 // Registration and read-only annotations are independent of the runtime classifier.

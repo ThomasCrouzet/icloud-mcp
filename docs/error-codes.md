@@ -36,7 +36,7 @@ Contacts, Mail, and Reminders use the same public codes.
 | `sync_token_invalid` | no | The sync token is malformed, was not issued by this process, belongs to another collection, or iCloud no longer accepts it. Follow `details.recovery`: call the same change tool without a token to take a new baseline, then do one full read. |
 | `outcome_unknown` | no | The mutation might already have succeeded. Follow `reconciliation`. Read the resource before choosing a new update key. |
 | `internal_error` | no | Report the failure with redacted logs. If a mutation was possible, read the resource before another update. |
-| `declined_by_user` | no | The user declined the confirmation prompt. No effect ran. Do not retry the same call; ask the user what to change. |
+| `declined_by_user` | no | The user declined the confirmation prompt, or the form came back with the confirm box not ticked. No effect ran. Do not retry the same call; ask the user what to change. |
 | `canceled_by_user` | no | The user cancelled the confirmation prompt, so the decision is unknown. No effect ran. Do not retry automatically; ask the user first. |
 | `confirmation_unsupported` | no | `ICLOUD_MCP_CONFIRM_EFFECTS` is enabled but the host declared no MCP elicitation capability. No effect ran. Disable the setting, or use a host with elicitation. |
 | `confirmation_timeout` | no | The host did not answer the confirmation request in time. No effect ran. The server waits at most 20 seconds, below the tool deadline. |
@@ -315,6 +315,10 @@ have no deduplication guarantee.
 The tool deadline stays at 25 seconds with a two-second cancellation grace period.
 A definitive handler result within that grace period takes precedence over a synthetic
 timeout. Otherwise, the handler can still finish and retains its slot until it exits.
+An effect that the confirmation gate accepted keeps the deadline it would have had,
+moved by the time the answer took, and the server waits for it until that deadline plus
+the grace, up to 45 seconds from the start of the call. A send that outlasts that bound
+ends in the synthetic timeout and keeps its slot until it exits.
 Do not treat a synthetic timeout as a definitive SMTP rejection or acceptance.
 
 `send_message` validates `archive_sent` as a strict boolean, default false.

@@ -202,8 +202,11 @@ A host without a documented file, such as `generic`, always prints the block.
 
 ## Diagnostics
 
-Setup runs the same read-only diagnostic as `-doctor` and prints its result.
-Run it again later with the generated configuration:
+Setup runs the same read-only diagnostic as `-doctor` and prints its result. A
+helper domain that is not ready is reported here and does not change the setup
+exit status, because setup writes the profile before the signed helper is
+installed and authorized. Run `icloud-mcp helper authorize` for each of those
+domains. Run the diagnostic again later with the generated configuration:
 
 ```bash
 env ICLOUD_EMAIL=owner@example.com ICLOUD_MCP_CREDENTIAL_SOURCE=keychain \

@@ -307,6 +307,16 @@ It does not apply MCP resource filtering to these discovery probes.
 It never submits SMTP, verifies recipient delivery, or makes account changes.
 It prints no identities, passwords, secret paths, or resource names.
 
+Reminders, iCloud Drive, and Photos are checked locally when their gate and a
+permission enable them. Doctor asks the installed helper for its status, which
+proves that the app is present, that its signature is accepted, and that the
+privacy grant exists. That exchange changes nothing, and a disabled domain is
+never probed. A missing helper, a refused signature, or a missing grant makes
+doctor exit 1. On a platform other than macOS these domains report `unavailable`
+with reason `not_darwin`, not ready. The JSON report lists every capability
+token under `capabilities`, and each helper entry adds `helperVersion`,
+`macOSVersion`, and `authorization`.
+
 Only run it after separate authorization for those diagnostic reads.
 For the unrestricted Calendar read-only profile, use the same identity and permissions:
 
@@ -480,9 +490,15 @@ the capability from an earlier request.
 - A host on an earlier protocol receives one server-initiated
   `elicitation/create` request. The server waits at most 20 seconds, below the
   25 second tool deadline. No answer returns `confirmation_timeout` and runs
-  nothing. A late answer leaves only the rest of the tool deadline for the
-  effect itself, so a slow decision can end in `timeout` after the user
-  accepted.
+  nothing. The wait is not charged to the effect: after an accept the effect
+  keeps the tool deadline it would have had, moved by the time the answer took.
+  The server waits for that effect until its moved deadline plus the two second
+  grace, and never past 45 seconds from the start of the call, then returns the
+  real result to the host. A slow decision therefore leaves the effect with its
+  whole budget and the host receives what the effect returned, not a synthetic
+  `timeout`. An effect that outlasts that bound ends in the synthetic timeout,
+  and the server then keeps its handler slot until the effect exits. A caller
+  cancellation ends the call after the grace and stops the effect.
 
 ### Replay and idempotency
 

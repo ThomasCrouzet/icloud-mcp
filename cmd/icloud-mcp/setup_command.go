@@ -151,5 +151,7 @@ func runDoctorFromEnv(env []onboard.Variable, secret string, stdout io.Writer) i
 		_, _ = fmt.Fprintf(stdout, "doctor: %s\n", err)
 		return 1
 	}
-	return runDoctor(cfg, "text", stdout)
+	// Setup reports the helper domains but does not fail on them: it writes the
+	// profile before the signed helper is installed and authorized.
+	return runDoctorReport(cfg, "text", stdout, doctorProbe, false)
 }
