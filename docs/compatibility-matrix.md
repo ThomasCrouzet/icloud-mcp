@@ -18,6 +18,11 @@ using [the live run template](evidence/live-run-template.md).
 | Live account | Root `integration_test.go` with build tag `integration` | One account, one date, and one server response set | Every account, region, or future server change |
 | Native smoke | Release archive checks on GitHub-hosted runners | Startup and archive integrity | Protocol compatibility |
 
+The live prerequisites name `ICLOUD_PASSWORD` for the app-specific password.
+`ICLOUD_MCP_CREDENTIAL_SOURCE` replaces it in every row: `keychain` on macOS,
+`secret-service` on Linux, or `file:<absolute path>` to a regular file of 4 KiB
+or less with mode 0600. The server refuses both at once.
+
 A `LIVE VERIFIED` row needs all of these:
 
 - A recorded run from the same revision.

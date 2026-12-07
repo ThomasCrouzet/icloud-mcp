@@ -80,6 +80,15 @@ func (s *CalendarSource) Verify(id string) error {
 	return nil
 }
 
+// Forget drops where the next poll of one calendar starts. The engine calls it
+// when a watch of that calendar ends, so a later subscription takes its own
+// baseline instead of resuming a token that no watch polls. A watch that only
+// failed keeps its progress: the restart resumes from the last good token, so a
+// change that landed in between is still reported.
+func (s *CalendarSource) Forget(id string) {
+	s.forgetProgress(CalendarPath(id))
+}
+
 // Watch polls calendarPath until ctx ends. The first call takes a baseline, so
 // a watch that starts after an old change does not report it.
 func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed func()) error {
@@ -95,8 +104,10 @@ func (s *CalendarSource) Watch(ctx context.Context, calendarPath string, changed
 
 	path := CalendarPath(calendarPath)
 	defer func() {
-		// A watch that a caller stopped keeps nothing: the next subscription
-		// takes its own baseline and reports nothing of the past.
+		// A caller that stops the watch keeps nothing: ctx is done, so the
+		// next subscription takes its own baseline. Every other return keeps
+		// the progress, because the engine may restart this watch: only the
+		// engine knows whether the watch ended, and it calls Forget then.
 		if ctx.Err() != nil {
 			s.forgetProgress(path)
 		}

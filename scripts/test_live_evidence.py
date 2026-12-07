@@ -11,10 +11,12 @@ Go test output. They never start the Go integration suite or use the network.
 
 import os
 from pathlib import Path
+import platform
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import live_evidence  # noqa: E402
@@ -54,6 +56,11 @@ def valid_mail_env(**overrides):
     )
     env.update(overrides)
     return env
+
+
+def host_store():
+    """Return the credential store the host has, as the server defines it."""
+    return "keychain" if platform.system() == "Darwin" else "secret-service"
 
 
 def run_cli(*args, env=None):
@@ -109,12 +116,77 @@ class GateValidationTests(unittest.TestCase):
             )
 
     def test_keychain_credential_source_replaces_the_password(self):
+        # The Keychain exists on macOS only, as internal/config refuses it
+        # elsewhere, so the gate follows the host platform.
+        if platform.system() != "Darwin":
+            self.skipTest("the Keychain exists on macOS only")
         env = clean_env(
             ICLOUD_EMAIL="user@example.com",
             ICLOUD_MCP_CREDENTIAL_SOURCE="keychain",
             ICLOUD_MCP_READ_ONLY="true",
         )
         problems, state = live_evidence.evaluate_gates(env)
+        self.assertEqual(problems, [])
+        self.assertTrue(state["credentials"]["calendar"])
+
+    def test_keychain_credential_source_is_refused_off_macos(self):
+        if platform.system() == "Darwin":
+            self.skipTest("the Keychain exists on macOS only")
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="keychain",
+            ICLOUD_MCP_READ_ONLY="true",
+        )
+        problems, state = live_evidence.evaluate_gates(env)
+        self.assertIn(
+            "ICLOUD_MCP_CREDENTIAL_SOURCE: keychain is available on macOS only",
+            problems,
+        )
+        self.assertFalse(state["credentials"]["calendar"])
+
+    def test_secret_service_credential_source_follows_the_platform(self):
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="secret-service",
+            ICLOUD_MCP_READ_ONLY="true",
+        )
+        problems, state = live_evidence.evaluate_gates(env)
+        if platform.system() == "Darwin":
+            self.assertIn(
+                "ICLOUD_MCP_CREDENTIAL_SOURCE: secret-service is available on "
+                "Linux only",
+                problems,
+            )
+            self.assertFalse(state["credentials"]["calendar"])
+            return
+        self.assertEqual(problems, [])
+        self.assertTrue(state["credentials"]["calendar"])
+
+    def test_secret_service_credential_source_needs_linux(self):
+        # internal/config refuses secret-service on every host that is not
+        # Linux, so the gate refuses it on a host that has neither store.
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="secret-service",
+            ICLOUD_MCP_READ_ONLY="true",
+        )
+        with mock.patch.object(live_evidence.platform, "system", return_value="Windows"):
+            problems, state = live_evidence.evaluate_gates(env)
+        self.assertIn(
+            "ICLOUD_MCP_CREDENTIAL_SOURCE: secret-service is available on Linux "
+            "only",
+            problems,
+        )
+        self.assertFalse(state["credentials"]["calendar"])
+
+    def test_secret_service_credential_source_is_accepted_on_linux(self):
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="secret-service",
+            ICLOUD_MCP_READ_ONLY="true",
+        )
+        with mock.patch.object(live_evidence.platform, "system", return_value="Linux"):
+            problems, state = live_evidence.evaluate_gates(env)
         self.assertEqual(problems, [])
         self.assertTrue(state["credentials"]["calendar"])
 
@@ -138,8 +210,121 @@ class GateValidationTests(unittest.TestCase):
                 any("mode must be 0600 or stricter" in problem for problem in problems)
             )
 
+    def test_a_secret_file_of_another_user_is_refused(self):
+        # Boot refuses a file that the effective user or root does not own, so
+        # the gate refuses it too. The stat result is replaced, because a test
+        # cannot create a file for another user.
+        if not hasattr(os, "getuid"):
+            self.skipTest("a POSIX owner needs a uid")
+        with tempfile.TemporaryDirectory() as temp:
+            secret = Path(temp) / "password"
+            secret.write_text("app-specific-password", encoding="ascii")
+            os.chmod(secret, 0o600)
+            real = Path.stat(secret)
+            other_uid = os.getuid() + 1
+            if other_uid == 0:
+                self.skipTest("the test user is root")
+            self.assertNotEqual(other_uid, 0)
+            fake = os.stat_result(
+                (
+                    real.st_mode,
+                    real.st_ino,
+                    real.st_dev,
+                    real.st_nlink,
+                    other_uid,
+                    real.st_gid,
+                    real.st_size,
+                    real.st_atime,
+                    real.st_mtime,
+                    real.st_ctime,
+                )
+            )
+            self.assertEqual(fake.st_uid, other_uid)
+            with mock.patch.object(Path, "stat", return_value=fake):
+                with self.assertRaises(live_evidence.GateError) as raised:
+                    live_evidence.check_private_file(str(secret), "ICLOUD_PASSWORD file://")
+            self.assertIn("owner", str(raised.exception))
+            root_owned = os.stat_result(
+                (
+                    real.st_mode,
+                    real.st_ino,
+                    real.st_dev,
+                    real.st_nlink,
+                    0,
+                    real.st_gid,
+                    real.st_size,
+                    real.st_atime,
+                    real.st_mtime,
+                    real.st_ctime,
+                )
+            )
+            with mock.patch.object(Path, "stat", return_value=root_owned):
+                live_evidence.check_private_file(str(secret), "ICLOUD_PASSWORD file://")
+
+    def test_the_owner_check_uses_the_effective_user(self):
+        # internal/config compares the owner with the effective user id
+        # (os.Geteuid), so the gate compares the same id and not the real one.
+        if not hasattr(os, "geteuid"):
+            self.skipTest("a POSIX owner needs a uid")
+        with tempfile.TemporaryDirectory() as temp:
+            secret = Path(temp) / "password"
+            secret.write_text("app-specific-password", encoding="ascii")
+            os.chmod(secret, 0o600)
+            live_evidence.check_private_file(str(secret), "ICLOUD_PASSWORD file://")
+            other_euid = os.geteuid() + 1
+            if other_euid == 0:
+                self.skipTest("the test user is root")
+            with mock.patch.object(live_evidence.os, "geteuid", return_value=other_euid):
+                with self.assertRaises(live_evidence.GateError) as raised:
+                    live_evidence.check_private_file(
+                        str(secret), "ICLOUD_PASSWORD file://"
+                    )
+            self.assertIn("owner", str(raised.exception))
+
+    def test_the_owner_check_falls_back_to_the_real_user(self):
+        # A platform without an effective user id compares the real one, which
+        # is the only owner id it has.
+        if not hasattr(os, "geteuid") or not hasattr(os, "getuid"):
+            self.skipTest("a POSIX owner needs a uid")
+        with tempfile.TemporaryDirectory() as temp:
+            secret = Path(temp) / "password"
+            secret.write_text("app-specific-password", encoding="ascii")
+            os.chmod(secret, 0o600)
+            with mock.patch.object(live_evidence.os, "geteuid", None):
+                live_evidence.check_private_file(str(secret), "ICLOUD_PASSWORD file://")
+
+    def test_a_white_space_secret_is_accepted_by_the_metadata_gate(self):
+        # The gate never reads the secret, so a file that holds white space
+        # only passes here and fails at boot. The docstring records the bound.
+        with tempfile.TemporaryDirectory() as temp:
+            secret = Path(temp) / "password"
+            secret.write_text("   \n", encoding="ascii")
+            os.chmod(secret, 0o600)
+            live_evidence.check_private_file(str(secret), "ICLOUD_PASSWORD file://")
+        docstring = live_evidence.check_private_file.__doc__ or ""
+        self.assertIn("metadata", docstring)
+
+    def test_a_file_reference_with_a_parent_segment_is_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "a").mkdir()
+            (root / "b").mkdir()
+            secret = root / "b" / "secret"
+            secret.write_text("app-specific-password", encoding="ascii")
+            os.chmod(secret, 0o600)
+            env = clean_env(
+                ICLOUD_EMAIL="user@example.com",
+                ICLOUD_PASSWORD=f"file://{root / 'a'}/../b/secret",
+                ICLOUD_MCP_READ_ONLY="true",
+            )
+            problems, _state = live_evidence.evaluate_gates(env)
+            self.assertTrue(
+                any("must not contain '..'" in problem for problem in problems),
+                problems,
+            )
+
     def test_credential_source_refuses_an_explicit_password(self):
-        env = valid_calendar_env(ICLOUD_MCP_CREDENTIAL_SOURCE="keychain")
+        env = valid_calendar_env(ICLOUD_MCP_CREDENTIAL_SOURCE=host_store())
         problems, _state = live_evidence.evaluate_gates(env)
         self.assertIn(
             "ICLOUD_MCP_CREDENTIAL_SOURCE cannot be combined with ICLOUD_PASSWORD",
@@ -163,7 +348,7 @@ class GateValidationTests(unittest.TestCase):
     def test_mail_password_falls_back_to_the_credential_source(self):
         env = clean_env(
             ICLOUD_EMAIL="user@example.com",
-            ICLOUD_MCP_CREDENTIAL_SOURCE="keychain",
+            ICLOUD_MCP_CREDENTIAL_SOURCE=host_store(),
             ICLOUD_MCP_READ_ONLY="false",
             ICLOUD_MCP_ENABLE_MAIL="true",
             ICLOUD_MAIL_ADDRESS="user@example.com",

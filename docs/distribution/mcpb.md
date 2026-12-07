@@ -50,10 +50,10 @@ builds from the same executable and text files have the same SHA-256.
 | Linux amd64 | Native or cross build | Packaged. Verify runs the bundled binary on a Linux amd64 host. |
 | Linux arm64 | Cross build | Packaged. Native bundle smoke passes on `ubuntu-24.04-arm` in the tag workflow. |
 | macOS arm64 | Cross build | Packaged with the signed helper app. Native bundle smoke passes on `macos-15` in the tag workflow. |
-| Windows amd64 | Compile only | Not packaged. `build` refuses `windows/amd64` unless `--allow-untested-windows` is passed. |
+| Windows amd64 | Compile only | Not packaged. `build` and `manifest` refuse `windows/amd64`, and no flag overrides the refusal. |
 
-Only linux/amd64, linux/arm64, and darwin/arm64 are release targets. The Windows
-override exists for an explicit experiment and is not a support claim.
+Only linux/amd64, linux/arm64, and darwin/arm64 are bundle targets. Windows
+stays a compile check, so a bundle for it is not a support claim.
 
 ## Profiles
 

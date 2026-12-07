@@ -345,7 +345,20 @@ class CheckDocsTest(unittest.TestCase):
         (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
             text, encoding="utf-8"
         )
-        self.assertFails("only for a release pull request after publication")
+        self.assertFails("must qualify 'make check-registry' as a release step")
+
+    def test_pull_request_template_registry_line_reworded_passes(self):
+        # The guard requires the intent, not one wording: the line must say that
+        # the registry check belongs to a released pull request.
+        text = PULL_REQUEST_TEMPLATE.replace(
+            "`make check-registry` only for a release pull request, after publication",
+            "`make check-registry` for a release pull request, once published",
+        )
+        self.assertNotEqual(text, PULL_REQUEST_TEMPLATE)
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
 
     def write_bug_form(self, text):
         (self.root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text(
@@ -405,6 +418,14 @@ class CheckDocsTest(unittest.TestCase):
     def test_fuzz_target_in_the_code_without_a_table_row_fails(self):
         (self.root / "internal" / "mail" / "attachments_fuzz_test.go").write_text(
             "package mail\n\nfunc FuzzDocxText(f *testing.F) {}\n", encoding="utf-8"
+        )
+        self.assertFails("omits the fuzz targets FuzzDocxText of ./internal/mail")
+
+    def test_a_fuzz_target_with_another_parameter_name_counts(self):
+        # CI discovers a target with go test -list, which accepts any parameter
+        # name, so the table must count it too.
+        (self.root / "internal" / "mail" / "attachments_fuzz_test.go").write_text(
+            "package mail\n\nfunc FuzzDocxText(ff *testing.F) {}\n", encoding="utf-8"
         )
         self.assertFails("omits the fuzz targets FuzzDocxText of ./internal/mail")
 

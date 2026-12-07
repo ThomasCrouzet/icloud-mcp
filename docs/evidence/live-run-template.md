@@ -40,7 +40,10 @@ storage. Do not upload them to CI or attach them to a public issue.
 ## 3. Gate flags
 
 Record names and boolean values only. Record whether a selector was set, not
-the selector value.
+the selector value. The app-specific password comes from `ICLOUD_PASSWORD` or
+from `ICLOUD_MCP_CREDENTIAL_SOURCE` (`keychain` on macOS, `secret-service` on
+Linux, or `file:<absolute path>`), never from both. Record the source, not the
+secret.
 
 | Gate | Value |
 |------|-------|
@@ -54,6 +57,7 @@ the selector value.
 | `ICLOUD_MCP_INTEGRATION_SELF_RECIPIENT` set | `<yes or no>` |
 | SMTP recipient policy exact | `<yes; wildcard is never valid>` |
 | Credentials from `file://` | `<yes or no>` |
+| `ICLOUD_MCP_CREDENTIAL_SOURCE` | `<unset, keychain, secret-service, or file:<absolute path>>` |
 
 ## 4. Commands run
 

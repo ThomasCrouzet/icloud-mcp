@@ -432,3 +432,244 @@ func TestExpiredCalendarTokenReportsOneResync(t *testing.T) {
 		t.Fatalf("reports = %v, want one resync report of %q", reports, uri)
 	}
 }
+
+// vanishedChanges answers one baseline, then the 404 of a calendar the account
+// deleted. The engine ends such a watch after a bounded number of attempts.
+type vanishedChanges struct {
+	mu        sync.Mutex
+	baselines int
+	polls     int
+}
+
+func (v *vanishedChanges) GetCalendarChanges(_ context.Context, calendarPath string, opts *icloud.CalendarSyncOptions) (icloud.CalendarSyncResult, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if opts == nil || (opts.SyncToken == "" && opts.Continuation == "") {
+		v.baselines++
+		return icloud.CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: "sealed-0"}, nil
+	}
+	v.polls++
+	return icloud.CalendarSyncResult{}, icloud.NewError(icloud.CodeNotFound, 404, "calendar is gone", nil)
+}
+
+func (v *vanishedChanges) count() (baselines, polls int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.baselines, v.polls
+}
+
+// TestCalendarSourceForgetsTheProgressOfAnEndedWatch proves a watch that the
+// engine ended takes nothing with it: the progress map stays bounded by the
+// subscriptions, and a later subscription of the same calendar takes its own
+// baseline instead of resuming a token the ended watch will never poll.
+func TestCalendarSourceForgetsTheProgressOfAnEndedWatch(t *testing.T) {
+	withFastInterval(t)
+	changes := &vanishedChanges{}
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	recorder := newRecorder()
+	engine, err := New(Options{
+		Notifier: recorder,
+		Sources:  map[Kind]Source{KindCalendar: source},
+		Policy:   Policy{CalendarRead: true},
+		Backoff:  func(int) time.Duration { return time.Millisecond },
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer engine.Close()
+	uri := Resource{KindCalendar, "1234/calendars/home/"}.URI()
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && engine.Watching(uri) {
+		time.Sleep(2 * time.Millisecond)
+	}
+	if engine.Watching(uri) {
+		t.Fatal("the watch of a vanished calendar is still running")
+	}
+	if reports := recorder.reports(); len(reports) != 1 || reports[0] != uri {
+		t.Fatalf("reports = %v, want the one end report of %q", reports, uri)
+	}
+	baselines, polls := changes.count()
+	if baselines < 1 || polls < 1 {
+		t.Fatalf("calls = %d baselines, %d polls, want a baseline then the 404", baselines, polls)
+	}
+	source.mu.Lock()
+	entries := len(source.progress)
+	source.mu.Unlock()
+	if entries != 0 {
+		t.Fatalf("progress entries after the ended watch = %d, want 0", entries)
+	}
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe after the ended watch: %v", err)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if next, _ := changes.count(); next > baselines {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if next, polls := changes.count(); next == baselines {
+		t.Fatalf("baselines = %d after the resubscription, want a fresh baseline (polls %d)", next, polls)
+	}
+}
+
+// spuriousChanges answers a baseline, one idle poll, one error that the client
+// classifies as permanent, and a change that lands while the watch is down. The
+// error is spurious: the server honors the same token on the next attempt.
+type spuriousChanges struct {
+	mu        sync.Mutex
+	tokens    []string
+	baselines int
+	landed    bool
+}
+
+func (s *spuriousChanges) GetCalendarChanges(_ context.Context, calendarPath string, opts *icloud.CalendarSyncOptions) (icloud.CalendarSyncResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	token := ""
+	if opts != nil {
+		token = opts.SyncToken
+	}
+	s.tokens = append(s.tokens, token)
+	if token == "" {
+		s.baselines++
+		// A baseline answers the state of the collection at the moment of the
+		// call, so it already includes a change that landed before it and it
+		// reports none.
+		if s.landed {
+			return icloud.CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: "sealed-2"}, nil
+		}
+		return icloud.CalendarSyncResult{Calendar: calendarPath, Baseline: true, SyncToken: "sealed-0"}, nil
+	}
+	switch {
+	case token == "sealed-0":
+		return icloud.CalendarSyncResult{Calendar: calendarPath, SyncToken: "sealed-1"}, nil
+	case token == "sealed-1" && !s.landed:
+		s.landed = true
+		return icloud.CalendarSyncResult{}, icloud.NewError(icloud.CodeNotFound, 404, "calendar not found", nil)
+	case token == "sealed-1":
+		return icloud.CalendarSyncResult{Calendar: calendarPath, SyncToken: "sealed-2", Changes: []icloud.CalendarChange{{UID: "u1"}}}, nil
+	default:
+		return icloud.CalendarSyncResult{Calendar: calendarPath, SyncToken: "sealed-3"}, nil
+	}
+}
+
+func (s *spuriousChanges) seen() (tokens []string, baselines int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.tokens...), s.baselines
+}
+
+// TestCalendarSourceKeepsTheTokenAfterASpuriousPermanentError proves that an
+// error the client classifies as permanent keeps the progress of the watch: the
+// restart resumes from the last good token, so the change that landed while the
+// watch was down is reported once instead of vanishing into a fresh baseline.
+func TestCalendarSourceKeepsTheTokenAfterASpuriousPermanentError(t *testing.T) {
+	withFastInterval(t)
+	changes := &spuriousChanges{}
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	engine, recorder := newTestEngine(t, source)
+	uri := Resource{KindCalendar, "1234/calendars/home/"}.URI()
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	if got := awaitReport(t, recorder); got != uri {
+		t.Fatalf("report = %q, want %q", got, uri)
+	}
+	// The watch keeps polling, so a duplicate report would arrive before this
+	// loop ends: the change reports once and the recovery poll continues.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if tokens, _ := changes.seen(); len(tokens) >= 5 {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if reports := recorder.reports(); len(reports) != 1 {
+		t.Fatalf("reports = %v, want the one change report", reports)
+	}
+	tokens, baselines := changes.seen()
+	if baselines != 1 {
+		t.Fatalf("baselines = %d, want the one baseline of the watch (tokens %v)", baselines, tokens)
+	}
+	if len(tokens) < 4 || tokens[3] != "sealed-1" {
+		t.Fatalf("tokens = %v, want the attempt after the failed poll to resume from sealed-1", tokens)
+	}
+	source.mu.Lock()
+	entries := len(source.progress)
+	source.mu.Unlock()
+	if entries != 1 {
+		t.Fatalf("progress entries = %d, want the watch to keep its progress", entries)
+	}
+}
+
+// awaitProgress waits until the source holds the wanted number of progress
+// entries, so a test reads the map only after the watch reached that state.
+func awaitProgress(t *testing.T, source *CalendarSource, want int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		source.mu.Lock()
+		entries := len(source.progress)
+		source.mu.Unlock()
+		if entries == want {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	source.mu.Lock()
+	entries := len(source.progress)
+	source.mu.Unlock()
+	t.Fatalf("progress entries = %d, want %d", entries, want)
+}
+
+// TestCalendarSourceUnsubscribeForgetsTheProgress proves that a caller stop
+// releases the progress of the watch, so the next subscription of the same
+// calendar takes its own baseline.
+func TestCalendarSourceUnsubscribeForgetsTheProgress(t *testing.T) {
+	withFastInterval(t)
+	changes := newFakeCalendarChanges()
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	engine, recorder := newTestEngine(t, source)
+	uri := Resource{KindCalendar, "1234/calendars/home/"}.URI()
+	if err := engine.Subscribe(uri); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	awaitProgress(t, source, 1)
+	engine.Unsubscribe(uri)
+	awaitProgress(t, source, 0)
+	if reports := recorder.reports(); len(reports) != 0 {
+		t.Fatalf("reports = %v, want none for a watch that no change touched", reports)
+	}
+}
+
+// TestCalendarSourceKeepsTheProgressAfterATransientFailure proves that one 503
+// keeps the progress of the watch: the next attempt resumes from the last good
+// token instead of taking a baseline over a change it has not reported.
+func TestCalendarSourceKeepsTheProgressAfterATransientFailure(t *testing.T) {
+	withFastInterval(t)
+	changes := &flakyChanges{}
+	source := &CalendarSource{Changes: changes, Interval: time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- source.Watch(ctx, "1234/calendars/home/", func() {}) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("Watch returned no error for a failed poll")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the calendar watch did not return the failed poll")
+	}
+	awaitProgress(t, source, 1)
+	source.mu.Lock()
+	progress := source.progress["/1234/calendars/home/"]
+	source.mu.Unlock()
+	if progress.token != "sealed-0" {
+		t.Fatalf("progress token = %q, want the token of the last good poll", progress.token)
+	}
+}

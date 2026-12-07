@@ -38,12 +38,15 @@ def signing_job(workflow):
 
 
 @contextlib.contextmanager
-def mutated_tree(mutated, name, makefile=None, dependabot_config=None, extra_files=None):
+def mutated_tree(
+    mutated, name, makefile=None, dependabot_config=None, extra_files=None, dockerfile=None
+):
     """Write every workflow plus the Makefile into a temporary tree.
 
     ``mutated`` replaces the workflow called ``name``. With ``name`` None the
     workflows stay as they are and ``makefile`` replaces the real Makefile.
     ``dependabot_config`` replaces the real .github/dependabot.yml.
+    ``dockerfile`` replaces the real Dockerfile.
     ``extra_files`` maps the entitlements, the cask template, and the helper
     Info.plist paths to text.
     """
@@ -63,6 +66,9 @@ def mutated_tree(mutated, name, makefile=None, dependabot_config=None, extra_fil
         if makefile is None:
             makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         (Path(temporary) / "Makefile").write_text(makefile, encoding="utf-8")
+        if dockerfile is None:
+            dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        (Path(temporary) / "Dockerfile").write_text(dockerfile, encoding="utf-8")
         for relative in (
             guard.ENTITLEMENTS_FILE,
             guard.CASK_TEMPLATE,
@@ -331,6 +337,31 @@ class AutoMergePolicyTests(unittest.TestCase):
             "false",
         )
 
+    def test_a_patch_update_of_a_pre_release_dependency_needs_a_decision(self):
+        # Dependabot labels a beta-to-beta bump as a patch update, so the patch
+        # rule needs the pre-release test the minor rule already holds.
+        for previous, new in (
+            ("0.9.0-beta.9", "0.9.0-beta.10"),
+            ("2.0.0-beta.9", "2.0.0-beta.10"),
+            ("1.2.3", "1.2.4-rc.1"),
+            ("1.2.3-beta.1", "1.2.3"),
+        ):
+            with self.subTest(previous=previous, new=new):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-patch", previous, new),
+                    "false",
+                )
+
+    def test_a_patch_update_without_versions_stays_automatic(self):
+        # A GitHub Actions update pins a commit, so Dependabot reports no
+        # version and no pre-release marker can exist.
+        for previous, new in (("", ""),):
+            with self.subTest(previous=previous, new=new):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-patch", previous, new),
+                    "true",
+                )
+
     def test_an_unknown_or_absent_version_keeps_the_decision(self):
         for update_type, previous, new in (
             ("version-update:semver-major", "1.2.3", "2.0.0"),
@@ -365,6 +396,81 @@ class AutoMergePolicyTests(unittest.TestCase):
         with mutated_tree(broken, self.AUTO_MERGE.name) as root:
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(guard.main([root]), 1)
+
+
+class VersionBindingTests(unittest.TestCase):
+    """The tag name reaches the version steps through the environment.
+
+    git accepts $, parentheses, and a semicolon in a ref name, so a raw
+    interpolation would run commands in the release jobs.
+    """
+
+    BINDING = "          TAG: ${{ github.ref_name }}\n"
+
+    def run_guard(self, workflow=None):
+        text = workflow if workflow is not None else ci_text()
+        with mutated_tree(text, CI.name) as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                return guard.main([root])
+
+    def test_real_files_pass(self):
+        self.assertEqual(ci_text().count(self.BINDING), 4)
+        self.assertEqual(self.run_guard(), 0)
+
+    def test_a_step_without_the_environment_binding_is_rejected(self):
+        text = ci_text()
+        self.assertIn(self.BINDING, text)
+        self.assertEqual(self.run_guard(text.replace(self.BINDING, "", 1)), 1)
+
+    def test_a_script_interpolation_is_rejected(self):
+        text = ci_text()
+        broken = text.replace('version="$TAG"', 'version="${{ github.ref_name }}"', 1)
+        self.assertNotEqual(broken, text)
+        self.assertEqual(self.run_guard(broken), 1)
+
+
+class BuilderImageTests(unittest.TestCase):
+    """The Makefile and the Dockerfile must pin the same Go builder image.
+
+    Dependabot updates the Dockerfile only, so an unguarded Makefile digest
+    drifts at the next bump and make release stops reproducing the same bytes.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        cls.dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+    def run_guard(self, makefile=None, dockerfile=None):
+        with mutated_tree(None, None, makefile=makefile, dockerfile=dockerfile) as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                return guard.main([root])
+
+    def test_real_files_pass(self):
+        digest = guard.builder_image_digest(self.makefile)
+        self.assertIn(digest, self.dockerfile)
+        self.assertEqual(self.run_guard(), 0)
+
+    def test_a_makefile_digest_bump_alone_is_rejected(self):
+        digest = guard.builder_image_digest(self.makefile)
+        bumped = self.makefile.replace(digest, "sha256:" + "0" * 64, 1)
+        self.assertNotEqual(bumped, self.makefile)
+        self.assertEqual(self.run_guard(makefile=bumped), 1)
+
+    def test_a_dockerfile_digest_bump_alone_is_rejected(self):
+        digest = guard.builder_image_digest(self.makefile)
+        bumped = self.dockerfile.replace(digest, "sha256:" + "1" * 64, 1)
+        self.assertNotEqual(bumped, self.dockerfile)
+        self.assertEqual(self.run_guard(dockerfile=bumped), 1)
+
+    def test_an_unpinned_builder_image_is_rejected(self):
+        line = [text for text in self.makefile.splitlines() if text.startswith("GOLANG_IMAGE ?=")]
+        self.assertEqual(len(line), 1)
+        unpinned = self.makefile.replace(
+            line[0], "GOLANG_IMAGE ?= golang:1.26.11", 1
+        )
+        self.assertNotEqual(unpinned, self.makefile)
+        self.assertEqual(self.run_guard(makefile=unpinned), 1)
 
 
 class SecretTests(unittest.TestCase):
@@ -1438,6 +1544,20 @@ class HelperMutationTests(unittest.TestCase):
                     "Reminders and iCloud Drive",
                 )
             },
+        )
+
+    def test_cask_caveats_end_at_the_terminator(self):
+        # A domain name after the closing EOS is not a caveat: the block the
+        # brew user reads must name every helper domain itself.
+        self.assertIn("  EOS\n", self.template)
+        text = self.template.replace(
+            "Reminders, iCloud Drive and Photos", "Reminders and iCloud Drive"
+        ).replace("  EOS\n", "  EOS\n  # Photos\n")
+        self.assertRejected(
+            None,
+            None,
+            "the caveats omit Photos, which needs a macOS grant",
+            extra={guard.CASK_TEMPLATE: text},
         )
 
 
