@@ -1401,6 +1401,45 @@ class HelperMutationTests(unittest.TestCase):
             extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256@", "0" * 64)},
         )
 
+    def test_cask_caveats_that_name_reminders_only(self):
+        self.assertRejected(
+            None,
+            None,
+            "the caveats must name the bare 'icloud-mcp helper authorize' command",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace(
+                    "      icloud-mcp helper authorize\n",
+                    "      icloud-mcp helper authorize reminders\n",
+                )
+            },
+        )
+
+    def test_cask_caveats_without_the_drive_grant(self):
+        self.assertRejected(
+            None,
+            None,
+            "the caveats omit iCloud Drive, which needs a macOS grant",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace(
+                    "Reminders, iCloud Drive and Photos",
+                    "Reminders and Photos",
+                )
+            },
+        )
+
+    def test_cask_caveats_without_the_photos_grant(self):
+        self.assertRejected(
+            None,
+            None,
+            "the caveats omit Photos, which needs a macOS grant",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace(
+                    "Reminders, iCloud Drive and Photos",
+                    "Reminders and iCloud Drive",
+                )
+            },
+        )
+
 
 class HelperIdentityTests(unittest.TestCase):
     """The helper steps and helper/macos/Info.plist must carry one identity.

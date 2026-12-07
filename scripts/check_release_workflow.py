@@ -122,6 +122,8 @@ TAP_SECRET_STEP = "Update the tap repository"
 HELPER_ARTIFACT = "release-helper-unsigned-"
 ENTITLEMENTS_FILE = Path("helper/macos/IcloudMcpHelper.entitlements")
 CASK_TEMPLATE = Path(".github/homebrew/icloud-mcp.rb.template")
+# The helper domains that need a macOS privacy grant.
+CAVEAT_DOMAINS = ("Reminders", "iCloud Drive", "Photos")
 ANY_PINNED_ACTION = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 BUILD_CONDITION = (
     "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
@@ -1023,6 +1025,23 @@ def check_cask_template(root, errors):
             errors.append(f"{CASK_TEMPLATE}: the cask lacks {required!r}")
     if re.search(r"depends_on macos: [\"'>=]", text):
         errors.append(f"{CASK_TEMPLATE}: depends_on macos must use a bare symbol")
+    # Every helper domain needs its own macOS grant, so the caveats that every
+    # brew user reads must name all three and the command that grants them.
+    caveats = text.partition("caveats <<~EOS")[2]
+    if not caveats:
+        errors.append(f"{CASK_TEMPLATE}: the cask has no caveats block")
+        return
+    for domain in CAVEAT_DOMAINS:
+        if domain not in caveats:
+            errors.append(
+                f"{CASK_TEMPLATE}: the caveats omit {domain}, which needs a macOS grant"
+            )
+    lines = {line.strip() for line in caveats.splitlines()}
+    if "icloud-mcp helper authorize" not in lines:
+        errors.append(
+            f"{CASK_TEMPLATE}: the caveats must name the bare "
+            "'icloud-mcp helper authorize' command, which grants every domain"
+        )
 
 
 def check_auto_merge_policy(label, workflow, errors):
