@@ -162,6 +162,34 @@ class GateValidationTests(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertTrue(state["credentials"]["calendar"])
 
+    def test_secret_service_credential_source_needs_linux(self):
+        # internal/config refuses secret-service on every host that is not
+        # Linux, so the gate refuses it on a host that has neither store.
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="secret-service",
+            ICLOUD_MCP_READ_ONLY="true",
+        )
+        with mock.patch.object(live_evidence.platform, "system", return_value="Windows"):
+            problems, state = live_evidence.evaluate_gates(env)
+        self.assertIn(
+            "ICLOUD_MCP_CREDENTIAL_SOURCE: secret-service is available on Linux "
+            "only",
+            problems,
+        )
+        self.assertFalse(state["credentials"]["calendar"])
+
+    def test_secret_service_credential_source_is_accepted_on_linux(self):
+        env = clean_env(
+            ICLOUD_EMAIL="user@example.com",
+            ICLOUD_MCP_CREDENTIAL_SOURCE="secret-service",
+            ICLOUD_MCP_READ_ONLY="true",
+        )
+        with mock.patch.object(live_evidence.platform, "system", return_value="Linux"):
+            problems, state = live_evidence.evaluate_gates(env)
+        self.assertEqual(problems, [])
+        self.assertTrue(state["credentials"]["calendar"])
+
     def test_file_credential_source_is_checked_like_a_secret_file(self):
         with tempfile.TemporaryDirectory() as temp:
             secret = Path(temp) / "password"
@@ -231,6 +259,38 @@ class GateValidationTests(unittest.TestCase):
                 )
             )
             with mock.patch.object(Path, "stat", return_value=root_owned):
+                live_evidence.check_private_file(str(secret), "ICLOUD_PASSWORD file://")
+
+    def test_the_owner_check_uses_the_effective_user(self):
+        # internal/config compares the owner with the effective user id
+        # (os.Geteuid), so the gate compares the same id and not the real one.
+        if not hasattr(os, "geteuid"):
+            self.skipTest("a POSIX owner needs a uid")
+        with tempfile.TemporaryDirectory() as temp:
+            secret = Path(temp) / "password"
+            secret.write_text("app-specific-password", encoding="ascii")
+            os.chmod(secret, 0o600)
+            live_evidence.check_private_file(str(secret), "ICLOUD_PASSWORD file://")
+            other_euid = os.geteuid() + 1
+            if other_euid == 0:
+                self.skipTest("the test user is root")
+            with mock.patch.object(live_evidence.os, "geteuid", return_value=other_euid):
+                with self.assertRaises(live_evidence.GateError) as raised:
+                    live_evidence.check_private_file(
+                        str(secret), "ICLOUD_PASSWORD file://"
+                    )
+            self.assertIn("owner", str(raised.exception))
+
+    def test_the_owner_check_falls_back_to_the_real_user(self):
+        # A platform without an effective user id compares the real one, which
+        # is the only owner id it has.
+        if not hasattr(os, "geteuid") or not hasattr(os, "getuid"):
+            self.skipTest("a POSIX owner needs a uid")
+        with tempfile.TemporaryDirectory() as temp:
+            secret = Path(temp) / "password"
+            secret.write_text("app-specific-password", encoding="ascii")
+            os.chmod(secret, 0o600)
+            with mock.patch.object(live_evidence.os, "geteuid", None):
                 live_evidence.check_private_file(str(secret), "ICLOUD_PASSWORD file://")
 
     def test_a_white_space_secret_is_accepted_by_the_metadata_gate(self):

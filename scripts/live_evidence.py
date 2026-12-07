@@ -88,8 +88,11 @@ def check_private_file(path_text, label):
     if stat.S_IMODE(info.st_mode) & 0o077:
         raise GateError(f"{label} target mode must be 0600 or stricter")
     # Boot accepts the file of the effective user or of root only, so the gate
-    # refuses every other owner.
-    uid = getattr(os, "getuid", None)
+    # refuses every other owner. A platform without an effective user id
+    # compares the real one.
+    uid = getattr(os, "geteuid", None)
+    if uid is None:
+        uid = getattr(os, "getuid", None)
     if uid is not None and info.st_uid not in (0, uid()):
         raise GateError(f"{label} target owner must be the current user or root")
 
@@ -122,7 +125,7 @@ def parse_credential_source(env):
         # internal/config/secretsource_darwin.go and its Linux peer do.
         if raw == "keychain" and platform.system() != "Darwin":
             raise GateError(f"{CREDENTIAL_SOURCE}: keychain is available on macOS only")
-        if raw == "secret-service" and platform.system() == "Darwin":
+        if raw == "secret-service" and platform.system() != "Linux":
             raise GateError(
                 f"{CREDENTIAL_SOURCE}: secret-service is available on Linux only"
             )
