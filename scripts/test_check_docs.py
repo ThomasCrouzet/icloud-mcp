@@ -110,6 +110,25 @@ MAIL_FUZZ = """package mail
 
 func FuzzParsePartID(f *testing.F) {}
 """
+CONTRIBUTING = """# Contributing
+
+## Support and maintenance
+
+- **Supported versions:** the latest minor release line only.
+"""
+SECURITY = """# Security Policy
+
+## Security boundaries
+
+- **Global read-only:** `ICLOUD_MCP_READ_ONLY=true` removes every Calendar and
+  Contacts write, every Mail mutation, every Mail send, and every Reminders,
+  iCloud Drive and Photos write from `tools/list`.
+
+## Supported versions
+
+Security fixes target the latest minor release line only. The maintainer
+targets are in [CONTRIBUTING.md](CONTRIBUTING.md#support-and-maintenance).
+"""
 CHANGELOG = "# Changelog\n\n## [0.5.0] - 2026-01-01\n\n### Added\n- Fixture.\n"
 MAKEFILE = """check:
 \tbash scripts/check.sh
@@ -199,6 +218,8 @@ def make_repo(root):
     )
     (root / "server.json").write_text(json.dumps(SERVER), encoding="utf-8")
     (root / "docs" / "testing.md").write_text(FUZZ_PAGE, encoding="utf-8")
+    (root / "SECURITY.md").write_text(SECURITY, encoding="utf-8")
+    (root / "CONTRIBUTING.md").write_text(CONTRIBUTING, encoding="utf-8")
     (root / "internal" / "icloud").mkdir()
     (root / "internal" / "icloud" / "fuzz_test.go").write_text(
         ICLOUD_FUZZ_MORE, encoding="utf-8"
@@ -380,6 +401,26 @@ class CheckDocsTest(unittest.TestCase):
             "package mail\n\nfunc FuzzDocxText(f *testing.F) {}\n", encoding="utf-8"
         )
         self.assertFails("omits the fuzz targets FuzzDocxText of ./internal/mail")
+
+    def write_security_page(self, text):
+        (self.root / "SECURITY.md").write_text(text, encoding="utf-8")
+
+    def test_security_read_only_bullet_without_the_helper_domains_fails(self):
+        self.write_security_page(SECURITY.replace("iCloud Drive and Photos", "Drive"))
+        self.assertFails("read-only bullet omits iCloud Drive")
+
+    def test_security_page_without_supported_versions_fails(self):
+        self.write_security_page(SECURITY.split("## Supported versions")[0])
+        self.assertFails("has no 'Supported versions' section")
+
+    def test_security_supported_versions_that_widen_the_policy_fails(self):
+        self.write_security_page(
+            SECURITY.replace(
+                "the latest minor release line only",
+                "the latest minor release line and the previous minor line",
+            )
+        )
+        self.assertFails("supported versions section must state the latest minor line only")
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")

@@ -15,6 +15,8 @@ Checks:
     -doctor output, and it names no environment key that .env.example lacks.
     Fuzz targets: the table in docs/testing.md lists every native fuzz target
     of the tree, and no target that the tree lacks.
+    Security policy: SECURITY.md states which domains global read-only removes
+    and which versions receive a security fix.
     Release metadata: server.json and CHANGELOG.md share one version.
 
 Tool counts and tool names are checked from Go by
@@ -61,6 +63,10 @@ FUZZ_PAGE = Path("docs/testing.md")
 FUZZ_FUNCTION = re.compile(r"^func (Fuzz[A-Za-z0-9_]*)\(f \*testing\.F\)", re.MULTILINE)
 FUZZ_ROW = re.compile(r"^\| `(\./[^`]+)` \| (.+) \|$", re.MULTILINE)
 FUZZ_NAME = re.compile(r"`(Fuzz[A-Za-z0-9_]+)`")
+SECURITY_PAGE = Path("SECURITY.md")
+READ_ONLY_BULLET = "**Global read-only:**"
+SUPPORTED_VERSIONS = "## Supported versions"
+HELPER_DOMAINS = ("Reminders", "iCloud Drive", "Photos")
 HELPER_GATES = (
     "ICLOUD_MCP_ENABLE_REMINDERS",
     "ICLOUD_MCP_ENABLE_DRIVE",
@@ -334,6 +340,39 @@ def check_fuzz_targets(root):
     return sum(len(names) for names in targets.values())
 
 
+def check_security_policy(root):
+    """SECURITY.md states the read-only reach and the supported versions.
+
+    Global read-only removes the helper writes as well, and a reader of the
+    security policy must find the version policy here rather than in the
+    contribution guide.
+    """
+    relative = str(SECURITY_PAGE)
+    text = read_text(root, relative)
+    lines = text.splitlines()
+    start = next((index for index, line in enumerate(lines) if READ_ONLY_BULLET in line), None)
+    if start is None:
+        raise DocsError(f"{relative} has no {READ_ONLY_BULLET} bullet")
+    bullet = [lines[start].partition(READ_ONLY_BULLET)[2]]
+    for line in lines[start + 1 :]:
+        if not line.strip() or line.startswith("- **"):
+            break
+        bullet.append(line)
+    reach = " ".join(bullet)
+    for domain in HELPER_DOMAINS:
+        if domain not in reach:
+            raise DocsError(f"{relative} read-only bullet omits {domain}")
+    if SUPPORTED_VERSIONS not in text:
+        raise DocsError(f"{relative} has no 'Supported versions' section")
+    section = text.partition(SUPPORTED_VERSIONS)[2]
+    if "latest minor release line only" not in section:
+        raise DocsError(
+            f"{relative} supported versions section must state the latest minor "
+            "line only"
+        )
+    return len(HELPER_DOMAINS)
+
+
 def check_release_version(root):
     try:
         server = json.loads(read_text(root, "server.json"))
@@ -359,6 +398,7 @@ def main(argv=None):
         make_targets = check_pull_request_template(root)
         bug_fields = check_bug_report_form(root)
         fuzz = check_fuzz_targets(root)
+        read_only_domains = check_security_policy(root)
         version = check_release_version(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
@@ -368,7 +408,8 @@ def main(argv=None):
         f"{keys} environment keys, {permissions} capability tokens, "
         f"{actions} scope actions, {links} relative links, "
         f"{make_targets} pull request make targets, {bug_fields} bug form "
-        f"fields, {fuzz} fuzz targets, version {version}"
+        f"fields, {fuzz} fuzz targets, {read_only_domains} read-only domains, "
+        f"version {version}"
     )
     return 0
 
