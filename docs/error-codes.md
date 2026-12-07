@@ -315,6 +315,10 @@ have no deduplication guarantee.
 The tool deadline stays at 25 seconds with a two-second cancellation grace period.
 A definitive handler result within that grace period takes precedence over a synthetic
 timeout. Otherwise, the handler can still finish and retains its slot until it exits.
+An effect that the confirmation gate accepted keeps the deadline it would have had,
+moved by the time the answer took, and the server waits for it until that deadline plus
+the grace, up to 45 seconds from the start of the call. A send that outlasts that bound
+ends in the synthetic timeout and keeps its slot until it exits.
 Do not treat a synthetic timeout as a definitive SMTP rejection or acceptance.
 
 `send_message` validates `archive_sent` as a strict boolean, default false.

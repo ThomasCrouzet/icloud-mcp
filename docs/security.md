@@ -316,10 +316,16 @@ state expires with the confirmation bound. The host owns the wait for its user.
 On an earlier protocol the server sends one server-initiated request and waits
 at most 20 seconds, below the 25 second tool deadline. The wait is not charged
 to the effect: after an accept the effect gets the tool deadline it would have
-had, moved by exactly the time the answer took. One confirmed call therefore
-stays bounded by 45 seconds, and the effect of a slow decision does not end in
-`timeout` or `outcome_unknown` for a budget it never spent. A caller
-cancellation still stops the effect.
+had, moved by exactly the time the answer took. The server publishes that moved
+deadline to its timeout middleware, so the host receives the real result of the
+accepted effect. The effect of a slow decision does not end in `timeout` or
+`outcome_unknown` for a budget it never spent. The middleware waits for that
+effect until the moved deadline plus the two second grace, and never past 45
+seconds from the start of the call. One confirmed call therefore stays bounded
+by 45 seconds end to end. An effect that outlasts that bound ends in the
+synthetic timeout. A caller cancellation still stops the effect and ends the
+call after the grace. Without an accept the call ends at the tool deadline plus
+the grace.
 
 An accepted decision is remembered for the tool and `idempotency_key` pair for
 15 minutes, and until process exit when the outcome is uncertain. A retry with
@@ -514,7 +520,10 @@ delete.
 
 ## Retries, rates, and deadlines
 
-All tool handlers have a 25 second deadline. The DAV HTTP timeout is 30 seconds.
+All tool handlers have a 25 second deadline. An effect that the confirmation
+gate accepted gets the deadline it would have had, moved by the time the answer
+took, and the server waits for it up to 45 seconds from the start of the call.
+The DAV HTTP timeout is 30 seconds.
 Calendar boot discovery has a 20 second deadline. Contacts lazy discovery uses
 at most 10 seconds of the tool deadline.
 

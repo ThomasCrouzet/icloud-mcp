@@ -491,9 +491,14 @@ the capability from an earlier request.
   `elicitation/create` request. The server waits at most 20 seconds, below the
   25 second tool deadline. No answer returns `confirmation_timeout` and runs
   nothing. The wait is not charged to the effect: after an accept the effect
-  keeps the tool deadline it would have had, moved by the time the answer took,
-  so one confirmed call stays bounded by 45 seconds and a slow decision does not
-  leave the effect with a spent budget.
+  keeps the tool deadline it would have had, moved by the time the answer took.
+  The server waits for that effect until its moved deadline plus the two second
+  grace, and never past 45 seconds from the start of the call, then returns the
+  real result to the host. A slow decision therefore leaves the effect with its
+  whole budget and the host receives what the effect returned, not a synthetic
+  `timeout`. An effect that outlasts that bound ends in the synthetic timeout,
+  and the server then keeps its handler slot until the effect exits. A caller
+  cancellation ends the call after the grace and stops the effect.
 
 ### Replay and idempotency
 

@@ -34,12 +34,6 @@ const (
 	// round trip. A client returns the answer under the same key.
 	confirmRequestID = "confirm_effect"
 
-	// defaultConfirmTimeout bounds the wait for a user decision on a host that
-	// predates multi round-trip requests. It stays below the 25 second tool
-	// deadline, so a slow decision returns confirmation_timeout instead of a
-	// generic tool timeout.
-	defaultConfirmTimeout = 20 * time.Second
-
 	// confirmRetention keeps an accepted confirmation for as long as the update
 	// and send caches keep their results. An accepted confirmation with an
 	// uncertain outcome stays until process exit.
@@ -181,7 +175,7 @@ func (s *confirmStore) issueState(fingerprint string, ttl time.Duration) string 
 		return ""
 	}
 	if ttl <= 0 {
-		ttl = defaultConfirmTimeout
+		ttl = DefaultConfirmTimeout
 	}
 	raw := make([]byte, confirmStateBytes)
 	if _, err := rand.Read(raw); err != nil {
@@ -300,7 +294,7 @@ func wrapConfirmedEffects(s *server.MCPServer, deps Deps) {
 	}
 	timeout := deps.ConfirmTimeout
 	if timeout <= 0 {
-		timeout = defaultConfirmTimeout
+		timeout = DefaultConfirmTimeout
 	}
 	if deps.confirm == nil {
 		deps.confirm = newConfirmStore()
@@ -384,12 +378,21 @@ func confirmHandler(s *server.MCPServer, deps Deps, name string, next server.Too
 // the confirmation timeout. The context carries the values of the call and a
 // real cancellation still stops the effect; only the caller deadline is
 // replaced, because it already paid for the wait.
+//
+// The moved deadline is also published to the tool deadline middleware, which
+// would otherwise answer the host at the caller deadline with a synthetic
+// timeout while this effect keeps running. Only an accepted effect reaches this
+// function, so no other call can move its deadline.
 func confirmEffectContext(ctx context.Context, waited time.Duration) (context.Context, context.CancelFunc) {
 	deadline, ok := ctx.Deadline()
 	if waited <= 0 || !ok {
 		return ctx, func() {}
 	}
-	effect, cancelEffect := context.WithDeadline(context.WithoutCancel(ctx), deadline.Add(waited))
+	moved := deadline.Add(waited)
+	effect, cancelEffect := context.WithDeadline(context.WithoutCancel(ctx), moved)
+	if extension := effectDeadlineFrom(ctx); extension != nil {
+		extension.set(moved)
+	}
 	stop := context.AfterFunc(ctx, func() {
 		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 			return

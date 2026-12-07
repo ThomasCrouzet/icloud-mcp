@@ -54,7 +54,7 @@ type Deps struct {
 	ConfirmEffects config.ConfirmPolicy
 
 	// ConfirmTimeout bounds the wait for that decision on a host that predates
-	// multi round-trip requests. Zero uses defaultConfirmTimeout.
+	// multi round-trip requests. Zero uses DefaultConfirmTimeout.
 	ConfirmTimeout time.Duration
 
 	// confirm holds accepted confirmations for keyed calls and the request

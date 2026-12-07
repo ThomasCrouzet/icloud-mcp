@@ -521,8 +521,8 @@ func TestConfirmReadsNeverAsk(t *testing.T) {
 // The state is random, so a caller cannot derive it from the arguments.
 func TestConfirmStateIsUsedOnce(t *testing.T) {
 	store := newConfirmStore()
-	first := store.issueState("fingerprint", defaultConfirmTimeout)
-	second := store.issueState("fingerprint", defaultConfirmTimeout)
+	first := store.issueState("fingerprint", DefaultConfirmTimeout)
+	second := store.issueState("fingerprint", DefaultConfirmTimeout)
 	if len(first) != 64 || len(second) != 64 {
 		t.Fatalf("state lengths = %d and %d, want 64 hex characters", len(first), len(second))
 	}
