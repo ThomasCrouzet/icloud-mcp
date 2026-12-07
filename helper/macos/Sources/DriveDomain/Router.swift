@@ -12,6 +12,9 @@ public enum DriveLimits {
     public static let readCeilingBytes = 4 * 1024 * 1024
     public static let maxWriteBytes = 256 * 1024
     public static let maxCursorBytes = 255
+    /// Room for the path, the sizes, and the fixed fields of one read reply.
+    /// The text has to fit in the response frame beside them.
+    public static let readReplyOverheadBytes = 4 * 1024
 }
 
 /// Request router of the Drive domain. Pure logic over the store protocol, so
@@ -176,6 +179,17 @@ public struct DriveRouter: Sendable {
             )
         }
         let text = try map { try store.text(at: path, maxBytes: maxBytes) }
+        // The reply frame counts the escaped text, not the file bytes. A text
+        // of control characters grows six times, so it is refused here with a
+        // message that names the fix, instead of losing the whole reply to the
+        // frame bound of the server.
+        let encoded = JSONWriter.quotedByteCount(text.content) + DriveLimits.readReplyOverheadBytes
+        guard encoded <= Limits.maxResponseBytes else {
+            throw HelperError.payloadTooLarge(
+                ErrorReason.fieldTooLarge,
+                "the text needs \(encoded) bytes in the helper reply, above the \(Limits.maxResponseBytes) byte bound; open the file on the Mac, or read a smaller range with max_bytes"
+            )
+        }
         var object = JSONObject()
         object["path"] = .string(text.path)
         object["content"] = .string(text.content)

@@ -131,6 +131,35 @@ public enum JSONWriter {
         return out
     }
 
+    /// Byte count of `quote(string)` without building it, so a domain can
+    /// bound a reply by its encoded size before it encodes a line that the
+    /// response frame would replace.
+    public static func quotedByteCount(_ string: String) -> Int {
+        var total = 2
+        for scalar in string.unicodeScalars {
+            switch scalar {
+            case "\"", "\\", "\n", "\r", "\t":
+                total += 2
+            default:
+                if scalar.value < 0x20 {
+                    total += 6
+                } else {
+                    total += utf8Width(scalar)
+                }
+            }
+        }
+        return total
+    }
+
+    private static func utf8Width(_ scalar: Unicode.Scalar) -> Int {
+        switch scalar.value {
+        case ..<0x80: return 1
+        case ..<0x800: return 2
+        case ..<0x1_0000: return 3
+        default: return 4
+        }
+    }
+
     private static func quoted(_ string: String) -> String {
         quote(string)
     }

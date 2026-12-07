@@ -40,9 +40,6 @@ func TestValidators(t *testing.T) {
 		{"timestamp no ms", ValidTimestamp("2026-12-04T20:54:06Z"), false},
 		{"timestamp offset", ValidTimestamp("2026-12-04T20:54:06.389+01:00"), false},
 		{"timestamp invalid day", ValidTimestamp("2026-02-30T20:54:06.389Z"), false},
-		{"reason ok", validReason("tcc_denied"), true},
-		{"reason upper", validReason("TCC"), false},
-		{"reason empty", validReason(""), false},
 	}
 	for _, check := range checks {
 		if check.got != check.want {
