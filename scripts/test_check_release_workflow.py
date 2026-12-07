@@ -463,11 +463,23 @@ class BuilderImageTests(unittest.TestCase):
         self.assertNotEqual(bumped, self.dockerfile)
         self.assertEqual(self.run_guard(dockerfile=bumped), 1)
 
+    def test_a_dockerfile_version_bump_alone_is_rejected(self):
+        # Dependabot moves the tag and the digest together, in the Dockerfile
+        # only, so the guard must compare the whole image and not the digest.
+        pinned = guard.builder_image_digest(self.makefile)
+        self.assertIn(pinned, self.dockerfile)
+        repository, rest = pinned.split(":", 1)
+        tag = rest.split("@", 1)[0]
+        bumped_image = f"{repository}:{tag}-next@sha256:{'2' * 64}"
+        bumped = self.dockerfile.replace(pinned, bumped_image, 1)
+        self.assertNotEqual(bumped, self.dockerfile)
+        self.assertEqual(self.run_guard(dockerfile=bumped), 1)
+
     def test_an_unpinned_builder_image_is_rejected(self):
         line = [text for text in self.makefile.splitlines() if text.startswith("GOLANG_IMAGE ?=")]
         self.assertEqual(len(line), 1)
         unpinned = self.makefile.replace(
-            line[0], "GOLANG_IMAGE ?= golang:1.26.11", 1
+            line[0], "GOLANG_IMAGE ?= golang:1.27.4", 1
         )
         self.assertNotEqual(unpinned, self.makefile)
         self.assertEqual(self.run_guard(makefile=unpinned), 1)
