@@ -450,6 +450,64 @@ func TestConfirmMessageIsBoundedAndQuoted(t *testing.T) {
 	}
 }
 
+// TestConfirmQuoteReplacesDirectionControls pins the characters that reorder
+// text without breaking the line. A caller value that carries them reads as a
+// different target in the prompt, which is the one value the decision exists to
+// show.
+func TestConfirmQuoteReplacesDirectionControls(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+	}{
+		{name: "left-to-right-embedding", value: "a\u202ag"},
+		{name: "right-to-left-embedding", value: "a\u202bgdpr.txt"},
+		{name: "right-to-left-override", value: "a\u202egdpr.txt"},
+		{name: "left-to-right-override", value: "a\u202dg"},
+		{name: "pop-directional-formatting", value: "a\u202cg"},
+		{name: "left-to-right-isolate", value: "a\u2066gdpr.txt"},
+		{name: "right-to-left-isolate", value: "a\u2067g"},
+		{name: "first-strong-isolate", value: "a\u2068g"},
+		{name: "pop-directional-isolate", value: "a\u2069g"},
+		{name: "left-to-right-mark", value: "a\u200eg"},
+		{name: "right-to-left-mark", value: "a\u200fg"},
+		{name: "arabic-letter-mark", value: "a\u061cg"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			quoted := confirmQuote(tc.value)
+			for _, r := range quoted {
+				if confirmDirectionControl(r) {
+					t.Fatalf("quote kept U+%04X: %q", r, quoted)
+				}
+			}
+			if !strings.Contains(quoted, "'") {
+				t.Fatalf("quote replaced no character: %q", quoted)
+			}
+			if !strings.HasPrefix(quoted, "\"") || !strings.HasSuffix(quoted, "\"") {
+				t.Fatalf("quote lost its bounds: %q", quoted)
+			}
+		})
+	}
+	// The prompt keeps the visible text around the replaced control.
+	if got, want := confirmQuote("a\u202egdpr.txt"), `"a'gdpr.txt"`; got != want {
+		t.Fatalf("quote = %s, want %s", got, want)
+	}
+}
+
+// confirmDirectionControl reports whether one rune changes the visual order of
+// the text that follows or precedes it.
+func confirmDirectionControl(r rune) bool {
+	switch {
+	case r >= 0x202a && r <= 0x202e:
+		return true
+	case r >= 0x2066 && r <= 0x2069:
+		return true
+	case r == 0x200e, r == 0x200f, r == 0x061c:
+		return true
+	}
+	return false
+}
+
 // TestConfirmMessageUsesNoRemoteText pins the source of the prompt: the summary
 // is built from the call arguments, so a Calendar title read from the server
 // can never reach it.

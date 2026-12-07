@@ -297,7 +297,9 @@ The prompt is a security boundary, so its text is built only from the tool name
 and the call arguments. The server never copies Calendar, Contacts, or Mail text
 that it read from iCloud into a confirmation prompt, so remote data cannot
 address the person who answers. Each argument value is quoted, kept on one line,
-and capped. The complete message is capped at 512 bytes.
+and capped. Control characters and every character that reorders text without
+breaking the line are replaced, so a target name cannot read as a different one.
+The complete message is capped at 512 bytes.
 
 The prompt also names what the effect acts on, so a person never approves a
 blind delete: the item path or identity for a delete, both ends of a move, the

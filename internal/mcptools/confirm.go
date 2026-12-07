@@ -631,20 +631,41 @@ func confirmItemCount(value any) (int, bool) {
 	return 0, false
 }
 
-// confirmQuote bounds one caller-supplied value and keeps it on one line.
+// confirmQuote bounds one caller-supplied value and keeps it on one line. It
+// replaces control characters, DEL, quotes, the Unicode line separators, and
+// every character that reorders text without breaking the line, so a caller
+// value cannot make the quoted target read as something else.
 func confirmQuote(value string) string {
 	if !utf8.ValidString(value) {
 		value = strings.ToValidUTF8(value, "")
 	}
 	var builder strings.Builder
 	for _, r := range value {
-		if r < 0x20 || r == 0x7f || r == '"' || r == 0x2028 || r == 0x2029 {
+		if r < 0x20 || r == 0x7f || r == '"' || confirmQuoteReplaced(r) {
 			builder.WriteByte('\'')
 			continue
 		}
 		builder.WriteRune(r)
 	}
 	return "\"" + boundedUTF8(builder.String(), maxConfirmFieldBytes) + "\""
+}
+
+// confirmQuoteReplaced reports whether one rune must not reach the prompt. The
+// line separators end a line. The direction controls (U+061C, U+200E, U+200F,
+// U+202A to U+202E, U+2066 to U+2069) keep a value on one line while reversing
+// its visual order, so they go too.
+func confirmQuoteReplaced(r rune) bool {
+	switch {
+	case r == 0x2028 || r == 0x2029:
+		return true
+	case r >= 0x202a && r <= 0x202e:
+		return true
+	case r >= 0x2066 && r <= 0x2069:
+		return true
+	case r == 0x200e, r == 0x200f, r == 0x061c:
+		return true
+	}
+	return false
 }
 
 // confirmErrorResult builds the stable structured error of a refused effect.
