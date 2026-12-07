@@ -1089,7 +1089,7 @@ func mailOptionalDate(args map[string]any, name string) (time.Time, bool, error)
 
 func newReplyMessageTool(withAttachments bool) mcp.Tool {
 	options := []mcp.ToolOption{
-		mcp.WithDescription("Replies to one validated source message through iCloud SMTP. The default mode replies to Reply-To or From, and to the source's original To recipients when this account sent it; reply_all adds To and Cc but never Bcc. In-Reply-To and References come only from the source, with bounded validation. Recipients use the same exact policy as send_message. It does not mark the source Answered, move it, or append a Sent copy. Submission is never automatically retried. An optional idempotency_key follows the same 15-minute definitive and process-local retention rules as send_message; after expiry or restart, the same key can submit again."),
+		mcp.WithDescription("Replies to one validated source message through iCloud SMTP. The default mode replies to Reply-To or From, and to the source's original To recipients when Reply-To and From hold no third-party address, such as a message the account itself sent; reply_all adds To and Cc but never Bcc. In-Reply-To and References come only from the source, with bounded validation. Recipients use the same exact policy as send_message. It does not mark the source Answered, move it, or append a Sent copy. Submission is never automatically retried. An optional idempotency_key follows the same 15-minute definitive and process-local retention rules as send_message; after expiry or restart, the same key can submit again."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),
