@@ -297,8 +297,10 @@ review those exact values in your local configuration as well.
 ## Authenticated diagnostics
 
 `-doctor` is a separate authenticated read-only **network operation**, not an
-offline profile validator. It runs bounded probes and exits. Each enabled domain
-has a 10-second timeout. Exit status is 0 when all enabled domains are ready,
+offline profile validator. It runs bounded probes and exits. Each enabled
+network domain has a 10-second probe timeout, and each enabled helper domain
+waits up to 30 seconds for the helper status exchange, the same bound as
+`icloud-mcp helper status`. Exit status is 0 when all enabled domains are ready,
 1 on a failed probe, and 2 for an invalid output format.
 
 The diagnostic discovers Calendar collections and Contacts address books.

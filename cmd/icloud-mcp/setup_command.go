@@ -152,6 +152,7 @@ func runDoctorFromEnv(env []onboard.Variable, secret string, stdout io.Writer) i
 		return 1
 	}
 	// Setup reports the helper domains but does not fail on them: it writes the
-	// profile before the signed helper is installed and authorized.
-	return runDoctorReport(cfg, "text", stdout, doctorProbe, false)
+	// profile before the signed helper is installed and authorized. It keeps the
+	// network probe bound, because no helper answers yet.
+	return runDoctorReport(cfg, "text", stdout, doctorProbe, 0, false)
 }

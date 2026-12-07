@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 )
 
 // doctorDisabledDomainProbe reports every network domain as disabled, so a test
@@ -22,7 +27,7 @@ func doctorDisabledDomainProbe(_ *config.Config, name string) doctorDomain {
 func doctorHelperStub(t *testing.T, status map[string]doctorDomain) {
 	t.Helper()
 	previous := doctorHelperDomainProbe
-	doctorHelperDomainProbe = func(_ *config.Config, domain helperDomain) doctorDomain {
+	doctorHelperDomainProbe = func(_ *config.Config, domain helperDomain, _ time.Duration) doctorDomain {
 		entry, ok := status[domain.name]
 		if !ok {
 			t.Fatalf("doctor probed the helper domain %q without a reviewed case", domain.name)
@@ -118,14 +123,14 @@ func TestDoctorHelperReportKeepsSetupExitCode(t *testing.T) {
 	})
 	cfg := &config.Config{EnableReminders: true}
 	var out bytes.Buffer
-	if got := runDoctorReport(cfg, "text", &out, doctorDisabledDomainProbe, false); got != 0 {
+	if got := runDoctorReport(cfg, "text", &out, doctorDisabledDomainProbe, helperStatusTimeout, false); got != 0 {
 		t.Fatalf("setup exit = %d, want 0; %s", got, out.String())
 	}
 	if !strings.Contains(out.String(), "reminders: unavailable reason=helper_not_found") {
 		t.Fatalf("setup diagnostic omitted the helper line: %s", out.String())
 	}
 	var flagged bytes.Buffer
-	if got := runDoctorReport(cfg, "text", &flagged, doctorDisabledDomainProbe, true); got != 1 {
+	if got := runDoctorReport(cfg, "text", &flagged, doctorDisabledDomainProbe, helperStatusTimeout, true); got != 1 {
 		t.Fatalf("doctor exit = %d, want 1; %s", got, flagged.String())
 	}
 }
@@ -189,6 +194,82 @@ func TestDoctorListsEveryCapabilityToken(t *testing.T) {
 	}
 	if !report.Capabilities["remindersRead"] {
 		t.Fatalf("capabilities lost the enabled Reminders read token: %v", report.Capabilities)
+	}
+}
+
+// doctorStatusClient records the deadline of the context of its status
+// exchange and answers with the status it holds.
+type doctorStatusClient struct {
+	status   helperclient.Status
+	deadline time.Time
+}
+
+func (c *doctorStatusClient) Status(ctx context.Context) (helperclient.Status, error) {
+	c.deadline, _ = ctx.Deadline()
+	return c.status, nil
+}
+
+func (c *doctorStatusClient) RequestAccess(ctx context.Context) (helperclient.Status, error) {
+	return c.Status(ctx)
+}
+
+// TestDoctorHelperDomainWaitsForAFirstLaunch proves that the helper probe
+// waits as long as the helper status command: the first launch of a
+// quarantined helper copy can exceed the network probe bound.
+func TestDoctorHelperDomainWaitsForAFirstLaunch(t *testing.T) {
+	client := &doctorStatusClient{status: helperclient.Status{
+		HelperVersion: "1.11.0",
+		MacOSVersion:  "14.5",
+		Authorization: reminders.AuthorizationFullAccess,
+	}}
+	domain := helperDomain{
+		name:      machelper.DomainReminders,
+		supported: func() bool { return true },
+		newClient: func() helperClient { return client },
+	}
+	entry := doctorHelperDomain(&config.Config{}, domain, helperStatusTimeout)
+	if entry.Status != "ready" {
+		t.Fatalf("helper status = %q, want ready", entry.Status)
+	}
+	if entry.HelperVersion != "1.11.0" {
+		t.Fatalf("helper entry lost the status fields: %+v", entry)
+	}
+	if remaining := time.Until(client.deadline); remaining < helperStatusTimeout-time.Second || remaining > helperStatusTimeout {
+		t.Fatalf("helper probe deadline is %s away, want %s", remaining.Round(time.Millisecond), helperStatusTimeout)
+	}
+}
+
+// TestDoctorHelperProbeBoundStaysSeparate proves that the two bounds stay
+// separate: a -doctor run gives the helper status exchange the bound of the
+// helper status command, and a caller that states no helper bound keeps the
+// network probe bound, which the setup diagnostic uses.
+func TestDoctorHelperProbeBoundStaysSeparate(t *testing.T) {
+	var bounds []time.Duration
+	previous := doctorHelperDomainProbe
+	doctorHelperDomainProbe = func(_ *config.Config, domain helperDomain, helperTimeout time.Duration) doctorDomain {
+		bounds = append(bounds, helperTimeout)
+		return doctorDomain{Domain: domain.name, Status: "ready"}
+	}
+	t.Cleanup(func() { doctorHelperDomainProbe = previous })
+	if doctorProbeTimeout >= helperStatusTimeout {
+		t.Fatalf("network bound %s must stay below the helper bound %s", doctorProbeTimeout, helperStatusTimeout)
+	}
+	cfg := &config.Config{EnableReminders: true}
+	var out bytes.Buffer
+	if got := runDoctorWithProbe(cfg, "text", &out, doctorDisabledDomainProbe); got != 0 {
+		t.Fatalf("doctor exit = %d, want 0; %s", got, out.String())
+	}
+	if got := runDoctorReport(cfg, "text", &out, doctorDisabledDomainProbe, 0, false); got != 0 {
+		t.Fatalf("setup exit = %d, want 0; %s", got, out.String())
+	}
+	want := []time.Duration{helperStatusTimeout, doctorProbeTimeout}
+	if len(bounds) != len(want) {
+		t.Fatalf("helper probes = %v, want %v", bounds, want)
+	}
+	for index, bound := range bounds {
+		if bound != want[index] {
+			t.Fatalf("helper probe %d bound = %s, want %s", index, bound, want[index])
+		}
 	}
 }
 

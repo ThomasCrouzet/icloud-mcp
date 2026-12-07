@@ -49,9 +49,9 @@ Check `-version` and `-help` before using these flags.
 
 With a supporting binary and your existing local credential configuration, run
 `icloud-mcp -doctor -doctor-format=json`. This is not a credential-free test.
-It validates configuration and gives each enabled domain a 10-second probe
-timeout. It returns exit status 0 when all enabled probes succeed, or 1 when
-a probe fails. Disabled domains remain `disabled`.
+It validates configuration and gives each enabled network domain a 10-second
+probe timeout. It returns exit status 0 when all enabled probes succeed, or 1
+when a probe fails. Disabled domains remain `disabled`.
 
 The Mail probe authenticates to IMAP, lists mailboxes, and attempts a read-only
 selection to inspect capabilities. It never sends or changes mail. It does not
