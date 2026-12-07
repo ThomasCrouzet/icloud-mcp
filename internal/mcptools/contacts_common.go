@@ -470,8 +470,13 @@ func contactsRawString(args contactsRawArgs, key string) string {
 	return value
 }
 
+// contactsStringProperty builds one string property. An empty description is
+// omitted, for a vCard field whose name carries its own meaning.
 func contactsStringProperty(description string, maxLength int) map[string]any {
-	property := map[string]any{"type": "string", "description": description}
+	property := map[string]any{"type": "string"}
+	if description != "" {
+		property["description"] = description
+	}
 	if maxLength > 0 {
 		property["maxLength"] = maxLength
 	}
@@ -502,7 +507,7 @@ func contactsTypedValueSchema(description string, maxValueLength int) map[string
 				"type":        "string",
 				"maxLength":   contactsMaxTypeBytes,
 				"pattern":     `^[A-Za-z0-9_-]*$`,
-				"description": "Optional vCard type label such as home, work, or cell",
+				"description": "vCard type such as home or work",
 			},
 			"label": contactsLabelSchema(),
 			"value": map[string]any{
@@ -517,19 +522,13 @@ func contactsTypedValueSchema(description string, maxValueLength int) map[string
 
 func contactsAddressSchema() map[string]any {
 	properties := map[string]any{
-		"type":  contactsStringProperty("Optional vCard type label such as home or work", contactsMaxTypeBytes),
+		"type":  contactsStringProperty("vCard type such as home or work", contactsMaxTypeBytes),
 		"label": contactsLabelSchema(),
 	}
-	for name, description := range map[string]string{
-		"postOfficeBox":   "Post office box",
-		"extendedAddress": "Extended address",
-		"streetAddress":   "Street address",
-		"locality":        "City or locality",
-		"region":          "State, province, or region",
-		"postalCode":      "Postal code",
-		"country":         "Country",
-	} {
-		properties[name] = contactsStringProperty(description, contactsMaxTextBytes)
+	// The vCard field names carry their own meaning, so no description is
+	// repeated for each one.
+	for _, name := range []string{"postOfficeBox", "extendedAddress", "streetAddress", "locality", "region", "postalCode", "country"} {
+		properties[name] = contactsStringProperty("", contactsMaxTextBytes)
 	}
 	return map[string]any{
 		"type":                 "object",
@@ -542,7 +541,7 @@ func contactsLabelSchema() map[string]any {
 	return map[string]any{
 		"type":        "string",
 		"maxLength":   contactsMaxLabelBytes,
-		"description": "Optional standard label such as home, work, homePage, friend, or anniversary, or custom label text",
+		"description": "Label; a standard name such as home or work, or your own text",
 	}
 }
 
@@ -568,7 +567,7 @@ func contactsDateSchema() map[string]any {
 				"type":        "string",
 				"maxLength":   contactsMaxTypeBytes,
 				"pattern":     `^[A-Za-z0-9_-]*$`,
-				"description": "Optional vCard type such as anniversary",
+				"description": "vCard type such as anniversary",
 			},
 			"label": contactsLabelSchema(),
 			"date": map[string]any{
@@ -590,7 +589,7 @@ func contactsSocialProfileSchema() map[string]any {
 				"type":        "string",
 				"maxLength":   contactsMaxTypeBytes,
 				"pattern":     `^[A-Za-z0-9_-]*$`,
-				"description": "Optional service name such as twitter or linkedin",
+				"description": "Service such as twitter or linkedin",
 			},
 			"label": contactsLabelSchema(),
 			"value": contactsStringProperty("Absolute profile URI", contactsMaxURLBytes),
