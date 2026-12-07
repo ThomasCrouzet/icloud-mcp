@@ -58,3 +58,16 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # Container images: the pinned digests in the Dockerfile, which the registry
+  # builds for introspection. Dependabot reads a Dockerfile at the directory it
+  # is given and nothing else, so the builder digest that the Makefile names
+  # stays a manual update with the command recorded there.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "docker"

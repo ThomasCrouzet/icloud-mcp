@@ -67,7 +67,13 @@ check-platforms: ## Check platform claims against Makefile TARGETS and the CI ma
 	python3 scripts/check_platforms.py
 	python3 -m unittest scripts/test_check_platforms.py
 
-check-workflows: ## Guard the release workflows and the release checks: secrets, isolation, gates.
+# Use a fixed actionlint version so local make check-workflows and CI use the
+# same version, like the golangci-lint pin below.
+ACTIONLINT_VERSION := v1.7.12
+
+check-workflows: ## Lint the workflows and guard the release checks: secrets, isolation, gates.
+	$(GO) run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION) \
+		.github/workflows/*.yml
 	python3 scripts/check_release_workflow.py .
 	python3 -m unittest scripts/test_check_release_workflow.py
 	python3 -m unittest scripts/test_check_release.py

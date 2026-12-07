@@ -11,6 +11,7 @@ temporary workflow directory and requires the guard to fail.
 import contextlib
 import io
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -234,6 +235,138 @@ class DependabotTests(unittest.TestCase):
         self.assertEqual(self.run_guard(dependabot_config=config.replace(exclusion, "")), 1)
 
 
+class AutoMergePolicyTests(unittest.TestCase):
+    """A 0.x minor update and a pre-release update keep a human decision.
+
+    The classification is a shell step, because a GitHub expression cannot
+    compare the previous version. The tests run that step for the cases the
+    review names.
+    """
+
+    AUTO_MERGE = WORKFLOWS / "dependabot-auto-merge.yml"
+
+    def classifier(self):
+        workflow = guard.load(self.AUTO_MERGE)
+        job = workflow["jobs"]["enable-auto-merge"]
+        step = guard.step_by_name(job, self.AUTO_MERGE.name, guard.UPDATE_CLASS_STEP)
+        self.assertIsNotNone(
+            step, f"the workflow has no step {guard.UPDATE_CLASS_STEP!r}"
+        )
+        self.assertEqual(step.get("id"), "update_class")
+        return step["run"]
+
+    def classify(self, update_type, previous, new):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "output"
+            output.write_text("", encoding="utf-8")
+            environment = {
+                "PATH": "/usr/bin:/bin:/usr/local/bin",
+                "GITHUB_OUTPUT": str(output),
+                "UPDATE_TYPE": update_type,
+                "PREVIOUS_VERSION": previous,
+                "NEW_VERSION": new,
+            }
+            result = subprocess.run(
+                ["bash", "-c", self.classifier()],
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            values = dict(
+                line.split("=", 1)
+                for line in output.read_text(encoding="utf-8").splitlines()
+                if "=" in line
+            )
+        return values
+
+    def auto_merge(self, update_type, previous, new):
+        return self.classify(update_type, previous, new).get("auto_merge")
+
+    def test_a_patch_update_stays_automatic(self):
+        for previous, new in (("1.2.3", "1.2.4"), ("0.7.0", "0.7.1"), ("0.0.5", "0.0.6")):
+            with self.subTest(previous=previous):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-patch", previous, new),
+                    "true",
+                )
+
+    def test_a_minor_update_of_a_stable_dependency_stays_automatic(self):
+        for previous, new in (("1.2.3", "1.3.0"), ("12.0.1", "12.1.0")):
+            with self.subTest(previous=previous):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-minor", previous, new),
+                    "true",
+                )
+
+    def test_a_minor_update_of_a_0x_dependency_needs_a_decision(self):
+        for previous, new in (
+            ("0.7.0", "0.8.0"),
+            ("0.0.5", "0.1.0"),
+            ("v0.9.0", "v0.10.0"),
+        ):
+            with self.subTest(previous=previous, new=new):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-minor", previous, new),
+                    "false",
+                )
+
+    def test_a_minor_update_of_a_pre_release_dependency_needs_a_decision(self):
+        for previous, new in (
+            ("0.9.0-beta.9", "0.9.0-beta.10"),
+            ("1.0.0-rc.1", "1.1.0-rc.2"),
+            ("2.0.0-beta.1", "2.1.0"),
+        ):
+            with self.subTest(previous=previous):
+                self.assertEqual(
+                    self.auto_merge("version-update:semver-minor", previous, new),
+                    "false",
+                )
+
+    def test_a_new_pre_release_needs_a_decision(self):
+        self.assertEqual(
+            self.auto_merge("version-update:semver-minor", "1.2.3", "1.3.0-beta.1"),
+            "false",
+        )
+
+    def test_an_unknown_or_absent_version_keeps_the_decision(self):
+        for update_type, previous, new in (
+            ("version-update:semver-major", "1.2.3", "2.0.0"),
+            ("", "1.2.3", "1.3.0"),
+            ("version-update:semver-minor", "", "1.3.0"),
+            ("version-update:semver-minor", "1.2.3", ""),
+        ):
+            with self.subTest(update_type=update_type, previous=previous):
+                self.assertEqual(self.auto_merge(update_type, previous, new), "false")
+
+    def test_both_later_steps_read_the_classification(self):
+        workflow = guard.load(self.AUTO_MERGE)
+        job = workflow["jobs"]["enable-auto-merge"]
+        for name in (guard.AUTO_MERGE_STEP, guard.AUTO_APPROVE_STEP):
+            step = guard.step_by_name(job, self.AUTO_MERGE.name, name)
+            self.assertIsNotNone(step, name)
+            condition = " ".join(str(step.get("if") or "").split())
+            self.assertIn("steps.update_class.outputs.auto_merge == 'true'", condition, name)
+            self.assertNotIn("semver-minor", condition, name)
+
+    def test_a_workflow_without_the_classification_is_rejected(self):
+        text = self.AUTO_MERGE.read_text(encoding="utf-8")
+        self.assertIn(guard.UPDATE_CLASS_STEP, text)
+        with mutated_tree(text, self.AUTO_MERGE.name) as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([root]), 0)
+        broken = text.replace(
+            "        if: steps.update_class.outputs.auto_merge == 'true'\n",
+            "        if: steps.metadata.outputs.update-type == 'version-update:semver-minor'\n",
+        )
+        self.assertNotEqual(broken, text)
+        with mutated_tree(broken, self.AUTO_MERGE.name) as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([root]), 1)
+
+
 class SecretTests(unittest.TestCase):
     def scope_errors(self, document):
         errors = []
@@ -406,6 +539,118 @@ class PipelineTests(unittest.TestCase):
         })
         errors = self.check(workflow)
         self.assertTrue(any("reads a secret" in error for error in errors), errors)
+
+
+class TagGuardTests(unittest.TestCase):
+    """A tag run must prove the tagged commit is on main before it signs.
+
+    A tag name reaches the signing job from any commit. The guard step in
+    release-build stops the run when the commit is not an ancestor of main.
+    """
+
+    GUARD_STEP = (
+        "      - name: Verify the tag is on the main branch\n"
+        "        # A tag can name any commit. The signing, packaging, and publication\n"
+        "        # jobs all need this one, so a tag outside main stops here.\n"
+        "        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')\n"
+        "        shell: bash\n"
+        "        run: |\n"
+        "          set -euo pipefail\n"
+        "          git fetch --no-tags --force origin \"refs/heads/main:refs/remotes/origin/main\"\n"
+        "          if ! git merge-base --is-ancestor \"$GITHUB_SHA\" refs/remotes/origin/main; then\n"
+        "            echo \"The tagged commit $GITHUB_SHA is not an ancestor of main.\" >&2\n"
+        "            exit 1\n"
+        "          fi\n"
+    )
+
+    def run_guard(self, mutate):
+        text = ci_text()
+        changed = mutate(text)
+        self.assertNotEqual(changed, text, "the mutation target is gone")
+        with mutated_tree(changed, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                return guard.main([root])
+
+    def test_real_ci_passes(self):
+        self.assertEqual(guard.main([str(ROOT)]), 0)
+
+    def test_the_guard_step_is_in_the_build_job(self):
+        self.assertIn(self.GUARD_STEP, ci_text())
+
+    def test_a_missing_guard_step_is_rejected(self):
+        self.assertEqual(self.run_guard(lambda text: text.replace(self.GUARD_STEP, "")), 1)
+
+    def test_a_shallow_checkout_is_rejected(self):
+        old = (
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+            "        with:\n"
+            "          # The tag guard compares the tagged commit with the history of main.\n"
+            "          fetch-depth: 0\n"
+        )
+        new = (
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+            "        with:\n"
+            "          # The tag guard compares the tagged commit with the history of main.\n"
+            "          fetch-depth: 1\n"
+        )
+        self.assertIn(old, ci_text())
+        self.assertEqual(self.run_guard(lambda text: text.replace(old, new)), 1)
+
+    def test_a_checkout_without_the_full_history_is_rejected(self):
+        old = (
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+            "        with:\n"
+            "          # The tag guard compares the tagged commit with the history of main.\n"
+            "          fetch-depth: 0\n"
+        )
+        new = (
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        )
+        self.assertIn(old, ci_text())
+        self.assertEqual(self.run_guard(lambda text: text.replace(old, new)), 1)
+
+    def test_a_guard_that_runs_on_every_ref_is_rejected(self):
+        old = (
+            "        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')\n"
+            "        shell: bash\n"
+            "        run: |\n"
+            "          set -euo pipefail\n"
+            "          git fetch --no-tags --force origin"
+        )
+        new = (
+            "        shell: bash\n"
+            "        run: |\n"
+            "          set -euo pipefail\n"
+            "          git fetch --no-tags --force origin"
+        )
+        self.assertIn(old, ci_text())
+        self.assertEqual(self.run_guard(lambda text: text.replace(old, new)), 1)
+
+    def test_a_guard_without_the_ancestor_test_is_rejected(self):
+        old = '          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then\n'
+        for weaker in (
+            "          if false; then\n",
+            '          if ! git log --format=%H "$GITHUB_SHA" >/dev/null; then\n',
+            '          if ! git merge-base --is-ancestor "$GITHUB_SHA" HEAD; then\n',
+        ):
+            with self.subTest(weaker=weaker):
+                self.assertIn(old, ci_text())
+                self.assertEqual(
+                    self.run_guard(lambda text, w=weaker: text.replace(old, w)), 1
+                )
+
+    def test_a_guard_that_does_not_stop_the_run_is_rejected(self):
+        old = (
+            "            echo \"The tagged commit $GITHUB_SHA is not an ancestor of main.\" >&2\n"
+            "            exit 1\n"
+            "          fi\n"
+        )
+        new = (
+            "            echo \"The tagged commit $GITHUB_SHA is not an ancestor of main.\" >&2\n"
+            "          fi\n"
+        )
+        self.assertIn(old, ci_text())
+        self.assertEqual(self.run_guard(lambda text: text.replace(old, new)), 1)
 
 
 
