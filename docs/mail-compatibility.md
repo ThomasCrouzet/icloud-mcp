@@ -703,7 +703,7 @@ The client never includes a forbidden mailbox name in the error or audit record.
 
 After definitive SMTP acceptance, one APPEND uses the exact prepared message and
 Message-ID. It uses the preauthorized name without another LIST or replacement target.
-Both IMAP sessions and SMTP share the original request deadline and send concurrency budget.
+The IMAP sessions and SMTP share the original request deadline and send concurrency budget.
 
 The SMTP `status` remains `accepted` regardless of the separate `archivalStatus`:
 

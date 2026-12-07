@@ -2907,7 +2907,7 @@
           "properties": {
             "archive_sent": {
               "default": false,
-              "description": "Append the exact accepted reply to the unique SPECIAL-USE Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail",
+              "description": "Append the exact accepted reply to the Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail. A SPECIAL-USE Sent mailbox wins, else the iCloud name Sent Messages; without either the reply is refused before SMTP",
               "type": "boolean"
             },
             "body": {

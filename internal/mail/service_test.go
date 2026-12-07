@@ -1765,12 +1765,13 @@ func TestReplyMessageArchiveSent(t *testing.T) {
 		t.Fatalf("reply without archive_sent = %+v, %v, appended=%q", result, err, imap.appendedMailbox)
 	}
 
-	// Without the mail.archive capability: validation before SMTP.
+	// Without the mail.archive capability: validation before any IMAP or SMTP access.
 	log = nil
-	service = testService(t, source(), &fakeSMTP{log: &log}, false, true)
+	imap = source()
+	service = testService(t, imap, &fakeSMTP{log: &log}, false, true)
 	_, err = service.ReplyMessage(context.Background(), ReplyInput{Mailbox: "INBOX", UIDValidity: 7, UID: 2, Body: "reply body", ArchiveSent: true})
-	if errorCode(t, err) != CodeValidation || len(log) != 0 {
-		t.Fatalf("archived reply without capability = %v, log=%v", err, log)
+	if errorCode(t, err) != CodeValidation || len(log) != 0 || len(imap.log) != 0 {
+		t.Fatalf("archived reply without capability = %v, smtp=%v, imap=%v", err, log, imap.log)
 	}
 }
 

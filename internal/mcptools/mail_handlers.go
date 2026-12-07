@@ -1100,7 +1100,7 @@ func newReplyMessageTool(withAttachments bool) mcp.Tool {
 		mcp.WithString("mode", mcp.Enum("sender", "reply_all"), mcp.Description("sender (default) or reply_all; Bcc is never copied")),
 		mcp.WithString("body", mcp.Required(), mcp.MaxLength(maildomain.MaxSendBodyBytes), mcp.Description("UTF-8 plain-text reply body, at most 102400 bytes; NUL is rejected")),
 		mcp.WithString("idempotency_key", mcp.MaxLength(255), mcp.Description("Optional process-local key. Identical replies reuse one submission and Message-ID for 15 minutes after a definitive outcome; changed content conflicts. Pending or uncertain outcomes stay until process exit. After expiry or restart, the same key can submit again.")),
-		mcp.WithBoolean("archive_sent", mcp.DefaultBool(false), mcp.Description("Append the exact accepted reply to the unique SPECIAL-USE Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail")),
+		mcp.WithBoolean("archive_sent", mcp.DefaultBool(false), mcp.Description("Append the exact accepted reply to the Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail. A SPECIAL-USE Sent mailbox wins, else the iCloud name Sent Messages; without either the reply is refused before SMTP")),
 	}
 	if withAttachments {
 		options = append(options, mailAttachmentRefsProperty("Optional parts already on the mail server, attached by reference, such as the source attachments"))
