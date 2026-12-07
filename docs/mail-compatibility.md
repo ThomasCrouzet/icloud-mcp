@@ -703,7 +703,10 @@ The client never includes a forbidden mailbox name in the error or audit record.
 
 After definitive SMTP acceptance, one APPEND uses the exact prepared message and
 Message-ID. It uses the preauthorized name without another LIST or replacement target.
-The IMAP sessions and SMTP share the original request deadline and send concurrency budget.
+Every step keeps the original request deadline. The Sent discovery and the
+APPEND run inside the send, so they hold the send concurrency budget. The source
+read of `reply_message` runs before the send takes that budget, so it shares the
+deadline only.
 
 The SMTP `status` remains `accepted` regardless of the separate `archivalStatus`:
 
@@ -774,8 +777,10 @@ With `format: "auto"`, the result depends on the type:
 
 With `format: "original"`, the bytes return unchanged as image or resource
 content up to 600 KiB. A larger part fails with `payload_too_large`. The whole
-result stays below 960 KiB, so it fits the 1 MiB stdio frame. Long extracted
-text is shortened to fit and sets `textTruncated`.
+result stays below 960 KiB, so it fits the 1 MiB stdio frame. The file data
+travels as base64, which is a third larger than the file, so a result that
+reaches the limit first drops the duplicate structured copy and keeps the text
+copy. Extracted text is then shortened to fit and sets `textTruncated`.
 
 ### Attaching by reference
 

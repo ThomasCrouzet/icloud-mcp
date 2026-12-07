@@ -219,8 +219,69 @@ func TestProtocolGetAttachmentRefusalNamesTheLimitItHit(t *testing.T) {
 			if strings.Contains(text, "max_text_bytes") {
 				t.Fatalf("refusal names max_text_bytes on the %s form, which ignores it: %s", tc.name, text)
 			}
+			// The frame carries the file data as base64, which is a third
+			// larger than the file. The file data itself never reaches the
+			// wire budget, so the refusal must not say that it does.
+			if !strings.Contains(text, "base64-encoded") {
+				t.Fatalf("refusal does not name the encoded payload: %s", text)
+			}
+			if strings.Contains(text, "file data alone") {
+				t.Fatalf("refusal blames the file data size on the %s form: %s", tc.name, text)
+			}
 		})
 	}
+}
+
+// TestProtocolGetAttachmentResultFormsFitTheWireBudget measures each result
+// form against the size it has as JSON-RPC sends it. The metadata text copy is
+// a duplicate of the structured copy, so it is the copy to drop before the
+// payload is shortened: a text part that fits alone must arrive complete.
+func TestProtocolGetAttachmentResultFormsFitTheWireBudget(t *testing.T) {
+	inline := bytes.Repeat([]byte{0x41}, maildomain.MaxAttachmentInlineBytes)
+	for _, tc := range []struct {
+		name   string
+		result maildomain.AttachmentResult
+	}{
+		{"image", maildomain.AttachmentResult{Delivery: maildomain.DeliveryImage, Data: inline, DataMIME: "image/png", ContentType: "image/png", PartID: "2", Filename: "big.png", Size: len(inline)}},
+		{"resource", maildomain.AttachmentResult{Delivery: maildomain.DeliveryResource, Data: inline, DataMIME: "application/octet-stream", ContentType: "application/octet-stream", PartID: "3", Filename: "big.bin", Size: len(inline)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &attachmentFakeService{getAttachment: tc.result}
+			f := newReplyScopeProtocol(t, svc, replyScopePlan(t, "mail.read,mail.attachments.read", false), "")
+			result := callAttachmentTool(t, f, "get_attachment", map[string]any{"mailbox": "INBOX", "uid_validity": 1, "uid": 2, "part_id": tc.result.PartID})
+			if result.IsError {
+				t.Fatalf("a part at the inline limit was refused: %s", resultText(t, result))
+			}
+			if len(result.Content) != 2 {
+				t.Fatalf("content = %d items, want the metadata text and the file", len(result.Content))
+			}
+			if got := resultWireBytes(result); got > MaxResultBytes {
+				t.Fatalf("delivered size = %d, want at most %d", got, MaxResultBytes)
+			}
+		})
+	}
+
+	t.Run("text", func(t *testing.T) {
+		text := strings.Repeat("a", 500<<10)
+		svc := &attachmentFakeService{getAttachment: maildomain.AttachmentResult{
+			Delivery: maildomain.DeliveryText, Text: text, ContentType: "text/plain", PartID: "4", Size: len(text),
+		}}
+		f := newReplyScopeProtocol(t, svc, replyScopePlan(t, "mail.read,mail.attachments.read", false), "")
+		result := callAttachmentTool(t, f, "get_attachment", map[string]any{"mailbox": "INBOX", "uid_validity": 1, "uid": 2, "part_id": "4"})
+		if result.IsError {
+			t.Fatalf("text form was refused: %s", resultText(t, result))
+		}
+		if got := resultWireBytes(result); got > MaxResultBytes {
+			t.Fatalf("delivered size = %d, want at most %d", got, MaxResultBytes)
+		}
+		var returned maildomain.AttachmentResult
+		if err := json.Unmarshal([]byte(resultText(t, result)), &returned); err != nil {
+			t.Fatalf("text form is not the attachment payload: %v", err)
+		}
+		if returned.TextTruncated || len(returned.Text) != len(text) {
+			t.Fatalf("text form shortened a text that fits alone: truncated=%v length=%d, want %d", returned.TextTruncated, len(returned.Text), len(text))
+		}
+	})
 }
 
 func TestProtocolStageAndDraftArguments(t *testing.T) {
