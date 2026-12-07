@@ -34,7 +34,6 @@ PROJECT = "icloud-mcp"
 AUTHOR = "Thomas Crouzet"
 REPOSITORY_URL = "https://github.com/ThomasCrouzet/icloud-mcp"
 SUPPORTED_TARGETS = ("linux/amd64", "linux/arm64", "darwin/arm64")
-WINDOWS_TARGET = "windows/amd64"
 TEXT_FILES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 MAX_MANIFEST_BYTES = 64 * 1024
@@ -114,15 +113,8 @@ def release_name(version):
     return f"v{normalize_version(version)}"
 
 
-def parse_target(target, allow_untested_windows=False):
+def parse_target(target):
     value = str(target).strip()
-    if value == WINDOWS_TARGET:
-        if not allow_untested_windows:
-            raise BundleError(
-                "windows/amd64 bundles are not tested; pass "
-                "--allow-untested-windows only for an explicit experiment"
-            )
-        return "windows", "amd64"
     if value not in SUPPORTED_TARGETS:
         joined = ", ".join(SUPPORTED_TARGETS)
         raise BundleError(f"unsupported target {value!r}; use one of {joined}")
@@ -138,8 +130,8 @@ def bundle_filename(version, os_name, arch):
     return f"{PROJECT}-{release_name(version)}-{os_name}-{arch}.mcpb"
 
 
-def manifest_for(target, version, allow_untested_windows=False):
-    os_name, arch = parse_target(target, allow_untested_windows)
+def manifest_for(target, version):
+    os_name, arch = parse_target(target)
     normalized = normalize_version(version)
     entry = f"server/{binary_name(os_name)}"
     platform = PLATFORM_NAMES[os_name]
@@ -545,11 +537,10 @@ def build_bundle(
     version,
     server,
     output=None,
-    allow_untested_windows=False,
     force=False,
     require_helper=False,
 ):
-    os_name, arch = parse_target(target, allow_untested_windows)
+    os_name, arch = parse_target(target)
     normalized = normalize_version(version)
     declared = server_version(server)
     if normalized != declared:
@@ -563,7 +554,7 @@ def build_bundle(
         )
     if require_helper and helper is None:
         raise BundleError(f"source has no {helper_bundle.APP_NAME}")
-    manifest = manifest_for(target, normalized, allow_untested_windows)
+    manifest = manifest_for(target, normalized)
     if output is None:
         output = Path("dist") / bundle_filename(normalized, os_name, arch)
     output = Path(output)
@@ -912,7 +903,6 @@ def command_build(args):
         args.version or server_version(args.server),
         args.server,
         args.output or None,
-        args.allow_untested_windows,
         args.force,
         args.require_helper,
     )
@@ -935,7 +925,6 @@ def command_manifest(args):
     manifest = manifest_for(
         args.target,
         args.version or server_version(args.server),
-        args.allow_untested_windows,
     )
     print(json.dumps(manifest, indent=2, sort_keys=True))
     return 0
@@ -948,11 +937,6 @@ def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--server", type=Path, default=Path("server.json"), help="server.json path"
-    )
-    common.add_argument(
-        "--allow-untested-windows",
-        action="store_true",
-        help="permit a windows/amd64 experiment bundle",
     )
 
     build = subcommands.add_parser("build", parents=[common], help="build a bundle")

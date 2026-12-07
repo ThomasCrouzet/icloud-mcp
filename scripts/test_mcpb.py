@@ -6,6 +6,8 @@
 The tests use synthetic executables and archives. They do not use the network.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -101,8 +103,7 @@ class BundleTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def build(self, source=None, target="linux/amd64", version=VERSION, output=None,
-              allow_windows=False):
+    def build(self, source=None, target="linux/amd64", version=VERSION, output=None):
         output = output or self.root / mcpb.bundle_filename(version, *target.split("/"))
         return mcpb.build_bundle(
             source or self.source,
@@ -110,7 +111,6 @@ class BundleTests(unittest.TestCase):
             version,
             self.server,
             output,
-            allow_windows,
         )
 
     def test_build_and_verify_success(self):
@@ -234,18 +234,24 @@ class BundleTests(unittest.TestCase):
         with self.assertRaises(mcpb.BundleError):
             self.build(target="linux/386", output=self.root / "bad.mcpb")
 
-    def test_windows_bundle_requires_override(self):
-        with self.assertRaises(mcpb.BundleError):
+    def test_windows_target_is_refused(self):
+        # Windows is a compile check only, so no flag may produce a bundle.
+        with self.assertRaises(mcpb.BundleError) as raised:
             self.build(target="windows/amd64", output=self.root / "bad.mcpb")
-        summary = self.build(
-            target="windows/amd64",
-            allow_windows=True,
-            output=self.root / "windows.mcpb",
-        )
-        with zipfile.ZipFile(summary["bundle"]) as archive:
-            manifest = json.loads(archive.read("manifest.json"))
-        self.assertEqual(manifest["server"]["entry_point"], "server/icloud-mcp.exe")
-        self.assertEqual(manifest["compatibility"]["platforms"], ["win32"])
+        self.assertIn("unsupported target", str(raised.exception))
+
+    def test_the_windows_override_flag_is_gone(self):
+        parser = mcpb.build_parser()
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                parser.parse_args(
+                    [
+                        "manifest",
+                        "--target",
+                        "linux/amd64",
+                        "--allow-untested-windows",
+                    ]
+                )
 
     def test_absolute_path_entry_is_rejected(self):
         source = self.build(output=self.root / "good.mcpb")
