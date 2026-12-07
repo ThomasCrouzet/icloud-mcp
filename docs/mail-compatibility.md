@@ -648,7 +648,8 @@ specifies. The source Message-ID is appended exactly once. A valid chain longer
 than 20 entries keeps the most recent 19 ancestors and the immediate parent;
 the client does not reject a long thread. The client rejects malformed values
 before SMTP. It adds `Re: ` to the subject only when absent. It does not accept caller-supplied headers, mark the
-message Answered, move it, or append a Sent copy. The same recipient policy,
+message Answered, or move it. It appends a Sent copy only with `archive_sent`,
+under the same rules as `send_message` (see Sent-copy archival). The same recipient policy,
 STARTTLS, no-retry, and idempotency rules apply.
 
 ### Send idempotency
@@ -686,7 +687,7 @@ guarantee.
 
 ### Sent-copy archival
 
-`send_message` accepts only a JSON boolean for `archive_sent`, default false.
+`send_message` and `reply_message` accept only a JSON boolean for `archive_sent`, default false.
 Strings, numbers, null, arrays, and objects fail before service or network access.
 True requires the separate `mail.archive` permission and Mail send, not Mail mutation.
 
@@ -702,7 +703,7 @@ The client never includes a forbidden mailbox name in the error or audit record.
 
 After definitive SMTP acceptance, one APPEND uses the exact prepared message and
 Message-ID. It uses the preauthorized name without another LIST or replacement target.
-Both IMAP sessions and SMTP share the original request deadline and send concurrency budget.
+The IMAP sessions and SMTP share the original request deadline and send concurrency budget.
 
 The SMTP `status` remains `accepted` regardless of the separate `archivalStatus`:
 

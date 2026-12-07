@@ -296,11 +296,19 @@ func (f *contractRuntime) verifyValues(t *testing.T, name string, path []string,
 			contractSame(t, "SMTP/APPEND content with explicit DATA framing", canonical, string(data))
 		}
 		if key == "archive_sent" && args[key] == false {
-			f.mail.mu.Lock()
-			if f.mail.appends != 0 || f.mail.imapDials != 0 {
-				t.Fatal("archive_sent=false caused archive traffic")
+			// A reply reads its source in exactly one IMAP session; any other
+			// session, a LIST (Sent discovery), or an APPEND is archive traffic.
+			wantIMAP := 0
+			if name == "reply_message" {
+				wantIMAP = 1
 			}
+			f.mail.mu.Lock()
+			appends, dials := f.mail.appends, f.mail.imapDials
+			commands := strings.Join(f.mail.commands, "\n")
 			f.mail.mu.Unlock()
+			if appends != 0 || dials != wantIMAP || strings.Contains(commands, " LIST ") {
+				t.Fatalf("archive_sent=false caused archive traffic: appends=%d imap=%d commands=%q", appends, dials, commands)
+			}
 		}
 		if key == "idempotency_key" {
 			f.verifyIdempotency(t, name, args, res)

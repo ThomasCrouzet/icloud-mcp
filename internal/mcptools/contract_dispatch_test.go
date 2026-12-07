@@ -163,7 +163,7 @@ func contractBusinessFixtures() map[string]contractBusinessFixture {
 		"delete_mailbox":       {map[string]any{"name": "Projects", "confirm_name": "Projects"}, nil},
 		"move_message":         {contractMerge(identity(), map[string]any{"destination": "Archive"}), nil}, "trash_message": {identity(), nil},
 		"send_message":    {map[string]any{"to": []any{"recipient@example.invalid"}, "body": "Synthetic outgoing body"}, map[string]any{"cc": []any{"copy@example.invalid"}, "bcc": []any{"reply@example.invalid"}, "subject": "Synthetic subject", "idempotency_key": "send-key", "archive_sent": true}},
-		"reply_message":   {contractMerge(identity(), map[string]any{"body": "Synthetic reply body"}), map[string]any{"mode": "reply_all", "idempotency_key": "reply-key"}},
+		"reply_message":   {contractMerge(identity(), map[string]any{"body": "Synthetic reply body"}), map[string]any{"mode": "reply_all", "idempotency_key": "reply-key", "archive_sent": true}},
 		"create_calendar": {map[string]any{"name": "New synthetic calendar"}, map[string]any{"color": "#1F6FEB", "order": 4}},
 		"update_calendar": {map[string]any{"calendar": contractCalendar, "name": "Renamed synthetic"}, map[string]any{"color": "#2C6BB0", "order": 5}},
 		"delete_calendar": {map[string]any{"calendar": contractCalendar, "confirm_name": "Synthetic"}, map[string]any{"delete_events": true, "dry_run": true}},

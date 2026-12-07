@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `reply_message` accepts the optional `archive_sent` boolean, default false,
+  with the same rules as `send_message`: it needs the `mail.archive`
+  permission, resolves the Sent mailbox before SMTP, and appends the exact
+  accepted reply once. Before, a reply could not be stored in Sent.
+
 ## [1.10.0] - 2026-12-07
 
 This release applies a full review of 1.9.0. It fixes result size, confirmation,

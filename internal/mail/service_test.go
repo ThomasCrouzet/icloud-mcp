@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -1711,6 +1712,66 @@ func TestReplySenderModeAnswersOwnSentMessage(t *testing.T) {
 	joined := strings.Join(log, ",")
 	if !strings.Contains(joined, "rcpt:bob@example.com") || strings.Contains(joined, "rcpt:sender@icloud.com") {
 		t.Fatalf("self reply recipients = %s", joined)
+	}
+}
+
+func TestReplyMessageArchiveSent(t *testing.T) {
+	t.Parallel()
+	source := func() *fakeIMAP {
+		return &fakeIMAP{
+			mailboxes:  []imapadapter.Mailbox{{Name: "INBOX"}, {Name: "Sent", Attributes: []string{"\\Sent"}}},
+			appendData: imapadapter.AppendData{UIDValidity: 9, UID: 43},
+			selected:   imapadapter.SelectedMailbox{UIDValidity: 7, UIDNext: 3},
+			metadata: []imapadapter.Message{{
+				UID: 2,
+				Envelope: imapadapter.Envelope{
+					Subject: "Original subject", MessageID: "<source@example.com>",
+					From: []imapadapter.Address{{Address: "sender@example.com"}},
+				},
+				Headers: imapadapter.CuratedHeaders{MessageID: "<source@example.com>"},
+			}},
+		}
+	}
+
+	var log []string
+	imap := source()
+	fake := &fakeSMTP{log: &log}
+	service := testService(t, imap, fake, false, true)
+	service.config.EnableSentCopy = true
+	result, err := service.ReplyMessage(context.Background(), ReplyInput{
+		Mailbox: "INBOX", UIDValidity: 7, UID: 2, Body: "reply body", ArchiveSent: true,
+	})
+	if err != nil || result.Status != SendAccepted || result.ArchivalStatus != ArchivalStored || result.SentDestination != "Sent" || result.SentCopyUnavailable {
+		t.Fatalf("archived reply = %+v, %v", result, err)
+	}
+	if imap.appendedMailbox != "Sent" || !bytes.Equal(imap.appendedMessage, fake.message) {
+		t.Fatalf("APPEND target/message = %q, same bytes as DATA: %v", imap.appendedMailbox, bytes.Equal(imap.appendedMessage, fake.message))
+	}
+	if !strings.Contains(string(imap.appendedMessage), "In-Reply-To: <source@example.com>") {
+		t.Fatalf("archived reply lost conversation headers:\n%s", imap.appendedMessage)
+	}
+	if strings.Count(strings.Join(log, ","), "data") != 1 {
+		t.Fatalf("SMTP submission count changed after archive: %v", log)
+	}
+
+	// Default false: no APPEND.
+	log = nil
+	imap = source()
+	fake = &fakeSMTP{log: &log}
+	service = testService(t, imap, fake, false, true)
+	service.config.EnableSentCopy = true
+	result, err = service.ReplyMessage(context.Background(), ReplyInput{Mailbox: "INBOX", UIDValidity: 7, UID: 2, Body: "reply body"})
+	if err != nil || result.Status != SendAccepted || imap.appendedMailbox != "" || len(imap.appendedMessage) != 0 {
+		t.Fatalf("reply without archive_sent = %+v, %v, appended=%q", result, err, imap.appendedMailbox)
+	}
+
+	// Without the mail.archive capability: validation before any IMAP or SMTP access.
+	log = nil
+	imap = source()
+	service = testService(t, imap, &fakeSMTP{log: &log}, false, true)
+	_, err = service.ReplyMessage(context.Background(), ReplyInput{Mailbox: "INBOX", UIDValidity: 7, UID: 2, Body: "reply body", ArchiveSent: true})
+	if errorCode(t, err) != CodeValidation || len(log) != 0 || len(imap.log) != 0 {
+		t.Fatalf("archived reply without capability = %v, smtp=%v, imap=%v", err, log, imap.log)
 	}
 }
 

@@ -2901,10 +2901,15 @@
           "idempotentHint": false,
           "openWorldHint": true
         },
-        "description": "Replies to one validated source message through iCloud SMTP. The default mode replies to Reply-To or From, and to the source's original To recipients when Reply-To and From hold no third-party address, such as a message the account itself sent; reply_all adds To and Cc but never Bcc. In-Reply-To and References come only from the source, with bounded validation. Recipients use the same exact policy as send_message. It does not mark the source Answered, move it, or append a Sent copy. Submission is never automatically retried. An optional idempotency_key follows the same 15-minute definitive and process-local retention rules as send_message; after expiry or restart, the same key can submit again.",
+        "description": "Replies to one validated source message through iCloud SMTP. The default mode replies to Reply-To or From, and to the source's original To recipients when Reply-To and From hold no third-party address, such as a message the account itself sent; reply_all adds To and Cc but never Bcc. In-Reply-To and References come only from the source, with bounded validation. Recipients use the same exact policy as send_message. It does not mark the source Answered or move it, and it appends a Sent copy only with archive_sent. Submission is never automatically retried. An optional idempotency_key follows the same 15-minute definitive and process-local retention rules as send_message; after expiry or restart, the same key can submit again.",
         "inputSchema": {
           "additionalProperties": false,
           "properties": {
+            "archive_sent": {
+              "default": false,
+              "description": "Append the exact accepted reply to the Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail. A SPECIAL-USE Sent mailbox wins, else the iCloud name Sent Messages; without either the reply is refused before SMTP",
+              "type": "boolean"
+            },
             "body": {
               "description": "UTF-8 plain-text reply body, at most 102400 bytes; NUL is rejected",
               "maxLength": 102400,

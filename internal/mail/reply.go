@@ -58,6 +58,10 @@ func (s *Client) ReplyMessage(ctx context.Context, input ReplyInput) (SendResult
 	if err := validateSendIdempotencyKey(input.IdempotencyKey); err != nil {
 		return SendResult{}, err
 	}
+	if input.ArchiveSent && !s.config.EnableSentCopy {
+		// Refuse before the source read, as send_message does.
+		return SendResult{}, validationError("Sent-copy archival is not enabled")
+	}
 	source, err := s.getReplyMetadata(ctx, GetMessageInput{
 		Mailbox: input.Mailbox, UIDValidity: input.UIDValidity, UID: input.UID,
 	})
@@ -107,6 +111,7 @@ func (s *Client) ReplyMessage(ctx context.Context, input ReplyInput) (SendResult
 	return s.SendMessage(ctx, SendInput{
 		To: recipients, Subject: subject, Body: input.Body, IdempotencyKey: input.IdempotencyKey,
 		InReplyTo: source.MessageID, References: references, Attachments: input.Attachments,
+		ArchiveSent: input.ArchiveSent,
 	})
 }
 

@@ -1089,7 +1089,7 @@ func mailOptionalDate(args map[string]any, name string) (time.Time, bool, error)
 
 func newReplyMessageTool(withAttachments bool) mcp.Tool {
 	options := []mcp.ToolOption{
-		mcp.WithDescription("Replies to one validated source message through iCloud SMTP. The default mode replies to Reply-To or From, and to the source's original To recipients when Reply-To and From hold no third-party address, such as a message the account itself sent; reply_all adds To and Cc but never Bcc. In-Reply-To and References come only from the source, with bounded validation. Recipients use the same exact policy as send_message. It does not mark the source Answered, move it, or append a Sent copy. Submission is never automatically retried. An optional idempotency_key follows the same 15-minute definitive and process-local retention rules as send_message; after expiry or restart, the same key can submit again."),
+		mcp.WithDescription("Replies to one validated source message through iCloud SMTP. The default mode replies to Reply-To or From, and to the source's original To recipients when Reply-To and From hold no third-party address, such as a message the account itself sent; reply_all adds To and Cc but never Bcc. In-Reply-To and References come only from the source, with bounded validation. Recipients use the same exact policy as send_message. It does not mark the source Answered or move it, and it appends a Sent copy only with archive_sent. Submission is never automatically retried. An optional idempotency_key follows the same 15-minute definitive and process-local retention rules as send_message; after expiry or restart, the same key can submit again."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),
@@ -1100,6 +1100,7 @@ func newReplyMessageTool(withAttachments bool) mcp.Tool {
 		mcp.WithString("mode", mcp.Enum("sender", "reply_all"), mcp.Description("sender (default) or reply_all; Bcc is never copied")),
 		mcp.WithString("body", mcp.Required(), mcp.MaxLength(maildomain.MaxSendBodyBytes), mcp.Description("UTF-8 plain-text reply body, at most 102400 bytes; NUL is rejected")),
 		mcp.WithString("idempotency_key", mcp.MaxLength(255), mcp.Description("Optional process-local key. Identical replies reuse one submission and Message-ID for 15 minutes after a definitive outcome; changed content conflicts. Pending or uncertain outcomes stay until process exit. After expiry or restart, the same key can submit again.")),
+		mcp.WithBoolean("archive_sent", mcp.DefaultBool(false), mcp.Description("Append the exact accepted reply to the Sent mailbox. Requires the mail.archive permission; archival has a separate outcome and never resubmits mail. A SPECIAL-USE Sent mailbox wins, else the iCloud name Sent Messages; without either the reply is refused before SMTP")),
 	}
 	if withAttachments {
 		options = append(options, mailAttachmentRefsProperty("Optional parts already on the mail server, attached by reference, such as the source attachments"))
@@ -1108,7 +1109,7 @@ func newReplyMessageTool(withAttachments bool) mcp.Tool {
 }
 
 func replyMessageHandler(deps MailDeps, withAttachments bool) server.ToolHandlerFunc {
-	keys := []string{"mailbox", "uid_validity", "uid", "mode", "body", "idempotency_key"}
+	keys := []string{"mailbox", "uid_validity", "uid", "mode", "body", "idempotency_key", "archive_sent"}
 	if withAttachments {
 		keys = append(keys, "attachments")
 	}
@@ -1146,6 +1147,11 @@ func replyMessageHandler(deps MailDeps, withAttachments bool) server.ToolHandler
 			mailAudit(deps, tool, "submission", mailIdentityResource(identity), "denied")
 			return mailSendValidationResult(deps, err), nil
 		}
+		archiveSent, _, err := mailOptionalBool(args, "archive_sent")
+		if err != nil {
+			mailAudit(deps, tool, "submission", mailIdentityResource(identity), "denied")
+			return mailSendValidationResult(deps, err), nil
+		}
 		if err := authorizeMailbox(deps.ResourceScopes, "mail.read", identity.Mailbox); err != nil {
 			mailAudit(deps, tool, "submission", mailIdentityResource(identity), "denied")
 			return mailSendValidationResult(deps, err), nil
@@ -1163,7 +1169,7 @@ func replyMessageHandler(deps MailDeps, withAttachments bool) server.ToolHandler
 		}
 		result, err := deps.Service.ReplyMessage(ctx, maildomain.ReplyInput{
 			Mailbox: identity.Mailbox, UIDValidity: identity.UIDValidity, UID: identity.UID,
-			Mode: mode, Body: body, IdempotencyKey: key, Attachments: attachments,
+			Mode: mode, Body: body, IdempotencyKey: key, ArchiveSent: archiveSent, Attachments: attachments,
 		})
 		resource := result.MessageID
 		if resource == "" {

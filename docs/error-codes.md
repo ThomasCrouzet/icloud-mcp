@@ -322,7 +322,7 @@ the grace, up to 45 seconds from the start of the call. A send that outlasts tha
 ends in the synthetic timeout and keeps its slot until it exits.
 Do not treat a synthetic timeout as a definitive SMTP rejection or acceptance.
 
-`send_message` validates `archive_sent` as a strict boolean, default false.
+`send_message` and `reply_message` validate `archive_sent` as a strict boolean, default false.
 Disabled archival returns `validation`. A forbidden Sent scope returns `authorization`.
 Missing, ambiguous, or invalid Sent discovery returns `protocol_error`.
 Discovery accepts a SPECIAL-USE `\Sent` mailbox, else the well-known iCloud name
