@@ -4,11 +4,40 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/drive"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 )
+
+// swiftConstant returns the byte count of one Swift constant, for example
+// `public static let maxRequestBytes = 2 * 1024 * 1024`. The constant must
+// name a product of integer literals. A missing file, a renamed constant, or
+// an expression this reader cannot evaluate fails the test: a pin that skips
+// itself is worse than no pin.
+func swiftConstant(t *testing.T, path, name string) int {
+	t.Helper()
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	pattern := regexp.MustCompile(`(?m)^[ \t]*public static let ` + regexp.QuoteMeta(name) + `[ \t]*=[ \t]*([0-9_ \t*]+)$`)
+	match := pattern.FindSubmatch(source)
+	if match == nil {
+		t.Fatalf("%s declares no public static let %s; the Go pin needs the constant", path, name)
+	}
+	value := 1
+	for _, factor := range strings.Split(string(match[1]), "*") {
+		number, err := strconv.Atoi(strings.ReplaceAll(strings.TrimSpace(factor), "_", ""))
+		if err != nil {
+			t.Fatalf("%s %s is not a product of integer literals: %q", path, name, match[1])
+		}
+		value *= number
+	}
+	return value
+}
 
 // TestEveryClientSpeaksTheHelperProtocolVersion keeps the Go clients and the
 // Swift helper on one protocol version. One helper app serves every domain,
@@ -32,5 +61,39 @@ func TestEveryClientSpeaksTheHelperProtocolVersion(t *testing.T) {
 	}
 	if reminders.ProtocolVersion != helper {
 		t.Errorf("the Reminders client speaks version %d, the helper serves %d", reminders.ProtocolVersion, helper)
+	}
+}
+
+// TestTheRequestFrameMatchesTheHelper keeps the request frame of the Go client
+// equal to the frame of the Swift helper. Each side holds its own worst case,
+// so a client frame raised above the helper frame passes every client test and
+// then loses the request at the helper: a 256 KiB write arrives as a refused
+// frame after the client already accepted it.
+func TestTheRequestFrameMatchesTheHelper(t *testing.T) {
+	helper := swiftConstant(t, "../../helper/macos/Sources/HelperCore/Limits.swift", "maxRequestBytes")
+	if helperclient.MaxRequestBytes != helper {
+		t.Errorf("helperclient.MaxRequestBytes is %d, the helper reads %d; one side changed alone", helperclient.MaxRequestBytes, helper)
+	}
+}
+
+// TestTheReplyFrameMatchesTheHelper keeps the reply frame of the Go side equal
+// to the reply frame of the Swift helper, for the same reason in the other
+// direction: a reply the helper writes is a reply the client must read.
+func TestTheReplyFrameMatchesTheHelper(t *testing.T) {
+	helper := swiftConstant(t, "../../helper/macos/Sources/HelperCore/Limits.swift", "maxResponseBytes")
+	if helperclient.MaxResponseBytes != helper {
+		t.Errorf("helperclient.MaxResponseBytes is %d, the helper writes %d; one side changed alone", helperclient.MaxResponseBytes, helper)
+	}
+}
+
+// TestTheDriveWriteBoundMatchesTheHelper keeps the Drive write limit of the Go
+// client equal to the write limit of the Swift router. The client and the
+// helper both refuse a longer text, so a client limit above the helper limit
+// sends a write that the helper refuses, and a client limit below it refuses a
+// write that the helper would have accepted.
+func TestTheDriveWriteBoundMatchesTheHelper(t *testing.T) {
+	helper := swiftConstant(t, "../../helper/macos/Sources/DriveDomain/Router.swift", "maxWriteBytes")
+	if drive.MaxWriteBytes != helper {
+		t.Errorf("drive.MaxWriteBytes is %d, the helper stores %d; one side changed alone", drive.MaxWriteBytes, helper)
 	}
 }
