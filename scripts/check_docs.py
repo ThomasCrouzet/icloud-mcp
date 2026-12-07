@@ -13,6 +13,8 @@ Checks:
     Bug report form: the form asks for the operating system, the install
     method, the ICLOUD_MCP_PERMISSIONS list with the domain switches, and the
     -doctor output, and it names no environment key that .env.example lacks.
+    Fuzz targets: the table in docs/testing.md lists every native fuzz target
+    of the tree, and no target that the tree lacks.
     Release metadata: server.json and CHANGELOG.md share one version.
 
 Tool counts and tool names are checked from Go by
@@ -55,6 +57,10 @@ BUG_FORM_FIELDS = {
     "permissions": "the permission list and the domain switches",
     "doctor": "the -doctor output",
 }
+FUZZ_PAGE = Path("docs/testing.md")
+FUZZ_FUNCTION = re.compile(r"^func (Fuzz[A-Za-z0-9_]*)\(f \*testing\.F\)", re.MULTILINE)
+FUZZ_ROW = re.compile(r"^\| `(\./[^`]+)` \| (.+) \|$", re.MULTILINE)
+FUZZ_NAME = re.compile(r"`(Fuzz[A-Za-z0-9_]+)`")
 HELPER_GATES = (
     "ICLOUD_MCP_ENABLE_REMINDERS",
     "ICLOUD_MCP_ENABLE_DRIVE",
@@ -279,6 +285,55 @@ def check_bug_report_form(root):
     return len(fields)
 
 
+def fuzz_targets(root):
+    """Return the native fuzz targets of the tree, by package directory."""
+    targets = {}
+    for path in sorted((root / "internal").rglob("*_test.go")):
+        names = set(FUZZ_FUNCTION.findall(path.read_text(encoding="utf-8")))
+        if names:
+            folder = path.parent.relative_to(root).as_posix()
+            targets.setdefault(f"./{folder}", set()).update(names)
+    if not targets:
+        raise DocsError("no native fuzz target found under internal")
+    return targets
+
+
+def check_fuzz_targets(root):
+    """Keep the fuzz table of docs/testing.md equal to the tree.
+
+    The CI loop discovers targets, so the row for a package is the whole truth
+    of it: a target that the table omits never appears in the documentation
+    of the fuzz pass.
+    """
+    relative = str(FUZZ_PAGE)
+    text = read_text(root, relative)
+    documented = {}
+    for package, cells in FUZZ_ROW.findall(text):
+        documented.setdefault(package, set()).update(FUZZ_NAME.findall(cells))
+    if not documented:
+        raise DocsError(f"{relative} has no fuzz target table")
+    targets = fuzz_targets(root)
+    for package in sorted(set(documented) - set(targets)):
+        raise DocsError(
+            f"{relative} lists the package {package}, which holds no fuzz target"
+        )
+    for package in sorted(set(targets) - set(documented)):
+        raise DocsError(f"{relative} omits the fuzz table row for {package}")
+    for package in sorted(targets):
+        missing = sorted(targets[package] - documented[package])
+        if missing:
+            raise DocsError(
+                f"{relative} omits the fuzz targets {', '.join(missing)} of {package}"
+            )
+        extra = sorted(documented[package] - targets[package])
+        if extra:
+            raise DocsError(
+                f"{relative} lists the fuzz targets {', '.join(extra)} of {package}, "
+                "which the package does not define"
+            )
+    return sum(len(names) for names in targets.values())
+
+
 def check_release_version(root):
     try:
         server = json.loads(read_text(root, "server.json"))
@@ -303,6 +358,7 @@ def main(argv=None):
         check_text_policy(root)
         make_targets = check_pull_request_template(root)
         bug_fields = check_bug_report_form(root)
+        fuzz = check_fuzz_targets(root)
         version = check_release_version(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
@@ -312,7 +368,7 @@ def main(argv=None):
         f"{keys} environment keys, {permissions} capability tokens, "
         f"{actions} scope actions, {links} relative links, "
         f"{make_targets} pull request make targets, {bug_fields} bug form "
-        f"fields, version {version}"
+        f"fields, {fuzz} fuzz targets, version {version}"
     )
     return 0
 

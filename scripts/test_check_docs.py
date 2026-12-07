@@ -91,6 +91,25 @@ It applies for all 6 product variables.
 `ICLOUD_MCP_RESOURCE_SCOPES` accepts `calendar.read` and `mail.archive`.
 """
 ARCHITECTURE = "# Architecture\n\n`config.Load` reads and validates the 6 environment variables.\n"
+FUZZ_PAGE = """# Testing
+
+Each parser package must have native fuzz targets:
+
+| Package | Targets |
+|---------|---------|
+| `./internal/icloud` | `FuzzParseDateTime`, `FuzzValidateUID` |
+| `./internal/mail` | `FuzzParsePartID` |
+"""
+ICLOUD_FUZZ_MORE = """package icloud
+
+func FuzzParseDateTime(f *testing.F) {}
+
+func FuzzValidateUID(f *testing.F) {}
+"""
+MAIL_FUZZ = """package mail
+
+func FuzzParsePartID(f *testing.F) {}
+"""
 CHANGELOG = "# Changelog\n\n## [0.5.0] - 2026-01-01\n\n### Added\n- Fixture.\n"
 MAKEFILE = """check:
 \tbash scripts/check.sh
@@ -179,6 +198,13 @@ def make_repo(root):
         BUG_REPORT_FORM, encoding="utf-8"
     )
     (root / "server.json").write_text(json.dumps(SERVER), encoding="utf-8")
+    (root / "docs" / "testing.md").write_text(FUZZ_PAGE, encoding="utf-8")
+    (root / "internal" / "icloud").mkdir()
+    (root / "internal" / "icloud" / "fuzz_test.go").write_text(
+        ICLOUD_FUZZ_MORE, encoding="utf-8"
+    )
+    (root / "internal" / "mail").mkdir()
+    (root / "internal" / "mail" / "fuzz_test.go").write_text(MAIL_FUZZ, encoding="utf-8")
 
 
 class CheckDocsTest(unittest.TestCase):
@@ -326,6 +352,34 @@ class CheckDocsTest(unittest.TestCase):
         self.assertFails(
             "names ICLOUD_MCP_ENABLE_OLD, which .env.example does not define"
         )
+
+    def write_fuzz_page(self, text):
+        (self.root / "docs" / "testing.md").write_text(text, encoding="utf-8")
+
+    def test_fuzz_table_that_omits_a_target_fails(self):
+        self.write_fuzz_page(FUZZ_PAGE.replace(", `FuzzValidateUID`", ""))
+        self.assertFails("omits the fuzz targets FuzzValidateUID of ./internal/icloud")
+
+    def test_fuzz_table_that_omits_a_package_fails(self):
+        self.write_fuzz_page(FUZZ_PAGE.replace("| `./internal/mail` | `FuzzParsePartID` |\n", ""))
+        self.assertFails("omits the fuzz table row for ./internal/mail")
+
+    def test_fuzz_table_with_a_target_the_code_lacks_fails(self):
+        self.write_fuzz_page(
+            FUZZ_PAGE.replace(
+                "| `./internal/mail` | `FuzzParsePartID` |",
+                "| `./internal/mail` | `FuzzParsePartID`, `FuzzMailboxName` |",
+            )
+        )
+        self.assertFails(
+            "lists the fuzz targets FuzzMailboxName of ./internal/mail, which the package does not define"
+        )
+
+    def test_fuzz_target_in_the_code_without_a_table_row_fails(self):
+        (self.root / "internal" / "mail" / "attachments_fuzz_test.go").write_text(
+            "package mail\n\nfunc FuzzDocxText(f *testing.F) {}\n", encoding="utf-8"
+        )
+        self.assertFails("omits the fuzz targets FuzzDocxText of ./internal/mail")
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")

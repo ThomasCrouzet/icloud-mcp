@@ -39,17 +39,17 @@ go test ./internal/mcptools -run TestRegister -race -v
 go test ./internal/icloud -run TestExpandOccurrences -race -v
 ```
 
-All five parser and security packages must have native fuzz targets:
+Each parser and security package must have native fuzz targets:
 
 | Package | Targets |
 |---------|---------|
 | `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref` |
 | `./internal/security` | `FuzzRedactor`, `FuzzRedactingWriter`, `FuzzIsICloudHost` |
 | `./internal/contacts` | `FuzzContactsDAVXML`, `FuzzStrictVCardDecode` |
-| `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody` |
-| `./internal/mail/imapadapter` | `FuzzIMAPInboundGuard`, `FuzzCompactUIDSetExpansion` |
+| `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody`, `FuzzParsePartID`, `FuzzDecodeTransferEncoding`, `FuzzDocxText`, `FuzzOutboundFilename`, `FuzzHTMLToText` |
+| `./internal/mail/imapadapter` | `FuzzIMAPInboundGuard`, `FuzzCompactUIDSetExpansion`, `FuzzStoreObservation` |
 
-Use the CI discovery loop to run each target in all five packages:
+Use the CI discovery loop to run every target of these packages:
 
 ```bash
 for package in ./internal/icloud ./internal/security ./internal/contacts ./internal/mail ./internal/mail/imapadapter; do
@@ -482,7 +482,7 @@ Mail:
 runs race tests with a 78% total coverage threshold. It also runs
 `govulncheck`, module verification, and tidy checks.
 
-Release-tag CI runs a fuzz smoke test for each target in all five packages. A
+Release-tag CI runs a fuzz smoke test for each target of the parser packages. A
 manual workflow dispatch can run the same tests. CI builds for multiple
 architectures and applies a 20 MiB binary limit. It also runs gitleaks and
 versioned security AST guards.
