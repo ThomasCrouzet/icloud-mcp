@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -402,4 +403,69 @@ func TestRecoverRedactMiddleware_PanicDoesNotLeakSecret(t *testing.T) {
 			t.Fatalf("password appears in the tool response after panic:\n%s", text)
 		}
 	})
+}
+
+// captureStderrRedirect points os.Stderr at a pipe and returns a function that
+// restores it and returns what the process wrote.
+func captureStderrRedirect(t *testing.T) func() string {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	original := os.Stderr
+	os.Stderr = writer
+	return func() string {
+		os.Stderr = original
+		if err := writer.Close(); err != nil {
+			t.Fatalf("close stderr pipe: %v", err)
+		}
+		data, readErr := io.ReadAll(reader)
+		if readErr != nil {
+			t.Fatalf("read stderr pipe: %v", readErr)
+		}
+		return string(data)
+	}
+}
+
+// TestRecoverRedactMiddlewareWritesOnePanicLine: a panic leaves no operator
+// trace today. The middleware must write one line that names the tool and the
+// panic type, so an operator can find the failure, and it must carry no
+// argument value, no panic text, and no configured secret.
+func TestRecoverRedactMiddlewareWritesOnePanicLine(t *testing.T) {
+	const email = "user@example.com"
+	const password = "SENTINEL-PW-trace-abc123-XYZ" // gitleaks:allow, test sentinel, not a real secret
+	red := newTestRedactor(email, password)
+	handler := RecoverRedactMiddleware(red)(func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		panic(fmt.Sprintf("handler failed with Authorization=%q and password %q", "Basic xxx", password))
+	})
+	req := mcp.CallToolRequest{}
+	req.Params.Name = "delete_reminder"
+	req.Params.Arguments = map[string]any{"id": password}
+
+	readStderr := captureStderrRedirect(t)
+	res, err := handler(context.Background(), req)
+	captured := readStderr()
+	if err != nil {
+		t.Fatalf("panic was not absorbed: %v", err)
+	}
+	if res == nil || !res.IsError {
+		t.Fatal("panic did not become an error result")
+	}
+	if captured == "" {
+		t.Fatal("panic left no operator trace on stderr")
+	}
+	if !strings.Contains(captured, "delete_reminder") {
+		t.Fatalf("panic line does not name the tool: %q", captured)
+	}
+	if !strings.Contains(captured, "string") {
+		t.Fatalf("panic line does not name the panic type: %q", captured)
+	}
+	if strings.Count(captured, "\n") != 1 {
+		t.Fatalf("panic trace is not one line: %q", captured)
+	}
+	if strings.Contains(captured, "handler failed") || strings.Contains(captured, "Authorization") {
+		t.Fatalf("panic line repeats the panic text: %q", captured)
+	}
+	assertNoLeak(t, email, password, resultText(t, res), captured)
 }
