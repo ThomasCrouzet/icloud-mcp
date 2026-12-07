@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-07
+
+This release applies a full review of 1.9.0. It fixes result size, confirmation,
+calendar watch, Mail send, Drive write, and configuration defects, adds helper
+domain reporting to `-doctor`, and tightens the release automation.
+
 ### Added
 - A weekly fuzz workflow, `.github/workflows/fuzz.yml`, spends about ten minutes
   across the 22 fuzz targets of the five parser packages on a GitHub-hosted
@@ -40,7 +46,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   returned no delivery status (#281 #275).
 - `create_event` publishes one argument form, `alarms` and `idempotency_key`.
   The three earlier names, `alarm_minutes_before`, `alarms_minutes`, and
-  `client_uid`, still reach the same request until the next minor release. A
+  `client_uid`, still reach the same request. A
   legacy alarm name that asks for an alarm, sent beside `alarms`, is refused,
   and so are two different UID names. A legacy alarm value that asks for no
   alarm is read as absent, exactly as the previous release read it.
