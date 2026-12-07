@@ -2,6 +2,8 @@ package mcptools
 
 import (
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -48,6 +50,59 @@ func TestErrResult_OutcomeUnknownIncludesReconciliation(t *testing.T) {
 	}
 	if status := calendarMutationErrorStatus(err); status != "outcome_unknown" {
 		t.Fatalf("audit status = %q", status)
+	}
+}
+
+// TestErrResultKeepsTheSameDetailSubset: an error with more details than the
+// payload keeps must repeat the same subset on every call. Map order would
+// otherwise pick a different subset each time.
+func TestErrResultKeepsTheSameDetailSubset(t *testing.T) {
+	red := testDeps(&icloud.MockService{}).Redactor
+	details := map[string]string{}
+	want := map[string]string{}
+	for index := 0; index < maxErrorDetails+8; index++ {
+		key := fmt.Sprintf("field-%02d", index)
+		details[key] = fmt.Sprintf("value-%02d", index)
+		if index < maxErrorDetails {
+			want[key] = details[key]
+		}
+	}
+	err := &icloud.Error{Code: icloud.CodeUnavailable, Status: 503, Message: "the server is busy", Details: details}
+	first := resultText(t, errResult(red, "searching events", err))
+	for attempt := 0; attempt < 20; attempt++ {
+		if got := resultText(t, errResult(red, "searching events", err)); got != first {
+			t.Fatalf("attempt %d payload = %s, want %s", attempt, got, first)
+		}
+	}
+	var payload toolErrorPayload
+	if err := json.Unmarshal([]byte(first), &payload); err != nil {
+		t.Fatalf("error payload is not JSON: %v\n%s", err, first)
+	}
+	if !reflect.DeepEqual(payload.Details, want) {
+		t.Fatalf("details = %v, want the %d sorted keys %v", payload.Details, maxErrorDetails, want)
+	}
+}
+
+// TestErrResultKeepsTheReconciliationHintAtTheDetailLimit: the recovery hint is
+// the only safe next step of an ambiguous mutation, so the detail limit must
+// never drop it.
+func TestErrResultKeepsTheReconciliationHintAtTheDetailLimit(t *testing.T) {
+	red := testDeps(&icloud.MockService{}).Redactor
+	details := map[string]string{"reconciliation": "re-read the event before retrying"}
+	for index := 0; index < maxErrorDetails; index++ {
+		details[fmt.Sprintf("field-%02d", index)] = "value"
+	}
+	res := errResult(red, "updating event", &icloud.Error{
+		Code:    icloud.CodeOutcomeUnknown,
+		Message: "mutation outcome is unknown",
+		Details: details,
+	})
+	var payload toolErrorPayload
+	if err := json.Unmarshal([]byte(resultText(t, res)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Reconciliation != details["reconciliation"] {
+		t.Fatalf("reconciliation = %q, want %q", payload.Reconciliation, details["reconciliation"])
 	}
 }
 
