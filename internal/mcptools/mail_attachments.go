@@ -186,7 +186,10 @@ func attachmentToolResult(deps MailDeps, result maildomain.AttachmentResult) *mc
 			return out
 		}
 		if result.Text == "" {
-			payload := mailErrorPayload{Code: string(maildomain.CodePayloadTooLarge), Message: "getting attachment: the result exceeds the 960 KiB result limit; lower max_text_bytes"}
+			// Only the image and resource forms reach this branch, and
+			// max_text_bytes does not bound their payload. Name the limit
+			// that the caller cannot lower.
+			payload := mailErrorPayload{Code: string(maildomain.CodePayloadTooLarge), Message: "getting attachment: the file data alone exceeds the 960 KiB result limit"}
 			failed := writeJSON(red, payload)
 			failed.IsError = true
 			return failed

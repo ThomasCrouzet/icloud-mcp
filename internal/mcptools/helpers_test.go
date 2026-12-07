@@ -131,3 +131,26 @@ func TestStructuredOrTextKeepsTheTextFormAtTheWireBudget(t *testing.T) {
 		t.Fatal("reduced result lost the text form")
 	}
 }
+
+// TestStructuredOrTextRefusesATextFormAboveTheWireBudget: the reduced text form
+// is the last copy. A text form that is itself above the wire budget must
+// become the typed payload_too_large error, because the stdio writer would
+// otherwise replace the frame with a protocol error and the caller would get no
+// tool error and no narrowing hint.
+func TestStructuredOrTextRefusesATextFormAboveTheWireBudget(t *testing.T) {
+	text := `{"body":"` + strings.Repeat("b", MaxResultBytes) + `"}`
+	res := structuredOrText(text)
+	if !res.IsError {
+		t.Fatalf("text form above the wire budget was delivered: size=%d, budget=%d", resultWireBytes(res), MaxResultBytes)
+	}
+	var payload toolErrorPayload
+	if err := json.Unmarshal([]byte(resultText(t, res)), &payload); err != nil {
+		t.Fatalf("refusal is not the project error payload: %v\n%s", err, resultText(t, res))
+	}
+	if payload.Code != string(icloud.CodePayloadTooLarge) {
+		t.Fatalf("code = %q, want %q", payload.Code, icloud.CodePayloadTooLarge)
+	}
+	if resultWireBytes(res) > MaxResultBytes {
+		t.Fatalf("refusal size = %d, want at most %d", resultWireBytes(res), MaxResultBytes)
+	}
+}
