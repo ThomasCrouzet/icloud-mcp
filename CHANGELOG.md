@@ -12,6 +12,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   runner. It runs on a schedule and on demand, keeps a job timeout, gives each
   target a fixed budget, and uploads a new crasher from `testdata/fuzz` as an
   artifact when a target fails.
+- `icloud-mcp -doctor` reports every capability and each helper domain. An
+  enabled domain gets one local status exchange with the signed helper, which
+  gives the helper version, the macOS version, and the privacy grant. A domain
+  that is off is never probed, a host without the helper reports `unavailable`
+  with reason `not_darwin`, and the watcher line states the limits in force.
+- The macOS bundle manifest offers `Enable Reminders`, `Enable iCloud Drive`,
+  and `Enable Photos`, each of them false by default. The host cannot answer
+  the macOS access prompt, so the grant still needs one `icloud-mcp helper
+  authorize` run at a terminal. `scripts/mcpb.py verify` requires the three
+  switches in a macOS manifest and rejects them in any other bundle.
+- `make check` calls every script gate that the workflows run: `check-docs`,
+  `check-platforms`, `check-workflows`, `check-release-candidates`, and
+  `check-release-metadata`. A local pass therefore takes longer, and it no
+  longer skips a gate that CI requires.
+- CI lints the workflows with actionlint at a pinned version. Dependabot
+  tracks the pinned container images next to the Go modules and the actions.
 
 ### Changed
 - The lint job enables gosec. Test fixtures keep narrow, per-rule exclusions,
@@ -22,6 +38,77 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   organizer over CalDAV. A live iMIP probe reached iCloud Mail, but CalDAV never
   recorded the invitation, and a local `PARTSTAT` change sent no reply and
   returned no delivery status (#281 #275).
+- `create_event` publishes one argument form, `alarms` and `idempotency_key`.
+  The three earlier names, `alarm_minutes_before`, `alarms_minutes`, and
+  `client_uid`, still reach the same request until the next minor release. A
+  legacy alarm name that asks for an alarm, sent beside `alarms`, is refused,
+  and so are two different UID names. A legacy alarm value that asks for no
+  alarm is read as absent, exactly as the previous release read it.
+  `validate_event` and `create_contact` still publish their own names.
+- A successful result is bounded at 960 KiB as JSON-RPC sends it: every content
+  item, the duplicate text copy, and `structuredContent` together, below the
+  1 MiB frame. A result above that budget keeps the text form alone, because
+  that copy carries the same JSON. `get_attachment` and a contact photo now
+  deliver the 600 KiB and 200 KiB maxima that their descriptions state.
+- Every delete tool declares `idempotentHint` true, because a repeated delete
+  leaves the target absent and changes nothing.
+- On a host that predates multi round-trip requests, one confirmed call stays
+  bounded by 45 seconds end to end, and the host receives what the effect
+  returned instead of a synthetic timeout. A caller cancellation before the
+  tool deadline still stops the effect and ends the call after the grace.
+- A timeout that ended before its handler started, because the deadline had
+  passed or because every handler slot stayed busy, reports `timeout` with
+  `retryable` true and no reconciliation. Nothing ran on those paths.
+- Error details keep a deterministic subset when an error carries more than the
+  payload keeps, and the reconciliation hint of an ambiguous mutation survives
+  the detail limit.
+- A text form that lands above the wire budget returns `payload_too_large`
+  instead of a framing error, and the refusal for an attachment without text
+  names the wire limit only.
+- `write_drive_file` reports a text above 262144 bytes as `payload_too_large`
+  with reason `field_too_large`, and its argument description states the byte
+  limit. The helper accepts a 2 MiB request frame, so the largest write fits
+  after JSON escaping.
+- A Drive read counts the escaped text before it builds a reply, so a read near
+  the maximum returns `payload_too_large` with a hint instead of a framing
+  error. A Drive write checks the existence and `if_modified` preconditions
+  inside the coordinated write, and a create cannot replace a file that another
+  writer created in between.
+- A calendar watch holds at most four calendars. It resumes from the last good
+  sync token instead of taking a baseline over a change it never reported,
+  reports one change before a new baseline when the token can no longer deliver
+  the change set, refuses a path that cannot name a calendar before any
+  request, and ends the watch of a calendar that disappears after three
+  consecutive permanent failures. The progress of a watch is released when the
+  watch ends.
+- A calendar change set is parsed up to twenty pages of 200 responses. A set
+  above that returns the baseline recovery detail, which is the only answer a
+  token can give.
+- The `archive_sent` option of a send uses the SPECIAL-USE Sent mailbox when
+  the server marks one, and the iCloud `Sent Messages` mailbox when LIST reports
+  it as selectable. A send that asks for archival with no Sent mailbox fails
+  before SMTP with an error that says so. A send refused before the first SMTP
+  command releases its `idempotency_key`, so a retry with the same key can
+  submit.
+- `docs/setup.md` states the serialized size of every tool surface, and a test
+  pins the full profile at its measured size plus 5 percent. The contact
+  sub-schema descriptions and the three longest tool descriptions are shorter,
+  with no limit, enum, or safety rule dropped.
+- An unrecognized first argument prints the valid subcommands and exits with
+  status 2 instead of starting the stdio server.
+- A tag run proves that the tagged commit is an ancestor of `main` before it
+  signs, packages, or publishes anything. Auto-merge keeps a 0.x minor update
+  and a pre-release update for a human, and still merges a patch update and a
+  stable minor update.
+- The `reply_message` description states the condition of the recipient
+  fallback instead of one example of it: the fallback fires when neither
+  `Reply-To` nor `From` holds a third-party address.
+- A Reminders client built without a verifier refuses every call instead of
+  panicking, and the Reminders domain shares one helper transport with the
+  other domains.
+- The Docker build context excludes local environment files, so a build never
+  carries a local secret into the image, and `make check-docs` fails when the
+  exclusion or the exception for `.env.example` is missing.
 
 ### Fixed
 - A Mail read that reaches its deadline during an IMAP command now reports
@@ -31,15 +118,55 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Interactive `icloud-mcp setup` no longer asks to write a host file that the
   writer would refuse. Hermes (YAML) and Codex (TOML) keep the printed block,
   and setup prints the file location to paste it into (#313).
+- A reply to a message that the account sent answers its original To
+  recipients, under the same recipient policy, as a mail client does.
+- A malformed `In-Reply-To`, `Message-ID`, `References`, or `Reply-To` value no
+  longer hides the body or the attachments. `get_message` and `get_thread`
+  report the values they can parse and leave out the rest, and `get_attachment`
+  reads its part without them.
+- A contact create keeps a department that has no organization. A patch reads
+  the stored `ORG` value when it keeps one component, and drops the property
+  when it clears both.
+- A long calendar path and a long server token no longer seal to a value that
+  every later call refuses with `sync_token_invalid`.
+
+### Removed
+- `scripts/check_registry.py`, a wrapper that no target, workflow, page, or
+  test named. The release registry check stays one command, and a new check
+  fails when a helper under `scripts/` is named by no make target, workflow, or
+  page.
+- The `--allow-untested-windows` flag of `scripts/mcpb.py`, which no target
+  used.
+
+### Security
+- An elicitation accept needs the confirm box ticked. A form that is not
+  ticked, or an answer that is not a form, declines the effect and runs
+  nothing. A host that sends no content at all keeps its documented accept,
+  because it renders no box to clear.
+- The confirmation prompt names the target of the effect: the path, the sender,
+  the recipients, the name, the mailbox with its UID, the list, and the album.
+  A bidirectional control in a caller value is replaced, so the target a reader
+  sees matches the target the call names.
+- A recovered panic writes one line to stderr through the redactor: the tool
+  name and the panic type, bounded, with no argument value and no panic
+  text.
+- A lifecycle permission needs its read permission.
+  `calendar.collections` and `calendar.collections.delete` need
+  `calendar.read`, `reminders.lists` and `reminders.lists.delete` need
+  `reminders.read`, and `mail.mailboxes.write` and `mail.mailboxes.delete` need
+  `mail.read`.
+- A `file:` credential path must be absolute, because the host chooses the
+  working directory, and a stored secret shorter than eight characters is
+  reported against `ICLOUD_MCP_CREDENTIAL_SOURCE`.
 
 ### Documentation
 - The README shows an animated chat demo near the top. The demo is a
   simulation with fictional data and real tool names.
   `scripts/demo/make_chat_demo.py` builds the SVG with the Python standard
   library only.
-- New docs pages: an FAQ, a comparison of iCloud MCP servers with sourced
-  facts, and a French landing page. `docs/fr.md` is the only Markdown file
-  allowed to hold non-ASCII letters; dashes and smart quotes stay rejected.
+- New docs pages: an FAQ and a French landing page. `docs/fr.md` is the only
+  Markdown file allowed to hold non-ASCII letters; dashes and smart quotes stay
+  rejected.
 - The docs site build writes `/llms-full.txt` next to `/llms.txt`. It
   concatenates the README, the quickstarts, the permission reference, the
   security model, and the tool inventory from the repository sources, so it
@@ -48,6 +175,23 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Contacts write and delete tools.
 - The historical Calendar alarm entry now gives the five-alarm limit that the
   code enforces.
+- The security policy states the reach of read-only mode and the supported
+  versions, and it states that a security fix lands on the latest minor line
+  only.
+- The testing page lists every fuzz target. The compatibility matrix states
+  that `ICLOUD_MCP_CREDENTIAL_SOURCE` replaces `ICLOUD_PASSWORD` in every live
+  row, and the live run template records the credential source as a gate.
+- The macOS helper pages, the cask caveats, and the host profiles name every
+  helper domain and point at the release binary path. The FAQ states that each
+  helper domain needs its own access prompt.
+- The error pages name the code and the reason of every size refusal, including
+  the escaped text of a Drive read and the byte limit of a Drive write. The
+  Reminders list scope exception sits next to the fallback rule.
+- The error codes page and the shipped agent skill name `idempotency_key` for
+  `create_event` where they still named `client_uid`, and `client_uid` stays
+  named for `create_contact` and `validate_event`, which publish it.
+- The bug form asks for the permission model and the install path, and the pull
+  request template asks for `make check` and `make lint`.
 
 ## [1.9.0] - 2026-12-06
 
