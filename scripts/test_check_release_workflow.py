@@ -1546,6 +1546,20 @@ class HelperMutationTests(unittest.TestCase):
             },
         )
 
+    def test_cask_caveats_end_at_the_terminator(self):
+        # A domain name after the closing EOS is not a caveat: the block the
+        # brew user reads must name every helper domain itself.
+        self.assertIn("  EOS\n", self.template)
+        text = self.template.replace(
+            "Reminders, iCloud Drive and Photos", "Reminders and iCloud Drive"
+        ).replace("  EOS\n", "  EOS\n  # Photos\n")
+        self.assertRejected(
+            None,
+            None,
+            "the caveats omit Photos, which needs a macOS grant",
+            extra={guard.CASK_TEMPLATE: text},
+        )
+
 
 class HelperIdentityTests(unittest.TestCase):
     """The helper steps and helper/macos/Info.plist must carry one identity.

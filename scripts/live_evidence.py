@@ -66,7 +66,10 @@ def parse_boolean(env, name):
 
 
 def check_private_file(path_text, label):
-    """Validate a secret-file reference. The check never reads the file."""
+    """Validate a secret-file reference by its metadata. The check never reads
+    the file, so a file that holds white space only passes here and the server
+    refuses it at boot.
+    """
     if not path_text:
         raise GateError(f"{label} has no path")
     path = Path(path_text)
@@ -84,6 +87,11 @@ def check_private_file(path_text, label):
         raise GateError(f"{label} target exceeds {SECRET_LIMIT} bytes")
     if stat.S_IMODE(info.st_mode) & 0o077:
         raise GateError(f"{label} target mode must be 0600 or stricter")
+    # Boot accepts the file of the effective user or of root only, so the gate
+    # refuses every other owner.
+    uid = getattr(os, "getuid", None)
+    if uid is not None and info.st_uid not in (0, uid()):
+        raise GateError(f"{label} target owner must be the current user or root")
 
 
 def check_secret_reference(env, name):
@@ -92,7 +100,10 @@ def check_secret_reference(env, name):
     if not raw:
         return None
     if raw.startswith("file://"):
-        check_private_file(raw[len("file://") :], f"{name} file://")
+        path_text = raw[len("file://") :]
+        if ".." in Path(path_text).parts:
+            raise GateError(f"{name} file:// path must not contain '..'")
+        check_private_file(path_text, f"{name} file://")
     return raw
 
 
@@ -107,6 +118,14 @@ def parse_credential_source(env):
     if not raw:
         return CREDENTIAL_SOURCE_UNSET
     if raw in CREDENTIAL_SOURCE_STORES:
+        # Boot refuses a store that the host does not have, as
+        # internal/config/secretsource_darwin.go and its Linux peer do.
+        if raw == "keychain" and platform.system() != "Darwin":
+            raise GateError(f"{CREDENTIAL_SOURCE}: keychain is available on macOS only")
+        if raw == "secret-service" and platform.system() == "Darwin":
+            raise GateError(
+                f"{CREDENTIAL_SOURCE}: secret-service is available on Linux only"
+            )
         return raw
     if not raw.startswith(CREDENTIAL_SOURCE_FILE_PREFIX):
         raise GateError(

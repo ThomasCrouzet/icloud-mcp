@@ -50,6 +50,11 @@ NON_ASCII_LETTER_FILES = {"docs/fr.md"}
 SKIPPED_DIRS = {".git", "bin", "dist", "node_modules", ".astro"}
 PULL_REQUEST_TEMPLATE = Path(".github/PULL_REQUEST_TEMPLATE.md")
 MAKE_CALL = re.compile(r"`make ([a-z][a-z0-9-]*)")
+# The registry check reads the published release, so its line in the pull
+# request template must say that it belongs to a release and follows
+# publication. Any wording that says both passes.
+REGISTRY_LINE_RELEASE = re.compile(r"\brelease\b", re.IGNORECASE)
+REGISTRY_LINE_PUBLICATION = re.compile(r"publish|publication", re.IGNORECASE)
 MAKE_TARGET_DEFINITION = re.compile(r"^([a-z][a-z0-9-]*):", re.MULTILINE)
 BUG_REPORT_FORM = Path(".github/ISSUE_TEMPLATE/bug.yml")
 ENV_NAME = re.compile(r"\bICLOUD_[A-Z0-9_]+\b")
@@ -62,7 +67,7 @@ BUG_FORM_FIELDS = {
     "doctor": "the -doctor output",
 }
 FUZZ_PAGE = Path("docs/testing.md")
-FUZZ_FUNCTION = re.compile(r"^func (Fuzz[A-Za-z0-9_]*)\(f \*testing\.F\)", re.MULTILINE)
+FUZZ_FUNCTION = re.compile(r"^func (Fuzz[A-Za-z0-9_]*)\(.*\*testing\.F\)", re.MULTILINE)
 FUZZ_ROW = re.compile(r"^\| `(\./[^`]+)` \| (.+) \|$", re.MULTILINE)
 FUZZ_NAME = re.compile(r"`(Fuzz[A-Za-z0-9_]+)`")
 DOCKERIGNORE = Path(".dockerignore")
@@ -255,10 +260,16 @@ def check_pull_request_template(root):
             f"{relative} names 'make {target}', which the Makefile does not define"
         )
     for line in text.splitlines():
-        if "make check-registry" in line and "after publication" not in line:
+        if "make check-registry" not in line:
+            continue
+        # The intent matters, not one wording: the registry check reads a
+        # published release, so its line must say both.
+        if not (
+            REGISTRY_LINE_RELEASE.search(line) and REGISTRY_LINE_PUBLICATION.search(line)
+        ):
             raise DocsError(
-                f"{relative} must ask for 'make check-registry' only for a "
-                "release pull request after publication"
+                f"{relative} must qualify 'make check-registry' as a release "
+                "step that runs after publication"
             )
     return len(named)
 

@@ -1036,8 +1036,9 @@ def check_cask_template(root, errors):
     if re.search(r"depends_on macos: [\"'>=]", text):
         errors.append(f"{CASK_TEMPLATE}: depends_on macos must use a bare symbol")
     # Every helper domain needs its own macOS grant, so the caveats that every
-    # brew user reads must name all three and the command that grants them.
-    caveats = text.partition("caveats <<~EOS")[2]
+    # brew user reads must name all three and the command that grants them. The
+    # block ends at its terminator: text after it is not a caveat.
+    caveats = text.partition("caveats <<~EOS")[2].partition("  EOS")[0]
     if not caveats:
         errors.append(f"{CASK_TEMPLATE}: the cask has no caveats block")
         return
