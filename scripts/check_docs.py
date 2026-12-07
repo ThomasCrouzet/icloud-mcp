@@ -7,6 +7,9 @@ Checks:
     Capability tokens: every accepted ICLOUD_MCP_PERMISSIONS token and every
     resource-scope action is documented in README and docs/agent-hosts.md.
     Relative links: every local Markdown link target exists.
+    Pull request template: the contributor checklist names local make targets
+    that the Makefile defines, and the registry check only for a release pull
+    request after publication.
     Release metadata: server.json and CHANGELOG.md share one version.
 
 Tool counts and tool names are checked from Go by
@@ -36,6 +39,9 @@ NON_ASCII = re.compile(r"[^\t -~]")
 # "public text policy" step in .github/workflows/ci.yml excludes the same path.
 NON_ASCII_LETTER_FILES = {"docs/fr.md"}
 SKIPPED_DIRS = {".git", "bin", "dist", "node_modules", ".astro"}
+PULL_REQUEST_TEMPLATE = Path(".github/PULL_REQUEST_TEMPLATE.md")
+MAKE_CALL = re.compile(r"`make ([a-z][a-z0-9-]*)")
+MAKE_TARGET_DEFINITION = re.compile(r"^([a-z][a-z0-9-]*):", re.MULTILINE)
 COUNT_PATTERNS = (
     (Path("README.md"), re.compile(r"exactly \*\*(\d+) product environment variables\*\*")),
     (Path("docs/agent-hosts.md"), re.compile(r"Exactly \*\*(\d+)\*\* product environment variables")),
@@ -194,6 +200,36 @@ def check_text_policy(root):
                 )
 
 
+def check_pull_request_template(root):
+    """The contributor checklist names local checks that the Makefile defines.
+
+    A target that the Makefile does not define is a dead instruction. The
+    registry check reads the published Registry, so it fits a release pull
+    request after publication only.
+    """
+    relative = str(PULL_REQUEST_TEMPLATE)
+    text = read_text(root, relative)
+    makefile = read_text(root, "Makefile")
+    defined = set(MAKE_TARGET_DEFINITION.findall(makefile))
+    if not defined:
+        raise DocsError("Makefile defines no target")
+    named = set(MAKE_CALL.findall(text))
+    for target in ("check", "lint"):
+        if target not in named:
+            raise DocsError(f"{relative} must ask for 'make {target}'")
+    for target in sorted(named - defined):
+        raise DocsError(
+            f"{relative} names 'make {target}', which the Makefile does not define"
+        )
+    for line in text.splitlines():
+        if "make check-registry" in line and "after publication" not in line:
+            raise DocsError(
+                f"{relative} must ask for 'make check-registry' only for a "
+                "release pull request after publication"
+            )
+    return len(named)
+
+
 def check_release_version(root):
     try:
         server = json.loads(read_text(root, "server.json"))
@@ -216,6 +252,7 @@ def main(argv=None):
         permissions, actions = check_capability_docs(root)
         links = check_relative_links(root)
         check_text_policy(root)
+        make_targets = check_pull_request_template(root)
         version = check_release_version(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
@@ -223,7 +260,8 @@ def main(argv=None):
     print(
         "documentation checks passed: "
         f"{keys} environment keys, {permissions} capability tokens, "
-        f"{actions} scope actions, {links} relative links, version {version}"
+        f"{actions} scope actions, {links} relative links, "
+        f"{make_targets} pull request make targets, version {version}"
     )
     return 0
 

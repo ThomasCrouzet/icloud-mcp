@@ -73,6 +73,32 @@ It applies for all 2 product variables.
 """
 ARCHITECTURE = "# Architecture\n\n`config.Load` reads and validates the 2 environment variables.\n"
 CHANGELOG = "# Changelog\n\n## [0.5.0] - 2026-01-01\n\n### Added\n- Fixture.\n"
+MAKEFILE = """check:
+\tbash scripts/check.sh
+
+lint: vet
+\tgo vet ./...
+
+vet:
+\tgo vet ./...
+
+check-release-metadata:
+\tpython3 scripts/check_release.py metadata
+
+protocol-evidence:
+\tpython3 scripts/protocol_evidence.py
+
+check-registry:
+\tpython3 scripts/check_release.py registry
+"""
+PULL_REQUEST_TEMPLATE = """## Checks
+
+- [ ] `make check`
+- [ ] `make lint`
+- [ ] `make check-release-metadata` when the change sets a version
+- [ ] `make protocol-evidence` when the change touches a protocol path
+- [ ] `make check-registry` only for a release pull request, after publication
+"""
 SERVER = {
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
     "name": "io.github.example/fixture",
@@ -93,6 +119,11 @@ def make_repo(root):
     (root / "docs" / "agent-hosts.md").write_text(AGENT_HOSTS, encoding="utf-8")
     (root / "docs" / "architecture.md").write_text(ARCHITECTURE, encoding="utf-8")
     (root / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
+    (root / "Makefile").write_text(MAKEFILE, encoding="utf-8")
+    (root / ".github").mkdir()
+    (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+        PULL_REQUEST_TEMPLATE, encoding="utf-8"
+    )
     (root / "server.json").write_text(json.dumps(SERVER), encoding="utf-8")
 
 
@@ -173,6 +204,41 @@ class CheckDocsTest(unittest.TestCase):
         self.assertEqual(check_docs.main([str(self.root)]), 0)
         page.write_text("# Page\n\nLecture \u2014 seule.\n", encoding="utf-8")
         self.assertFails("docs/fr.md:3 has the non-ASCII character U+2014")
+
+    def test_pull_request_template_without_make_check_fails(self):
+        text = PULL_REQUEST_TEMPLATE.replace("- [ ] `make check`\n", "")
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertFails("must ask for 'make check'")
+
+    def test_pull_request_template_without_make_lint_fails(self):
+        text = PULL_REQUEST_TEMPLATE.replace("- [ ] `make lint`\n", "")
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertFails("must ask for 'make lint'")
+
+    def test_pull_request_template_with_an_undefined_target_fails(self):
+        text = PULL_REQUEST_TEMPLATE.replace(
+            "`make protocol-evidence`", "`make protocol-check`"
+        )
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertFails(
+            "names 'make protocol-check', which the Makefile does not define"
+        )
+
+    def test_pull_request_template_asking_for_the_registry_check_fails(self):
+        text = PULL_REQUEST_TEMPLATE.replace(
+            "`make check-registry` only for a release pull request, after publication",
+            "`make check-registry` when the change touches release metadata",
+        )
+        (self.root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+            text, encoding="utf-8"
+        )
+        self.assertFails("only for a release pull request after publication")
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
