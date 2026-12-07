@@ -136,8 +136,29 @@ func runDoctorReport(cfg *config.Config, format string, stdout io.Writer, probe 
 			}
 			_, _ = fmt.Fprintln(stdout, line)
 		}
+		if doctorHasNotDarwinDomain(report.Domains) {
+			_, _ = fmt.Fprintln(stdout, doctorNotDarwinAdvice)
+		}
 	}
 	return status
+}
+
+// doctorNotDarwinAdvice tells the operator what to do when an enabled
+// macOS-only domain cannot run in this build. The run keeps exit status 1
+// until the configuration stops enabling it.
+const doctorNotDarwinAdvice = "doctor: this build cannot run the macOS helper app, so the enabled macOS-only domains stay unavailable.\n" +
+	"Disable Reminders, iCloud Drive and Photos, or use a setup preset that leaves them out:\n" +
+	"unset ICLOUD_MCP_ENABLE_REMINDERS, ICLOUD_MCP_ENABLE_DRIVE and ICLOUD_MCP_ENABLE_PHOTOS."
+
+// doctorHasNotDarwinDomain reports whether one helper domain failed only
+// because this build is not for macOS.
+func doctorHasNotDarwinDomain(domains []doctorDomain) bool {
+	for _, domain := range domains {
+		if domain.Reason == helperclient.ReasonNotDarwin {
+			return true
+		}
+	}
+	return false
 }
 
 // doctorWatchDomain reports the change-notification configuration. It reads no

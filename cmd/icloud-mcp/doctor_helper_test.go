@@ -239,6 +239,45 @@ func TestDoctorHelperDomainWaitsForAFirstLaunch(t *testing.T) {
 	}
 }
 
+// TestDoctorNotDarwinMessageNamesTheNextSteps proves that a macOS-only domain
+// which this build cannot run keeps exit status 1 and that the report tells
+// the operator what to do about it.
+func TestDoctorNotDarwinMessageNamesTheNextSteps(t *testing.T) {
+	doctorHelperStub(t, map[string]doctorDomain{
+		"reminders": {Domain: "reminders", Status: "unavailable", ErrorCode: "unavailable", Reason: helperclient.ReasonNotDarwin},
+		"drive":     {Domain: "drive", Status: "disabled"},
+		"photos":    {Domain: "photos", Status: "disabled"},
+	})
+	var out bytes.Buffer
+	if got := runDoctorWithProbe(&config.Config{EnableReminders: true}, "text", &out, doctorDisabledDomainProbe); got != 1 {
+		t.Fatalf("exit = %d, want 1; %s", got, out.String())
+	}
+	if !strings.Contains(out.String(), "reminders: unavailable reason=not_darwin") {
+		t.Fatalf("report lost the not_darwin line: %s", out.String())
+	}
+	for _, want := range []string{
+		"this build cannot run the macOS helper app",
+		"Disable Reminders, iCloud Drive and Photos, or use a setup preset that leaves them out",
+		"ICLOUD_MCP_ENABLE_REMINDERS",
+		"ICLOUD_MCP_ENABLE_DRIVE",
+		"ICLOUD_MCP_ENABLE_PHOTOS",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("report omits the next step %q: %s", want, out.String())
+		}
+	}
+
+	// A configuration that enables no macOS-only domain prints no such advice.
+	doctorHelperStub(t, map[string]doctorDomain{})
+	var quiet bytes.Buffer
+	if got := runDoctorWithProbe(&config.Config{}, "text", &quiet, doctorDisabledDomainProbe); got != 0 {
+		t.Fatalf("exit = %d, want 0; %s", got, quiet.String())
+	}
+	if strings.Contains(quiet.String(), "macOS helper app") {
+		t.Fatalf("report printed the not_darwin advice without such a domain: %s", quiet.String())
+	}
+}
+
 // TestDoctorHelperProbeBoundStaysSeparate proves that the two bounds stay
 // separate: a -doctor run gives the helper status exchange the bound of the
 // helper status command, and a caller that states no helper bound keeps the

@@ -315,7 +315,10 @@ proves that the app is present, that its signature is accepted, and that the
 privacy grant exists. That exchange changes nothing, and a disabled domain is
 never probed. A missing helper, a refused signature, or a missing grant makes
 doctor exit 1. On a platform other than macOS these domains report `unavailable`
-with reason `not_darwin`, not ready. The JSON report lists every capability
+with reason `not_darwin`, not ready, and the text report adds the next steps:
+disable Reminders, iCloud Drive and Photos, or use a setup preset that leaves
+them out. The JSON report carries the reason and keeps its shape. The JSON
+report lists every capability
 token under `capabilities`, and each helper entry adds `helperVersion`,
 `macOSVersion`, and `authorization`.
 
