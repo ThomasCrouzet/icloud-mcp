@@ -218,7 +218,8 @@ true (alarm at the due time) or pass `alarms` with the times the person gives.
    `archive_sent` true only when the operator wants the Sent copy.
 
 `reply_message` keeps the thread with `mailbox`, `uid_validity`, and `uid`, and
-`mode` `sender` or `reply_all`. Bcc is never copied into a reply.
+`mode` `sender` or `reply_all`. Bcc is never copied into a reply. Set
+`archive_sent` true only when the operator wants the Sent copy.
 
 ### Create one reminder list item
 

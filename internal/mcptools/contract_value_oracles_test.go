@@ -297,7 +297,8 @@ func (f *contractRuntime) verifyValues(t *testing.T, name string, path []string,
 		}
 		if key == "archive_sent" && args[key] == false {
 			f.mail.mu.Lock()
-			if f.mail.appends != 0 || f.mail.imapDials != 0 {
+			// A reply reads its source over IMAP, so only APPEND counts as archive traffic.
+			if f.mail.appends != 0 || (name == "send_message" && f.mail.imapDials != 0) {
 				t.Fatal("archive_sent=false caused archive traffic")
 			}
 			f.mail.mu.Unlock()

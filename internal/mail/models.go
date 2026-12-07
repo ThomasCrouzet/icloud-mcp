@@ -414,6 +414,8 @@ type ReplyInput struct {
 	Subject        string `json:"subject,omitempty"`
 	Body           string `json:"body"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// ArchiveSent appends the accepted reply to Sent, as for SendInput.
+	ArchiveSent bool `json:"archive_sent,omitempty"`
 	// Attachments name existing IMAP parts, as for SendInput.
 	Attachments []AttachmentRef `json:"-"`
 }
