@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Events with Apple's fixed-offset TZIDs (such as `GMT+0200`, written for
+  events found in Mail) failed to read with "Calendar event start time is
+  invalid"; they now resolve as a fixed offset.
+
 ## [1.11.0] - 2026-12-07
 
 This release adds a Sent copy for `reply_message`, makes effect confirmation

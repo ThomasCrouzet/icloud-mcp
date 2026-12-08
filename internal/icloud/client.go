@@ -404,11 +404,11 @@ func (c *Client) UpdateEvent(ctx context.Context, calendarPath, uid string, up *
 		up.RecurrenceID = &normalized
 	}
 	if scope == ScopeSeries && up.StartTime != nil && hasRecurrenceAnchors(found.Data) {
-		current, startErr := vevent.Props.DateTime(ical.PropDateTimeStart, time.UTC)
+		current, startErr := parseEventDateTimeProp(vevent.Props.Get(ical.PropDateTimeStart))
 		if startErr != nil {
 			return NewError(CodeProtocolError, 0, "Calendar event start time is invalid", nil)
 		}
-		if !current.Equal(*up.StartTime) {
+		if !current.instant.Equal(*up.StartTime) {
 			conflict := NewError(CodeConflict, http.StatusConflict,
 				"moving a recurring series start is not supported when EXDATE or occurrence overrides exist", nil)
 			conflict.Details = map[string]string{

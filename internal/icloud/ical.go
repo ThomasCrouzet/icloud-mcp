@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,6 +165,37 @@ func resolveWriteLocation(ne *NewEvent) *time.Location {
 		}
 	}
 	return time.UTC
+}
+
+// fixedOffsetTZIDPattern matches the TZIDs Apple Calendar writes for events
+// created from "found in apps" data, such as GMT+0200 or UTC-03:00.
+var fixedOffsetTZIDPattern = regexp.MustCompile(`^(?:GMT|UTC)([+-])(\d{2}):?(\d{2})$`)
+
+// loadEventLocation resolves the TZID of an event that already exists on the
+// server. It accepts IANA names and, as a fallback, fixed-offset names such as
+// GMT+0200: Apple Calendar writes those TZIDs together with a matching single
+// fixed-offset VTIMEZONE. The sign is as written (GMT+0200 is UTC+2), not the
+// inverted POSIX sense of Etc/GMT+2. User input for new events still needs an
+// IANA zone and does not use this function.
+func loadEventLocation(tzid string) (*time.Location, error) {
+	loc, err := time.LoadLocation(tzid)
+	if err == nil {
+		return loc, nil
+	}
+	m := fixedOffsetTZIDPattern.FindStringSubmatch(tzid)
+	if m == nil {
+		return nil, err
+	}
+	hours, herr := strconv.Atoi(m[2])
+	minutes, merr := strconv.Atoi(m[3])
+	if herr != nil || merr != nil || hours > 14 || minutes >= 60 {
+		return nil, err
+	}
+	offset := hours*3600 + minutes*60
+	if m[1] == "-" {
+		offset = -offset
+	}
+	return time.FixedZone(tzid, offset), nil
 }
 
 // IsNamedLocation reports whether loc is UTC or a resolvable IANA zone. Go's
@@ -491,7 +523,7 @@ func setDatePropLike(prop, reference *ical.Prop, t time.Time) error {
 		return nil
 	}
 	if tzid := reference.Params.Get(ical.PropTimezoneID); tzid != "" {
-		loc, err := time.LoadLocation(tzid)
+		loc, err := loadEventLocation(tzid)
 		if err != nil {
 			return NewError(CodeProtocolError, 0, "Calendar event uses an unknown TZID", nil)
 		}
@@ -541,7 +573,7 @@ func setRecurrenceInstantProp(name string, master *ical.Event, instant time.Time
 	}
 	if dtstart != nil {
 		if tzid := dtstart.Params.Get(ical.PropTimezoneID); tzid != "" {
-			loc, err := time.LoadLocation(tzid)
+			loc, err := loadEventLocation(tzid)
 			if err != nil {
 				return nil, NewError(CodeProtocolError, 0, "Calendar event uses an unknown TZID", nil)
 			}
@@ -1321,7 +1353,7 @@ func parseEventDateTimeProp(p *ical.Prop) (parsedEventDateTime, error) {
 		}
 		return parsedEventDateTime{instant: t, wall: t, form: form}, nil
 	case formZoned:
-		loc, err := time.LoadLocation(tzid)
+		loc, err := loadEventLocation(tzid)
 		if err != nil {
 			return parsedEventDateTime{}, fmt.Errorf("unknown TZID %q", tzid)
 		}
@@ -1670,7 +1702,7 @@ func parseICalDateTimeValue(value, tzid string) (time.Time, error) {
 			// Floating value: keep the wall-clock components in UTC.
 			return time.ParseInLocation("20060102T150405", value, time.UTC)
 		}
-		loc, err := time.LoadLocation(tzid)
+		loc, err := loadEventLocation(tzid)
 		if err != nil {
 			return time.Time{}, fmt.Errorf("unknown TZID %q", tzid)
 		}
