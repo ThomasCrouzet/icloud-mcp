@@ -87,8 +87,8 @@ func TestOneSearchExpandsSeveralNthWeekdaySeries(t *testing.T) {
 func TestSelectorMemoKeepsUnreachableAndByMonthRules(t *testing.T) {
 	start := time.Date(2024, time.January, 6, 10, 0, 0, 0, time.UTC)
 	for rule, want := range map[string]recurrenceSelectorSafety{
-		"FREQ=YEARLY;BYMONTH=2;BYDAY=5FR":              recurrenceSelectorsUnreachable,
-		"FREQ=MONTHLY;BYMONTH=2;BYDAY=5FR":             recurrenceSelectorsUnreachable,
+		"FREQ=YEARLY;BYMONTH=2;BYDAY=5FR":              recurrenceSelectorsSafe,
+		"FREQ=MONTHLY;INTERVAL=12;BYMONTH=3;BYDAY=SA":  recurrenceSelectorsUnreachable,
 		"FREQ=MONTHLY;BYMONTH=7,8;BYDAY=SA;BYSETPOS=1": recurrenceSelectorsSafe,
 		"FREQ=YEARLY;BYMONTH=7;BYDAY=5FR":              recurrenceSelectorsSafe,
 	} {
