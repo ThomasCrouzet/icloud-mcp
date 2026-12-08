@@ -58,7 +58,7 @@ type getEventDTO struct {
 	Title              string             `json:"title"`
 	Location           string             `json:"location,omitempty"`
 	Notes              string             `json:"notes,omitempty"`
-	NotesTruncated bool `json:"notesTruncated,omitempty"`
+	NotesTruncated     bool               `json:"notesTruncated,omitempty"`
 	Start              string             `json:"start"`
 	End                string             `json:"end"`
 	AllDay             bool               `json:"allDay,omitempty"`

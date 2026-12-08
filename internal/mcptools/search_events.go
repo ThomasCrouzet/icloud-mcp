@@ -43,25 +43,25 @@ func newSearchEventsTool(defaultLoc *time.Location) mcp.Tool {
 }
 
 type searchEventDTO struct {
-	Calendar     string `json:"calendar"`
-	UID          string `json:"uid"`
-	Title        string `json:"title"`
-	Location     string `json:"location,omitempty"`
-	Notes        string `json:"notes,omitempty"`
-	NotesTruncated bool `json:"notesTruncated,omitempty"`
-	StartTime    string `json:"start"`
-	EndTime      string `json:"end"`
-	AllDay       bool   `json:"allDay,omitempty"`
-	IsFloating   bool   `json:"isFloating,omitempty"`
-	DSTAdjusted  bool   `json:"dstAdjusted,omitempty"`
-	Recurrence   string `json:"recurrence,omitempty"`
-	RecurrenceID string `json:"recurrenceId,omitempty"`
-	IsOverride   bool   `json:"isOverride,omitempty"`
-	Timezone     string `json:"timezone,omitempty"`
-	Status       string `json:"status,omitempty"`
-	Transparency string `json:"transparency,omitempty"`
-	URL          string `json:"url,omitempty"`
-	ETag         string `json:"etag,omitempty"`
+	Calendar       string `json:"calendar"`
+	UID            string `json:"uid"`
+	Title          string `json:"title"`
+	Location       string `json:"location,omitempty"`
+	Notes          string `json:"notes,omitempty"`
+	NotesTruncated bool   `json:"notesTruncated,omitempty"`
+	StartTime      string `json:"start"`
+	EndTime        string `json:"end"`
+	AllDay         bool   `json:"allDay,omitempty"`
+	IsFloating     bool   `json:"isFloating,omitempty"`
+	DSTAdjusted    bool   `json:"dstAdjusted,omitempty"`
+	Recurrence     string `json:"recurrence,omitempty"`
+	RecurrenceID   string `json:"recurrenceId,omitempty"`
+	IsOverride     bool   `json:"isOverride,omitempty"`
+	Timezone       string `json:"timezone,omitempty"`
+	Status         string `json:"status,omitempty"`
+	Transparency   string `json:"transparency,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ETag           string `json:"etag,omitempty"`
 }
 
 type searchEventsResponse struct {

@@ -50,20 +50,20 @@ type Calendar struct {
 // Event represents a calendar event (or an expanded occurrence of a
 // recurring event). Path is never serialized to MCP clients.
 type Event struct {
-	UID        string    `json:"uid"`
-	Path       string    `json:"-"`                  // server path, internal, never exposed to the MCP client
-	Calendar   string    `json:"calendar,omitempty"` // validated calendar path for search provenance
-	Title      string    `json:"title"`
-	Location   string    `json:"location,omitempty"`
-	Notes      string    `json:"notes,omitempty"` // ical DESCRIPTION
+	UID      string `json:"uid"`
+	Path     string `json:"-"`                  // server path, internal, never exposed to the MCP client
+	Calendar string `json:"calendar,omitempty"` // validated calendar path for search provenance
+	Title    string `json:"title"`
+	Location string `json:"location,omitempty"`
+	Notes    string `json:"notes,omitempty"` // ical DESCRIPTION
 	// NotesTruncated is true when the remote DESCRIPTION was longer than
 	// MaxNotesLen and Notes holds only its first part.
-	NotesTruncated bool `json:"notesTruncated,omitempty"`
-	StartTime  time.Time `json:"start"`
-	EndTime    time.Time `json:"end"`
-	AllDay     bool      `json:"allDay,omitempty"`
-	Recurrence string    `json:"recurrence,omitempty"` // raw RRULE, informational
-	Timezone   string    `json:"timezone,omitempty"`
+	NotesTruncated bool      `json:"notesTruncated,omitempty"`
+	StartTime      time.Time `json:"start"`
+	EndTime        time.Time `json:"end"`
+	AllDay         bool      `json:"allDay,omitempty"`
+	Recurrence     string    `json:"recurrence,omitempty"` // raw RRULE, informational
+	Timezone       string    `json:"timezone,omitempty"`
 	// IsFloating is true when DTSTART and DTEND are floating local times:
 	// they carry no UTC offset and no TZID (RFC 5545 section 3.3.5). StartTime
 	// and EndTime hold the wall-clock components in UTC so they can be
