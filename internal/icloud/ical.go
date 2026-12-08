@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/emersion/go-ical"
 	extcaldav "github.com/emersion/go-webdav/caldav"
@@ -33,6 +34,10 @@ const (
 	maxRemoteAlarmFieldBytes        = 512
 	maxRemoteExDates                = 2000
 )
+
+// maxRemoteNotesBytes bounds the DESCRIPTION a read accepts. A DESCRIPTION above
+// MaxNotesLen is shortened to MaxNotesLen and sets Event.NotesTruncated.
+const maxRemoteNotesBytes = 64 * 1024
 
 // newUID generates an event UID using crypto/rand (16 hex-encoded bytes);
 // no google/uuid dependency (forbidden by the spec).
@@ -965,7 +970,7 @@ func remoteEventFieldLimit(name string) int {
 	case ical.PropLocation:
 		return MaxLocationLen
 	case ical.PropDescription:
-		return MaxNotesLen
+		return maxRemoteNotesBytes
 	case ical.PropURL:
 		return MaxURLLen
 	case ical.PropRecurrenceRule:
@@ -1127,6 +1132,14 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 	}
 	if e.Notes, err = eventText(vevent.Props, ical.PropDescription); err != nil {
 		return nil, false, nil, NewError(CodeProtocolError, 0, "Calendar event notes are invalid", nil)
+	}
+	if len(e.Notes) > MaxNotesLen {
+		cut := MaxNotesLen
+		for cut > 0 && !utf8.RuneStart(e.Notes[cut]) {
+			cut--
+		}
+		e.Notes = e.Notes[:cut]
+		e.NotesTruncated = true
 	}
 
 	if p := vevent.Props.Get(ical.PropDateTimeStart); p != nil {

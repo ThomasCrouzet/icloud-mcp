@@ -77,6 +77,9 @@ func TestClient_SearchEvents_LongNotesReadShortened(t *testing.T) {
 		t.Fatalf("SearchEvents() = %d events, want 1", len(res.Events))
 	}
 	got := res.Events[0].Notes
+	if !res.Events[0].NotesTruncated {
+		t.Errorf("NotesTruncated = false, want true")
+	}
 	if len(got) > MaxNotesLen {
 		t.Errorf("notes = %d bytes, want <= %d", len(got), MaxNotesLen)
 	}
@@ -98,6 +101,9 @@ func TestClient_GetEvent_LongNotesReadShortened(t *testing.T) {
 	detail, err := c.GetEvent(context.Background(), testHomeCalendar, "uid-long-notes-1")
 	if err != nil {
 		t.Fatalf("GetEvent() error: %v", err)
+	}
+	if !detail.NotesTruncated {
+		t.Errorf("NotesTruncated = false, want true")
 	}
 	if len(detail.Notes) > MaxNotesLen || !utf8.ValidString(detail.Notes) || detail.Notes == "" {
 		t.Errorf("notes = %d bytes (valid UTF-8 %v), want 1..%d valid bytes", len(detail.Notes), utf8.ValidString(detail.Notes), MaxNotesLen)

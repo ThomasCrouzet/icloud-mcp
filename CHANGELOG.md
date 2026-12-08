@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- An event whose notes exceed 4000 bytes failed every read of its calendar
+  with `payload_too_large`. Reads now shorten the notes to 4000 bytes at a
+  character boundary and set `notesTruncated`. Notes above 64 KiB still fail.
+  An update that does not pass `notes` keeps the full stored notes.
+
 ## [1.11.0] - 2026-12-07
 
 This release adds a Sent copy for `reply_message`, makes effect confirmation

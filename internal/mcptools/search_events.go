@@ -48,6 +48,7 @@ type searchEventDTO struct {
 	Title        string `json:"title"`
 	Location     string `json:"location,omitempty"`
 	Notes        string `json:"notes,omitempty"`
+	NotesTruncated bool `json:"notesTruncated,omitempty"`
 	StartTime    string `json:"start"`
 	EndTime      string `json:"end"`
 	AllDay       bool   `json:"allDay,omitempty"`
@@ -691,6 +692,7 @@ func eventsToDTO(events []icloud.Event, compact bool, loc *time.Location) []sear
 		}
 		if !compact {
 			dto.Notes = e.Notes
+			dto.NotesTruncated = e.NotesTruncated
 		}
 		out = append(out, dto)
 	}

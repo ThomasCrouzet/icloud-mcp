@@ -58,6 +58,7 @@ type getEventDTO struct {
 	Title              string             `json:"title"`
 	Location           string             `json:"location,omitempty"`
 	Notes              string             `json:"notes,omitempty"`
+	NotesTruncated bool `json:"notesTruncated,omitempty"`
 	Start              string             `json:"start"`
 	End                string             `json:"end"`
 	AllDay             bool               `json:"allDay,omitempty"`
@@ -94,6 +95,7 @@ func eventDetailToDTO(detail *icloud.EventDetail, loc *time.Location) getEventDT
 		Title:            detail.Title,
 		Location:         detail.Location,
 		Notes:            detail.Notes,
+		NotesTruncated:   detail.NotesTruncated,
 		Start:            icloud.FormatEventTimeForm(detail.StartTime, detail.AllDay, detail.IsFloating, loc),
 		End:              icloud.FormatEventTimeForm(detail.EndTime, detail.AllDay, detail.IsFloating, loc),
 		AllDay:           detail.AllDay,

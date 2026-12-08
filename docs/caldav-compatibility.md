@@ -91,6 +91,10 @@ empty selections. Availability rejects explicitly empty selections.
 
 - Event reads decode iCalendar TEXT in SUMMARY, LOCATION, and DESCRIPTION as
   title, location, and notes. This includes recurrence overrides.
+- A DESCRIPTION above 4,000 bytes is shortened to 4,000 bytes at a character
+  boundary and the result carries `notesTruncated: true`. Above 64 KiB the read
+  fails with `payload_too_large`. Do not pass `notes` to `update_event` for such
+  an event: the update would replace the stored notes with the shortened text.
 - Explicit TEXT value types are case-insensitive. Reading does not change stored properties.
 - Escaped commas, semicolons, backslashes, and newlines become ordinary text.
   Unicode stays unchanged. Missing and empty properties produce empty fields.

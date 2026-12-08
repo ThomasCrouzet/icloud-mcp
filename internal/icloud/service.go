@@ -56,6 +56,9 @@ type Event struct {
 	Title      string    `json:"title"`
 	Location   string    `json:"location,omitempty"`
 	Notes      string    `json:"notes,omitempty"` // ical DESCRIPTION
+	// NotesTruncated is true when the remote DESCRIPTION was longer than
+	// MaxNotesLen and Notes holds only its first part.
+	NotesTruncated bool `json:"notesTruncated,omitempty"`
 	StartTime  time.Time `json:"start"`
 	EndTime    time.Time `json:"end"`
 	AllDay     bool      `json:"allDay,omitempty"`
