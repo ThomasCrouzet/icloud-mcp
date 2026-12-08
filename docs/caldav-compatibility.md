@@ -443,6 +443,10 @@ opens, and the darwin-only helper stays the supported path. See
   100,000 times for each series.
 - A preflight estimate rejects a rule that would exceed the work budget before
   the requested range.
+- The selector safety check reuses the result of identical periods: a yearly
+  period is fixed by its first weekday and length, a monthly one also by its
+  month when BYMONTH is set. Ordinary nth-weekday and anniversary rules cost
+  hundreds of work units instead of a full 400-year day walk.
 - Update and delete accept `series` or `occurrence` scope. Occurrence scope never
   deletes the series resource.
 - Occurrence EXDATE and RECURRENCE-ID values match the master DATE, TZID, or Z
