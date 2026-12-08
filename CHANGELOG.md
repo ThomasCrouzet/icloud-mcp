@@ -7,9 +7,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
-- A few monthly "nth weekday" or yearly month+weekday series in one calendar
-  used up the search budget ("requires excessive internal selector work"); the
-  selector check now reuses identical periods.
+- A few monthly "nth weekday", yearly month+weekday, or yearly anniversary
+  (BYMONTH+BYMONTHDAY) series in one calendar used up the search budget
+  ("requires excessive internal selector work"); the selector check now reuses
+  identical periods.
 
 ## [1.11.0] - 2026-12-07
 
