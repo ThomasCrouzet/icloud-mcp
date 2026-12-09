@@ -181,7 +181,9 @@ func parseFixedOffsetTZID(tzid string) (int, bool) {
 	}
 	hours, herr := strconv.Atoi(m[2])
 	minutes, merr := strconv.Atoi(m[3])
-	if herr != nil || merr != nil || hours > 14 || minutes >= 60 {
+	// The largest real UTC offset is +14:00. A minute part above zero at
+	// hour 14 would state a larger offset than any zone uses.
+	if herr != nil || merr != nil || hours > 14 || minutes >= 60 || (hours == 14 && minutes > 0) {
 		return 0, false
 	}
 	offset := hours*3600 + minutes*60
@@ -838,21 +840,67 @@ func validateRemoteCalendar(cal *ical.Calendar) error {
 	return nil
 }
 
+// dateTimePropertyNames lists the properties whose TZID parameter names a zone
+// that the object actually uses. VALARM TRIGGER can carry TZID when its value
+// is an absolute DATE-TIME.
+var dateTimePropertyNames = map[string]bool{
+	ical.PropDateTimeStart:   true,
+	ical.PropDateTimeEnd:     true,
+	ical.PropRecurrenceID:    true,
+	ical.PropExceptionDates:  true,
+	ical.PropRecurrenceDates: true,
+	ical.PropDue:             true,
+	ical.PropTrigger:         true,
+}
+
+// referencedTimezones collects every TZID that a date property on the object
+// references, including properties of nested components such as VALARM.
+func referencedTimezones(cal *ical.Calendar) map[string]bool {
+	used := make(map[string]bool)
+	if cal == nil {
+		return used
+	}
+	var collect func(comp *ical.Component)
+	collect = func(comp *ical.Component) {
+		if comp == nil {
+			return
+		}
+		for name, props := range comp.Props {
+			if !dateTimePropertyNames[name] {
+				continue
+			}
+			for i := range props {
+				if tzid := props[i].Params.Get(ical.ParamTimezoneID); tzid != "" {
+					used[tzid] = true
+				}
+			}
+		}
+		for _, child := range comp.Children {
+			collect(child)
+		}
+	}
+	collect(cal.Component)
+	return used
+}
+
 // validateFixedOffsetTimezones checks that a VTIMEZONE named like a fixed
 // offset (GMT+0200) carries the offset its name states. The read path resolves
 // such a TZID from its name, so a contradicting VTIMEZONE would give a wrong
-// instant. A zone without a usable TZOFFSETTO is left to the name, because the
-// name fallback already accepts objects that omit a VTIMEZONE.
+// instant. Only a VTIMEZONE that a date in the object uses can do that: an
+// unused fixed-offset zone is dormant data and must not fail the object. A zone
+// without a usable TZOFFSETTO is left to the name, because the name fallback
+// already accepts objects that omit a VTIMEZONE.
 func validateFixedOffsetTimezones(cal *ical.Calendar) error {
 	if cal == nil {
 		return nil
 	}
+	used := referencedTimezones(cal)
 	for _, child := range cal.Children {
 		if child == nil || child.Name != ical.CompTimezone {
 			continue
 		}
 		tzidProp := child.Props.Get(ical.PropTimezoneID)
-		if tzidProp == nil {
+		if tzidProp == nil || !used[tzidProp.Value] {
 			continue
 		}
 		want, ok := parseFixedOffsetTZID(tzidProp.Value)

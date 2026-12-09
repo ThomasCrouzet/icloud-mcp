@@ -264,15 +264,24 @@ func TestFixedOffsetTZID_AlarmTriggerAbsolute(t *testing.T) {
 }
 
 // The fixed-offset name is trusted, but a VTIMEZONE with the same TZID must
-// not contradict it.
+// not contradict it. The error code is part of the contract: callers handle a
+// protocol_error, not a generic validation failure.
 func TestValidateFixedOffsetTimezones_RejectsMismatch(t *testing.T) {
 	body := strings.Replace(icsFixedOffsetTZID, "TZOFFSETTO:+0200", "TZOFFSETTO:+0300", 1)
 	cal, err := ical.NewDecoder(strings.NewReader(body)).Decode()
 	if err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if err := validateFixedOffsetTimezones(cal); err == nil {
+	err = validateFixedOffsetTimezones(cal)
+	if err == nil {
 		t.Fatal("mismatched VTIMEZONE offset accepted, want error")
+	}
+	ie := AsICloudError(err)
+	if ie == nil {
+		t.Fatalf("error = %v, want an iCloud error", err)
+	}
+	if ie.Code != CodeProtocolError {
+		t.Fatalf("error code = %q, want %q", ie.Code, CodeProtocolError)
 	}
 }
 
@@ -283,5 +292,106 @@ func TestValidateFixedOffsetTimezones_AcceptsMatch(t *testing.T) {
 	}
 	if err := validateFixedOffsetTimezones(cal); err != nil {
 		t.Fatalf("matching VTIMEZONE rejected: %v", err)
+	}
+}
+
+// icsUnreferencedMismatch carries an IANA-only event and a VTIMEZONE whose
+// fixed-offset name contradicts TZOFFSETTO. No date in the object uses the
+// GMT+0200 TZID, so the zone is dormant data.
+const icsUnreferencedMismatch = "BEGIN:VCALENDAR\r\n" +
+	"VERSION:2.0\r\n" +
+	"PRODID:-//test//EN\r\n" +
+	"BEGIN:VTIMEZONE\r\n" +
+	"TZID:GMT+0200\r\n" +
+	"BEGIN:STANDARD\r\n" +
+	"DTSTART:18000101T020000\r\n" +
+	"TZOFFSETFROM:+0300\r\n" +
+	"TZOFFSETTO:+0300\r\n" +
+	"END:STANDARD\r\n" +
+	"END:VTIMEZONE\r\n" +
+	"BEGIN:VEVENT\r\n" +
+	"UID:uid-iana-only\r\n" +
+	"SUMMARY:IANA only\r\n" +
+	"DTSTART;TZID=Europe/Paris:20270115T100000\r\n" +
+	"DTEND;TZID=Europe/Paris:20270115T110000\r\n" +
+	"DTSTAMP:20261201T000000Z\r\n" +
+	"END:VEVENT\r\n" +
+	"END:VCALENDAR\r\n"
+
+// An unused fixed-offset VTIMEZONE must not fail the object. The whole
+// SearchEvents result and the single-event get both stay readable, because no
+// date references the contradictory zone.
+func TestFixedOffsetTZID_UnusedMismatchIsIgnored(t *testing.T) {
+	m := newMockCalDAV(t)
+	m.objects["uid-iana-only"] = mockObject{path: testHomeCalendar + "uid-iana-only.ics", ics: icsUnreferencedMismatch, getIcs: icsUnreferencedMismatch}
+	c := m.client()
+
+	start := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2027, 1, 16, 0, 0, 0, 0, time.UTC)
+	res, err := c.SearchEvents(context.Background(), testHomeCalendar, start, end, nil)
+	if err != nil {
+		t.Fatalf("SearchEvents: %v", err)
+	}
+	if len(res.Events) != 1 {
+		t.Fatalf("events = %d, want 1: %+v", len(res.Events), res.Events)
+	}
+	if want := time.Date(2027, 1, 15, 9, 0, 0, 0, time.UTC); !res.Events[0].StartTime.Equal(want) {
+		t.Errorf("StartTime = %v, want %v", res.Events[0].StartTime, want)
+	}
+
+	detail, err := c.GetEvent(context.Background(), testHomeCalendar, "uid-iana-only")
+	if err != nil {
+		t.Fatalf("GetEvent: %v", err)
+	}
+	if detail.UID != "uid-iana-only" {
+		t.Errorf("UID = %q, want uid-iana-only", detail.UID)
+	}
+}
+
+// A VTIMEZONE that a date in the object uses must still match. The failure is
+// fail-closed for the whole search: one bad object aborts SearchEvents with
+// protocol_error instead of silently returning the other objects.
+func TestFixedOffsetTZID_UsedMismatchFailsWholeSearch(t *testing.T) {
+	body := "BEGIN:VCALENDAR\r\n" +
+		"VERSION:2.0\r\n" +
+		"PRODID:-//test//EN\r\n" +
+		"BEGIN:VTIMEZONE\r\n" +
+		"TZID:GMT+0200\r\n" +
+		"BEGIN:STANDARD\r\n" +
+		"DTSTART:18000101T020000\r\n" +
+		"TZOFFSETFROM:+0300\r\n" +
+		"TZOFFSETTO:+0300\r\n" +
+		"END:STANDARD\r\n" +
+		"END:VTIMEZONE\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"UID:uid-used-mismatch\r\n" +
+		"SUMMARY:Used mismatch\r\n" +
+		"DTSTART;TZID=GMT+0200:20270115T100000\r\n" +
+		"DTEND;TZID=GMT+0200:20270115T110000\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"END:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	m := newMockCalDAV(t)
+	m.objects["uid-used-mismatch"] = mockObject{path: testHomeCalendar + "uid-used-mismatch.ics", ics: body, getIcs: body}
+	c := m.client()
+
+	start := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2027, 1, 16, 0, 0, 0, 0, time.UTC)
+	_, err := c.SearchEvents(context.Background(), testHomeCalendar, start, end, nil)
+	ie := AsICloudError(err)
+	if ie == nil {
+		t.Fatalf("SearchEvents error = %v, want an iCloud error", err)
+	}
+	if ie.Code != CodeProtocolError {
+		t.Fatalf("SearchEvents error code = %q, want %q", ie.Code, CodeProtocolError)
+	}
+
+	_, gerr := c.GetEvent(context.Background(), testHomeCalendar, "uid-used-mismatch")
+	gie := AsICloudError(gerr)
+	if gie == nil {
+		t.Fatalf("GetEvent error = %v, want an iCloud error", gerr)
+	}
+	if gie.Code != CodeProtocolError {
+		t.Fatalf("GetEvent error code = %q, want %q", gie.Code, CodeProtocolError)
 	}
 }

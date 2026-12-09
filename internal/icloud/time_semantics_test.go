@@ -1,6 +1,7 @@
 package icloud
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -93,5 +94,50 @@ func TestFloatingWallClockGapUsesResolvePolicy(t *testing.T) {
 	}
 	if !resolved.Equal(expected) {
 		t.Fatalf("WallClockInLocation() = %v, want %v", resolved, expected)
+	}
+}
+
+// A repeated wall time at the autumn DST change resolves to the first instant
+// in every date path. A DTSTART and an override RECURRENCE-ID at the same
+// Paris wall time must therefore identify the same slot: the search returns the
+// override once, not a duplicate master occurrence.
+func TestDSTFoldOverrideMatchesFirstInstant(t *testing.T) {
+	body := "BEGIN:VCALENDAR\r\n" +
+		"VERSION:2.0\r\n" +
+		"PRODID:-//test//EN\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"UID:uid-fold\r\n" +
+		"SUMMARY:Fold series\r\n" +
+		"DTSTART;TZID=Europe/Paris:20271031T023000\r\n" +
+		"DTEND;TZID=Europe/Paris:20271031T033000\r\n" +
+		"RRULE:FREQ=DAILY;COUNT=1\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"END:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"UID:uid-fold\r\n" +
+		"RECURRENCE-ID;TZID=Europe/Paris:20271031T023000\r\n" +
+		"DTSTART;TZID=Europe/Paris:20271031T040000\r\n" +
+		"DTEND;TZID=Europe/Paris:20271031T050000\r\n" +
+		"SUMMARY:Moved fold slot\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"END:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	m := newMockCalDAV(t)
+	m.objects["uid-fold"] = mockObject{path: testHomeCalendar + "uid-fold.ics", ics: body, getIcs: body}
+	c := m.client()
+
+	res, err := c.SearchEvents(context.Background(), testHomeCalendar,
+		time.Date(2027, 10, 30, 0, 0, 0, 0, time.UTC), time.Date(2027, 11, 2, 0, 0, 0, 0, time.UTC), nil)
+	if err != nil {
+		t.Fatalf("SearchEvents: %v", err)
+	}
+	if len(res.Events) != 1 {
+		t.Fatalf("events = %d, want 1 (override replaces the first-fold slot): %+v", len(res.Events), res.Events)
+	}
+	if !res.Events[0].IsOverride || res.Events[0].Title != "Moved fold slot" {
+		t.Fatalf("event = %+v, want the moving override", res.Events[0])
+	}
+	if want := time.Date(2027, 10, 31, 3, 0, 0, 0, time.UTC); !res.Events[0].StartTime.Equal(want) {
+		t.Fatalf("override start = %v, want %v", res.Events[0].StartTime, want)
 	}
 }
