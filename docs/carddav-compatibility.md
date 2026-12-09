@@ -153,7 +153,10 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
 
 - A group is a separate vCard 3.0 card with `X-ADDRESSBOOKSERVER-KIND:group` and
   one `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:<uid>` per member. A group card
-  contains no contact data.
+  contains no contact data. A read also accepts a vCard 4.0 `KIND:group` card.
+- Apple's Contacts writes a group's `N` as the bare group name, with no
+  components. A read accepts that form on a group card only. The bare name must
+  not be empty. A person card still needs the five `N` components.
 - `list_contact_groups` reads the group cards only and reports the stored member
   count, so it reads no member contact.
 - `get_contact_group` resolves members to contact UIDs and display names with one
