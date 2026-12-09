@@ -393,7 +393,15 @@ func validateRRULEForStartContext(ctx context.Context, rule string, start time.T
 	if !normalizeRecurrenceSelectorLists(opt) {
 		return fmt.Errorf("RRULE has excessive selector cardinality")
 	}
-	opt.Dtstart = start
+	// RFC 5545 recurs on the wall clock of DTSTART and its TZID. Expansion
+	// converts a zoned start to a UTC wall clock before it walks calendar
+	// dates or builds period keys. Use the same coordinate here, so both
+	// paths count each civil date exactly once across a skipped date or a
+	// midnight DST change.
+	opt.Dtstart = WallClockOf(start)
+	if !opt.Until.IsZero() {
+		opt.Until = WallClockOf(opt.Until.In(start.Location()))
+	}
 	seriesRemaining := maxRecurrenceExpansionWork
 	aggregateRemaining := maxRecurrenceSearchWork
 	safety, _, _ := checkRecurrenceSelectorSafety(ctx, opt, &seriesRemaining, &aggregateRemaining)

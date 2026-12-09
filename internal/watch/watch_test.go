@@ -154,6 +154,31 @@ func awaitReport(t *testing.T, recorder *recorder) string {
 	}
 }
 
+// awaitEndOfWatch returns the reports of a watch after its end report arrived,
+// and proves the engine released the watch. Engine.end removes the watch from
+// its map before it delivers the end report, so a test that waits on Watching
+// and then reads the reports can read them before the report lands: it must
+// wait on the report itself.
+func awaitEndOfWatch(t *testing.T, engine *Engine, recorder *recorder, uri string) []string {
+	t.Helper()
+	select {
+	case got := <-recorder.seen:
+		if got != uri {
+			t.Fatalf("report = %q, want the end report of %q", got, uri)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("no end report of %q", uri)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && engine.Watching(uri) {
+		time.Sleep(2 * time.Millisecond)
+	}
+	if engine.Watching(uri) {
+		t.Fatalf("the watch of %q is still running after its end report", uri)
+	}
+	return recorder.reports()
+}
+
 // fakeSource is one watch loop a test drives by hand.
 type fakeSource struct {
 	mu      sync.Mutex
@@ -495,19 +520,14 @@ func TestEngineEndsTheWatchOfAVanishedCalendar(t *testing.T) {
 	if err := engine.Subscribe(uri); err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && engine.Watching(uri) {
-		time.Sleep(2 * time.Millisecond)
-	}
-	if engine.Watching(uri) {
-		t.Fatalf("the watch of a missing calendar is still running after %d runs", source.runCount())
+	// The engine removes the watch before it delivers the end report, so wait
+	// on the report itself instead of on Watching.
+	reports := awaitEndOfWatch(t, engine, recorder, uri)
+	if len(reports) != 1 || reports[0] != uri {
+		t.Fatalf("reports = %v, want one last report of %q", reports, uri)
 	}
 	if got := source.runCount(); got != maxWatchFailures {
 		t.Fatalf("source runs = %d, want %d bounded attempts", got, maxWatchFailures)
-	}
-	reports := recorder.reports()
-	if len(reports) != 1 || reports[0] != uri {
-		t.Fatalf("reports = %v, want one last report of %q", reports, uri)
 	}
 	// The slot is free again.
 	for i := 0; i < MaxSubscriptions; i++ {

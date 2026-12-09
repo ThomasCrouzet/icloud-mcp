@@ -31,7 +31,7 @@ func TestProtocolArchiveMCPToSMTPAndIMAP(t *testing.T) {
 		{"unknown", "Private Sent", "unknown", true, true, false, false, [5]int32{2, 1, 1, 1, 1}},
 		{"false", "Other", "not_attempted", true, false, false, false, [5]int32{0, 0, 1, 1, 0}},
 		{"omitted", "Other", "not_attempted", true, nil, true, false, [5]int32{0, 0, 1, 1, 0}},
-		{"denied", "Other", "", true, true, false, true, [5]int32{1, 1, 0, 0, 0}},
+		{"denied", "Other", "", true, true, false, true, [5]int32{2, 2, 0, 0, 0}},
 		{"disabled", "Private Sent", "", false, true, false, true, [5]int32{}},
 		{"malformed-string", "Private Sent", "", true, "true", false, true, [5]int32{}},
 		{"malformed-null", "Private Sent", "", true, nil, false, true, [5]int32{}},
@@ -95,25 +95,35 @@ func TestProtocolArchiveMCPToSMTPAndIMAP(t *testing.T) {
 			}
 			var wg sync.WaitGroup
 			results := make(chan map[string]any, 2)
-			for range 2 {
-				wg.Go(func() {
-					res, payload := call(args)
-					if res == nil {
-						return
-					}
-					if res.IsError != tc.rejected {
-						t.Errorf("unexpected MCP error state: %+v", payload)
-					}
-					if !tc.rejected && (payload["status"] != "accepted" || payload["archivalStatus"] != tc.outcome) {
-						t.Errorf("SMTP/archival outcome lost: %+v", payload)
-					}
-					results <- payload
-				})
+			run := func() {
+				res, payload := call(args)
+				if res == nil {
+					return
+				}
+				if res.IsError != tc.rejected {
+					t.Errorf("unexpected MCP error state: %+v", payload)
+				}
+				if !tc.rejected && (payload["status"] != "accepted" || payload["archivalStatus"] != tc.outcome) {
+					t.Errorf("SMTP/archival outcome lost: %+v", payload)
+				}
+				results <- payload
+			}
+			if tc.rejected {
+				// A refusal before SMTP releases the key, so a sequential duplicate
+				// runs its own preflight and is refused again, never sent.
+				run()
+				run()
+			} else {
+				for range 2 {
+					wg.Go(run)
+				}
 			}
 			wg.Wait()
 			close(results)
 			var id any
+			var codes []any
 			for payload := range results {
+				codes = append(codes, payload["code"])
 				if !tc.rejected {
 					if id != nil && payload["messageId"] != id {
 						t.Error("duplicate changed Message-ID")
@@ -121,6 +131,9 @@ func TestProtocolArchiveMCPToSMTPAndIMAP(t *testing.T) {
 					id = payload["messageId"]
 				}
 				t.Logf("mcp_payload=%v", payload)
+			}
+			if tc.rejected && (len(codes) != 2 || codes[0] != codes[1]) {
+				t.Errorf("duplicate refusals differ: %v", codes)
 			}
 			if !tc.rejected {
 				args["archive_sent"] = tc.omit || tc.preference == false

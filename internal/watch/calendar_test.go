@@ -481,14 +481,12 @@ func TestCalendarSourceForgetsTheProgressOfAnEndedWatch(t *testing.T) {
 	if err := engine.Subscribe(uri); err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) && engine.Watching(uri) {
-		time.Sleep(2 * time.Millisecond)
-	}
-	if engine.Watching(uri) {
-		t.Fatal("the watch of a vanished calendar is still running")
-	}
-	if reports := recorder.reports(); len(reports) != 1 || reports[0] != uri {
+	// The engine removes the watch before it delivers the end report, so
+	// waiting on Watching alone can return before the report lands. Waiting on
+	// the report proves both that the watch ended and that the subscriber
+	// heard of it.
+	reports := awaitEndOfWatch(t, engine, recorder, uri)
+	if len(reports) != 1 || reports[0] != uri {
 		t.Fatalf("reports = %v, want the one end report of %q", reports, uri)
 	}
 	baselines, polls := changes.count()
@@ -504,7 +502,7 @@ func TestCalendarSourceForgetsTheProgressOfAnEndedWatch(t *testing.T) {
 	if err := engine.Subscribe(uri); err != nil {
 		t.Fatalf("Subscribe after the ended watch: %v", err)
 	}
-	deadline = time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if next, _ := changes.count(); next > baselines {
 			break
