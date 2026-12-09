@@ -35,6 +35,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A repeated wall time at the autumn DST change now resolves to the first
   instant in every date path (duration, override match, absolute alarms, and
   the end-after-start check), as the read path already did.
+- A recurring write refused valid rules as "excessive internal selector work"
+  when the selector check walked across a skipped civil date (for example
+  Pacific/Apia, 2011-12-30), and accepted some unreachable BYSETPOS rules after
+  a DST change at midnight. The selector check now walks the DTSTART wall
+  clock, as expansion already does, so it counts each calendar date once in
+  the zone of the event start. (#335)
 
 ## [1.11.0] - 2026-12-07
 
