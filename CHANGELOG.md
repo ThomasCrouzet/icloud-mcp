@@ -10,8 +10,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Contacts reads accept a group card as Apple's Contacts writes it, with `N`
   holding the bare group name and no components. One such group failed every
-  `search_contacts` and `list_contact_groups` call of its address book with
-  "invalid vCard". A person card still needs the five `N` components.
+  `search_contacts` and `list_contact_groups` call of its address book, and
+  `get_contact` and `get_contact_group` on that card, with "invalid vCard".
+  A person card still needs the five `N` components.
   Contributed by dortega3000. (#332)
 
 ## [1.11.0] - 2026-12-07

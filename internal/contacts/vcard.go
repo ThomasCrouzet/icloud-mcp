@@ -336,8 +336,8 @@ func validateRawCard(raw *rawCard) error {
 }
 
 // groupMarked reports whether a KIND value or an X-ADDRESSBOOKSERVER-KIND value
-// marks a contact group. The raw and decoded card checks share it, so the bare N
-// rule and IsGroup cannot disagree.
+// marks a contact group. The raw and decoded card checks share it, so a card
+// that the bare N rule treats as a group is always a group for IsGroup.
 func groupMarked(kind, addressbookKind string) bool {
 	return strings.ToLower(kind) == string(vcard.KindGroup) ||
 		strings.EqualFold(strings.TrimSpace(addressbookKind), "group")

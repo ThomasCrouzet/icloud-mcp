@@ -244,6 +244,32 @@ func TestAppleGroupCardWithBareNameReads(t *testing.T) {
 	}
 }
 
+func TestAppleGroupCardWithPrefixedKindAndBareNameReads(t *testing.T) {
+	group := appleGroupCard("group-prefixed", "Synthetic Family", "contact-one")
+	group = strings.Replace(group, "X-ADDRESSBOOKSERVER-KIND:group\r\n", "item1.X-ADDRESSBOOKSERVER-KIND:group\r\n", 1)
+	if !strings.Contains(group, "item1.X-ADDRESSBOOKSERVER-KIND:group") {
+		t.Fatalf("fixture has no prefixed kind:\n%s", group)
+	}
+	fixture := newGroupFixture(map[string]string{
+		"/home/book/one.vcf":   v3Card("contact-one", "Synthetic Person"),
+		"/home/book/group.vcf": group,
+	})
+	client, book := groupFixtureBook(t, fixture)
+	list, err := client.ListContactGroups(context.Background(), book.Identifier)
+	if err != nil {
+		t.Fatalf("ListContactGroups() error = %v", err)
+	}
+	if list.Count != 1 || list.Groups[0].Name != "Synthetic Family" {
+		t.Fatalf("groups = %#v, want the prefixed Apple group", list.Groups)
+	}
+	if _, err := client.GetContactGroup(context.Background(), book.Identifier, "group-prefixed"); err != nil {
+		t.Fatalf("GetContactGroup() error = %v", err)
+	}
+	if _, err := client.GetContact(context.Background(), book.Identifier, "group-prefixed"); err != nil {
+		t.Fatalf("GetContact() error = %v", err)
+	}
+}
+
 func TestAppleGroupCardWithoutBareNameIsRefused(t *testing.T) {
 	group := appleGroupCard("group-empty", "Synthetic Family")
 	for _, bare := range []string{"N:", "N: "} {
