@@ -567,6 +567,23 @@ func checkRecurrenceSelectorSafety(ctx context.Context, opt *rrule.ROption, seri
 	states := make([]bool, cycle)
 	timesPerDate := recurrenceTimesPerDate(&normalized)
 	var maxPeriodWork int64
+	// A period's matching dates depend only on its first weekday and length:
+	// for a yearly period these fix every month length, weekday and year day,
+	// so BYMONTH, BYMONTHDAY and BYDAY match the same dates. A monthly period
+	// also needs its month when BYMONTH filters months; BYYEARDAY depends on
+	// where the month sits in the year, and BYWEEKNO depends on the ISO week
+	// layout of the year, so neither is memoized. A yearly rule therefore has
+	// at most 14 distinct periods and a monthly one at most 28 (91 with
+	// BYMONTH). Reuse those results instead of walking the whole cycle day by
+	// day.
+	type periodKey struct {
+		month   time.Month
+		weekday time.Weekday
+		days    int
+	}
+	memoize := len(normalized.Byweekno) == 0 && (normalized.Freq == rrule.YEARLY ||
+		normalized.Freq == rrule.MONTHLY && len(normalized.Byyearday) == 0)
+	periodMatches := map[periodKey]int{}
 	for i := 0; i < cycle; i++ {
 		if i%256 == 0 {
 			select {
@@ -575,9 +592,28 @@ func checkRecurrenceSelectorSafety(ctx context.Context, opt *rrule.ROption, seri
 			default:
 			}
 		}
-		matches, ok := recurrenceMatchingDatesInPeriod(&normalized, periodStart, aggregateRemaining)
-		if !ok {
-			return recurrenceSelectorsExcessive, 0, 0
+		var key periodKey
+		matches, cached := 0, false
+		if memoize {
+			periodEnd := periodStart.AddDate(0, 1, 0)
+			if normalized.Freq == rrule.YEARLY {
+				periodEnd = periodStart.AddDate(1, 0, 0)
+			}
+			key = periodKey{weekday: periodStart.Weekday(), days: int(periodEnd.Sub(periodStart).Hours()+12) / 24}
+			if len(normalized.Bymonth) != 0 && normalized.Freq == rrule.MONTHLY {
+				key.month = periodStart.Month()
+			}
+			matches, cached = periodMatches[key]
+		}
+		if !cached {
+			var ok bool
+			matches, ok = recurrenceMatchingDatesInPeriod(&normalized, periodStart, aggregateRemaining)
+			if !ok {
+				return recurrenceSelectorsExcessive, 0, 0
+			}
+			if memoize {
+				periodMatches[key] = matches
+			}
 		}
 		candidates := matches * timesPerDate
 		states[i] = recurrenceBySetPosCanSelect(&normalized, candidates)
