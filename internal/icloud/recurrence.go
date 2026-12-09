@@ -573,7 +573,7 @@ func checkRecurrenceSelectorSafety(ctx context.Context, opt *rrule.ROption, seri
 	// also needs its month when BYMONTH filters months; BYYEARDAY depends on
 	// where the month sits in the year, and BYWEEKNO depends on the ISO week
 	// layout of the year, so neither is memoized. A yearly rule therefore has
-	// at most 14 distinct periods and a monthly one at most 28 (84 with
+	// at most 14 distinct periods and a monthly one at most 28 (91 with
 	// BYMONTH). Reuse those results instead of walking the whole cycle day by
 	// day.
 	type periodKey struct {

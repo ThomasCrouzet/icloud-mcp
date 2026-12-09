@@ -159,9 +159,10 @@ func TestSelectorMemoKeepsUnmemoizedRules(t *testing.T) {
 			maxEmpty: 19,
 		},
 		{
+			// Base maxEmpty is 11; memoizing BYYEARDAY returned 16.
 			name:     "monthly year day",
 			rule:     "FREQ=MONTHLY;BYYEARDAY=100",
-			start:    time.Date(2024, time.January, 6, 10, 0, 0, 0, time.UTC),
+			start:    time.Date(2023, time.January, 6, 10, 0, 0, 0, time.UTC),
 			safety:   recurrenceSelectorsSafe,
 			maxEmpty: 11,
 		},
