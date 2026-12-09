@@ -6,13 +6,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-09
+
+This release fixes Calendar reads and writes for fixed-offset time zone
+identifiers, long notes, recurrence selectors, and repeated daylight-saving
+times, and it makes Contacts accept an Apple group card with a bare N.
+
 ### Fixed
-- Contacts reads accept a group card as Apple's Contacts writes it, with `N`
-  holding the bare group name and no components. One such group failed every
-  `search_contacts` and `list_contact_groups` call of its address book, and
-  `get_contact` and `get_contact_group` on that card, with "invalid vCard".
-  A person card still needs the five `N` components.
-  Contributed by dortega3000. (#332)
 - A few monthly "nth weekday", yearly month+weekday, or yearly anniversary
   (BYMONTH+BYMONTHDAY) series in one calendar used up the search budget
   ("requires excessive internal selector work"); the selector check now reuses
@@ -41,6 +41,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a DST change at midnight. The selector check now walks the DTSTART wall
   clock, as expansion already does, so it counts each calendar date once in
   the zone of the event start. (#335)
+- Contacts reads accept a group card as Apple's Contacts writes it, with `N`
+  holding the bare group name and no components. One such group failed every
+  `search_contacts` and `list_contact_groups` call of its address book, and
+  `get_contact` and `get_contact_group` on that card, with "invalid vCard".
+  A person card still needs the five `N` components.
+  Contributed by dortega3000. (#332)
 
 ## [1.11.0] - 2026-12-07
 

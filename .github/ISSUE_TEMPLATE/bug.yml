@@ -83,7 +83,7 @@ body:
     attributes:
       label: Server version
       description: Use the output of icloud-mcp -version.
-      placeholder: v1.11.0
+      placeholder: v1.11.1
     validations:
       required: true
   - type: textarea
