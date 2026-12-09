@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Contacts reads accept a group card as Apple's Contacts writes it, with `N`
+  holding the bare group name and no components. One such group failed every
+  `search_contacts` and `list_contact_groups` call of its address book with
+  "invalid vCard". A person card still needs the five `N` components.
+
 ## [1.11.0] - 2026-12-07
 
 This release adds a Sent copy for `reply_message`, makes effect confirmation

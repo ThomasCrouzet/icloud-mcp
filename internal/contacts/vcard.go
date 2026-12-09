@@ -323,12 +323,26 @@ func validateRawCard(raw *rawCard) error {
 	if !displayName {
 		return invalidCardError()
 	}
+	group := rawCardIsGroup(raw)
 	for _, property := range names {
-		if countUnescaped(property.value, ';') != 4 {
+		// Apple's Contacts writes a group's N as the bare group name, with no components.
+		if count := countUnescaped(property.value, ';'); count != 4 && (!group || count != 0) {
 			return invalidCardError()
 		}
 	}
 	return nil
+}
+
+// rawCardIsGroup reports whether a raw card is a contact group: vCard 4.0 KIND:group, or
+// Apple's X-ADDRESSBOOKSERVER-KIND:group on 3.0.
+func rawCardIsGroup(raw *rawCard) bool {
+	for _, property := range raw.properties {
+		if property.group == "" && (property.name == "KIND" || property.name == appleGroupField) &&
+			strings.EqualFold(strings.TrimSpace(property.value), "group") {
+			return true
+		}
+	}
+	return false
 }
 
 func countUnescaped(value string, wanted byte) int {

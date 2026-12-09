@@ -181,6 +181,17 @@ func groupCard(uid, name string, members ...string) string {
 	return strings.Join(lines, "\r\n") + "\r\n"
 }
 
+// appleGroupCard is a group as Apple's Contacts writes it: N is the bare group name.
+func appleGroupCard(uid, name string, members ...string) string {
+	lines := []string{"BEGIN:VCARD", "VERSION:3.0", appleGroupField + ":group",
+		"PRODID:-//Apple Inc.//Mac OS X 15.0//EN", "N:" + name, "FN:" + name, "UID:" + uid}
+	for _, member := range members {
+		lines = append(lines, appleMemberField+":"+groupMemberValue(member))
+	}
+	lines = append(lines, "END:VCARD")
+	return strings.Join(lines, "\r\n") + "\r\n"
+}
+
 func groupFixtureBook(t *testing.T, fixture *groupFixture) (*Client, AddressBook) {
 	t.Helper()
 	client := NewClient(fixture, "https://contacts.icloud.com/", allowContactsHost)
@@ -208,6 +219,28 @@ func TestListContactGroupsCountsStoredMembers(t *testing.T) {
 	}
 	if group.ETag != `"e1"` {
 		t.Fatalf("group etag = %q", group.ETag)
+	}
+}
+
+func TestAppleGroupCardWithBareNameReads(t *testing.T) {
+	fixture := newGroupFixture(map[string]string{
+		"/home/book/one.vcf":   v3Card("contact-one", "Synthetic Person"),
+		"/home/book/group.vcf": appleGroupCard("group-apple", "Synthetic Family", "contact-one"),
+	})
+	client, book := groupFixtureBook(t, fixture)
+	list, err := client.ListContactGroups(context.Background(), book.Identifier)
+	if err != nil {
+		t.Fatalf("ListContactGroups() error = %v", err)
+	}
+	if list.Count != 1 || list.Groups[0].UID != "group-apple" || list.Groups[0].Name != "Synthetic Family" || list.Groups[0].MemberCount != 1 {
+		t.Fatalf("groups = %#v, want the Apple group", list.Groups)
+	}
+	result, err := client.SearchContacts(context.Background(), SearchOptions{AddressBook: book.Identifier, Query: "Synthetic", Limit: 10})
+	if err != nil {
+		t.Fatalf("SearchContacts() error = %v", err)
+	}
+	if len(result.Contacts) != 1 || result.Contacts[0].UID != "contact-one" {
+		t.Fatalf("search = %#v, want the person alone", result.Contacts)
 	}
 }
 
