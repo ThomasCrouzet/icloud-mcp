@@ -351,7 +351,7 @@ func storedEventNotes(cal *ical.Calendar, master *ical.Event, scope MutationScop
 			if prop == nil {
 				continue
 			}
-			if t, err := prop.DateTime(time.UTC); err == nil && t.UTC().Unix() == recID.UTC().Unix() {
+			if t, err := propInstant(prop); err == nil && t.UTC().Unix() == recID.UTC().Unix() {
 				target = &ical.Event{Component: child}
 				break
 			}
