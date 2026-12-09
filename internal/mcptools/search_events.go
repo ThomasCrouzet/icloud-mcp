@@ -340,6 +340,9 @@ func searchEventsHandlerWithCodec(deps Deps, cursorCodec *searchCursorCodec) ser
 				if warning := floatingTimeWarning(all); warning != "" {
 					warnings = append(warnings, warning)
 				}
+				if warning := notesTruncatedWarning(all); warning != "" {
+					warnings = append(warnings, warning)
+				}
 				// Cache only a complete multi-calendar scan. A partial failure
 				// is retried on the next page instead of freezing an incomplete
 				// snapshot.
@@ -489,6 +492,9 @@ func searchEventsHandlerWithCodec(deps Deps, cursorCodec *searchCursorCodec) ser
 			multiCalendarCapped = multiCalendarCapped || multi
 		}
 		if warning := floatingTimeWarning(page); warning != "" {
+			warnings = append(warnings, warning)
+		}
+		if warning := notesTruncatedWarning(page); warning != "" {
 			warnings = append(warnings, warning)
 		}
 		resp := searchEventsResponse{
@@ -664,6 +670,21 @@ func floatingTimeWarning(events []icloud.Event) string {
 		parts = append(parts, fmt.Sprintf("%d occurrence(s) fell in a daylight-saving gap and use the pre-gap offset (RFC 5545); dstAdjusted is true", adjusted))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// notesTruncatedWarning reports a non-sensitive hint when any returned event
+// carries notes shortened from a longer stored DESCRIPTION.
+func notesTruncatedWarning(events []icloud.Event) string {
+	count := 0
+	for i := range events {
+		if events[i].NotesTruncated {
+			count++
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d event(s) have notes shortened to at most 4,000 bytes; notesTruncated is true", count)
 }
 
 func eventsToDTO(events []icloud.Event, compact bool, loc *time.Location) []searchEventDTO {

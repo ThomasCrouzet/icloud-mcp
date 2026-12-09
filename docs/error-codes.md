@@ -24,7 +24,7 @@ Contacts, Mail, and Reminders use the same public codes.
 | `authentication` | no | Refresh app-specific password; do not retry. |
 | `authorization` | no | Check permission or quota. Do not retry without a change. A group-scheduled event mutation also uses this code until the operator grant, acknowledgement, and current strong ETag are present. |
 | `not_found` | no | The resource is gone. List resources again if necessary. |
-| `conflict` | no | The create UID exists or the resource state conflicts. Key conflicts, a full cache, and a calendar that changed during a `delete_calendar` preflight also use this code. See the recovery rules below. |
+| `conflict` | no | The create UID exists or the resource state conflicts. Key conflicts, a full cache, a calendar that changed during a `delete_calendar` preflight, and an `update_event` call that would replace stored notes above the write limit also use this code. See the recovery rules below. |
 | `concurrent_modification` | no | Re-read with `get_*`, then patch with fresh `etag`. |
 | `sync_token_invalid` | no | The CardDAV sync token is not one this process sealed for that address book, or the server no longer accepts it. Call `get_contact_changes` again without `sync_token` to take a new baseline. |
 | `rate_limited` | yes | For reads, wait `retry_after_seconds` (default 5) before retry. For keyed updates, use the recovery rules below. |
@@ -73,6 +73,11 @@ Malformed, forged, expired, cross-query, cross-calendar, and cross-scope tokens
 fail before Calendar access. A stale anchor needs one normal bounded fetch. No
 cursor error echoes the token or a raw query, path, UID, or title. These are not
 new public error codes.
+
+A Calendar `update_event` that would replace a stored DESCRIPTION above the
+notes write limit returns `conflict` before any PUT. Its
+`details.reconciliation` says to omit `notes` to keep the stored text or to
+pass an empty string to clear it.
 
 ## Effect confirmation
 

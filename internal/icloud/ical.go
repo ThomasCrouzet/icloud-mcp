@@ -1118,6 +1118,23 @@ func eventText(props ical.Props, name string) (string, error) {
 	return textProp.Text()
 }
 
+// truncateNotes cuts s to limit bytes at a UTF-8 rune boundary. It looks back
+// at most utf8.UTFMax-1 bytes, so a long run of invalid continuation bytes
+// keeps the raw cut instead of emptying the result.
+func truncateNotes(s string, limit int) string {
+	if limit <= 0 || len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for back := 0; back < utf8.UTFMax && cut > 0; back++ {
+		if utf8.RuneStart(s[cut]) {
+			return s[:cut]
+		}
+		cut--
+	}
+	return s[:limit]
+}
+
 func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, exDates []time.Time, err error) {
 	e := &Event{Path: path}
 
@@ -1134,11 +1151,7 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 		return nil, false, nil, NewError(CodeProtocolError, 0, "Calendar event notes are invalid", nil)
 	}
 	if len(e.Notes) > MaxNotesLen {
-		cut := MaxNotesLen
-		for cut > 0 && !utf8.RuneStart(e.Notes[cut]) {
-			cut--
-		}
-		e.Notes = e.Notes[:cut]
+		e.Notes = truncateNotes(e.Notes, MaxNotesLen)
 		e.NotesTruncated = true
 	}
 

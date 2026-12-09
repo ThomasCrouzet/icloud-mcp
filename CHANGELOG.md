@@ -7,10 +7,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
-- An event whose notes exceed 4000 bytes failed every read of its calendar
-  with `payload_too_large`. Reads now shorten the notes to 4000 bytes at a
-  character boundary and set `notesTruncated`. Notes above 64 KiB still fail.
-  An update that does not pass `notes` keeps the full stored notes.
+- An event whose notes exceed the write limit failed every read of its calendar
+  with `payload_too_large`. Reads now shorten the notes to at most 4,000 bytes
+  at a character boundary and set `notesTruncated`. Notes above 64 KiB still
+  fail. `update_event` and `delete_event` now work on such an event.
+  `update_event` refuses non-empty notes for it; omit notes to keep the stored
+  text or pass an empty string to clear it.
+  Contributed by sNNNeaker. (#330)
 
 ## [1.11.0] - 2026-12-07
 

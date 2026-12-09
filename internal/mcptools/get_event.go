@@ -123,6 +123,9 @@ func eventDetailToDTO(detail *icloud.EventDetail, loc *time.Location) getEventDT
 	if detail.DSTAdjusted {
 		dto.Warnings = append(dto.Warnings, "this value fell in a daylight-saving gap and uses the pre-gap offset (RFC 5545); dstAdjusted is true")
 	}
+	if detail.NotesTruncated {
+		dto.Warnings = append(dto.Warnings, "notes are shortened to at most 4,000 bytes because the stored DESCRIPTION is longer; notesTruncated is true")
+	}
 	if detail.IsGroupScheduled {
 		dto.Warnings = append(dto.Warnings, icloud.SchedulingNotificationRisk)
 	}

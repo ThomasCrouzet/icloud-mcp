@@ -335,6 +335,51 @@ func (c *Client) CreateEvent(ctx context.Context, calendarPath string, ne *NewEv
 	return uid, nil
 }
 
+// storedEventNotes returns the decoded DESCRIPTION that an update would
+// replace. For scope=occurrence it prefers the matching override and falls
+// back to the master. The result is the full stored text, not a shortened read.
+func storedEventNotes(cal *ical.Calendar, master *ical.Event, scope MutationScope, recID *time.Time) (string, error) {
+	target := master
+	if scope == ScopeOccurrence && recID != nil {
+		for _, child := range cal.Children {
+			if child.Name != ical.CompEvent {
+				continue
+			}
+			prop := child.Props.Get(ical.PropRecurrenceID)
+			if prop == nil {
+				continue
+			}
+			if t, err := prop.DateTime(time.UTC); err == nil && t.UTC().Unix() == recID.UTC().Unix() {
+				target = &ical.Event{Component: child}
+				break
+			}
+		}
+	}
+	return eventText(target.Props, ical.PropDescription)
+}
+
+// refuseNotesReplacement blocks a non-empty notes update that would replace a
+// stored DESCRIPTION above the write limit. Omitted notes keep the stored text
+// and an empty string clears it, so both stay allowed.
+func refuseNotesReplacement(cal *ical.Calendar, master *ical.Event, scope MutationScope, recID *time.Time, notes *string) error {
+	if notes == nil || *notes == "" {
+		return nil
+	}
+	stored, err := storedEventNotes(cal, master, scope, recID)
+	if err != nil {
+		return err
+	}
+	if len(stored) <= MaxNotesLen {
+		return nil
+	}
+	conflict := NewError(CodeConflict, http.StatusConflict,
+		"stored notes exceed the write limit and cannot be replaced", nil)
+	conflict.Details = map[string]string{
+		"reconciliation": "The stored notes exceed the write limit. Omit notes to keep them, or pass an empty string to clear them.",
+	}
+	return conflict
+}
+
 // UpdateEvent modifies the provided (non-nil) fields of an event located by
 // UID. With scope=series (default) the master VEVENT is modified. With
 // scope=occurrence a RECURRENCE-ID override is created/updated; the master
@@ -438,6 +483,14 @@ func (c *Client) UpdateEvent(ctx context.Context, calendarPath, uid string, up *
 		if !exists {
 			return NewError(CodeNotFound, http.StatusNotFound, "recurrence_id does not identify an existing occurrence", nil)
 		}
+	}
+	// A shortened read hides the tail of a long DESCRIPTION. Writing non-empty
+	// notes back would replace the stored text with that shortened value.
+	// Refuse before any PUT; omitted notes keep the text and empty notes clear it.
+	if err := refuseNotesReplacement(found.Data, vevent, scope, up.RecurrenceID, up.Notes); err != nil {
+		return err
+	}
+	if scope == ScopeOccurrence {
 		if err := applyOccurrenceUpdate(found.Data, vevent, *up.RecurrenceID, up); err != nil {
 			return err
 		}
