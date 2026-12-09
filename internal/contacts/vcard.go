@@ -323,12 +323,41 @@ func validateRawCard(raw *rawCard) error {
 	if !displayName {
 		return invalidCardError()
 	}
+	group := rawCardIsGroup(raw)
 	for _, property := range names {
-		if countUnescaped(property.value, ';') != 4 {
-			return invalidCardError()
+		// Apple's Contacts writes a group's N as the bare group name.
+		count := countUnescaped(property.value, ';')
+		if count == 4 || group && count == 0 && strings.TrimSpace(property.value) != "" {
+			continue
 		}
+		return invalidCardError()
 	}
 	return nil
+}
+
+// groupMarked reports whether a KIND value or an X-ADDRESSBOOKSERVER-KIND value
+// marks a contact group. The raw and decoded card checks share it, so a card
+// that the bare N rule treats as a group is always a group for IsGroup.
+func groupMarked(kind, addressbookKind string) bool {
+	return strings.ToLower(kind) == string(vcard.KindGroup) ||
+		strings.EqualFold(strings.TrimSpace(addressbookKind), "group")
+}
+
+// rawCardIsGroup reports whether a raw card is a contact group. It reads the
+// first KIND value and the first X-ADDRESSBOOKSERVER-KIND value, as go-vcard
+// does, so it agrees with cardIsGroup.
+func rawCardIsGroup(raw *rawCard) bool {
+	kind, addressbookKind := "", ""
+	kindSeen, addressbookKindSeen := false, false
+	for _, property := range raw.properties {
+		switch {
+		case property.name == vcard.FieldKind && !kindSeen:
+			kind, kindSeen = property.value, true
+		case property.name == appleGroupField && !addressbookKindSeen:
+			addressbookKind, addressbookKindSeen = property.value, true
+		}
+	}
+	return groupMarked(kind, addressbookKind)
 }
 
 func countUnescaped(value string, wanted byte) int {
@@ -1121,7 +1150,7 @@ func modeledAddresses(fields []*vcard.Field, labels map[string]string) ([]Postal
 }
 
 func cardIsGroup(card vcard.Card) bool {
-	return card.Kind() == vcard.KindGroup || strings.EqualFold(strings.TrimSpace(card.Value(appleGroupField)), "group")
+	return groupMarked(card.Value(vcard.FieldKind), card.Value(appleGroupField))
 }
 
 // contactContentFingerprint compares the modeled content of an existing
