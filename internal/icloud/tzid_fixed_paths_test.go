@@ -395,3 +395,41 @@ func TestFixedOffsetTZID_UsedMismatchFailsWholeSearch(t *testing.T) {
 		t.Fatalf("GetEvent error code = %q, want %q", gie.Code, CodeProtocolError)
 	}
 }
+
+// A fixed-offset VTIMEZONE that only a nested VALARM TRIGGER uses is also
+// checked against its TZOFFSETTO.
+func TestFixedOffsetTZID_TriggerOnlyMismatchIsRefused(t *testing.T) {
+	body := "BEGIN:VCALENDAR\r\n" +
+		"VERSION:2.0\r\n" +
+		"PRODID:-//test//EN\r\n" +
+		"BEGIN:VTIMEZONE\r\n" +
+		"TZID:GMT+0200\r\n" +
+		"BEGIN:STANDARD\r\n" +
+		"DTSTART:18000101T020000\r\n" +
+		"TZOFFSETFROM:+0300\r\n" +
+		"TZOFFSETTO:+0300\r\n" +
+		"END:STANDARD\r\n" +
+		"END:VTIMEZONE\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"UID:uid-trigger-mismatch\r\n" +
+		"SUMMARY:Trigger mismatch\r\n" +
+		"DTSTART:20270115T080000Z\r\n" +
+		"DTEND:20270115T090000Z\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"BEGIN:VALARM\r\n" +
+		"ACTION:DISPLAY\r\n" +
+		"DESCRIPTION:Reminder\r\n" +
+		"TRIGGER;VALUE=DATE-TIME;TZID=GMT+0200:20270115T090000\r\n" +
+		"END:VALARM\r\n" +
+		"END:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	m := newMockCalDAV(t)
+	m.objects["uid-trigger-mismatch"] = mockObject{path: testHomeCalendar + "uid-trigger-mismatch.ics", ics: body, getIcs: body}
+	c := m.client()
+
+	_, err := c.GetEvent(context.Background(), testHomeCalendar, "uid-trigger-mismatch")
+	ie := AsICloudError(err)
+	if ie == nil || ie.Code != CodeProtocolError {
+		t.Fatalf("GetEvent error = %v, want %q", err, CodeProtocolError)
+	}
+}

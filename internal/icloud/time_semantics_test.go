@@ -2,8 +2,11 @@ package icloud
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/emersion/go-ical"
 )
 
 func mustLocation(t *testing.T, name string) *time.Location {
@@ -139,5 +142,30 @@ func TestDSTFoldOverrideMatchesFirstInstant(t *testing.T) {
 	}
 	if want := time.Date(2027, 10, 31, 3, 0, 0, 0, time.UTC); !res.Events[0].StartTime.Equal(want) {
 		t.Fatalf("override start = %v, want %v", res.Events[0].StartTime, want)
+	}
+}
+
+// The duration and an absolute alarm at the autumn DST change also use the
+// first instant of the repeated Paris wall time.
+func TestDSTFoldDurationAndAlarmUseFirstInstant(t *testing.T) {
+	body := "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//test//EN\r\n" +
+		"BEGIN:VEVENT\r\nUID:uid-fold-alarm\r\n" +
+		"DTSTART;TZID=Europe/Paris:20271031T023000\r\n" +
+		"DTEND;TZID=Europe/Paris:20271031T033000\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Fold\r\n" +
+		"TRIGGER;VALUE=DATE-TIME;TZID=Europe/Paris:20271031T023000\r\n" +
+		"END:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	cal, err := ical.NewDecoder(strings.NewReader(body)).Decode()
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	ev := cal.Events()[0]
+	if got := eventDurationFromEvent(&ev).elapsed; got != 2*time.Hour {
+		t.Fatalf("duration = %v, want 2h from the first 02:30 to 03:30", got)
+	}
+	alarms := parseAlarms(cal)
+	if len(alarms) != 1 || alarms[0].AbsoluteAt != "2027-10-31T00:30:00Z" {
+		t.Fatalf("alarms = %+v, want one absolute alarm at 2027-10-31T00:30:00Z", alarms)
 	}
 }

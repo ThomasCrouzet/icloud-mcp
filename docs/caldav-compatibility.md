@@ -349,9 +349,10 @@ opens, and the darwin-only helper stays the supported path. See
 - Reads accept the fixed-offset TZIDs that Apple Calendar writes for events
   found in Mail, such as `GMT+0200` or `UTC-03:00`, as a fixed offset with the
   sign as written. The same resolution applies to recurrence identifiers,
-  occurrence updates and deletes, and absolute alarm triggers. If a VTIMEZONE
-  that a date in the object uses states a different TZOFFSETTO, the read fails
-  with `protocol_error`. Writes from user input still need an IANA zone.
+  occurrence updates and deletes, and absolute alarm triggers. If a
+  fixed-offset VTIMEZONE that a date in the object uses states a different
+  TZOFFSETTO, the read fails with `protocol_error`. Writes from user input
+  still need an IANA zone.
 - Expansion handles EXDATE and RECURRENCE-ID overrides. It includes occurrences
   that overlap the range start.
 - Each override must have a unique recurrence identifier and a recurring master.
