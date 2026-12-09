@@ -244,6 +244,17 @@ func TestAppleGroupCardWithBareNameReads(t *testing.T) {
 	}
 }
 
+func TestAppleGroupCardWithoutBareNameIsRefused(t *testing.T) {
+	group := appleGroupCard("group-empty", "Synthetic Family")
+	for _, bare := range []string{"N:", "N: "} {
+		card := strings.Replace(group, "N:Synthetic Family\r\n", bare+"\r\n", 1)
+		fixture := newGroupFixture(map[string]string{"/home/book/group.vcf": card})
+		client, book := groupFixtureBook(t, fixture)
+		_, err := client.ListContactGroups(context.Background(), book.Identifier)
+		requireCode(t, err, CodeProtocolError)
+	}
+}
+
 func TestSearchContactsExcludesGroupCardsByDefault(t *testing.T) {
 	fixture := newGroupFixture(map[string]string{
 		"/home/book/one.vcf":   v3Card("contact-one", "Synthetic Person"),

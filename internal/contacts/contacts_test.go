@@ -1094,6 +1094,8 @@ func TestStrictVCardFramingAndLogicalLines(t *testing.T) {
 		{name: "missing FN", card: strings.Replace(valid, "FN:Strict Card\r\n", "", 1)},
 		{name: "malformed N", card: strings.Replace(valid, "N:Card;Strict;;;\r\n", "N:Card;Strict\r\n", 1)},
 		{name: "bare N on a person", card: strings.Replace(valid, "N:Card;Strict;;;\r\n", "N:Card\r\n", 1)},
+		{name: "bare N after a person KIND", card: strings.Replace(valid, "N:Card;Strict;;;\r\n", "N:Card\r\nKIND:individual\r\nKIND:group\r\n", 1)},
+		{name: "bare N with a spaced group KIND", card: strings.Replace(valid, "N:Card;Strict;;;\r\n", "N:Card\r\nKIND: group\r\n", 1)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
