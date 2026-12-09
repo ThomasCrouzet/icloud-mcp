@@ -25,6 +25,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `update_event` refuses non-empty notes for it; omit notes to keep the stored
   text or pass an empty string to clear it.
   Contributed by sNNNeaker. (#330)
+- Events with Apple's fixed-offset TZIDs (such as `GMT+0200`, written for
+  events found in Mail) failed to read with "Calendar event start time is
+  invalid"; reads, recurrence expansion, occurrence updates and deletes, and
+  absolute alarm triggers now resolve them as a fixed offset.
+  Contributed by sNNNeaker. (#326)
+- A VTIMEZONE whose fixed-offset TZID states a different TZOFFSETTO is
+  rejected with `protocol_error` when a date in the object uses that TZID.
+- A repeated wall time at the autumn DST change now resolves to the first
+  instant in every date path (duration, override match, absolute alarms, and
+  the end-after-start check), as the read path already did.
 
 ## [1.11.0] - 2026-12-07
 

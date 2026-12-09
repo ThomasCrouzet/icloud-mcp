@@ -98,7 +98,7 @@ func expandOccurrencesContext(ctx context.Context, master Event, overrides []Eve
 	ropt.Dtstart = master.StartTime
 	if zoned {
 		var loadErr error
-		loc, loadErr = time.LoadLocation(master.Timezone)
+		loc, loadErr = loadEventLocation(master.Timezone)
 		if loadErr != nil {
 			return nil, false, NewError(CodeProtocolError, 0, "Calendar event uses an unknown TZID", nil)
 		}
