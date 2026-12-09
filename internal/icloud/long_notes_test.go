@@ -570,3 +570,53 @@ func TestClient_UpdateEvent_BinaryDescriptionGuardIsProtocolError(t *testing.T) 
 		t.Fatalf("PUTs = %d, want 0", len(m.puts))
 	}
 }
+
+// TestClient_UpdateEvent_OccurrenceGuardMatchesFixedOffsetOverride covers an
+// override whose RECURRENCE-ID uses an Apple fixed-offset TZID. The guard must
+// match that override by its instant. Otherwise it reads the short master
+// notes and lets a write replace the long override notes.
+func TestClient_UpdateEvent_OccurrenceGuardMatchesFixedOffsetOverride(t *testing.T) {
+	notes := longNotesText(5227)
+	ics := "BEGIN:VCALENDAR\r\n" +
+		"VERSION:2.0\r\n" +
+		"PRODID:-//test//EN\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"UID:uid-rec-fixed-offset\r\n" +
+		"SUMMARY:Standup\r\n" +
+		"DESCRIPTION:short\r\n" +
+		"DTSTART;TZID=GMT+0200:20270104T120000\r\n" +
+		"DTEND;TZID=GMT+0200:20270104T123000\r\n" +
+		"RRULE:FREQ=WEEKLY;COUNT=4\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"END:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"UID:uid-rec-fixed-offset\r\n" +
+		"SUMMARY:Standup\r\n" +
+		foldICSLine("DESCRIPTION:"+notes) + "\r\n" +
+		"RECURRENCE-ID;TZID=GMT+0200:20270111T120000\r\n" +
+		"DTSTART;TZID=GMT+0200:20270111T120000\r\n" +
+		"DTEND;TZID=GMT+0200:20270111T123000\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"END:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	m := newMockCalDAV(t)
+	m.objects["uid-rec-fixed-offset"] = mockObject{
+		path: testHomeCalendar + "uid-rec-fixed-offset.ics",
+		ics:  ics,
+	}
+	c := m.client()
+
+	recID := time.Date(2027, 1, 11, 10, 0, 0, 0, time.UTC)
+	replacement := "short replacement"
+	mustConflict(t, c.UpdateEvent(context.Background(), testHomeCalendar, "uid-rec-fixed-offset", &EventUpdate{
+		Notes:        &replacement,
+		Scope:        ScopeOccurrence,
+		RecurrenceID: &recID,
+	}))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.puts) != 0 {
+		t.Fatalf("PUTs = %d, want 0", len(m.puts))
+	}
+}
