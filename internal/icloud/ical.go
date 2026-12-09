@@ -1105,7 +1105,11 @@ func schedulingIndicators(cal *ical.Calendar) (bool, error) {
 }
 
 func eventText(props ical.Props, name string) (string, error) {
-	prop := props.Get(name)
+	return propText(props.Get(name))
+}
+
+// propText decodes one text property. A nil property is empty text.
+func propText(prop *ical.Prop) (string, error) {
 	if prop == nil {
 		return "", nil
 	}

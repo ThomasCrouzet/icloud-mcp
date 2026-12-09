@@ -9,8 +9,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - An event whose notes exceed the write limit failed every read of its calendar
   with `payload_too_large`. Reads now shorten the notes to at most 4,000 bytes
-  at a character boundary and set `notesTruncated`. Notes above 64 KiB still
-  fail. `update_event` and `delete_event` now work on such an event.
+  at a character boundary and set `notesTruncated`. Encoded notes above 64 KiB
+  still fail. `update_event` and `delete_event` now work on such an event.
   `update_event` refuses non-empty notes for it; omit notes to keep the stored
   text or pass an empty string to clear it.
   Contributed by sNNNeaker. (#330)

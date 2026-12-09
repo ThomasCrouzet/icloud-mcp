@@ -445,3 +445,128 @@ func TestClient_UpdateEvent_OccurrenceRefusesNotesReplacementOfLongOverride(t *t
 		t.Fatalf("PUTs = %d, want 0", len(m.puts))
 	}
 }
+
+// icsWithDuplicateDescriptions builds one event with two DESCRIPTION
+// properties. Reads use the first. A notes write replaces both.
+func icsWithDuplicateDescriptions(first, second string) string {
+	return "BEGIN:VCALENDAR\r\n" +
+		"VERSION:2.0\r\n" +
+		"PRODID:-//test//EN\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"UID:uid-long-notes-1\r\n" +
+		"SUMMARY:Book club\r\n" +
+		foldICSLine("DESCRIPTION:"+first) + "\r\n" +
+		foldICSLine("DESCRIPTION:"+second) + "\r\n" +
+		"DTSTART:20270106T180000Z\r\n" +
+		"DTEND:20270106T190000Z\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"END:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+}
+
+// TestClient_UpdateEvent_RefusesNotesReplacementOfLongestDescription covers an
+// event with two DESCRIPTION properties where the second is above the write
+// limit. A read shows only the first, so the guard must inspect every
+// DESCRIPTION before it allows a write that replaces all of them.
+func TestClient_UpdateEvent_RefusesNotesReplacementOfLongestDescription(t *testing.T) {
+	long := longNotesText(5227)
+	m := newMockCalDAV(t)
+	m.objects["uid-long-notes-1"] = mockObject{
+		path: testHomeCalendar + "uid-long-notes-1.ics",
+		ics:  icsWithDuplicateDescriptions("short", long),
+	}
+	c := m.client()
+
+	detail, err := c.GetEvent(context.Background(), testHomeCalendar, "uid-long-notes-1")
+	if err != nil {
+		t.Fatalf("GetEvent() error: %v", err)
+	}
+	if detail.Notes != "short" || detail.NotesTruncated {
+		t.Fatalf("GetEvent() notes = %q truncated=%v, want the first DESCRIPTION", detail.Notes, detail.NotesTruncated)
+	}
+
+	replacement := "x"
+	mustConflict(t, c.UpdateEvent(context.Background(), testHomeCalendar, "uid-long-notes-1", &EventUpdate{Notes: &replacement}))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.puts) != 0 {
+		t.Fatalf("PUTs = %d, want 0", len(m.puts))
+	}
+}
+
+// TestClient_UpdateEvent_OccurrenceRefusesNotesReplacementOfLongestOverrideDescription
+// covers the same duplicate with the target override, not the master.
+func TestClient_UpdateEvent_OccurrenceRefusesNotesReplacementOfLongestOverrideDescription(t *testing.T) {
+	long := longNotesText(5227)
+	override := "BEGIN:VEVENT\r\n" +
+		"UID:uid-rec-long-notes\r\n" +
+		"RECURRENCE-ID:20270111T100000Z\r\n" +
+		"SUMMARY:Weekly moved\r\n" +
+		foldICSLine("DESCRIPTION:short") + "\r\n" +
+		foldICSLine("DESCRIPTION:"+long) + "\r\n" +
+		"DTSTART:20270111T120000Z\r\n" +
+		"DTEND:20270111T130000Z\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"END:VEVENT\r\n"
+	ics := "BEGIN:VCALENDAR\r\n" +
+		"VERSION:2.0\r\n" +
+		"PRODID:-//test//EN\r\n" +
+		"BEGIN:VEVENT\r\n" +
+		"UID:uid-rec-long-notes\r\n" +
+		"SUMMARY:Weekly\r\n" +
+		"DESCRIPTION:short master\r\n" +
+		"DTSTART:20270104T100000Z\r\n" +
+		"DTEND:20270104T110000Z\r\n" +
+		"RRULE:FREQ=WEEKLY;COUNT=4\r\n" +
+		"DTSTAMP:20261201T000000Z\r\n" +
+		"END:VEVENT\r\n" +
+		override +
+		"END:VCALENDAR\r\n"
+	m := newMockCalDAV(t)
+	m.objects["uid-rec-long-notes"] = mockObject{path: testHomeCalendar + "uid-rec-long-notes.ics", ics: ics}
+	c := m.client()
+
+	recID := time.Date(2027, 1, 11, 10, 0, 0, 0, time.UTC)
+	replacement := "x"
+	mustConflict(t, c.UpdateEvent(context.Background(), testHomeCalendar, "uid-rec-long-notes", &EventUpdate{
+		Notes:        &replacement,
+		Scope:        ScopeOccurrence,
+		RecurrenceID: &recID,
+	}))
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.puts) != 0 {
+		t.Fatalf("PUTs = %d, want 0", len(m.puts))
+	}
+}
+
+// TestClient_UpdateEvent_BinaryDescriptionGuardIsProtocolError covers a
+// DESCRIPTION that eventText cannot decode. Reads already reject the event
+// with protocol_error, so the guard returns the same public code and message
+// instead of the raw go-ical error.
+func TestClient_UpdateEvent_BinaryDescriptionGuardIsProtocolError(t *testing.T) {
+	ics := strings.Replace(icsWithNotes("short"),
+		"DESCRIPTION:short", "DESCRIPTION;VALUE=BINARY;ENCODING=BASE64:c2VjcmV0", 1)
+	m := newMockCalDAV(t)
+	m.objects["uid-long-notes-1"] = mockObject{path: testHomeCalendar + "uid-long-notes-1.ics", ics: ics}
+	c := m.client()
+
+	replacement := "x"
+	err := c.UpdateEvent(context.Background(), testHomeCalendar, "uid-long-notes-1", &EventUpdate{Notes: &replacement})
+	ie := AsICloudError(err)
+	if ie == nil {
+		t.Fatalf("UpdateEvent() error = %v, want a typed protocol_error", err)
+	}
+	if ie.Code != CodeProtocolError || ie.Status != 0 || ie.Message != "Calendar event notes are invalid" {
+		t.Fatalf("UpdateEvent() error = code %q status %d message %q, want protocol_error status 0 with the read-path message",
+			ie.Code, ie.Status, ie.Message)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.puts) != 0 {
+		t.Fatalf("PUTs = %d, want 0", len(m.puts))
+	}
+}

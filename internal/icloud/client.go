@@ -335,9 +335,11 @@ func (c *Client) CreateEvent(ctx context.Context, calendarPath string, ne *NewEv
 	return uid, nil
 }
 
-// storedEventNotes returns the decoded DESCRIPTION that an update would
-// replace. For scope=occurrence it prefers the matching override and falls
-// back to the master. The result is the full stored text, not a shortened read.
+// storedEventNotes returns the longest decoded DESCRIPTION that an update
+// would replace. For scope=occurrence it prefers the matching override and
+// falls back to the master. It inspects every DESCRIPTION property because a
+// notes write replaces all of them, while a read uses the first. The result is
+// the full stored text, not a shortened read.
 func storedEventNotes(cal *ical.Calendar, master *ical.Event, scope MutationScope, recID *time.Time) (string, error) {
 	target := master
 	if scope == ScopeOccurrence && recID != nil {
@@ -355,7 +357,20 @@ func storedEventNotes(cal *ical.Calendar, master *ical.Event, scope MutationScop
 			}
 		}
 	}
-	return eventText(target.Props, ical.PropDescription)
+	longest := ""
+	for _, prop := range target.Props.Values(ical.PropDescription) {
+		text, err := propText(&prop)
+		if err != nil {
+			// Reads already reject this event with the same public code and
+			// message. Keep the guard typed instead of returning a raw decode
+			// error that carries no code.
+			return "", NewError(CodeProtocolError, 0, "Calendar event notes are invalid", nil)
+		}
+		if len(text) > len(longest) {
+			longest = text
+		}
+	}
+	return longest, nil
 }
 
 // refuseNotesReplacement blocks a non-empty notes update that would replace a

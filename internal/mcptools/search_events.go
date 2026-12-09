@@ -673,7 +673,8 @@ func floatingTimeWarning(events []icloud.Event) string {
 }
 
 // notesTruncatedWarning reports a non-sensitive hint when any returned event
-// carries notes shortened from a longer stored DESCRIPTION.
+// carries stored notes above the read limit. It states the stored state, not
+// the returned fields, because compact output omits the notes.
 func notesTruncatedWarning(events []icloud.Event) string {
 	count := 0
 	for i := range events {
@@ -684,7 +685,7 @@ func notesTruncatedWarning(events []icloud.Event) string {
 	if count == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d event(s) have notes shortened to at most 4,000 bytes; notesTruncated is true", count)
+	return fmt.Sprintf("stored notes of %d event(s) exceed 4,000 bytes; full output shortens them", count)
 }
 
 func eventsToDTO(events []icloud.Event, compact bool, loc *time.Location) []searchEventDTO {
