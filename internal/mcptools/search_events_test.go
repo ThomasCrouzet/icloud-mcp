@@ -473,3 +473,51 @@ func TestSearchEventsHandler_QueryDoesNotEarlyStopOnNonMatches(t *testing.T) {
 		t.Error("MultiCalendarCapped should be false: matching set never filled the 400 cap")
 	}
 }
+
+// TestSearchEventsHandler_CompactNotesTruncatedWarningMatchesOutputMode covers
+// compact output, which omits notes and notesTruncated. The warning must not
+// claim that the returned notes are shortened.
+func TestSearchEventsHandler_CompactNotesTruncatedWarningMatchesOutputMode(t *testing.T) {
+	start := time.Date(2026, 7, 2, 9, 0, 0, 0, time.UTC)
+	svc := &icloud.MockService{
+		Calendars: []icloud.Calendar{{Path: "/cal/home/"}},
+		Events: []icloud.Event{
+			{UID: "1", Title: "Long notes", Notes: "short prefix", NotesTruncated: true, StartTime: start, EndTime: start.Add(time.Hour)},
+		},
+	}
+	handler := searchEventsHandler(testDeps(svc))
+
+	res, err := handler(context.Background(), newReq(map[string]any{
+		"start":   "2026-07-01T00:00:00Z",
+		"end":     "2026-07-08T00:00:00Z",
+		"compact": true,
+	}))
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("search result error: %s", resultText(t, res))
+	}
+	var payload searchEventsResponse
+	decodeResult(t, res, &payload)
+	if len(payload.Events) != 1 {
+		t.Fatalf("events = %d, want 1", len(payload.Events))
+	}
+	if payload.Events[0].Notes != "" || payload.Events[0].NotesTruncated {
+		t.Fatalf("compact event carries notes=%q notesTruncated=%v, want both omitted",
+			payload.Events[0].Notes, payload.Events[0].NotesTruncated)
+	}
+	want := "stored notes of 1 event(s) exceed 4,000 bytes; full output shortens them"
+	found := false
+	for _, warning := range payload.Warnings {
+		if warning == want {
+			found = true
+		}
+		if strings.Contains(warning, "have notes shortened") {
+			t.Errorf("compact warning claims notes are shortened: %q", warning)
+		}
+	}
+	if !found {
+		t.Errorf("warnings = %q, want %q", payload.Warnings, want)
+	}
+}

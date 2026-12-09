@@ -43,24 +43,25 @@ func newSearchEventsTool(defaultLoc *time.Location) mcp.Tool {
 }
 
 type searchEventDTO struct {
-	Calendar     string `json:"calendar"`
-	UID          string `json:"uid"`
-	Title        string `json:"title"`
-	Location     string `json:"location,omitempty"`
-	Notes        string `json:"notes,omitempty"`
-	StartTime    string `json:"start"`
-	EndTime      string `json:"end"`
-	AllDay       bool   `json:"allDay,omitempty"`
-	IsFloating   bool   `json:"isFloating,omitempty"`
-	DSTAdjusted  bool   `json:"dstAdjusted,omitempty"`
-	Recurrence   string `json:"recurrence,omitempty"`
-	RecurrenceID string `json:"recurrenceId,omitempty"`
-	IsOverride   bool   `json:"isOverride,omitempty"`
-	Timezone     string `json:"timezone,omitempty"`
-	Status       string `json:"status,omitempty"`
-	Transparency string `json:"transparency,omitempty"`
-	URL          string `json:"url,omitempty"`
-	ETag         string `json:"etag,omitempty"`
+	Calendar       string `json:"calendar"`
+	UID            string `json:"uid"`
+	Title          string `json:"title"`
+	Location       string `json:"location,omitempty"`
+	Notes          string `json:"notes,omitempty"`
+	NotesTruncated bool   `json:"notesTruncated,omitempty"`
+	StartTime      string `json:"start"`
+	EndTime        string `json:"end"`
+	AllDay         bool   `json:"allDay,omitempty"`
+	IsFloating     bool   `json:"isFloating,omitempty"`
+	DSTAdjusted    bool   `json:"dstAdjusted,omitempty"`
+	Recurrence     string `json:"recurrence,omitempty"`
+	RecurrenceID   string `json:"recurrenceId,omitempty"`
+	IsOverride     bool   `json:"isOverride,omitempty"`
+	Timezone       string `json:"timezone,omitempty"`
+	Status         string `json:"status,omitempty"`
+	Transparency   string `json:"transparency,omitempty"`
+	URL            string `json:"url,omitempty"`
+	ETag           string `json:"etag,omitempty"`
 }
 
 type searchEventsResponse struct {
@@ -339,6 +340,9 @@ func searchEventsHandlerWithCodec(deps Deps, cursorCodec *searchCursorCodec) ser
 				if warning := floatingTimeWarning(all); warning != "" {
 					warnings = append(warnings, warning)
 				}
+				if warning := notesTruncatedWarning(all); warning != "" {
+					warnings = append(warnings, warning)
+				}
 				// Cache only a complete multi-calendar scan. A partial failure
 				// is retried on the next page instead of freezing an incomplete
 				// snapshot.
@@ -488,6 +492,9 @@ func searchEventsHandlerWithCodec(deps Deps, cursorCodec *searchCursorCodec) ser
 			multiCalendarCapped = multiCalendarCapped || multi
 		}
 		if warning := floatingTimeWarning(page); warning != "" {
+			warnings = append(warnings, warning)
+		}
+		if warning := notesTruncatedWarning(page); warning != "" {
 			warnings = append(warnings, warning)
 		}
 		resp := searchEventsResponse{
@@ -665,6 +672,22 @@ func floatingTimeWarning(events []icloud.Event) string {
 	return strings.Join(parts, "; ")
 }
 
+// notesTruncatedWarning reports a non-sensitive hint when any returned event
+// carries stored notes above the read limit. It states the stored state, not
+// the returned fields, because compact output omits the notes.
+func notesTruncatedWarning(events []icloud.Event) string {
+	count := 0
+	for i := range events {
+		if events[i].NotesTruncated {
+			count++
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	return fmt.Sprintf("stored notes of %d event(s) exceed 4,000 bytes; full output shortens them", count)
+}
+
 func eventsToDTO(events []icloud.Event, compact bool, loc *time.Location) []searchEventDTO {
 	out := make([]searchEventDTO, 0, len(events))
 	for _, e := range events {
@@ -691,6 +714,7 @@ func eventsToDTO(events []icloud.Event, compact bool, loc *time.Location) []sear
 		}
 		if !compact {
 			dto.Notes = e.Notes
+			dto.NotesTruncated = e.NotesTruncated
 		}
 		out = append(out, dto)
 	}

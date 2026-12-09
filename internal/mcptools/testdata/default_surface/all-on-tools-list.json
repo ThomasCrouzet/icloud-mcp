@@ -1791,6 +1791,9 @@
             "notes": {
               "type": "string"
             },
+            "notesTruncated": {
+              "type": "boolean"
+            },
             "overrideCount": {
               "type": "integer"
             },
@@ -3272,6 +3275,9 @@
                   "notes": {
                     "type": "string"
                   },
+                  "notesTruncated": {
+                    "type": "boolean"
+                  },
                   "recurrence": {
                     "type": "string"
                   },
@@ -4405,7 +4411,7 @@
               "type": "string"
             },
             "notes": {
-              "description": "New notes; empty clears; max 4000 UTF-8 bytes",
+              "description": "New notes; empty clears; max 4000 UTF-8 bytes. If the stored notes exceed this limit, omit notes to keep them or pass an empty string to clear them.",
               "maxLength": 4000,
               "type": "string"
             },

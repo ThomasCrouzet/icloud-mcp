@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/emersion/go-ical"
 	extcaldav "github.com/emersion/go-webdav/caldav"
@@ -33,6 +34,10 @@ const (
 	maxRemoteAlarmFieldBytes        = 512
 	maxRemoteExDates                = 2000
 )
+
+// maxRemoteNotesBytes bounds the DESCRIPTION a read accepts. A DESCRIPTION above
+// MaxNotesLen is shortened to MaxNotesLen and sets Event.NotesTruncated.
+const maxRemoteNotesBytes = 64 * 1024
 
 // newUID generates an event UID using crypto/rand (16 hex-encoded bytes);
 // no google/uuid dependency (forbidden by the spec).
@@ -965,7 +970,7 @@ func remoteEventFieldLimit(name string) int {
 	case ical.PropLocation:
 		return MaxLocationLen
 	case ical.PropDescription:
-		return MaxNotesLen
+		return maxRemoteNotesBytes
 	case ical.PropURL:
 		return MaxURLLen
 	case ical.PropRecurrenceRule:
@@ -1100,7 +1105,11 @@ func schedulingIndicators(cal *ical.Calendar) (bool, error) {
 }
 
 func eventText(props ical.Props, name string) (string, error) {
-	prop := props.Get(name)
+	return propText(props.Get(name))
+}
+
+// propText decodes one text property. A nil property is empty text.
+func propText(prop *ical.Prop) (string, error) {
 	if prop == nil {
 		return "", nil
 	}
@@ -1111,6 +1120,23 @@ func eventText(props ical.Props, name string) (string, error) {
 		textProp.Params.Set(ical.ParamValue, string(ical.ValueText))
 	}
 	return textProp.Text()
+}
+
+// truncateNotes cuts s to limit bytes at a UTF-8 rune boundary. It looks back
+// at most utf8.UTFMax-1 bytes, so a long run of invalid continuation bytes
+// keeps the raw cut instead of emptying the result.
+func truncateNotes(s string, limit int) string {
+	if limit <= 0 || len(s) <= limit {
+		return s
+	}
+	cut := limit
+	for back := 0; back < utf8.UTFMax && cut > 0; back++ {
+		if utf8.RuneStart(s[cut]) {
+			return s[:cut]
+		}
+		cut--
+	}
+	return s[:limit]
 }
 
 func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, exDates []time.Time, err error) {
@@ -1127,6 +1153,10 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 	}
 	if e.Notes, err = eventText(vevent.Props, ical.PropDescription); err != nil {
 		return nil, false, nil, NewError(CodeProtocolError, 0, "Calendar event notes are invalid", nil)
+	}
+	if len(e.Notes) > MaxNotesLen {
+		e.Notes = truncateNotes(e.Notes, MaxNotesLen)
+		e.NotesTruncated = true
 	}
 
 	if p := vevent.Props.Get(ical.PropDateTimeStart); p != nil {

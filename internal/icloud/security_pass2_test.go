@@ -111,7 +111,7 @@ func TestRemoteEventFieldLimits(t *testing.T) {
 		{"uid", ical.PropUID, MaxUIDLen},
 		{"title", ical.PropSummary, MaxTitleLen},
 		{"location", ical.PropLocation, MaxLocationLen},
-		{"notes", ical.PropDescription, MaxNotesLen},
+		{"notes", ical.PropDescription, maxRemoteNotesBytes},
 		{"url", ical.PropURL, MaxURLLen},
 		{"rrule", ical.PropRecurrenceRule, 1024},
 	}
