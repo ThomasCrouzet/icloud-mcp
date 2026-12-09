@@ -138,4 +138,4 @@ and reads the README.
   later. Never imply that they work on Linux.
 - Use app-specific passwords. Never describe the main Apple Account password.
 - Do not claim live iCloud verification for the fixture-only test suite.
-- Do not add Notes, Messages, Find My, Keychain, or Home to the scope.
+- Do not add Notes, Messages, Find My, Keychain, Home, or Apple TV to the scope.
