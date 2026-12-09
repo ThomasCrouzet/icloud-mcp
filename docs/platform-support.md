@@ -76,6 +76,15 @@ Notes stays out of scope. The decision reopens when Apple ships a public Notes
 framework, a stable App Intents or Shortcuts surface that reads and writes notes
 without an interactive choice, or a documented account-wide protocol.
 
+## Find My, Apple TV, and Apple Events decision record
+
+The no-go for Find My, Apple TV, and Apple Events automation is recorded in
+[decision 0014](decisions/0014-find-my-apple-tv-and-apple-events-no-go.md).
+Apple publishes no API that reads Find My locations or the TV app data. The
+known community paths use the main Apple Account password or reverse-engineered
+protocols. The project uses no AppleScript or Apple Events, even for an app
+with an official scripting dictionary.
+
 ## Windows decision record
 
 The reasoned no-go is recorded in

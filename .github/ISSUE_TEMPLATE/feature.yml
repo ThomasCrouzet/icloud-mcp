@@ -67,8 +67,10 @@ body:
         The server uses public Apple interfaces only: CalDAV, CardDAV, IMAP,
         and SMTP on the existing iCloud hosts, and public macOS frameworks
         (EventKit, Photos, the iCloud Drive folder) through the signed helper
-        app. These domains stay out: Apple Notes (decision 0008), Find My,
-        Hide My Email, Keychain passwords, Messages, and Health.
+        app. AppleScript and Apple Events are not used (decision 0014).
+        These domains stay out: Apple Notes (decision 0008), Apple TV and
+        Find My (decision 0014), Hide My Email, Keychain passwords, Messages,
+        and Health.
       options:
         - label: This request uses a public Apple protocol or framework, not a private API or browser automation.
           required: true
@@ -76,5 +78,5 @@ body:
           required: true
         - label: Any macOS-only part of this request runs through the signed helper app, not the server binary.
           required: true
-        - label: This request does not add Apple Notes, Find My, Hide My Email, Keychain passwords, Messages, or Health.
+        - label: This request does not add Apple Notes, Apple TV, Find My, Hide My Email, Keychain passwords, Messages, or Health, and uses no AppleScript or Apple Events.
           required: true

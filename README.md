@@ -271,8 +271,8 @@ Read the [threat model and reporting policy](SECURITY.md) and the
 | Windows amd64 | No | None | Compile-only, explicit scope decision |
 
 Reminders, iCloud Drive, and Photos exist on macOS only. macOS on Intel is
-not a release target. Apple Notes, Find My, Messages, and Home are out of
-scope. See the [platform support matrix](docs/platform-support.md).
+not a release target. Apple Notes, Find My, Messages, Home, and Apple TV are
+out of scope. See the [platform support matrix](docs/platform-support.md).
 
 ## Upgrade from 1.5.0 or earlier
 
