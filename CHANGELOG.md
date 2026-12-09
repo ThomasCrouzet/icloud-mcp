@@ -7,6 +7,24 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- Contacts reads accept a group card as Apple's Contacts writes it, with `N`
+  holding the bare group name and no components. One such group failed every
+  `search_contacts` and `list_contact_groups` call of its address book, and
+  `get_contact` and `get_contact_group` on that card, with "invalid vCard".
+  A person card still needs the five `N` components.
+  Contributed by dortega3000. (#332)
+- A few monthly "nth weekday", yearly month+weekday, or yearly anniversary
+  (BYMONTH+BYMONTHDAY) series in one calendar used up the search budget
+  ("requires excessive internal selector work"); the selector check now reuses
+  identical periods.
+  Contributed by sNNNeaker. (#328)
+- An event whose notes exceed the write limit failed every read of its calendar
+  with `payload_too_large`. Reads now shorten the notes to at most 4,000 bytes
+  at a character boundary and set `notesTruncated`. Encoded notes above 64 KiB
+  still fail. `update_event` and `delete_event` now work on such an event.
+  `update_event` refuses non-empty notes for it; omit notes to keep the stored
+  text or pass an empty string to clear it.
+  Contributed by sNNNeaker. (#330)
 - Events with Apple's fixed-offset TZIDs (such as `GMT+0200`, written for
   events found in Mail) failed to read with "Calendar event start time is
   invalid"; reads, recurrence expansion, occurrence updates and deletes, and

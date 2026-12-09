@@ -36,7 +36,7 @@ func newUpdateEventTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithString("calendar", mcp.Required(), mcp.MaxLength(1024), mcp.Description("Calendar path; max 1024 UTF-8 bytes")),
 		mcp.WithString("title", mcp.MaxLength(icloud.MaxTitleLen), mcp.Description("New title; empty clears; max 500 UTF-8 bytes")),
 		mcp.WithString("location", mcp.MaxLength(icloud.MaxLocationLen), mcp.Description("New location; empty clears; max 1000 UTF-8 bytes")),
-		mcp.WithString("notes", mcp.MaxLength(icloud.MaxNotesLen), mcp.Description("New notes; empty clears; max 4000 UTF-8 bytes")),
+		mcp.WithString("notes", mcp.MaxLength(icloud.MaxNotesLen), mcp.Description("New notes; empty clears; max 4000 UTF-8 bytes. If the stored notes exceed this limit, omit notes to keep them or pass an empty string to clear them.")),
 		mcp.WithString("start", mcp.Description(datetimeParamDescription("New start time. Omitted = unchanged", defaultLoc)+updateDateFormDescription)),
 		mcp.WithString("end", mcp.Description(datetimeParamDescription("New end time. Omitted = unchanged", defaultLoc)+updateDateFormDescription)),
 		mcp.WithString("status", mcp.Description("TENTATIVE, CONFIRMED, or CANCELLED")),

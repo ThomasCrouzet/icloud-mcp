@@ -411,6 +411,9 @@
             "notes": {
               "type": "string"
             },
+            "notesTruncated": {
+              "type": "boolean"
+            },
             "overrideCount": {
               "type": "integer"
             },
@@ -860,6 +863,9 @@
                   },
                   "notes": {
                     "type": "string"
+                  },
+                  "notesTruncated": {
+                    "type": "boolean"
                   },
                   "recurrence": {
                     "type": "string"

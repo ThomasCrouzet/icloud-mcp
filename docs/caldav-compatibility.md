@@ -91,6 +91,17 @@ empty selections. Availability rejects explicitly empty selections.
 
 - Event reads decode iCalendar TEXT in SUMMARY, LOCATION, and DESCRIPTION as
   title, location, and notes. This includes recurrence overrides.
+- A DESCRIPTION above 4,000 bytes is shortened to at most 4,000 bytes at a
+  character boundary and the result carries `notesTruncated: true`. An encoded
+  DESCRIPTION above 64 KiB still makes the read fail with `payload_too_large`.
+  `search_events` matches `query` only against the shortened notes, so text
+  past the cut does not match. It reports the affected count in a warning in
+  both output modes; compact output omits `notes` and `notesTruncated`.
+- `update_event` refuses a non-empty `notes` value with `conflict` when any
+  DESCRIPTION of the target exceeds 4,000 bytes, because the value would
+  replace the longer stored DESCRIPTION. It refuses the value with
+  `protocol_error` when a DESCRIPTION of the target cannot be decoded.
+  Omit `notes` to keep the stored text, or pass an empty string to clear it.
 - Explicit TEXT value types are case-insensitive. Reading does not change stored properties.
 - Escaped commas, semicolons, backslashes, and newlines become ordinary text.
   Unicode stays unchanged. Missing and empty properties produce empty fields.
@@ -450,6 +461,11 @@ opens, and the darwin-only helper stays the supported path. See
   100,000 times for each series.
 - A preflight estimate rejects a rule that would exceed the work budget before
   the requested range.
+- The selector safety check reuses the result of identical periods: a yearly
+  period is fixed by its first weekday and length, a monthly one also by its
+  month when BYMONTH is set. Rules with BYWEEKNO are not reused. Ordinary
+  nth-weekday and anniversary rules cost a few thousand work units at most
+  instead of a full 400-year day walk.
 - Update and delete accept `series` or `occurrence` scope. Occurrence scope never
   deletes the series resource.
 - Occurrence EXDATE and RECURRENCE-ID values match the master DATE, TZID, or Z
