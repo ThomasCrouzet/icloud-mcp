@@ -450,8 +450,8 @@ func (c *Client) UpdateEvent(ctx context.Context, calendarPath, uid string, up *
 		startProp := vevent.Props.Get(ical.PropDateTimeStart)
 		endProp := vevent.Props.Get(ical.PropDateTimeEnd)
 		if startProp != nil && endProp != nil {
-			newStart, sErr := startProp.DateTime(time.UTC)
-			newEnd, eErr := endProp.DateTime(time.UTC)
+			newStart, sErr := propInstant(startProp)
+			newEnd, eErr := propInstant(endProp)
 			if sErr == nil && eErr == nil && !newEnd.After(newStart) {
 				return fmt.Errorf("invalid update: end must be after start")
 			}
@@ -640,7 +640,7 @@ func applyOccurrenceUpdate(cal *ical.Calendar, master *ical.Event, recID time.Ti
 			continue
 		}
 		if p := ch.Props.Get(ical.PropRecurrenceID); p != nil {
-			if t, err := p.DateTime(time.UTC); err == nil && t.UTC().Unix() == recID.UTC().Unix() {
+			if t, err := propInstant(p); err == nil && t.UTC().Unix() == recID.UTC().Unix() {
 				override = ch
 				break
 			}
@@ -700,8 +700,8 @@ func applyOccurrenceUpdate(cal *ical.Calendar, master *ical.Event, recID time.Ti
 	}
 	if sp := ov.Props.Get(ical.PropDateTimeStart); sp != nil {
 		if ep := ov.Props.Get(ical.PropDateTimeEnd); ep != nil {
-			newStart, sErr := sp.DateTime(time.UTC)
-			newEnd, eErr := ep.DateTime(time.UTC)
+			newStart, sErr := propInstant(sp)
+			newEnd, eErr := propInstant(ep)
 			if sErr == nil && eErr == nil && !newEnd.After(newStart) {
 				return fmt.Errorf("invalid update: end must be after start")
 			}
@@ -1093,7 +1093,7 @@ func (c *Client) deleteOccurrence(ctx context.Context, calendarPath string, obj 
 			continue
 		}
 		if p := ch.Props.Get(ical.PropRecurrenceID); p != nil {
-			if t, derr := p.DateTime(time.UTC); derr == nil && t.UTC().Unix() == recID.UTC().Unix() {
+			if t, derr := propInstant(p); derr == nil && t.UTC().Unix() == recID.UTC().Unix() {
 				removedOverride = true
 				continue // drop override
 			}

@@ -9,7 +9,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - Events with Apple's fixed-offset TZIDs (such as `GMT+0200`, written for
   events found in Mail) failed to read with "Calendar event start time is
-  invalid"; they now resolve as a fixed offset.
+  invalid"; reads, recurrence expansion, occurrence updates and deletes, and
+  absolute alarm triggers now resolve them as a fixed offset.
+- A VTIMEZONE whose fixed-offset TZID states a different TZOFFSETTO is
+  rejected with `protocol_error` instead of trusting the name.
 
 ## [1.11.0] - 2026-12-07
 

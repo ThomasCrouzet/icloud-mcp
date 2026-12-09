@@ -171,29 +171,39 @@ func resolveWriteLocation(ne *NewEvent) *time.Location {
 // created from "found in apps" data, such as GMT+0200 or UTC-03:00.
 var fixedOffsetTZIDPattern = regexp.MustCompile(`^(?:GMT|UTC)([+-])(\d{2}):?(\d{2})$`)
 
+// parseFixedOffsetTZID returns the offset in seconds east of UTC for a TZID
+// such as GMT+0200 or UTC-03:00. The sign is as written (GMT+0200 is UTC+2),
+// not the inverted POSIX sense of Etc/GMT+2.
+func parseFixedOffsetTZID(tzid string) (int, bool) {
+	m := fixedOffsetTZIDPattern.FindStringSubmatch(tzid)
+	if m == nil {
+		return 0, false
+	}
+	hours, herr := strconv.Atoi(m[2])
+	minutes, merr := strconv.Atoi(m[3])
+	if herr != nil || merr != nil || hours > 14 || minutes >= 60 {
+		return 0, false
+	}
+	offset := hours*3600 + minutes*60
+	if m[1] == "-" {
+		offset = -offset
+	}
+	return offset, true
+}
+
 // loadEventLocation resolves the TZID of an event that already exists on the
 // server. It accepts IANA names and, as a fallback, fixed-offset names such as
 // GMT+0200: Apple Calendar writes those TZIDs together with a matching single
-// fixed-offset VTIMEZONE. The sign is as written (GMT+0200 is UTC+2), not the
-// inverted POSIX sense of Etc/GMT+2. User input for new events still needs an
-// IANA zone and does not use this function.
+// fixed-offset VTIMEZONE. The sign is as written. User input for new events
+// still needs an IANA zone and does not use this function.
 func loadEventLocation(tzid string) (*time.Location, error) {
 	loc, err := time.LoadLocation(tzid)
 	if err == nil {
 		return loc, nil
 	}
-	m := fixedOffsetTZIDPattern.FindStringSubmatch(tzid)
-	if m == nil {
+	offset, ok := parseFixedOffsetTZID(tzid)
+	if !ok {
 		return nil, err
-	}
-	hours, herr := strconv.Atoi(m[2])
-	minutes, merr := strconv.Atoi(m[3])
-	if herr != nil || merr != nil || hours > 14 || minutes >= 60 {
-		return nil, err
-	}
-	offset := hours*3600 + minutes*60
-	if m[1] == "-" {
-		offset = -offset
 	}
 	return time.FixedZone(tzid, offset), nil
 }
@@ -621,12 +631,12 @@ func eventDurationFromEvent(vevent *ical.Event) eventDurationSpec {
 	if stProp == nil {
 		return eventDurationSpec{}
 	}
-	st, err := stProp.DateTime(time.UTC)
+	st, err := propInstant(stProp)
 	if err != nil {
 		return eventDurationSpec{}
 	}
 	if ep := vevent.Props.Get(ical.PropDateTimeEnd); ep != nil {
-		en, e2 := ep.DateTime(time.UTC)
+		en, e2 := propInstant(ep)
 		if e2 == nil && en.After(st) {
 			spec := eventDurationSpec{kind: eventDurationEnd, elapsed: en.Sub(st)}
 			if isDateOnlyProp(stProp) && isDateOnlyProp(ep) {
@@ -828,12 +838,84 @@ func validateRemoteCalendar(cal *ical.Calendar) error {
 	return nil
 }
 
+// validateFixedOffsetTimezones checks that a VTIMEZONE named like a fixed
+// offset (GMT+0200) carries the offset its name states. The read path resolves
+// such a TZID from its name, so a contradicting VTIMEZONE would give a wrong
+// instant. A zone without a usable TZOFFSETTO is left to the name, because the
+// name fallback already accepts objects that omit a VTIMEZONE.
+func validateFixedOffsetTimezones(cal *ical.Calendar) error {
+	if cal == nil {
+		return nil
+	}
+	for _, child := range cal.Children {
+		if child == nil || child.Name != ical.CompTimezone {
+			continue
+		}
+		tzidProp := child.Props.Get(ical.PropTimezoneID)
+		if tzidProp == nil {
+			continue
+		}
+		want, ok := parseFixedOffsetTZID(tzidProp.Value)
+		if !ok {
+			continue
+		}
+		for _, obs := range child.Children {
+			if obs == nil || (obs.Name != ical.CompTimezoneStandard && obs.Name != ical.CompTimezoneDaylight) {
+				continue
+			}
+			toProp := obs.Props.Get(ical.PropTimezoneOffsetTo)
+			if toProp == nil {
+				continue
+			}
+			got, ok := parseUTCOffsetValue(toProp.Value)
+			if ok && got != want {
+				return NewError(CodeProtocolError, 0, "Calendar timezone offset does not match its TZID", nil)
+			}
+		}
+	}
+	return nil
+}
+
+// parseUTCOffsetValue parses an iCalendar UTC offset such as +0200, -0600, or
+// +020030 into seconds east of UTC.
+func parseUTCOffsetValue(value string) (int, bool) {
+	v := strings.TrimSpace(value)
+	if len(v) != 5 && len(v) != 7 {
+		return 0, false
+	}
+	if v[0] != '+' && v[0] != '-' {
+		return 0, false
+	}
+	for i := 1; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return 0, false
+		}
+	}
+	hours, _ := strconv.Atoi(v[1:3])
+	minutes, _ := strconv.Atoi(v[3:5])
+	seconds := 0
+	if len(v) == 7 {
+		seconds, _ = strconv.Atoi(v[5:7])
+	}
+	if hours > 23 || minutes >= 60 || seconds >= 60 {
+		return 0, false
+	}
+	offset := hours*3600 + minutes*60 + seconds
+	if v[0] == '-' {
+		offset = -offset
+	}
+	return offset, true
+}
+
 // validateCalendarObjectIdentity enforces the VEVENT model for get and
 // mutation paths. A complete resource has one master, zero or more overrides,
 // and one UID. Messages intentionally omit all remote values.
 func validateCalendarObjectIdentity(cal *ical.Calendar, expectedUID string) error {
 	if cal == nil {
 		return NewError(CodeProtocolError, 0, "Calendar event data has an invalid VEVENT identity", nil)
+	}
+	if err := validateFixedOffsetTimezones(cal); err != nil {
+		return err
 	}
 	events := 0
 	masters := 0
@@ -906,7 +988,7 @@ func validateCalendarObjectIdentity(cal *ical.Calendar, expectedUID string) erro
 			continue
 		}
 		overrides++
-		recurrenceID, err := recurrenceIDs[0].DateTime(time.UTC)
+		recurrenceID, err := propInstant(&recurrenceIDs[0])
 		if err != nil {
 			return NewError(CodeProtocolError, 0, "Calendar event data has an invalid VEVENT identity", nil)
 		}
@@ -1374,6 +1456,17 @@ func parseEventDateTimeProp(p *ical.Prop) (parsedEventDateTime, error) {
 	}
 }
 
+// propInstant returns the instant denoted by one event date property. It uses
+// the same TZID resolution as the read path, so server data with an Apple
+// fixed-offset TZID parses here as well.
+func propInstant(p *ical.Prop) (time.Time, error) {
+	parsed, err := parseEventDateTimeProp(p)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return parsed.instant, nil
+}
+
 // validateDateTimeFormPair rejects DTSTART/DTEND forms that cannot describe
 // one interval. DATE and DATE-TIME never mix. A floating value has no instant,
 // so it cannot pair with an absolute value.
@@ -1476,7 +1569,7 @@ func parseAlarms(cal *ical.Calendar) []AlarmInfo {
 			switch valueType {
 			case "DATE-TIME":
 				info.TriggerType = "date-time"
-				absolute, err := p.DateTime(time.UTC)
+				absolute, err := propInstant(p)
 				if err != nil {
 					info.Warning = "unsupported_alarm_trigger"
 				} else {
