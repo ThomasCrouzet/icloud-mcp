@@ -568,20 +568,21 @@ func checkRecurrenceSelectorSafety(ctx context.Context, opt *rrule.ROption, seri
 	timesPerDate := recurrenceTimesPerDate(&normalized)
 	var maxPeriodWork int64
 	// A period's matching dates depend only on its first weekday and length:
-	// for a yearly period these fix every month length, weekday, year day and
-	// week number, so all date selectors repeat. A monthly period also needs
-	// its month when BYMONTH filters months; BYYEARDAY and BYWEEKNO depend on
-	// where the month sits in the year, so they are not memoized. A yearly
-	// rule therefore has at most 14 distinct periods and a monthly one at most
-	// 28 (84 with BYMONTH). Reuse those results instead of walking the whole
-	// cycle day by day.
+	// for a yearly period these fix every month length, weekday and year day,
+	// so BYMONTH, BYMONTHDAY and BYDAY match the same dates. A monthly period
+	// also needs its month when BYMONTH filters months; BYYEARDAY depends on
+	// where the month sits in the year, and BYWEEKNO depends on the ISO week
+	// layout of the year, so neither is memoized. A yearly rule therefore has
+	// at most 14 distinct periods and a monthly one at most 28 (84 with
+	// BYMONTH). Reuse those results instead of walking the whole cycle day by
+	// day.
 	type periodKey struct {
 		month   time.Month
 		weekday time.Weekday
 		days    int
 	}
-	memoize := len(normalized.Byeaster) == 0 && (normalized.Freq == rrule.YEARLY ||
-		normalized.Freq == rrule.MONTHLY && len(normalized.Byyearday)+len(normalized.Byweekno) == 0)
+	memoize := len(normalized.Byweekno) == 0 && (normalized.Freq == rrule.YEARLY ||
+		normalized.Freq == rrule.MONTHLY && len(normalized.Byyearday) == 0)
 	periodMatches := map[periodKey]int{}
 	for i := 0; i < cycle; i++ {
 		if i%256 == 0 {

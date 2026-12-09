@@ -445,8 +445,9 @@ opens, and the darwin-only helper stays the supported path. See
   the requested range.
 - The selector safety check reuses the result of identical periods: a yearly
   period is fixed by its first weekday and length, a monthly one also by its
-  month when BYMONTH is set. Ordinary nth-weekday and anniversary rules cost
-  hundreds of work units instead of a full 400-year day walk.
+  month when BYMONTH is set. Rules with BYWEEKNO are not reused. Ordinary
+  nth-weekday and anniversary rules cost a few thousand work units at most
+  instead of a full 400-year day walk.
 - Update and delete accept `series` or `occurrence` scope. Occurrence scope never
   deletes the series resource.
 - Occurrence EXDATE and RECURRENCE-ID values match the master DATE, TZID, or Z

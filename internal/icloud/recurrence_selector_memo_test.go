@@ -10,9 +10,10 @@ import (
 
 var selectorMemoRules = []string{
 	"FREQ=MONTHLY;BYDAY=SA;BYSETPOS=1",
-	"FREQ=MONTHLY;BYDAY=WE;BYSETPOS=1",
-	"FREQ=MONTHLY;INTERVAL=2;BYDAY=TH;BYSETPOS=2",
+	"FREQ=MONTHLY;BYDAY=3WE",
 	"FREQ=YEARLY;BYMONTH=7;BYDAY=5FR",
+	"FREQ=YEARLY;BYMONTH=5;BYMONTHDAY=7",
+	"FREQ=MONTHLY;BYMONTHDAY=-1",
 }
 
 func selectorMemoOption(t *testing.T, rule string, start time.Time) *rrule.ROption {
@@ -65,7 +66,7 @@ func TestOneSearchExpandsSeveralNthWeekdaySeries(t *testing.T) {
 		}
 		got, _, err := expandOccurrencesContext(context.Background(), master, nil, rangeStart, rangeEnd, 0, &remaining)
 		if err != nil {
-			t.Fatalf("%s: one search must expand all four series: %v", rule, err)
+			t.Fatalf("%s: one search must expand all five series: %v", rule, err)
 		}
 		r, err := rrule.NewRRule(*selectorMemoOption(t, rule, start))
 		if err != nil {
@@ -81,8 +82,8 @@ func TestOneSearchExpandsSeveralNthWeekdaySeries(t *testing.T) {
 			}
 		}
 	}
-	if used := maxRecurrenceSearchWork - remaining; used >= maxRecurrenceSearchWork {
-		t.Fatalf("aggregate work = %d", used)
+	if used := maxRecurrenceSearchWork - remaining; used <= 0 || used >= maxRecurrenceSearchWork {
+		t.Fatalf("aggregate work = %d, want 0 < used < %d", used, maxRecurrenceSearchWork)
 	}
 }
 
@@ -125,6 +126,52 @@ func TestOneSearchExpandsSeveralMonthDaySeries(t *testing.T) {
 			if !got[i].StartTime.Equal(want[i]) {
 				t.Errorf("%s: occurrence %d = %s, want %s", rule, i, got[i].StartTime, want[i])
 			}
+		}
+	}
+}
+
+func TestSelectorMemoKeepsUnmemoizedRules(t *testing.T) {
+	// BYWEEKNO and monthly BYYEARDAY stay outside the memo. Their result must
+	// match the day walk: the ISO week layout of a year depends on whether the
+	// previous year was leap, so two periods with the same first weekday and
+	// length can hold different week numbers.
+	cases := []struct {
+		name     string
+		rule     string
+		start    time.Time
+		safety   recurrenceSelectorSafety
+		maxEmpty int
+	}{
+		{
+			// Base maxEmpty is 6; memoizing the week number returned 10.
+			name:     "yearly week 53 in january",
+			rule:     "FREQ=YEARLY;BYWEEKNO=53;BYMONTH=1",
+			start:    time.Date(2010, time.June, 1, 10, 0, 0, 0, time.UTC),
+			safety:   recurrenceSelectorsSafe,
+			maxEmpty: 6,
+		},
+		{
+			// Base is safe; memoizing the week number returned unreachable.
+			name:     "yearly interval 2 week 52",
+			rule:     "FREQ=YEARLY;INTERVAL=2;BYWEEKNO=52;WKST=SU;BYMONTH=1;BYDAY=FR",
+			start:    time.Date(2009, time.March, 1, 9, 0, 0, 0, time.UTC),
+			safety:   recurrenceSelectorsSafe,
+			maxEmpty: 19,
+		},
+		{
+			name:     "monthly year day",
+			rule:     "FREQ=MONTHLY;BYYEARDAY=100",
+			start:    time.Date(2024, time.January, 6, 10, 0, 0, 0, time.UTC),
+			safety:   recurrenceSelectorsSafe,
+			maxEmpty: 11,
+		},
+	}
+	for _, tc := range cases {
+		aggregate := int64(maxRecurrenceSearchWork)
+		series := maxRecurrenceExpansionWork
+		got, maxEmpty, _ := checkRecurrenceSelectorSafety(context.Background(), selectorMemoOption(t, tc.rule, tc.start), &series, &aggregate)
+		if got != tc.safety || maxEmpty != tc.maxEmpty {
+			t.Errorf("%s: got %v maxEmpty %d, want %v maxEmpty %d", tc.name, got, maxEmpty, tc.safety, tc.maxEmpty)
 		}
 	}
 }

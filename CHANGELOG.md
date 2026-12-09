@@ -11,6 +11,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (BYMONTH+BYMONTHDAY) series in one calendar used up the search budget
   ("requires excessive internal selector work"); the selector check now reuses
   identical periods.
+  Contributed by sNNNeaker. (#328)
 
 ## [1.11.0] - 2026-12-07
 
