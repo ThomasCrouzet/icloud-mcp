@@ -449,6 +449,11 @@ opens, and the darwin-only helper stays the supported path. See
   MONTHLY+BYWEEKNO.
 - A recurring RFC3339 value with a numeric offset and no IANA timezone repeats
   as a fixed UTC instant. It is never serialized with an unnamed TZID.
+- Validation classifies a recurrence rule on the start in the write zone, so the
+  safety class matches the stored event. The write zone is the `timezone`
+  argument, a named start zone kept for a repeating series, or UTC for a start
+  with an explicit offset and no timezone. An all-day event keeps its DATE
+  start.
 - A recurring VTIMEZONE keeps historical non-minute UTC-offset seconds when
   they exist.
 - An occurrence override copies the master duration form. A DURATION with days
