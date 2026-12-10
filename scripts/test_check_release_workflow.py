@@ -1817,6 +1817,8 @@ class ReleasePathGuardTests(unittest.TestCase):
         workflow = load_real()
         guard.check_release_path_suppression("ci.yml", workflow, guard.RELEASE_PATH_JOBS, errors)
         self.assertEqual(errors, [])
+        guard.check_empty_array_expansion("ci.yml", workflow, errors)
+        self.assertEqual(errors, [])
 
     APPEND = '          assets+=("${signatures[@]}" "${certificates[@]}")\n'
     LOOP = '          for asset in "${assets[@]}"; do\n'
@@ -1919,6 +1921,26 @@ class ReleasePathGuardTests(unittest.TestCase):
             without.replace(anchor, record + anchor, 1),
             "must run after 'Build and verify MCPB bundles', which appends to the "
             "release checksums",
+        )
+
+    def test_a_bare_empty_array_expansion_is_rejected(self):
+        self.run_guard_with_message(
+            ci_text().replace(
+                '            "${args[@]+"${args[@]}"}"\n',
+                '            "${args[@]}"\n',
+                1,
+            ),
+            "expands the possibly empty array 'args' with the bare form",
+        )
+
+    def test_a_bare_empty_array_expansion_of_the_helper_flag_is_rejected(self):
+        self.run_guard_with_message(
+            ci_text().replace(
+                '              --output "$bundle" "${helper_flag[@]+"${helper_flag[@]}"}"\n',
+                '              --output "$bundle" "${helper_flag[@]}"\n',
+                1,
+            ),
+            "expands the possibly empty array 'helper_flag' with the bare form",
         )
 
 

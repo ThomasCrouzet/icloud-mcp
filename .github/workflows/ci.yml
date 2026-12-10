@@ -1017,12 +1017,12 @@ jobs:
             fi
             python3 scripts/mcpb.py build \
               --source "$archive" --target "$target" --version "$tag" \
-              --output "$bundle" "${helper_flag[@]}"
+              --output "$bundle" "${helper_flag[@]+"${helper_flag[@]}"}"
             if [ "$target" = "linux/amd64" ]; then
               python3 scripts/mcpb.py verify "$bundle" --server server.json
             else
               python3 scripts/mcpb.py verify "$bundle" --server server.json --no-exec \
-                "${helper_flag[@]}"
+                "${helper_flag[@]+"${helper_flag[@]}"}"
             fi
             python3 -m zipfile -t "$bundle" >/dev/null
           done
@@ -1196,7 +1196,7 @@ jobs:
           python3 scripts/native_helper_smoke.py \
             --archive "dist/icloud-mcp-${VERSION}-darwin-arm64.tar.gz" \
             --bundle "dist/icloud-mcp-${VERSION}-darwin-arm64.mcpb" \
-            "${args[@]}"
+            "${args[@]+"${args[@]}"}"
 
       - name: Record native-tested digests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -41,6 +41,9 @@ Checks:
     certificate, and publishes only after that test. No step of the sbom,
     release-candidates, release, or registry publish job hides a failure with
     `|| true`, `|| :`, `|| exit 0`, or `set +e`.
+    Arrays: a step that assigns an empty array expands it with the
+    ${name[@]+"${name[@]}"} form. bash 3.2, which the macOS runners use,
+    reports an unbound variable for the bare form under set -u.
     Helper: build-helper builds the macOS helper on macOS without Apple
     material and without an environment. sign-macos signs the helper bundle with
     the hardened runtime and the calendars entitlement, notarizes it with the
@@ -197,6 +200,10 @@ ERROR_SUPPRESSION = (
     re.compile(r"\|\|\s*(?:\S*/)?exit\s+0(?:\s|;|$)"),
     re.compile(r"(?<![\w-])set\s+\+e(?:\s|$)"),
 )
+# A step that assigns an empty array must expand it with the
+# ${name[@]+"${name[@]}"} form. bash 3.2, which the macOS runners use, reports
+# an unbound variable for the bare expansion of an empty array under set -u.
+EMPTY_ARRAY_ASSIGNMENT = re.compile(r"(\w+)=\(\s*\)")
 COSIGN_SIGNATURE_STEP = "Cosign keyless signatures"
 # The three consecutive lines that bind the signed set: one assignment, one
 # count test, one loop. A line between them, or a slice, narrows the set that
@@ -616,6 +623,32 @@ def check_release_path_suppression(label, workflow, job_names, errors):
                         f"{label}: job {name!r} step {step_name!r} suppresses an "
                         f"error with {form!r}: {line!r}"
                     )
+
+
+def check_empty_array_expansion(label, workflow, errors):
+    """A step that assigns an empty array must expand it safely.
+
+    bash 3.2, which the macOS runners use, reports an unbound variable for the
+    bare expansion of an empty array under set -u. The
+    ${name[@]+"${name[@]}"} form expands to nothing when the array is empty and
+    to the elements otherwise.
+    """
+    for name, job in jobs(workflow, label).items():
+        for index, step in enumerate(steps(job, label), start=1):
+            body = step.get("run") or ""
+            variables = EMPTY_ARRAY_ASSIGNMENT.findall(body)
+            if not variables:
+                continue
+            step_name = step.get("name") or f"step {index}"
+            for variable in variables:
+                bare = re.compile(r'(?<!\+)"\$\{' + re.escape(variable) + r'\[@\]\}"')
+                for line in logical_lines(body):
+                    if bare.search(line):
+                        errors.append(
+                            f"{label}: job {name!r} step {step_name!r} expands the "
+                            f"possibly empty array {variable!r} with the bare form, "
+                            f"which fails under set -u in bash 3.2: {line!r}"
+                        )
 
 
 def check_secret_scope(label, workflow, errors):
@@ -2036,6 +2069,7 @@ def main(argv=None):
         for filename, workflow in loaded.items():
             check_cosign_installs(filename, workflow, errors)
             check_fetch_metadata_skip(root, filename, workflow, errors)
+            check_empty_array_expansion(filename, workflow, errors)
         check_release_path_suppression(
             "ci.yml", loaded["ci.yml"], RELEASE_PATH_JOBS, errors
         )
