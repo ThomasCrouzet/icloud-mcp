@@ -1,6 +1,6 @@
 # 0009 Photos writes stay deferred
 
-Status: accepted for v1.9.
+Status: accepted for v1.9. Shared album result added 2026-12-10.
 Date: 2026-12-05.
 Issues: #297 (write surface), #284 (read surface).
 
@@ -53,6 +53,39 @@ It defers the rest of #297:
 
 The deferral is a no-go for those tools in v1.9, not a silent omission: the
 tools are absent from `tools/list`, and this page names them.
+
+## Shared albums: probe result, 2026-12-10
+
+[Probe 0010](../research/0010-shared-albums-probe-20261210.md) answers the
+shared album question that this record left open ("the reaction of a shared
+album"). The run used one temporary shared album in a library where iCloud
+Photos was off, so the album was the only content in scope.
+
+| Question | Decision | Decisive evidence |
+|----------|----------|-------------------|
+| Q1. Does `list_photo_albums` return shared albums today, and with which kind? | Go. The tool returns `kind: "shared_album"` for subtype `albumCloudShared`, and it accepts an optional kind filter. | The `.album` and `.any` fetch returned 5 albums, all 5 shared. The helper mapped each one to `album`, so the caller cannot tell them apart today (probe 0010 section 4). |
+| Q2. Do `search_photos`, `get_photo_metadata`, and `export_photo_jpeg` work on a shared album asset? | Go | One asset fetched by collection, with dates, media type, and pixel size. A 512 px image request returned a 10,342-byte JPEG with network access off (probe 0010 section 5). |
+| Q3. What does `canPerform(.addContent)` report, and what does an add do? | Go for a refusal. `add_photos_to_album` and the other album writes refuse a shared album with `validation` and reason `shared_album_read_only`, before any change request. | `canPerform` was false for all 7 edit operations, and the helper already refuses with `album_does_not_allow_changes` (probe 0010 section 6). |
+| Q4. Is the owner or the subscriber role visible? | No-go. No tool returns an owner, a subscriber, or a role. | Every public property of `PHAssetCollection` and `PHCollection` was read, and none names one (probe 0010 section 7). |
+| Q5. How does `photos.read=ALBUM-ID` apply to a shared album? | Go, with no new rule | The identifier passes the scope validator and matches by exact string equality. An album scope restricts the listing as it does for a personal album (probe 0010 section 8). |
+
+The write refusal runs before the change request, so it cannot leave a partial
+change. It replaces the unnamed `album_does_not_allow_changes` reason with a
+reason that names the case, and it keeps the v1.9 rule that a shared album is
+read only.
+
+One defect stays open, and it is not specific to shared albums: the helper does
+not read the album count after a reported success, so an add that reports
+success and adds nothing is a silent no-op for the caller. Issue #346 must add
+that check, so a write either changes the count or returns an error. The probe
+counted the album before any change, and the add case was skipped, so this
+requirement rests on the code path and not on a measured no-op.
+
+Two facts do not change with this probe. The release still has no live
+`photos.write` grant, and the add case was skipped because the probe ran
+without write access and its asset was already in the album. A shared album
+therefore stays a read target, and a write to a shared album returns a
+validation error.
 
 ## Consequences
 
