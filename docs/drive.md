@@ -187,8 +187,12 @@ Drive uses the public codes and adds `details.reason`. See
   recoverable in both cases. A live probe is still needed and is listed in the
   campaign evidence.
 - Unresolved versions of a conflicted item are not exposed. The live behavior
-  of `NSFileVersion` for iCloud Drive files outside an app container is not
-  proven yet.
+  of `NSFileVersion` for iCloud Drive files outside an app container is
+  measured on 2026-12-10 (probe 0009). A normal write creates no version, so
+  the API lists the current file and the versions that exist, not the content
+  that a write replaced. A conflict needs two devices and was not produced.
+  A restore with `replaceItem` does not keep the replaced text as a version.
+  See [decision 0013](decisions/0013-drive-file-versions.md).
 - `list_drive_items` sorts by name only. It has no modification-date order.
 
 ## Evidence

@@ -1,0 +1,151 @@
+# 0013 Earlier versions of an iCloud Drive file
+
+- Status: go for list and read, go for restore as a `drive.write` effect, no-go
+  for conflict resolution. Accepted 2026-12-10.
+- Issue: #341. Implementation: #345.
+- Scope: three helper tools in the Drive domain, two existing tokens, no new
+  token, no new credential, and no network call.
+- Decision owner: maintainers.
+
+## Decision
+
+| Question | Decision | Decisive evidence |
+|----------|----------|-------------------|
+| Q1. Do `currentVersionOfItem` and `otherVersionsOfItem` list the versions that iCloud keeps? | Go for list, with a documented limit | The API returns the current file and every version object that exists. Three normal writes created 0 version objects, and the control `addOfItem` created 1 (probe 0009 section 4). |
+| Q2. Which metadata does a version carry? | Go, without the saving computer | Modification date, local presence, conflict flag, and a persistent identifier that round-trips. The saving computer was nil for both versions of the probe (probe 0009 section 4). |
+| Q3. Can the helper read a non-current version without a change to the file? | Go | A coordinated read returned the expected 17 bytes, and the current file did not change (probe 0009 section 5). |
+| Q4. Does `replaceItem` restore a version, and does the result sync? | Go, as a destructive write | The restored content matched, the `modified` token changed, and the upload confirmed after 8.3 s. The replaced current text did not become a version (probe 0009 section 6). |
+| Q5. Are conflict versions visible, and does `isResolved` remove them? | No-go | No conflict exists on one Mac, so the call was never made. The conflict count was 0 in every case (probe 0009 section 7). |
+| Q6. What happens for an item that is only in iCloud? | Go for the list, with a read that downloads | The version rows stayed visible while the file was evicted, and a download returned the content (probe 0009 section 8). |
+
+The tools ship: `list_drive_file_versions` and `read_drive_file_version` under
+`drive.read`, and `restore_drive_file_version` under `drive.write`. No conflict
+tool ships.
+
+## What the tool surface promises
+
+The list returns the versions that exist. It does not promise a history. A file
+that one `write_drive_file` call replaced has no earlier version to list,
+because the probe measured 0 non-current versions after three normal writes.
+That limit is part of the tool description and of `docs/drive.md`, so a caller
+does not read an empty list as a fault.
+
+The list returns the current file first, with `current: true`, then the other
+versions in modification-date order, newest first. Each row carries:
+
+| Field | Source | Note |
+|-------|--------|------|
+| `version_id` | base64 of the archived `persistentIdentifier` | Opaque. See the next section. |
+| `modified` | `modificationDate` | ISO 8601, the same form as `get_drive_item`. |
+| `local` | `hasLocalContents` | When false, a read downloads the version first. |
+| `conflict` | `isConflict` | Read only. No tool resolves a conflict. |
+| `current` | identity with `currentVersionOfItem` | True on one row. |
+
+The list does not return the saving computer. The probe found it nil for a
+local version, and a value from another device is unmeasured. A null field that
+looks like an error is worse than an absent field, so the row omits it until a
+recorded case exists.
+
+## How a version is named in a tool call
+
+`version_id` is the standard base64 encoding of the archived
+`NSFileVersion.persistentIdentifier`. The helper resolves it with
+`NSFileVersion.version(itemAt:forPersistentIdentifier:)` and refuses an
+identifier that belongs to another file or to no version of that file.
+
+- It is opaque. No tool parses it, and its bytes carry no path, no name, and no
+  account value.
+- It measured 316 and 596 characters on the two versions of the probe. The
+  bound is 1,024 characters, and a longer value is `validation`.
+- It is not an index. A list index changes when a version disappears, so a
+  restore from an index can reach the wrong content.
+- It is not the version URL. The URL is a local file that the system can
+  remove, and the probe did not prove that it stays stable across calls.
+- It is not the modification date. Two versions can share one date.
+
+A `version_id` that does not resolve is `not_found` with reason
+`version_not_found`. A `version_id` that resolves to a version of another item
+is `validation` with reason `version_not_for_item`.
+
+## Restore is a `drive.write` effect
+
+`restore_drive_file_version` needs `drive.write` and no new token. It replaces
+the current content of one file, which is exactly the effect that
+`write_drive_file` already grants. A separate token would split one effect into
+two grants with no boundary between them: an operator who accepts a content
+replacement through `write_drive_file` accepts the same replacement through a
+restore.
+
+The call has three guards:
+
+1. The path rules of the Drive domain apply, with the same resource scopes.
+2. The call requires the current `modified` token and refuses a stale value,
+   like `write_drive_file`.
+3. The call is destructive: the replaced text does not become a version. The
+   tool description states this, and the result returns the new `modified`
+   token so the caller can act after the change.
+
+The tool writes one mutation audit record with the path, the `version_id`, the
+byte count, and the outcome. It does not write the content.
+
+## Bounds
+
+| Bound | Value | Reason |
+|-------|-------|--------|
+| Versions per list | 50 rows | A list that a model reads stays small. A file past the bound returns `truncated: true`. |
+| Version read | UTF-8 text, at most 262,144 bytes | The same bound as `read_drive_file`. |
+| Version read of a binary item | `unavailable`, reason `not_text` | The same rule as `read_drive_file`. |
+| Restore | one file, one confirmed upload, 120 s bound | The probe confirmed in 8.3 s. The bound matches the upload wait of the probe. |
+| Version delete | none | No tool deletes a version. |
+| Conflict resolution | none | Q5 is a no-go. |
+| Platform | macOS only, through the helper | `NSFileVersion` is Foundation. A non-darwin call returns `unavailable` with `not_darwin`. |
+
+## What a read of an evicted version does
+
+An evicted item keeps its version rows. For a version that has no local
+content, the helper requests the download and waits for it with a bound. When
+the download does not land inside the bound, the call returns `unavailable`
+with reason `not_downloaded`. The probe measured a download of 17 bytes after
+an eviction, and the version row stayed visible.
+
+The probe did not create a version that exists only in iCloud. The version that
+it restored and read had local content before and after the eviction, so the
+download of a version body from iCloud alone stays unmeasured.
+
+## Re-entry conditions
+
+Reopen one part of this decision when one of these holds:
+
+1. **Conflict versions.** A second device or a forced stale version produces a
+   conflict, and a run records `unresolvedConflictVersionsOfItem` and the effect
+   of `isResolved`. Then a conflict tool can ship with its own evidence.
+2. **Automatic versions.** A run records a non-current version that no explicit
+   `addOfItem` call created, for example after a save from another device. Then
+   the list can promise a history, and the limit in `docs/drive.md` changes.
+3. **The saving computer.** A version from a second device carries a name. Then
+   the row can include it, and the redaction rule for that field needs a
+   decision.
+4. **Identifier stability.** A recorded case shows that a `version_id` survives
+   a restart, a sync, or a second device. Until then the tool promises no
+   lifetime for an identifier, and an identifier that no longer resolves
+   returns `not_found` with reason `version_not_found`.
+
+## Consequences
+
+- `docs/drive.md` Known limits replaces "not proven yet" with the measured
+  behaviour: no version for a normal write, no conflict evidence, and a restore
+  that does not keep the replaced text.
+- A caller can now recover a version that exists, and it can read one without a
+  change to the file.
+- A caller cannot use this surface as an undo for `write_drive_file`. The
+  documentation says so in one sentence, and a tool description repeats it.
+- The Drive domain gains no token, no variable, and no network call.
+- A file with many versions stays readable: the bound caps one reply, not the
+  store.
+
+## References
+
+- [Probe 0009](../research/0009-drive-file-versions-probe-20261210.md).
+- [Apple Developer Documentation, NSFileVersion](https://developer.apple.com/documentation/foundation/nsfileversion), read 2026-12-10.
+- [iCloud Drive](../drive.md).
+- Issue #345, the implementation.
