@@ -823,5 +823,133 @@ class HelperPackageTests(unittest.TestCase):
             self.check(required=("linux/amd64",))
 
 
+GO_MOD = """module example.com/sample
+
+go 1.26.0
+
+require (
+\texample.com/alpha v1.2.3
+\texample.com/beta v0.4.0
+)
+"""
+
+
+def sbom_document(module="example.com/sample", version="0.5.0", requirements=None,
+                  bom_format="CycloneDX"):
+    requirements = requirements if requirements is not None else {
+        "example.com/alpha": "v1.2.3",
+        "example.com/beta": "v0.4.0",
+    }
+    components = [
+        {
+            "type": "library",
+            "bom-ref": f"pkg:golang/{name}@{release}?type=module",
+            "name": name,
+            "version": release,
+            "scope": "required",
+            "purl": f"pkg:golang/{name}@{release}",
+        }
+        for name, release in requirements.items()
+    ]
+    root_ref = f"pkg:golang/{module}@{version}?type=module"
+    return {
+        "bomFormat": bom_format,
+        "specVersion": "1.6",
+        "version": 1,
+        "metadata": {
+            "tools": [{"vendor": "CycloneDX", "name": "cyclonedx-gomod", "version": "v1.12.0"}],
+            "component": {
+                "type": "application",
+                "name": module,
+                "version": version,
+                "purl": f"pkg:golang/{module}@{version}",
+                "bom-ref": root_ref,
+            },
+        },
+        "components": components,
+        "dependencies": [
+            {"ref": root_ref, "dependsOn": [entry["bom-ref"] for entry in components]}
+        ],
+    }
+
+
+class SbomCheckTests(unittest.TestCase):
+    """The release SBOM must exist, match the checksums, and cover the module."""
+
+    TAG = "v0.5.0"
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        (self.root / "go.mod").write_text(GO_MOD, encoding="utf-8")
+        self.dist = self.root / "dist"
+        self.dist.mkdir()
+        self.name = f"icloud-mcp-{self.TAG}-sbom.cdx.json"
+        self.checksums = self.dist / f"icloud-mcp-{self.TAG}-checksums.txt"
+
+    def write(self, payload=None, listed=True, digest=None):
+        document_payload = payload if payload is not None else sbom_document()
+        target = self.dist / self.name
+        target.write_text(json.dumps(document_payload, indent=2) + "\n", encoding="utf-8")
+        lines = [f"{DIGEST}  icloud-mcp-{self.TAG}-linux-amd64.tar.gz\n"]
+        if listed:
+            lines.append(f"{digest or digest_of(target)}  {self.name}\n")
+        self.checksums.write_text("".join(lines), encoding="ascii")
+        return target
+
+    def check(self):
+        return check_release.main(
+            ["--root", str(self.root), "sbom", "--dir", str(self.dist), "--tag", self.TAG]
+        )
+
+    def test_a_valid_sbom_passes(self):
+        self.write()
+        self.assertEqual(self.check(), 0)
+
+    def test_a_missing_sbom_fails(self):
+        self.write()
+        (self.dist / self.name).unlink()
+        self.assertEqual(self.check(), 1)
+
+    def test_an_unlisted_sbom_fails(self):
+        self.write(listed=False)
+        self.assertEqual(self.check(), 1)
+
+    def test_a_digest_mismatch_fails(self):
+        self.write(digest="0" * 64)
+        self.assertEqual(self.check(), 1)
+
+    def test_another_version_fails(self):
+        self.write(payload=sbom_document(version="0.4.0"))
+        self.assertEqual(self.check(), 1)
+
+    def test_another_format_fails(self):
+        self.write(payload=sbom_document(bom_format="SPDX"))
+        self.assertEqual(self.check(), 1)
+
+    def test_a_missing_direct_dependency_fails(self):
+        self.write(
+            payload=sbom_document(requirements={"example.com/alpha": "v1.2.3"})
+        )
+        self.assertEqual(self.check(), 1)
+
+    def test_a_requirement_with_another_version_fails(self):
+        self.write(
+            payload=sbom_document(
+                requirements={"example.com/alpha": "v1.2.3", "example.com/beta": "v0.5.0"}
+            )
+        )
+        self.assertEqual(self.check(), 1)
+
+    def test_the_sbom_check_reads_the_tagged_file(self):
+        self.assertEqual(
+            check_release.main(
+                ["--root", str(self.root), "sbom", "--dir", str(self.dist), "--tag", "v0.6.0"]
+            ),
+            1,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

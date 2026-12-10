@@ -37,7 +37,10 @@ Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>
   own permission.
 - **Releases that you can verify.** Each release asset has a SHA-256 checksum
   and a cosign signature from the release workflow. Starting with 1.10.0,
-  each asset also has a GitHub build provenance attestation.
+  each asset also has a GitHub build provenance attestation. Starting with
+  the release after 1.11.1, each release also carries a CycloneDX SBOM of the
+  Go module, listed in the same checksums file and signed with the other
+  assets.
 - **Recorded evidence.** The
   [decision records](docs/decisions/0001-recurrence-and-invitations.md)
   state what a live iCloud account accepted in each probe. The

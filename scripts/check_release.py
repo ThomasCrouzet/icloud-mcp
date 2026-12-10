@@ -47,6 +47,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 import helper_bundle
+import sbom
 
 DEFAULT_REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"
 DEFAULT_NAME = "io.github.ThomasCrouzet/icloud-mcp"
@@ -748,6 +749,54 @@ def command_registry(args):
     return 0
 
 
+def sbom_asset_name(tag):
+    return f"icloud-mcp-{tag}-sbom.cdx.json"
+
+
+def command_sbom(args):
+    """Fail when the SBOM is missing, unlisted, or does not match the tree."""
+    tag = args.tag
+    if not tag:
+        raise MetadataError("the sbom command needs --tag")
+    directory = Path(args.dir)
+    if not directory.is_absolute():
+        directory = args.root / directory
+    path = directory / sbom_asset_name(tag)
+    if not path.is_file() or path.is_symlink():
+        raise MetadataError(f"missing the release SBOM: {path}")
+    checksums_path = directory / f"icloud-mcp-{tag}-checksums.txt"
+    if not checksums_path.is_file():
+        raise MetadataError(f"missing release checksums file: {checksums_path}")
+    try:
+        text = checksums_path.read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise MetadataError(f"cannot read release checksums {checksums_path}: {exc}") from exc
+    digests = parse_checksums(text, checksums_path)
+    expected = digests.get(path.name)
+    if expected is None:
+        raise MetadataError(
+            f"the release checksums do not list the SBOM: {path.name}"
+        )
+    actual = sha256_file(path)
+    if actual != expected:
+        raise MetadataError(
+            f"the SBOM digest does not match the release checksums: "
+            f"{path.name}: {actual} != {expected}"
+        )
+    module, requirements = sbom.read_go_mod(args.root)
+    document = sbom.load_document(path)
+    version = tag[1:] if tag.startswith("v") else tag
+    try:
+        total = sbom.validate(document, module, version, requirements)
+    except sbom.SbomError as exc:
+        raise MetadataError(f"{path.name}: {exc}") from exc
+    print(
+        f"release sbom: {path.name} {actual} covers {module} {version}, "
+        f"{len(requirements)} direct dependencies, {total} components"
+    )
+    return 0
+
+
 def command_packages(args):
     digests = {}
     for value in args.signed_digest or []:
@@ -811,6 +860,13 @@ def build_parser():
         help="fail when cosign is missing instead of trusting the HTTPS transport",
     )
     registry.set_defaults(func=command_registry)
+
+    sbom_parser = subcommands.add_parser(
+        "sbom", help="verify the release SBOM against the checksums and go.mod"
+    )
+    sbom_parser.add_argument("--dir", default="dist", help="directory with the SBOM")
+    sbom_parser.add_argument("--tag", required=True, help="release tag, for example v1.11.2")
+    sbom_parser.set_defaults(func=command_sbom)
 
     packages = subcommands.add_parser(
         "packages", help="verify built MCPB bundles against server.json"

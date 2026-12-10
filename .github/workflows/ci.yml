@@ -395,6 +395,77 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Generate the CycloneDX SBOM of the Go module. This job holds no secret and
+  # no environment, so the process that reads the dependency graph never sees
+  # the Apple material. The tool comes from the Go module proxy and its
+  # checksum database, pinned by version and module checksum. The SBOM exists
+  # before the packaging job writes the release checksums file, so the cosign
+  # signature over that file covers it.
+  sbom:
+    name: build the release SBOM
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
+    needs: [ci, secrets, release-metadata]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.4'
+          check-latest: false
+
+      - name: Download Go modules
+        # The product modules and the SBOM tool come through the module proxy.
+        # No other source is used, and nothing is piped into a shell.
+        run: bash scripts/download_go_modules.sh "github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0"
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="$TAG"
+          else
+            version="v$(python3 -c 'import json; print(json.load(open("server.json"))["version"])')"
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install the pinned SBOM tool
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/bin"
+          GOBIN="${RUNNER_TEMP}/bin" go install 'github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0'
+          # The module checksum proves that the binary came from the module
+          # proxy and its checksum database, not from another source.
+          expected=$'\tmod\tgithub.com/CycloneDX/cyclonedx-gomod\tv1.12.0\th1:OuFUYNhnjpju7RNArOVPPchFPWNobGfhrHODDPKcgZs='
+          go version -m "${RUNNER_TEMP}/bin/cyclonedx-gomod" | grep -qxF "$expected"
+          "${RUNNER_TEMP}/bin/cyclonedx-gomod" version
+
+      - name: Build the SBOM
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+          SBOM_TOOL: ${{ runner.temp }}/bin/cyclonedx-gomod
+        run: |
+          set -euo pipefail
+          python3 scripts/sbom.py build --tool "$SBOM_TOOL" --version "$VERSION" \
+            --output "dist/icloud-mcp-${VERSION}-sbom.cdx.json"
+
+      - name: Upload the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-sbom-${{ steps.version.outputs.value }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   # Build the Reminders helper with the Swift toolchain. This job holds no
   # Apple material. The helper leaves it with the ad hoc signature of the build
   # script, as one ditto archive that keeps the file modes. The signing job
@@ -815,8 +886,8 @@ jobs:
   # native validation available without the Apple material.
   release-candidates:
     name: package release candidates
-    if: ${{ !cancelled() && needs.ci.result == 'success' && needs.secrets.result == 'success' && needs.release-metadata.result == 'success' && needs.release-build.result == 'success' && needs.build-helper.result == 'success' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)) }}
-    needs: [ci, secrets, release-metadata, release-build, build-helper, sign-macos]
+    if: ${{ !cancelled() && needs.ci.result == 'success' && needs.secrets.result == 'success' && needs.release-metadata.result == 'success' && needs.release-build.result == 'success' && needs.sbom.result == 'success' && needs.build-helper.result == 'success' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)) }}
+    needs: [ci, secrets, release-metadata, release-build, sbom, build-helper, sign-macos]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -865,6 +936,12 @@ jobs:
         with:
           name: release-helper-unsigned-${{ steps.version.outputs.value }}
           path: unsigned-helper
+
+      - name: Download the SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-sbom-${{ steps.version.outputs.value }}
+          path: sbom-artifact
 
       - name: Assemble the signed release binaries
         if: needs.sign-macos.result == 'success'
@@ -940,12 +1017,12 @@ jobs:
             fi
             python3 scripts/mcpb.py build \
               --source "$archive" --target "$target" --version "$tag" \
-              --output "$bundle" "${helper_flag[@]}"
+              --output "$bundle" "${helper_flag[@]+"${helper_flag[@]}"}"
             if [ "$target" = "linux/amd64" ]; then
               python3 scripts/mcpb.py verify "$bundle" --server server.json
             else
               python3 scripts/mcpb.py verify "$bundle" --server server.json --no-exec \
-                "${helper_flag[@]}"
+                "${helper_flag[@]+"${helper_flag[@]}"}"
             fi
             python3 -m zipfile -t "$bundle" >/dev/null
           done
@@ -968,6 +1045,26 @@ jobs:
             fi
           fi
           python3 scripts/check_release.py packages "${packages_args[@]}"
+
+      - name: Record the SBOM in the release checksums
+        # The SBOM joins the same checksums file as the archives and the
+        # bundles, so the cosign signature over that file covers it, and the
+        # release checks fail when it is missing or when its digest disagrees.
+        # This step runs after every step that appends to the file and before
+        # the candidate digests are recorded, so no manifest describes a
+        # directory without the SBOM.
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          tag="$VERSION"
+          sbom="icloud-mcp-${tag}-sbom.cdx.json"
+          checksums="icloud-mcp-${tag}-checksums.txt"
+          test -s "sbom-artifact/$sbom"
+          test ! -e "dist/$sbom"
+          install -m 0644 "sbom-artifact/$sbom" "dist/$sbom"
+          (cd dist && sha256sum "$sbom" >> "$checksums")
+          python3 scripts/check_release.py sbom --dir dist --tag "$tag"
 
       - name: Record candidate digests
         env:
@@ -1099,7 +1196,7 @@ jobs:
           python3 scripts/native_helper_smoke.py \
             --archive "dist/icloud-mcp-${VERSION}-darwin-arm64.tar.gz" \
             --bundle "dist/icloud-mcp-${VERSION}-darwin-arm64.mcpb" \
-            "${args[@]}"
+            "${args[@]+"${args[@]}"}"
 
       - name: Record native-tested digests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1153,6 +1250,9 @@ jobs:
           set -euo pipefail
           python3 scripts/verify_release_candidates.py verify \
             --dir dist --tag "$VERSION" --manifest dist/candidate-digests.txt
+          # The SBOM is a published asset: fail when it is missing, unlisted, or
+          # when its digest disagrees with the checksums file.
+          python3 scripts/check_release.py sbom --dir dist --tag "$VERSION"
           shopt -s nullglob
           files=(native-digests/*.txt)
           test "${#files[@]}" -eq 3
@@ -1184,8 +1284,8 @@ jobs:
           cd dist
           tag="$GITHUB_REF_NAME"
           shopt -s nullglob
-          files=(icloud-mcp-"$tag"-*.tar.gz icloud-mcp-"$tag"-*.mcpb icloud-mcp-"$tag"-checksums.txt)
-          test "${#files[@]}" -eq 7
+          files=(icloud-mcp-"$tag"-*.tar.gz icloud-mcp-"$tag"-*.mcpb icloud-mcp-"$tag"-checksums.txt icloud-mcp-"$tag"-sbom.cdx.json)
+          test "${#files[@]}" -eq 8
           for f in "${files[@]}"; do
             "$binary" sign-blob --yes \
               --output-signature "${f}.sig" \
@@ -1203,6 +1303,7 @@ jobs:
             dist/icloud-mcp-${{ github.ref_name }}-*.tar.gz
             dist/icloud-mcp-${{ github.ref_name }}-*.mcpb
             dist/icloud-mcp-${{ github.ref_name }}-checksums.txt
+            dist/icloud-mcp-${{ github.ref_name }}-sbom.cdx.json
 
       - name: Create GitHub Release with checksums and signatures
         env:
@@ -1219,11 +1320,20 @@ jobs:
             "dist/icloud-mcp-${tag}-linux-arm64.mcpb"
             "dist/icloud-mcp-${tag}-darwin-arm64.mcpb"
             "dist/icloud-mcp-${tag}-checksums.txt"
+            "dist/icloud-mcp-${tag}-sbom.cdx.json"
           )
           signatures=(dist/icloud-mcp-"$tag"-*.sig)
           certificates=(dist/icloud-mcp-"$tag"-*.pem)
-          test "${#signatures[@]}" -eq 7
-          test "${#certificates[@]}" -eq 7
+          test "${#assets[@]}" -eq 8
+          test "${#signatures[@]}" -eq 8
+          test "${#certificates[@]}" -eq 8
+          # Every published file needs its own signature and certificate. The
+          # counts alone accept a complete set that is not signed. Check the
+          # assets before the signatures join the list.
+          for asset in "${assets[@]}"; do
+            test -f "${asset}.sig" || { echo "::error::missing signature for $asset"; exit 1; }
+            test -f "${asset}.pem" || { echo "::error::missing certificate for $asset"; exit 1; }
+          done
           assets+=("${signatures[@]}" "${certificates[@]}")
           gh release create "$GITHUB_REF_NAME" \
             --verify-tag \

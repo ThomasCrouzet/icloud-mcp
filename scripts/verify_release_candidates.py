@@ -27,12 +27,16 @@ def digest(path: Path) -> str:
 
 
 def expected_names(tag: str) -> set[str]:
-    names = {f"icloud-mcp-{tag}-checksums.txt"}
+    names = {f"icloud-mcp-{tag}-checksums.txt", sbom_name(tag)}
     for target in TARGETS:
         os_name, arch = target.split("/")
         names.add(f"icloud-mcp-{tag}-{os_name}-{arch}.tar.gz")
         names.add(f"icloud-mcp-{tag}-{os_name}-{arch}.mcpb")
     return names
+
+
+def sbom_name(tag: str) -> str:
+    return f"icloud-mcp-{tag}-sbom.cdx.json"
 
 
 def collect(directory: Path, tag: str) -> dict[str, str]:
@@ -57,7 +61,7 @@ def collect(directory: Path, tag: str) -> dict[str, str]:
         if checksums.get(name) != value:
             raise SystemExit(f"checksums.txt disagrees for {name}")
     if set(checksums) != {name for name in found if not name.endswith("-checksums.txt")}:
-        raise SystemExit("checksums.txt does not list exactly the candidate archives and bundles")
+        raise SystemExit("checksums.txt does not list exactly the candidate archives, bundles, and SBOM")
     return found
 
 

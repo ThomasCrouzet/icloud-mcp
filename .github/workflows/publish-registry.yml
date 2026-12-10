@@ -76,6 +76,7 @@ jobs:
             --pattern '*.tar.gz' \
             --pattern '*.mcpb' \
             --pattern '*checksums.txt' \
+            --pattern '*.cdx.json' \
             --pattern '*.sig' \
             --pattern '*.pem'
           shopt -s nullglob
@@ -140,6 +141,21 @@ jobs:
               --certificate-identity "$identity" \
               --certificate-oidc-issuer "$issuer" "$file"
           done
+          # A tag that predates the SBOM has no .cdx.json file, so an unmatched
+          # pattern must not become a literal path. Scope nullglob to this loop:
+          # an empty archive, bundle, or checksums glob must still fail loudly.
+          shopt -s nullglob
+          for file in release-assets/*.cdx.json; do
+            if [ ! -f "$file.sig" ] || [ ! -f "$file.pem" ]; then
+              echo "::error::missing signature for $file; the checksums file lists the SBOM"
+              exit 1
+            fi
+            cosign verify-blob \
+              --certificate "$file.pem" --signature "$file.sig" \
+              --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$issuer" "$file"
+          done
+          shopt -u nullglob
 
       - name: Verify bundle hashes and platforms
         # The darwin bundle carries a Developer ID signature and an Apple

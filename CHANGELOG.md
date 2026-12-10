@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Each release now carries a CycloneDX SBOM of the Go module and its dependency
+  graph. A job without the release environment builds it with a tool pinned by
+  version and module checksum from the Go module proxy, before the release
+  checksums exist. The checksums file, the cosign signatures, the provenance
+  attestation, and the release asset list include the SBOM, and
+  `scripts/check_release.py sbom` fails a release whose SBOM is missing,
+  unlisted, or does not match `go.mod`. Starting with the release after 1.11.1.
+  (#317)
+
 ### Fixed
 - A `create_event` or `validate_event` call could receive a recurrence safety
   class that did not match the stored event when the start fell on a different

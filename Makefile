@@ -27,7 +27,7 @@ BUILDFLAGS := -trimpath -buildvcs=false -ldflags='$(LDFLAGS)'
 TARGETS  := linux/amd64 linux/arm64 darwin/arm64
 RELEASE_FILES := LICENSE THIRD_PARTY_NOTICES.md
 
-.PHONY: build check-release-version check-release-clean check-release-metadata check-release-candidates check-registry check-docs check-platforms check-workflows release release-binaries release-all release-package install test protocol-evidence bench-smoke bench-full lint vet cover clean help
+.PHONY: build check-release-version check-release-clean check-release-metadata check-release-candidates check-registry check-docs check-platforms check-workflows release release-binaries release-all release-package release-sbom install test protocol-evidence bench-smoke bench-full lint vet cover clean help
 
 build: ## Build a local binary with the host toolchain. Include VERSION (default dev).
 	@mkdir -p $(BIN_DIR)
@@ -81,6 +81,7 @@ check-workflows: ## Lint the workflows and guard the release checks: secrets, is
 	python3 scripts/check_release_workflow.py .
 	python3 -m unittest scripts/test_check_release_workflow.py
 	python3 -m unittest scripts/test_check_release.py
+	python3 -m unittest scripts/test_sbom.py
 	python3 -m unittest scripts/test_scripts_hygiene.py
 	python3 -m unittest scripts/test_live_evidence.py
 	python3 scripts/test_benchmark_baseline.py
@@ -169,6 +170,21 @@ release-package: check-release-version ## Package prebuilt BINARIES=DIR (and opt
 	}
 	@mkdir -p "$(DIST_DIR)"
 	bash scripts/package_release.sh "$(VERSION)" "$(BINARIES)" "$(DIST_DIR)" "$(HELPER)"
+
+# Write the CycloneDX SBOM for VERSION with the pinned cyclonedx-gomod build.
+# The release job installs that build from the Go module proxy. A local run
+# needs SBOM_TOOL set to the same build, so the document matches the release.
+# Install it with:
+#   go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
+# The command refuses a tool that reports another version or module checksum.
+release-sbom: check-release-version ## Write the SBOM with the pinned tool (SBOM_TOOL=path).
+	@test -n "$(SBOM_TOOL)" || { \
+		echo "Set SBOM_TOOL to a cyclonedx-gomod binary from the pinned module version" >&2; \
+		exit 1; \
+	}
+	@mkdir -p "$(DIST_DIR)"
+	python3 scripts/sbom.py build --tool "$(SBOM_TOOL)" --version "$(VERSION)" \
+		--output "$(DIST_DIR)/$(PROJECT)-$(VERSION)-sbom.cdx.json"
 
 install: build ## Build a host-compatible binary and copy it to INSTALL_DIR.
 	mkdir -p $(INSTALL_DIR)

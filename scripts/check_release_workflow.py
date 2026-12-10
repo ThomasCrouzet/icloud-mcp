@@ -30,6 +30,20 @@ Checks:
     A job that passes --require-cosign installs cosign in an earlier step, with
     a commit-pinned installer and the release version that the tests use. The
     Makefile check-registry and check-workflows targets keep their commands.
+    SBOM: the sbom job holds no environment and no secret, runs only for a tag
+    or an explicit native dispatch, and installs one tool pinned by version and
+    module checksum through the Go module proxy. Its step builds the SBOM with
+    scripts/sbom.py. The packaging job needs that job, adds the SBOM to the
+    release checksums, and verifies it with scripts/check_release.py sbom. The
+    record step follows every checksums writer and precedes the candidate
+    digests. The release job signs, attests, and publishes the SBOM with the
+    other assets, tests that every published asset has a signature and a
+    certificate, and publishes only after that test. No step of the sbom,
+    release-candidates, release, or registry publish job hides a failure with
+    `|| true`, `|| :`, `|| exit 0`, or `set +e`.
+    Arrays: a step that assigns an empty array expands it with the
+    ${name[@]+"${name[@]}"} form. bash 3.2, which the macOS runners use,
+    reports an unbound variable for the bare form under set -u.
     Helper: build-helper builds the macOS helper on macOS without Apple
     material and without an environment. sign-macos signs the helper bundle with
     the hardened runtime and the calendars entitlement, notarizes it with the
@@ -151,6 +165,60 @@ GITHUB_HOST_KEY = (
 PACKAGING_JOB = "release-candidates"
 RELEASE_JOB = "release"
 BUILD_JOB = "release-build"
+# The SBOM job. The tool pin carries the module version and the module
+# checksum, and the job holds no environment, so no signing material reaches
+# the process that reads the dependency graph.
+SBOM_JOB = "sbom"
+SBOM_TOOL_MODULE = "github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod"
+SBOM_TOOL_VERSION = "v1.12.0"
+SBOM_TOOL_MODULE_SUM = "h1:OuFUYNhnjpju7RNArOVPPchFPWNobGfhrHODDPKcgZs="
+SBOM_TOOL_INSTALL = (
+    'GOBIN="${RUNNER_TEMP}/bin" go install '
+    f"'{SBOM_TOOL_MODULE}@{SBOM_TOOL_VERSION}'"
+)
+SBOM_STEP = "Build the SBOM"
+SBOM_UPLOAD_STEP = "Upload the SBOM"
+SBOM_CHECKSUM_STEP = "Record the SBOM in the release checksums"
+SBOM_ARTIFACT = "release-sbom-"
+SBOM_ASSET = '"dist/icloud-mcp-${tag}-sbom.cdx.json"'
+SBOM_ATTEST_PATH = "dist/icloud-mcp-${{ github.ref_name }}-sbom.cdx.json"
+SBOM_GENERATE = "python3 scripts/sbom.py build"
+SBOM_CHECK = "python3 scripts/check_release.py sbom"
+SBOM_NEEDS = ("ci", "secrets", "release-metadata")
+# The cosign loop, the assets array, and the signature counts must name every
+# published file. A new asset changes this number on purpose.
+PUBLISH_ASSET_COUNT = "8"
+# The release path: these jobs build, package, and publish the assets. A
+# suppressed error in one of their steps publishes an unsigned or unlisted
+# asset, or skips a check without a message.
+RELEASE_PATH_JOBS = (SBOM_JOB, PACKAGING_JOB, RELEASE_JOB)
+PUBLISH_JOB = "publish"
+# The forms that hide a failure. The shell still exits zero for the line, so a
+# later gate sees a clean run.
+ERROR_SUPPRESSION = (
+    re.compile(r"\|\|\s*(?:\S*/)?(?:true|:)(?:\s|;|$)"),
+    re.compile(r"\|\|\s*(?:\S*/)?exit\s+0(?:\s|;|$)"),
+    re.compile(r"(?<![\w-])set\s+\+e(?:\s|$)"),
+)
+# A step that assigns an empty array must expand it with the
+# ${name[@]+"${name[@]}"} form. bash 3.2, which the macOS runners use, reports
+# an unbound variable for the bare expansion of an empty array under set -u.
+EMPTY_ARRAY_ASSIGNMENT = re.compile(r"(\w+)=\(\s*\)")
+COSIGN_SIGNATURE_STEP = "Cosign keyless signatures"
+# The three consecutive lines that bind the signed set: one assignment, one
+# count test, one loop. A line between them, or a slice, narrows the set that
+# cosign signs.
+COSIGN_FILES_ASSIGNMENT = (
+    'files=(icloud-mcp-"$tag"-*.tar.gz icloud-mcp-"$tag"-*.mcpb '
+    'icloud-mcp-"$tag"-checksums.txt icloud-mcp-"$tag"-sbom.cdx.json)'
+)
+COSIGN_COUNT_ASSERTION = f'test "${{#files[@]}}" -eq {PUBLISH_ASSET_COUNT}'
+COSIGN_LOOP = 'for f in "${files[@]}"; do'
+SIGNED_ASSET_LOOP = 'for asset in "${assets[@]}"; do'
+# The version output of the step that resolves the release version.
+VERSION_STEP_OUTPUT = "${{ steps.version.outputs.value }}"
+CANDIDATE_DIGEST_STEP = "Record candidate digests"
+PACKAGE_ARCHIVES_STEP = "Package the archives from the signed binaries"
 # A tag name reaches the signing job from any commit. The first release job
 # fails a tag that is not an ancestor of origin/main, before any signing,
 # notarization, or publication step runs.
@@ -182,6 +250,7 @@ PACKAGING_CONDITION = (
     "needs.secrets.result == 'success' && "
     "needs.release-metadata.result == 'success' && "
     "needs.release-build.result == 'success' && "
+    "needs.sbom.result == 'success' && "
     "needs.build-helper.result == 'success' && "
     "((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
     "(github.event_name == 'workflow_dispatch' && inputs.native)) }}"
@@ -506,6 +575,15 @@ def segment(body, start, end):
     return body[index : stop + len(end)]
 
 
+def suppression_violation(line):
+    """Return the error-suppression form in one shell line, or an empty string."""
+    for pattern in ERROR_SUPPRESSION:
+        match = pattern.search(line)
+        if match:
+            return match.group(0).strip()
+    return ""
+
+
 def gate_line_violations(body):
     errors = []
     for gate in REQUIRED_SIGN_GATES:
@@ -516,9 +594,61 @@ def gate_line_violations(body):
         if gate in NON_BLOCKING_GATES:
             continue
         for line in lines:
-            if "|| true" in line or "|| :" in line:
+            if suppression_violation(line):
                 errors.append(f"the gate {gate!r} is not blocking: {line.strip()!r}")
     return errors
+
+
+def check_release_path_suppression(label, workflow, job_names, errors):
+    """No step of the release path may hide a failure.
+
+    The shell reports success for a line that ends in `|| true`, `|| :`, or
+    `|| exit 0`, and `set +e` removes the exit status for every later line. A
+    hidden failure publishes an unsigned or unlisted asset, or skips a check
+    without a message. The signing job keeps its gate-level check, which also
+    covers the two assessment commands that capture their own output.
+    """
+    all_jobs = jobs(workflow, label)
+    for name in job_names:
+        job = all_jobs.get(name)
+        if not isinstance(job, dict):
+            errors.append(f"{label}: job {name!r} is absent from the release path")
+            continue
+        for index, step in enumerate(steps(job, label), start=1):
+            step_name = step.get("name") or f"step {index}"
+            for line in logical_lines(step.get("run") or ""):
+                form = suppression_violation(line)
+                if form:
+                    errors.append(
+                        f"{label}: job {name!r} step {step_name!r} suppresses an "
+                        f"error with {form!r}: {line!r}"
+                    )
+
+
+def check_empty_array_expansion(label, workflow, errors):
+    """A step that assigns an empty array must expand it safely.
+
+    bash 3.2, which the macOS runners use, reports an unbound variable for the
+    bare expansion of an empty array under set -u. The
+    ${name[@]+"${name[@]}"} form expands to nothing when the array is empty and
+    to the elements otherwise.
+    """
+    for name, job in jobs(workflow, label).items():
+        for index, step in enumerate(steps(job, label), start=1):
+            body = step.get("run") or ""
+            variables = EMPTY_ARRAY_ASSIGNMENT.findall(body)
+            if not variables:
+                continue
+            step_name = step.get("name") or f"step {index}"
+            for variable in variables:
+                bare = re.compile(r'(?<!\+)"\$\{' + re.escape(variable) + r'\[@\]\}"')
+                for line in logical_lines(body):
+                    if bare.search(line):
+                        errors.append(
+                            f"{label}: job {name!r} step {step_name!r} expands the "
+                            f"possibly empty array {variable!r} with the bare form, "
+                            f"which fails under set -u in bash 3.2: {line!r}"
+                        )
 
 
 def check_secret_scope(label, workflow, errors):
@@ -1117,6 +1247,293 @@ def check_auto_merge_policy(label, workflow, errors):
             )
 
 
+def check_sbom_job(label, workflow, errors):
+    """The SBOM comes from one pinned tool in a job without a secret.
+
+    The job must not hold the release environment, so the process that reads
+    the dependency graph never sees the Apple material. The tool is pinned by
+    version and module checksum, and scripts/sbom.py refuses a binary that
+    reports another pair. The packaging and release jobs must carry the SBOM
+    into the checksums, the cosign signatures, the attestation, and the asset
+    list.
+    """
+    job = jobs(workflow, label).get(SBOM_JOB)
+    if not isinstance(job, dict):
+        errors.append(
+            f"{label}: job {SBOM_JOB!r} is absent, so a release ships no SBOM"
+        )
+        return
+    if job.get("runs-on") != "ubuntu-latest":
+        errors.append(f"{label}: the sbom job must run on ubuntu-latest")
+    if job.get("if") != BUILD_CONDITION:
+        errors.append(
+            f"{label}: the sbom job condition must be exactly {BUILD_CONDITION!r}"
+        )
+    for needed in SBOM_NEEDS:
+        if needed not in need_names(job):
+            errors.append(f"{label}: the sbom job must need {needed}")
+    if job.get("environment") is not None:
+        errors.append(
+            f"{label}: the sbom job must not declare an environment: the "
+            "release environment holds the signing material"
+        )
+    if job.get("permissions") not in (None, {"contents": "read"}):
+        errors.append(f"{label}: the sbom job permissions must stay contents: read")
+    if job.get("env") is not None:
+        errors.append(f"{label}: the sbom job must not declare a job-level env")
+    secrets_used = secret_names(job, label)
+    if secrets_used:
+        errors.append(f"{label}: the sbom job reads a secret: {secrets_used}")
+
+    text = run_text(job, label)
+    installs = [
+        line
+        for line in logical_lines(text)
+        if "go install" in line
+    ]
+    if SBOM_TOOL_INSTALL not in text:
+        errors.append(
+            f"{label}: the SBOM tool must be pinned to {SBOM_TOOL_VERSION} with "
+            f"{SBOM_TOOL_MODULE_SUM}, installed as {SBOM_TOOL_INSTALL!r}"
+        )
+    if "@latest" in text:
+        errors.append(f"{label}: the SBOM tool must not install @latest")
+    for line in installs:
+        if f"@{SBOM_TOOL_VERSION}" not in line and "@latest" not in line:
+            errors.append(
+                f"{label}: the SBOM tool install is not pinned: {line!r}"
+            )
+    if "go version -m" not in text or SBOM_TOOL_MODULE_SUM not in text:
+        errors.append(
+            f"{label}: the sbom job must read the tool module version and "
+            f"checksum back with 'go version -m' and require {SBOM_TOOL_MODULE_SUM}"
+        )
+    for forbidden in ("curl", "wget", "| sh", "|sh"):
+        if forbidden in text:
+            errors.append(
+                f"{label}: the sbom job must install no tool with {forbidden!r}; "
+                "the Go module proxy is the only source"
+            )
+
+    step = step_by_name(job, label, SBOM_STEP)
+    if step is None:
+        errors.append(
+            f"{label}: job {SBOM_JOB!r} has no step {SBOM_STEP!r}, so a release "
+            "ships no SBOM"
+        )
+    else:
+        body = step.get("run") or ""
+        if SBOM_GENERATE not in body:
+            errors.append(
+                f"{label}: step {SBOM_STEP!r} must run {SBOM_GENERATE!r}"
+            )
+        if '--version "$VERSION"' not in body:
+            errors.append(
+                f"{label}: step {SBOM_STEP!r} must bind the release version "
+                'through --version "$VERSION"'
+            )
+        if "-sbom.cdx.json" not in body:
+            errors.append(
+                f"{label}: step {SBOM_STEP!r} must write the SBOM asset, "
+                "icloud-mcp-<tag>-sbom.cdx.json"
+            )
+        expected_env = {
+            "VERSION": VERSION_STEP_OUTPUT,
+            "SBOM_TOOL": "${{ runner.temp }}/bin/cyclonedx-gomod",
+        }
+        environment = step.get("env") or {}
+        for key, value in expected_env.items():
+            if " ".join(str(environment.get(key) or "").split()) != value:
+                errors.append(
+                    f"{label}: step {SBOM_STEP!r} must set {key}: {value}"
+                )
+
+    upload = [
+        step
+        for step in steps(job, label)
+        if str(step.get("uses") or "").startswith("actions/upload-artifact")
+        and str((step.get("with") or {}).get("name") or "").startswith(SBOM_ARTIFACT)
+    ]
+    if not upload:
+        errors.append(f"{label}: the sbom job does not upload {SBOM_ARTIFACT}*")
+    names = [step.get("name") for step in steps(job, label)]
+    if SBOM_STEP in names and SBOM_UPLOAD_STEP in names:
+        if names.index(SBOM_STEP) > names.index(SBOM_UPLOAD_STEP):
+            errors.append(
+                f"{label}: step {SBOM_STEP!r} must run before {SBOM_UPLOAD_STEP!r}"
+            )
+
+
+def checksums_appenders(packaging, label):
+    """Return the steps that write to the release checksums file.
+
+    A step appends when its shell text redirects into a checksums file. The
+    packaging script writes the first three lines, so the step that runs it
+    also counts as a writer. A new asset family that appends must sit before
+    the SBOM record step, or the record step sees a file that is not final.
+    """
+    appenders = []
+    for step in steps(packaging, label):
+        name = step.get("name")
+        if name == SBOM_CHECKSUM_STEP:
+            continue
+        for line in logical_lines(step.get("run") or ""):
+            if ("checksums" in line and ">>" in line) or "make release-package" in line:
+                appenders.append(name)
+                break
+    return appenders
+
+
+def check_sbom_checksums(label, packaging, errors):
+    """The SBOM enters the release checksums before any check reads them.
+
+    The cosign signature covers the checksums file, so a digest that arrives
+    after the candidate digests are recorded would publish an unlisted asset.
+    The record step must follow every step that writes to the file, not only
+    the two steps that existed when the check was written.
+    """
+    names = [step.get("name") for step in steps(packaging, label)]
+    record = step_by_name(packaging, label, SBOM_CHECKSUM_STEP)
+    if record is None:
+        errors.append(
+            f"{label}: release-candidates has no step {SBOM_CHECKSUM_STEP!r}, so "
+            "the release checksums do not cover the SBOM"
+        )
+        return
+    body = "\n".join(logical_lines(record.get("run") or ""))
+    for required in (
+        'sbom="icloud-mcp-${tag}-sbom.cdx.json"',
+        'sha256sum "$sbom" >> "$checksums"',
+        f'{SBOM_CHECK} --dir dist --tag "$tag"',
+    ):
+        if required not in body:
+            errors.append(
+                f"{label}: step {SBOM_CHECKSUM_STEP!r} lacks {required!r}"
+            )
+    position = names.index(SBOM_CHECKSUM_STEP)
+    for appender in checksums_appenders(packaging, label):
+        if appender in names and names.index(appender) > position:
+            errors.append(
+                f"{label}: step {SBOM_CHECKSUM_STEP!r} must run after "
+                f"{appender!r}, which appends to the release checksums"
+            )
+    if CANDIDATE_DIGEST_STEP in names and names.index(CANDIDATE_DIGEST_STEP) < position:
+        errors.append(
+            f"{label}: the SBOM must enter the release checksums before the "
+            f"candidate digests are recorded; step {SBOM_CHECKSUM_STEP!r} must "
+            f"run before {CANDIDATE_DIGEST_STEP!r}"
+        )
+
+
+RELEASE_CREATE_STEP = "Create GitHub Release with checksums and signatures"
+# The release step ends with these commands, in this order. The signature test
+# must run before the signatures join the asset list: after that, it asks for
+# "x.sig.sig" and every tag release fails. Each missing file must stop the
+# step, and the release must publish only the listed files.
+RELEASE_CREATE_TAIL = [
+    SIGNED_ASSET_LOOP,
+    'test -f "${asset}.sig" || { echo "::error::missing signature for $asset"; exit 1; }',
+    'test -f "${asset}.pem" || { echo "::error::missing certificate for $asset"; exit 1; }',
+    "done",
+    'assets+=("${signatures[@]}" "${certificates[@]}")',
+    'gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file '
+    '"${RUNNER_TEMP}/release-notes.md" --title "$GITHUB_REF_NAME" "${assets[@]}"',
+]
+
+
+def check_release_create_tail(label, publish, errors):
+    """Pin the end of the release step: signature test, append, publish."""
+    step = step_by_name(publish, label, RELEASE_CREATE_STEP)
+    if step is None:
+        errors.append(f"{label}: release has no step {RELEASE_CREATE_STEP!r}")
+        return
+    lines = [
+        line
+        for line in logical_lines(step.get("run") or "")
+        if not line.startswith("#")
+    ]
+    tail = lines[-len(RELEASE_CREATE_TAIL) :]
+    if tail != RELEASE_CREATE_TAIL:
+        errors.append(
+            f"{label}: step {RELEASE_CREATE_STEP!r} must end with the asset "
+            "signature loop, then the signature append, then gh release create "
+            f"with the asset list only; found {tail!r}"
+        )
+
+
+def check_sbom_publication(label, publish, errors):
+    """The release job signs, attests, and publishes the SBOM."""
+    text = run_text(publish, label)
+    if SBOM_ASSET not in text:
+        errors.append(f"{label}: release does not publish the SBOM asset")
+    for required in (
+        'icloud-mcp-"$tag"-sbom.cdx.json',
+        f'{SBOM_CHECK} --dir dist --tag "$VERSION"',
+        f'test "${{#assets[@]}}" -eq {PUBLISH_ASSET_COUNT}',
+        f'test "${{#files[@]}}" -eq {PUBLISH_ASSET_COUNT}',
+        f'test "${{#signatures[@]}}" -eq {PUBLISH_ASSET_COUNT}',
+        f'test "${{#certificates[@]}}" -eq {PUBLISH_ASSET_COUNT}',
+    ):
+        if required not in text:
+            errors.append(f"{label}: release lacks {required!r}")
+    # The count, the loop, and the signed set must name the same files. A slice
+    # or a second assignment between the count and the loop signs fewer files
+    # than the release publishes.
+    cosign = step_by_name(publish, label, COSIGN_SIGNATURE_STEP)
+    if cosign is None:
+        errors.append(
+            f"{label}: release has no step {COSIGN_SIGNATURE_STEP!r}, so the "
+            "SBOM has no signature"
+        )
+    else:
+        lines = logical_lines(cosign.get("run") or "")
+        if COSIGN_FILES_ASSIGNMENT not in lines:
+            errors.append(
+                f"{label}: the SBOM cosign loop does not list every release asset"
+            )
+        else:
+            index = lines.index(COSIGN_FILES_ASSIGNMENT)
+            if lines[index + 1 : index + 3] != [COSIGN_COUNT_ASSERTION, COSIGN_LOOP]:
+                errors.append(
+                    f"{label}: the SBOM cosign loop must assign files once, test "
+                    f"the count, and iterate that list; found "
+                    f"{lines[index + 1 : index + 3]!r}"
+                )
+    # Every published file needs its own signature and certificate, tested
+    # immediately before the release exists. A signature that cosign did not
+    # produce leaves an unsigned asset on the release page.
+    if SIGNED_ASSET_LOOP not in text:
+        errors.append(
+            f"{label}: release does not test that every published asset has a "
+            "signature"
+        )
+    else:
+        for required in ('test -f "${asset}.sig"', 'test -f "${asset}.pem"'):
+            if required not in text:
+                errors.append(
+                    f"{label}: the release asset loop lacks {required!r}, so an "
+                    "asset could be published without its signature"
+                )
+        if "gh release create" in text and text.index(
+            SIGNED_ASSET_LOOP
+        ) > text.index("gh release create"):
+            errors.append(
+                f"{label}: the release must test every asset signature before "
+                "gh release create"
+            )
+    check_release_create_tail(label, publish, errors)
+    subjects = "\n".join(
+        str((step.get("with") or {}).get("subject-path") or "")
+        for step in steps(publish, label)
+        if str(step.get("uses") or "").startswith("actions/attest-build-provenance")
+    )
+    if SBOM_ATTEST_PATH not in subjects:
+        errors.append(
+            f"{label}: the provenance attestation does not cover the SBOM: "
+            f"{SBOM_ATTEST_PATH}"
+        )
+
+
 def check_tag_guard(label, workflow, errors):
     """The build job must reject a tag that is not an ancestor of main.
 
@@ -1225,7 +1642,7 @@ def check_pipeline(label, workflow, errors):
         errors.append(f"{label}: job 'release-candidates' is absent")
         return
     packaging_needs = need_names(packaging)
-    for needed in ("release-build", HELPER_JOB, SIGN_JOB):
+    for needed in ("release-build", HELPER_JOB, SIGN_JOB, SBOM_JOB):
         if needed not in packaging_needs:
             errors.append(f"{label}: release-candidates must need {needed}")
     if packaging.get("runs-on") != "ubuntu-latest":
@@ -1339,9 +1756,11 @@ def check_pipeline(label, workflow, errors):
     for step in steps(packaging, label):
         if step.get("uses", "").startswith("actions/download-artifact"):
             names.append(step.get("with", {}).get("name", ""))
-    for prefix in ("release-binaries-", "release-signed-darwin-", HELPER_ARTIFACT):
+    for prefix in ("release-binaries-", "release-signed-darwin-", HELPER_ARTIFACT, SBOM_ARTIFACT):
         if not any(name.startswith(prefix) for name in names):
             errors.append(f"{label}: release-candidates does not download {prefix}*")
+
+    check_sbom_checksums(label, packaging, errors)
 
     smoke = all_jobs.get("native-release-smoke")
     if not isinstance(smoke, dict):
@@ -1383,6 +1802,7 @@ def check_pipeline(label, workflow, errors):
         errors.append(f"{label}: release does not sign the candidate bytes")
     if "gh release create" not in text:
         errors.append(f"{label}: release does not create the release")
+    check_sbom_publication(label, publish, errors)
 
 
 def check_registry_workflow(label, workflow, errors):
@@ -1393,7 +1813,7 @@ def check_registry_workflow(label, workflow, errors):
         errors.append(f"{label}: publish job is absent")
         return
     text = run_text(publish, label)
-    for asset in ("*.tar.gz", "*.mcpb", "*checksums.txt"):
+    for asset in ("*.tar.gz", "*.mcpb", "*checksums.txt", "*.cdx.json"):
         body = segment(text, f"for file in release-assets/{asset}; do", "\ndone")
         if not body:
             errors.append(
@@ -1630,6 +2050,7 @@ def main(argv=None):
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
         check_helper_job("ci.yml", loaded["ci.yml"], errors)
+        check_sbom_job("ci.yml", loaded["ci.yml"], errors)
         check_tag_guard("ci.yml", loaded["ci.yml"], errors)
         check_version_binding("ci.yml", loaded["ci.yml"], errors)
         check_helper_identity("ci.yml", loaded["ci.yml"], root, errors)
@@ -1639,11 +2060,21 @@ def main(argv=None):
         check_cask_template(root, errors)
         if "publish-registry.yml" in loaded:
             check_registry_workflow("publish-registry.yml", loaded["publish-registry.yml"], errors)
-        check_makefile(root, errors)
-        check_builder_image(root, errors)
+            check_release_path_suppression(
+                "publish-registry.yml",
+                loaded["publish-registry.yml"],
+                (PUBLISH_JOB,),
+                errors,
+            )
         for filename, workflow in loaded.items():
             check_cosign_installs(filename, workflow, errors)
             check_fetch_metadata_skip(root, filename, workflow, errors)
+            check_empty_array_expansion(filename, workflow, errors)
+        check_release_path_suppression(
+            "ci.yml", loaded["ci.yml"], RELEASE_PATH_JOBS, errors
+        )
+        check_makefile(root, errors)
+        check_builder_image(root, errors)
         if "dependabot-auto-merge.yml" in loaded:
             check_auto_merge_policy(
                 "dependabot-auto-merge.yml", loaded["dependabot-auto-merge.yml"], errors
@@ -1658,6 +2089,7 @@ def main(argv=None):
     print(
         "release workflow checks passed: "
         f"{len(loaded)} workflows, signing job isolated, gates blocking, "
+        "SBOM pinned and published, "
         "helper and cask guarded"
     )
     return 0
