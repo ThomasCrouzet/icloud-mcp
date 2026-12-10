@@ -129,7 +129,20 @@ Photos uses the public codes and adds `details.reason`. See
 - The write surface is deliberately small. Caption, keyword, and rating edits
   need macOS 27 evidence, and import and delete need a proven confirmation
   flow. See [decision 0009](decisions/0009-photos-write-deferral.md).
-- Shared albums stay read only: PhotoKit refuses content changes on them.
+- Shared albums stay read only: PhotoKit reports no edit capability on them,
+  and the helper refuses an add with reason `album_does_not_allow_changes`.
+  A shared album comes back from `list_photo_albums` with kind `album`, so the
+  caller cannot tell it from a personal album until issue #346 maps it to
+  `shared_album`. Its assets read and export like any other asset.
+- No public PhotoKit property names the owner or the subscriber of a shared
+  album, so the tools cannot report either.
+- The helper does not re-read the album count after an add. A change that
+  reports success and adds nothing stays invisible to the caller; issue #346
+  adds the check.
+- The live behavior of shared albums was measured on 2026-12-10 in a library
+  with iCloud Photos off, on one album with one asset. A subscriber view and a
+  cloud-only shared asset are not measured. See
+  [probe 0010](research/0010-shared-albums-probe-20261210.md).
 - `update_photo` needs full access. A limited selection does not name every
   asset that a change can reach.
 - The estimated album count can differ from the real count, because the
