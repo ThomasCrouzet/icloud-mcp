@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-10
+
+This release builds with Go 1.27.5, which closes four standard library
+vulnerabilities. It also carries every change prepared for 1.12.0.
+
+### Security
+- The build moves to Go 1.27.5. govulncheck v1.10.0 reported four
+  vulnerabilities in the Go 1.27.4 standard library, and Go 1.27.5 fixes all
+  four: GO-2026-7052 in `net/http/internal/http2`, GO-2026-7051 and
+  GO-2026-7049 in `net/http`, and GO-2026-7038 in `encoding/json`. The
+  reported call paths reach `internal/security/allowlist.go`,
+  `internal/health/health.go`, and `internal/security/audit.go`.
+- The 1.12.0 tag published no release, because govulncheck failed its release
+  run before signing. 1.12.1 is therefore the first release that carries the
+  1.12.0 changes.
+
 ## [1.12.0] - 2026-12-10
 
 This release adds a CycloneDX SBOM to each release, and it fixes the safety
@@ -19,7 +35,7 @@ in the write zone.
   checksums exist. The checksums file, the cosign signatures, the provenance
   attestation, and the release asset list include the SBOM, and
   `scripts/check_release.py sbom` fails a release whose SBOM is missing,
-  unlisted, or does not match `go.mod`. Starting with 1.12.0. (#317)
+  unlisted, or does not match `go.mod`. Starting with 1.12.1. (#317)
 
 ### Changed
 - The docs site overrides `css-what` to 8.1.0. `svgo` 4.1.0, the latest
