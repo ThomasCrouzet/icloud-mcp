@@ -45,7 +45,7 @@ platform from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/r
 Then verify and extract:
 
 ```bash
-VERSION=v1.11.1          # the release tag you downloaded
+VERSION=v1.12.0          # the release tag you downloaded
 PLATFORM=linux-arm64    # or linux-amd64, darwin-arm64
 shasum -a 256 -c --ignore-missing "icloud-mcp-$VERSION-checksums.txt"
 cosign verify-blob \
@@ -67,7 +67,7 @@ later download with the GitHub CLI:
 gh attestation verify "icloud-mcp-$VERSION-$PLATFORM.tar.gz" -R ThomasCrouzet/icloud-mcp
 ```
 
-Starting with the release after 1.11.1, each release also publishes
+Starting with 1.12.0, each release also publishes
 `icloud-mcp-$VERSION-sbom.cdx.json`, a CycloneDX SBOM of the Go module and its
 dependency graph. It is listed in the same checksums file, so the command above
 verifies it, and it has its own cosign signature and provenance attestation.

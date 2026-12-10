@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-10
+
+This release adds a CycloneDX SBOM to each release, and it fixes the safety
+classification of a recurring write whose start falls on another calendar date
+in the write zone.
+
 ### Added
 - Each release now carries a CycloneDX SBOM of the Go module and its dependency
   graph. A job without the release environment builds it with a tool pinned by
@@ -13,8 +19,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   checksums exist. The checksums file, the cosign signatures, the provenance
   attestation, and the release asset list include the SBOM, and
   `scripts/check_release.py sbom` fails a release whose SBOM is missing,
-  unlisted, or does not match `go.mod`. Starting with the release after 1.11.1.
-  (#317)
+  unlisted, or does not match `go.mod`. Starting with 1.12.0. (#317)
+
+### Changed
+- The docs site overrides `css-what` to 8.1.0. `svgo` 4.1.0, the latest
+  release, still requires `css-what` ^7, so Dependabot could not raise the
+  transitive version and its security update job failed. The override clears
+  three security alerts in the site dependency tree. (#353)
 
 ### Fixed
 - A `create_event` or `validate_event` call could receive a recurrence safety
@@ -23,6 +34,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   affected a `timezone` that differs from the default zone and a start with an
   explicit offset and no timezone. Validation now classifies the rule on the
   start in the write zone, as expansion does. (#336)
+- The native helper smoke step on macOS expanded an empty bash array with the
+  bare form under `set -u`. Bash 3.2, which the macOS runner uses, then stopped
+  with an unbound variable before the helper check started. Both smoke steps
+  now use the guarded form, and `scripts/check_release_workflow.py` fails a
+  step that assigns an empty array and expands it with the bare form. (#351)
 
 ## [1.11.1] - 2026-12-09
 
