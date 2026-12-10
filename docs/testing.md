@@ -668,7 +668,7 @@ assets have no attestation. Check a later asset with the GitHub CLI:
 gh attestation verify icloud-mcp-vX.Y.Z-linux-amd64.tar.gz -R ThomasCrouzet/icloud-mcp
 ```
 
-Starting with 1.12.0, the release also carries
+Starting with 1.12.1, the release also carries
 `icloud-mcp-vX.Y.Z-sbom.cdx.json`. The checksums file lists it, so the check
 above covers its digest, and it has its own cosign signature, provenance
 attestation, and release asset. To check the SBOM against the tree before a
