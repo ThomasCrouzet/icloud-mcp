@@ -363,8 +363,13 @@ func TestDeclinedAndUnansweredConfirmationsNeverExtend(t *testing.T) {
 			if got := service.MutationCount(); got != 0 {
 				t.Fatalf("mutations = %d, want 0 without an accept", got)
 			}
-			if held := len(slots); held != 0 {
-				t.Fatalf("held slots = %d, want 0: the effect never started", held)
+			// The handler can still be on its way out when the host has the
+			// result, so wait for the slot instead of reading it once. Count
+			// the mutations again after the slot is free: a late effect that
+			// started after the result would show here.
+			timeoutSlotsDrain(t, slots)
+			if got := service.MutationCount(); got != 0 {
+				t.Fatalf("mutations = %d after the handler exit, want 0 without an accept", got)
 			}
 		})
 	}
