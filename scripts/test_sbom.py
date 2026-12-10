@@ -41,7 +41,7 @@ case "${{1:-}}" in
   version)
     printf 'Version:\\t{version}\\n'
     printf 'ModuleSum:\\t{module_sum}\\n'
-    printf 'GoVersion:\\tgo1.27.4\\n'
+    printf 'GoVersion:\\tgo1.27.5\\n'
     ;;
   mod)
     shift
