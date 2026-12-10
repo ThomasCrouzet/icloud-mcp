@@ -482,7 +482,7 @@ class BuilderImageTests(unittest.TestCase):
         line = [text for text in self.makefile.splitlines() if text.startswith("GOLANG_IMAGE ?=")]
         self.assertEqual(len(line), 1)
         unpinned = self.makefile.replace(
-            line[0], "GOLANG_IMAGE ?= golang:1.27.4", 1
+            line[0], "GOLANG_IMAGE ?= golang:1.27.5", 1
         )
         self.assertNotEqual(unpinned, self.makefile)
         self.assertEqual(self.run_guard(makefile=unpinned), 1)

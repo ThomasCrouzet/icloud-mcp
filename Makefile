@@ -8,12 +8,12 @@ EVIDENCE_DIR ?=
 BENCH_EVIDENCE_DIR ?=
 
 # Use a fixed digest for the release builder image to make builds reproducible.
-# The module minimum is Go 1.26.0; this digest tracks golang:1.27.4.
-# To update the digest, use: docker pull golang:1.27.4 &&
-# docker image inspect golang:1.27.4 --format '{{index .RepoDigests 0}}'.
+# The module minimum is Go 1.26.0; this digest tracks golang:1.27.5.
+# To update the digest, use: docker pull golang:1.27.5 &&
+# docker image inspect golang:1.27.5 --format '{{index .RepoDigests 0}}'.
 # The Dockerfile FROM line must carry the same digest.
 # scripts/check_release_workflow.py fails while the two differ.
-GOLANG_IMAGE ?= golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+GOLANG_IMAGE ?= golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
 
 # Release archives: linux/amd64, linux/arm64, darwin/arm64.
 # All binaries are static (CGO_ENABLED=0), with build paths and debug data removed.
@@ -88,7 +88,7 @@ check-workflows: ## Lint the workflows and guard the release checks: secrets, is
 	python3 -m unittest scripts/test_mcpb.py scripts/test_helper_bundle.py
 	python3 -m unittest scripts/test_package_release.py scripts/test_build_macos_helper.py
 
-release: check-release-version check-release-clean ## Static linux/arm64 archive with a fixed Go 1.27.4 container.
+release: check-release-version check-release-clean ## Static linux/arm64 archive with a fixed Go 1.27.5 container.
 	@set -eu; \
 		mkdir -p "$(DIST_DIR)"; \
 		dist="$$(cd "$(DIST_DIR)" && pwd -P)"; \
