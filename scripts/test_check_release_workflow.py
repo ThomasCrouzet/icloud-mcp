@@ -414,7 +414,10 @@ class VersionBindingTests(unittest.TestCase):
                 return guard.main([root])
 
     def test_real_files_pass(self):
-        self.assertEqual(ci_text().count(self.BINDING), 4)
+        # One environment binding for each job that resolves the version from
+        # the tag: release-build, sbom, build-helper, release-candidates, and
+        # native-release-smoke.
+        self.assertEqual(ci_text().count(self.BINDING), 5)
         self.assertEqual(self.run_guard(), 0)
 
     def test_a_step_without_the_environment_binding_is_rejected(self):
@@ -964,7 +967,9 @@ class MutationTests(unittest.TestCase):
     def test_n5b_non_blocking_checksums_verification_is_rejected(self):
         text = self.files["publish-registry.yml"]
         needle = '--certificate-oidc-issuer "$issuer" "$file"\n'
-        self.assertEqual(text.count(needle), 3)
+        # One loop for each signed asset family: archives, bundles, checksums,
+        # and the SBOM.
+        self.assertEqual(text.count(needle), 4)
         last = text.rindex(needle)
         mutated = text[:last] + needle.replace("\n", " || true\n") + text[last + len(needle):]
         with mutated_tree(mutated, "publish-registry.yml") as temporary:
@@ -1684,6 +1689,237 @@ class HelperIdentityTests(unittest.TestCase):
         )
         self.assertEqual(status, 1, output)
         self.assertIn("CFBundleIdentifier is 'io.github.thomascrouzet.icloud-mcp.other'", output)
+
+
+class SbomGuardTests(unittest.TestCase):
+    """The release SBOM step is guarded like every other release control.
+
+    Each test rewrites ci.yml in a temporary tree and runs the same entry point
+    that make check-workflows runs. A removed step, an unpinned tool, a step
+    that runs after the checksums are consumed, and a job that holds the
+    release environment must all fail.
+    """
+
+    def block(self, text, name, next_name):
+        start = text.index(f"      - name: {name}\n")
+        end = text.index(f"      - name: {next_name}\n", start)
+        return start, end
+
+    def remove_step(self, text, name, next_name):
+        start, end = self.block(text, name, next_name)
+        return text[:start] + text[end:]
+
+    def run_guard(self, mutated):
+        self.assertNotEqual(mutated, ci_text(), "the mutation target is gone")
+        with mutated_tree(mutated, "ci.yml") as root:
+            return guard.main([root])
+
+    def run_guard_with_message(self, mutated, fragment):
+        with mutated_tree(mutated, "ci.yml") as root:
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                status = guard.main([root])
+        self.assertEqual(status, 1, output.getvalue())
+        self.assertIn(fragment, output.getvalue())
+        return output.getvalue()
+
+    def test_the_real_tree_passes(self):
+        errors = []
+        guard.check_sbom_job("ci.yml", load_real(), errors)
+        self.assertEqual(errors, [])
+
+    def test_a_removed_sbom_step_is_rejected(self):
+        mutated = self.remove_step(ci_text(), guard.SBOM_STEP, "Upload the SBOM")
+        self.run_guard_with_message(
+            mutated,
+            f"job 'sbom' has no step {guard.SBOM_STEP!r}, so a release ships no SBOM",
+        )
+
+    def test_a_missing_sbom_job_is_rejected(self):
+        mutated = ci_text().replace("  sbom:\n", "  sbom-disabled:\n", 1)
+        self.run_guard_with_message(mutated, f"job {guard.SBOM_JOB!r} is absent")
+
+    def test_an_unpinned_sbom_tool_is_rejected(self):
+        mutated = ci_text().replace(
+            f"{guard.SBOM_TOOL_MODULE}@{guard.SBOM_TOOL_VERSION}",
+            f"{guard.SBOM_TOOL_MODULE}@latest",
+        )
+        self.run_guard_with_message(
+            mutated, f"the SBOM tool must be pinned to {guard.SBOM_TOOL_VERSION}"
+        )
+
+    def test_a_sbom_job_with_the_release_environment_is_rejected(self):
+        mutated = ci_text().replace(
+            "  sbom:\n    name: build the release SBOM\n",
+            "  sbom:\n    name: build the release SBOM\n    environment: release\n",
+            1,
+        )
+        self.run_guard_with_message(
+            mutated, "the sbom job must not declare an environment"
+        )
+
+    def test_a_sbom_step_after_the_candidate_digests_is_rejected(self):
+        text = ci_text()
+        start, end = self.block(text, guard.SBOM_CHECKSUM_STEP, "Record candidate digests")
+        record = text[start:end]
+        without = text[:start] + text[end:]
+        anchor = "      - name: Upload immutable candidate artifact\n"
+        self.assertIn(anchor, without)
+        mutated = without.replace(anchor, record + anchor, 1)
+        self.run_guard_with_message(
+            mutated,
+            "the SBOM must enter the release checksums before the candidate "
+            "digests are recorded",
+        )
+
+    def test_a_removed_sbom_checksum_step_is_rejected(self):
+        mutated = self.remove_step(
+            ci_text(), guard.SBOM_CHECKSUM_STEP, "Record candidate digests"
+        )
+        self.run_guard_with_message(
+            mutated, f"release-candidates has no step {guard.SBOM_CHECKSUM_STEP!r}"
+        )
+
+    def test_a_release_without_the_sbom_asset_is_rejected(self):
+        mutated = ci_text().replace(
+            '            "dist/icloud-mcp-${tag}-sbom.cdx.json"\n', "", 1
+        )
+        self.run_guard_with_message(
+            mutated, "release does not publish the SBOM asset"
+        )
+
+
+class ReleasePathGuardTests(unittest.TestCase):
+    """Every release-path step fails loudly, and every asset is signed.
+
+    The guard proved the new controls by matching command text, so a mutation
+    could neutralise a command and stay green. These tests mutate the real
+    workflow the way the review did and require the guard to reject it.
+    """
+
+    def block(self, text, name, next_name):
+        start = text.index(f"      - name: {name}\n")
+        end = text.index(f"      - name: {next_name}\n", start)
+        return start, end
+
+    def run_guard_with_message(self, mutated, fragment):
+        self.assertNotEqual(mutated, ci_text(), "the mutation target is gone")
+        with mutated_tree(mutated, "ci.yml") as root:
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                status = guard.main([root])
+        self.assertEqual(status, 1, output.getvalue())
+        self.assertIn(fragment, output.getvalue())
+        return output.getvalue()
+
+    def test_the_real_release_path_is_clean(self):
+        errors = []
+        workflow = load_real()
+        guard.check_release_path_suppression("ci.yml", workflow, guard.RELEASE_PATH_JOBS, errors)
+        self.assertEqual(errors, [])
+
+    APPEND = '          assets+=("${signatures[@]}" "${certificates[@]}")\n'
+    LOOP = '          for asset in "${assets[@]}"; do\n'
+
+    def test_signatures_appended_before_the_asset_test_are_rejected(self):
+        # Order of 26e08cb: the loop then asks for "x.sig.sig" and every tag
+        # release fails before it publishes.
+        text = ci_text().replace(self.APPEND, "", 1)
+        text = text.replace(self.LOOP, self.APPEND + self.LOOP, 1)
+        self.run_guard_with_message(text, "must end with the asset signature loop")
+
+    def test_an_asset_test_without_exit_is_rejected(self):
+        line = 'missing signature for $asset"; exit 1; }'
+        self.run_guard_with_message(
+            ci_text().replace(line, 'missing signature for $asset"; }', 1),
+            "must end with the asset signature loop",
+        )
+
+    def test_a_release_that_publishes_a_glob_is_rejected(self):
+        line = '            "${assets[@]}"\n\n      - name: Dispatch Registry publication\n'
+        self.assertIn(line, ci_text())
+        self.run_guard_with_message(
+            ci_text().replace(line, line.replace('"${assets[@]}"', "dist/*"), 1),
+            "with the asset list only",
+        )
+
+    def test_a_suppressed_tool_checksum_assertion_is_rejected(self):
+        line = (
+            '          go version -m "${RUNNER_TEMP}/bin/cyclonedx-gomod" | '
+            'grep -qxF "$expected"\n'
+        )
+        self.run_guard_with_message(
+            ci_text().replace(line, line.rstrip("\n") + " || true\n", 1),
+            "job 'sbom' step 'Install the pinned SBOM tool' suppresses an error",
+        )
+
+    def test_a_suppressed_packaging_check_is_rejected(self):
+        line = '          python3 scripts/check_release.py sbom --dir dist --tag "$tag"\n'
+        self.run_guard_with_message(
+            ci_text().replace(line, line.rstrip("\n") + " || :\n", 1),
+            "job 'release-candidates' step 'Record the SBOM in the release checksums' "
+            "suppresses an error",
+        )
+
+    def test_a_suppressed_asset_count_is_rejected(self):
+        line = '          test "${#certificates[@]}" -eq 8\n'
+        self.run_guard_with_message(
+            ci_text().replace(line, line.rstrip("\n") + " || exit 0\n", 1),
+            "job 'release' step 'Create GitHub Release with checksums and signatures' "
+            "suppresses an error",
+        )
+
+    def test_a_disabled_error_exit_in_a_release_step_is_rejected(self):
+        anchor = (
+            "          python3 scripts/verify_release_candidates.py verify \\\n"
+            '            --dir dist --tag "$VERSION" --manifest dist/candidate-digests.txt\n'
+            "          # The SBOM is a published asset"
+        )
+        self.run_guard_with_message(
+            ci_text().replace(anchor, "          set +e\n" + anchor, 1),
+            "suppresses an error with 'set +e'",
+        )
+
+    def test_a_resliced_cosign_array_is_rejected(self):
+        pair = (
+            '          test "${#files[@]}" -eq 8\n'
+            '          for f in "${files[@]}"; do\n'
+        )
+        self.run_guard_with_message(
+            ci_text().replace(
+                pair,
+                '          test "${#files[@]}" -eq 8\n'
+                '          files=("${files[@]:0:7}")\n'
+                '          for f in "${files[@]}"; do\n',
+                1,
+            ),
+            "the SBOM cosign loop must assign files once, test the count, and "
+            "iterate that list",
+        )
+
+    def test_a_release_without_the_per_asset_signature_check_is_rejected(self):
+        text = ci_text()
+        start = text.index('          for asset in "${assets[@]}"; do\n')
+        end = text.index("          done\n", start) + len("          done\n")
+        self.run_guard_with_message(
+            text[:start] + text[end:],
+            "release does not test that every published asset has a signature",
+        )
+
+    def test_a_record_step_before_the_mcpb_checksums_append_is_rejected(self):
+        text = ci_text()
+        start, end = self.block(
+            text, guard.SBOM_CHECKSUM_STEP, "Record candidate digests"
+        )
+        record = text[start:end]
+        without = text[:start] + text[end:]
+        anchor = "      - name: Build and verify MCPB bundles\n"
+        self.assertIn(anchor, without)
+        self.run_guard_with_message(
+            without.replace(anchor, record + anchor, 1),
+            "must run after 'Build and verify MCPB bundles', which appends to the "
+            "release checksums",
+        )
 
 
 if __name__ == "__main__":

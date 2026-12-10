@@ -266,9 +266,9 @@ hosts, and `file://` secret values in the host.
    extracted bundle on its own platform before the release job starts. On macOS,
    Gatekeeper fetches the notarization ticket at the first launch because a bare
    executable cannot hold a stapled ticket.
-2. `ci.yml` signs each archive, bundle, and the checksum file with cosign
-   keyless, then creates the GitHub Release. The checksum file includes the MCPB
-   hashes.
+2. `ci.yml` signs each archive, bundle, the SBOM, and the checksum file with
+   cosign keyless, then creates the GitHub Release. The checksum file includes
+   the MCPB hashes and the SBOM digest.
 3. `server.json` records the MCPB identifier URL and `fileSha256` for each
    claimed platform. `scripts/check_release.py packages` recomputes each hash.
    For `darwin/arm64` the tag run compares the bundle with the release checksums

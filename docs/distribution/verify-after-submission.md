@@ -61,8 +61,8 @@ gh release view --repo ThomasCrouzet/icloud-mcp \
 ```
 
 Confirm that the installed version matches the latest tag and that the release
-still has the archives, `checksums.txt`, `.sig`, and `.pem` assets. Download one
-archive and run the checksum and signature checks in
+still has the archives, `checksums.txt`, the SBOM, `.sig`, and `.pem` assets.
+Download one archive and run the checksum and signature checks in
 [the testing guide](../testing.md#release-metadata-and-registry).
 
 ## Search checks

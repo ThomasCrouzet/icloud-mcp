@@ -524,6 +524,14 @@ Package coverage floors are:
 Tag releases build the candidate bytes once, then sign, package, and publish
 them in separate jobs. `release-build` compiles the three binaries with Go
 1.27.4 pinned (`check-latest: false`) and uploads them without a secret.
+`sbom` runs next to it: it installs `cyclonedx-gomod` v1.12.0 from the Go
+module proxy, checks the module checksum that `go version -m` reports, and
+writes `icloud-mcp-<tag>-sbom.cdx.json` with `python3 scripts/sbom.py build`.
+That job holds no environment and no secret, so the process that reads the
+dependency graph never sees the Apple material. `scripts/sbom.py` refuses a
+tool that reports another version or module checksum, stamps the release
+version on the module component, and fails a document that names another
+module or omits a direct requirement from `go.mod`.
 `sign-macos` runs on `macos-15` in the `release` environment, signs the
 `darwin-arm64` binary with Developer ID, notarizes it, checks the signature,
 the hardened runtime, the team identifier, the architecture, and the install
@@ -532,7 +540,9 @@ smoke job runs the packed bytes later, when the keychain and the App Store
 Connect key are gone. `release-candidates` packages the
 archives from those signed bytes with `make release-package`, builds one MCPB
 bundle per target, appends the bundle hashes to the checksums file, validates
-the `server.json` package hashes for Linux, and writes `candidate-digests.txt`.
+the `server.json` package hashes for Linux, appends the SBOM digest after the
+bundle hashes, checks it with `scripts/check_release.py sbom`, and writes
+`candidate-digests.txt`.
 It also requires the executable inside the darwin archive and bundle to equal
 the digest that the signing job reports, and it fails a tag run that has no
 signed darwin binary. It uploads the directory as one immutable
@@ -657,6 +667,23 @@ assets have no attestation. Check a later asset with the GitHub CLI:
 ```bash
 gh attestation verify icloud-mcp-vX.Y.Z-linux-amd64.tar.gz -R ThomasCrouzet/icloud-mcp
 ```
+
+Starting with the release after 1.11.1, the release also carries
+`icloud-mcp-vX.Y.Z-sbom.cdx.json`. The checksums file lists it, so the check
+above covers its digest, and it has its own cosign signature, provenance
+attestation, and release asset. To check the SBOM against the tree before a
+release:
+
+```bash
+python3 scripts/check_release.py sbom --dir dist --tag vX.Y.Z
+```
+
+That command fails when the file is missing, when the checksums file does not
+list it, when the digest disagrees, when the module component names another
+version, or when a direct requirement of `go.mod` is absent. `make
+check-workflows` fails when the `sbom` job loses its pinned tool, its release
+condition, its place before the candidate digests, or its presence in the
+signature, attestation, and asset lists.
 
 Do not publish when the checksum or signature check fails. `make check-registry`
 must print that all four sources agree before you report a release as complete.

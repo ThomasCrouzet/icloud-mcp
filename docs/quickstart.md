@@ -67,6 +67,18 @@ later download with the GitHub CLI:
 gh attestation verify "icloud-mcp-$VERSION-$PLATFORM.tar.gz" -R ThomasCrouzet/icloud-mcp
 ```
 
+Starting with the release after 1.11.1, each release also publishes
+`icloud-mcp-$VERSION-sbom.cdx.json`, a CycloneDX SBOM of the Go module and its
+dependency graph. It is listed in the same checksums file, so the command above
+verifies it, and it has its own cosign signature and provenance attestation.
+To inspect it locally:
+
+```bash
+shasum -a 256 -c --ignore-missing "icloud-mcp-$VERSION-checksums.txt"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["bomFormat"], len(d["components"]))' \
+  "icloud-mcp-$VERSION-sbom.cdx.json"
+```
+
 The binary path is `/usr/local/bin/icloud-mcp`. Replace the Homebrew path of a
 host page with that path. You can also keep the extracted binary where it is:
 run `./icloud-mcp -version` to check it, and use its absolute path in the host
