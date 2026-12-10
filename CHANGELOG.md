@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- A `create_event` or `validate_event` call could receive a recurrence safety
+  class that did not match the stored event when the start fell on a different
+  calendar date in the write zone than in the zone that parsed it. This
+  affected a `timezone` that differs from the default zone and a start with an
+  explicit offset and no timezone. Validation now classifies the rule on the
+  start in the write zone, as expansion does. (#336)
+
 ## [1.11.1] - 2026-12-09
 
 This release fixes Calendar reads and writes for fixed-offset time zone

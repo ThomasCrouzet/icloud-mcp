@@ -242,10 +242,16 @@ func (c *Client) CreateEvent(ctx context.Context, calendarPath string, ne *NewEv
 		return "", err
 	}
 	if ne.Recurrence != "" && !ne.Prevalidated {
-		if err := validateRRULEForEventContext(ctx, ne.Recurrence, ne.StartTime, ne.AllDay); err != nil {
+		// The rule is classified on the stored start, as expansion walks it.
+		loc := resolveWriteLocation(ne)
+		startForRule := ne.StartTime
+		if !ne.AllDay {
+			startForRule = ne.StartTime.In(loc)
+		}
+		if err := validateRRULEForEventContext(ctx, ne.Recurrence, startForRule, ne.AllDay); err != nil {
 			return "", err
 		}
-		if loc := resolveWriteLocation(ne); loc != nil && loc != time.UTC && !recurringTimezoneStable(loc, ne.StartTime) {
+		if loc != time.UTC && !recurringTimezoneStable(loc, ne.StartTime) {
 			return "", NewValidationError("timezone does not have a stable annual transition rule for recurring writes")
 		}
 	}

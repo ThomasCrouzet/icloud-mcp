@@ -143,15 +143,13 @@ func ValidateEventInputContext(ctx context.Context, in *EventInput, defaultLoc *
 			errs = append(errs, err.Error())
 		}
 	}
-	var writeLoc *time.Location
+	// The timezone name is checked here; the write zone itself is resolved
+	// once the rule is known, because a single event drops a named start zone
+	// that a recurring write keeps.
 	if in.Timezone != "" {
-		var err error
-		writeLoc, err = time.LoadLocation(in.Timezone)
-		if err != nil {
+		if _, err := time.LoadLocation(in.Timezone); err != nil {
 			errs = append(errs, "timezone must be an IANA timezone name, for example Europe/Paris")
 		}
-	} else {
-		writeLoc = defaultLoc
 	}
 	// Check the raw value: the trim below would hide a trailing line break
 	// that create_event rejects.
@@ -177,10 +175,22 @@ func ValidateEventInputContext(ctx context.Context, in *EventInput, defaultLoc *
 		}
 	}
 	if rrule != "" {
+		// The write stores DTSTART in the zone from resolveWriteLocation: the
+		// timezone argument, a named recurring start, or UTC for a start with
+		// an offset and no timezone. Classify the rule on that start, so
+		// validation and expansion walk the same calendar dates. An all-day
+		// event stores DATE values and keeps its parse-zone date.
+		writeLoc := resolveWriteLocation(&NewEvent{
+			Timezone: in.Timezone, StartTime: in.StartTime, Recurrence: rrule, AllDay: in.AllDay,
+		})
+		startForRule := in.StartTime
+		if !in.AllDay {
+			startForRule = in.StartTime.In(writeLoc)
+		}
 		// A raw rrule with a line break already has its error. A structured
 		// recurrence that replaced it is still checked.
 		if !rruleLineBreak || structuredRule {
-			if err := validateRRULEForEventContext(ctx, rrule, in.StartTime, in.AllDay); err != nil {
+			if err := validateRRULEForEventContext(ctx, rrule, startForRule, in.AllDay); err != nil {
 				if typed := AsICloudError(err); typed != nil && typed.Code == CodeTimeout {
 					interrupted = err
 				} else {
@@ -188,7 +198,7 @@ func ValidateEventInputContext(ctx context.Context, in *EventInput, defaultLoc *
 				}
 			}
 		}
-		if !in.AllDay && writeLoc != nil && writeLoc != time.UTC && !recurringTimezoneStable(writeLoc, in.StartTime) {
+		if !in.AllDay && writeLoc != time.UTC && !recurringTimezoneStable(writeLoc, in.StartTime) {
 			errs = append(errs, "timezone does not have a stable annual transition rule for recurring writes")
 		}
 	}
