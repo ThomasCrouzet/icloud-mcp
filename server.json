@@ -14,7 +14,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.12.2/icloud-mcp-v1.12.2-linux-amd64.mcpb",
       "version": "1.12.2",
-      "fileSha256": "ce930be8b0bf5d6ceb077938c7ae5ed7eef5369a9ab700b3d47def9d63187946",
+      "fileSha256": "6b3a5e57e2be09ba68fd7476f911380d3c306cb9c531eb6d5a83652e9379111f",
       "transport": {
         "type": "stdio"
       }
@@ -23,7 +23,7 @@
       "registryType": "mcpb",
       "identifier": "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v1.12.2/icloud-mcp-v1.12.2-linux-arm64.mcpb",
       "version": "1.12.2",
-      "fileSha256": "baaeda776803198abc968d10f510f977631266fcfb8d27b07c5e30df42f9d688",
+      "fileSha256": "1582ab23d52a7f0c08ea38a7a228c32c08a5f2f175a74fd88c59baba79a4440f",
       "transport": {
         "type": "stdio"
       }
