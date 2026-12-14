@@ -255,7 +255,7 @@ class PinTests(unittest.TestCase):
 
     def test_the_workflow_install_and_module_checksum_carry_the_same_pin(self):
         text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        install = f"'{sbom.SBOM_TOOL_MODULE}@{sbom.PINNED_TOOL_VERSION}'"
+        install = f"go install {sbom.SBOM_TOOL_MODULE}@{sbom.PINNED_TOOL_VERSION}\n"
         self.assertIn(install, text)
         module = sbom.SBOM_TOOL_MODULE.split("/cmd/", 1)[0]
         expected = (
