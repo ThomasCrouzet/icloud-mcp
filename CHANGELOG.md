@@ -6,6 +6,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- `add_photos_to_album` could report success when PhotoKit returned no change
+  request or accepted a change that added nothing. The helper now fails a nil
+  change request, and it reads the album back after the change to confirm that
+  the asset is present. An absent asset returns `outcome_unknown` with reason
+  `unconfirmed`. (#354)
+
 ## [1.12.1] - 2026-12-10
 
 This release builds with Go 1.27.5, which closes four standard library
