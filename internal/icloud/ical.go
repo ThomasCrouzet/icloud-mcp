@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"regexp"
 	"sort"
@@ -1823,18 +1824,22 @@ func nominalICalDurationParts(value string, total time.Duration) (int, time.Dura
 	if strings.HasPrefix(unsigned, "-") || !strings.HasPrefix(unsigned, "P") {
 		return 0, 0, fmt.Errorf("invalid nominal iCalendar duration")
 	}
+	// A time.Duration holds at most maxDurationDays whole days. A larger day
+	// count cannot match total, and the bound keeps the int conversion and the
+	// day duration below free of overflow on every architecture.
+	const maxDurationDays = uint64(math.MaxInt64 / int64(24*time.Hour))
 	var dayCount uint64
 	var err error
 	if strings.HasSuffix(unsigned, "W") {
 		dayCount, err = strconv.ParseUint(unsigned[1:len(unsigned)-1], 10, 64)
-		if dayCount > uint64(^uint(0)>>1)/7 {
+		if dayCount > maxDurationDays/7 {
 			return 0, 0, fmt.Errorf("nominal iCalendar duration overflows")
 		}
 		dayCount *= 7
 	} else if dayEnd := strings.IndexByte(unsigned, 'D'); dayEnd >= 0 {
 		dayCount, err = strconv.ParseUint(unsigned[1:dayEnd], 10, 64)
 	}
-	if err != nil || dayCount > uint64(^uint(0)>>1) {
+	if err != nil || dayCount > maxDurationDays {
 		return 0, 0, fmt.Errorf("invalid nominal iCalendar duration")
 	}
 	days := int(dayCount)

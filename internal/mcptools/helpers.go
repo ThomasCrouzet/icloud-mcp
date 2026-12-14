@@ -357,11 +357,12 @@ func optionalIntArg(req mcp.CallToolRequest, name string, defaultValue int) (int
 		}
 		number = int64(typed)
 	case json.Number:
-		parsed, err := strconv.ParseInt(string(typed), 10, 64)
+		// Atoi parses straight into int, so the value needs no narrowing.
+		parsed, err := strconv.Atoi(string(typed))
 		if err != nil {
 			return 0, fmt.Errorf("%s must be an integer", name)
 		}
-		number = parsed
+		return parsed, nil
 	default:
 		return 0, fmt.Errorf("%s must be an integer", name)
 	}

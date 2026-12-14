@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+- Three integer bounds that CodeQL reported are now explicit. The nominal
+  iCalendar duration parser bounds its day count by the largest whole-day
+  `time.Duration`, an integer tool argument given as a JSON number parses
+  directly into `int`, and the grouped vCard property render uses
+  `slices.Concat`. No reachable overflow was found; the change removes the
+  unchecked conversions.
+- The CI SBOM job installs `cyclonedx-gomod` with an unquoted module path, so
+  the OpenSSF Scorecard pinned-dependency check reads its pinned version.
+
 ### Fixed
 - `add_photos_to_album` could report success when PhotoKit returned no change
   request or accepted a change that added nothing. The helper now fails a nil
