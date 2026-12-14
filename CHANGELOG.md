@@ -28,6 +28,9 @@ dependencies and the docs site packages to their patched versions.
   change request, and it reads the album back after the change to confirm that
   the asset is present. An absent asset returns `outcome_unknown` with reason
   `unconfirmed`. (#354)
+- A Mail watch that stops while an IMAP command is in flight now reports the
+  stop. Before, the connection error that the stop caused could surface as an
+  IMAP failure.
 
 ### Changed
 - The Go dependencies move to mcp-go v1.9.0, go-webdav v0.8.1,

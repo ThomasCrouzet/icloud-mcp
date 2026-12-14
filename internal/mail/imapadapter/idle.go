@@ -88,6 +88,11 @@ func (s *Session) IdleWatch(ctx context.Context, mailbox string, refresh time.Du
 				return s.pollChanges(ctx, mailbox, baseline, changed)
 			}
 		default:
+			// A cancellation can end IDLE through a connection error. The
+			// caller asked to stop, so report the cancellation.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
 			return err
 		}
 	}
@@ -117,6 +122,9 @@ func (s *Session) pollChanges(ctx context.Context, mailbox string, baseline *Mai
 		case <-ticker.C:
 			current, err := s.MailboxState(mailbox)
 			if err != nil {
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					return ctxErr
+				}
 				return err
 			}
 			if stateChanged(previous, current) {
