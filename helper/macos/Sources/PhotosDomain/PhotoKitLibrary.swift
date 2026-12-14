@@ -243,7 +243,8 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         guard addBackend.isMember(assetID: id, albumID: albumID) else {
             throw PhotoStoreError.unconfirmed
         }
-        return target.album
+        // Read the album again so the count reflects the add.
+        return addBackend.albumState(albumID)?.album ?? target.album
     }
 
     // MARK: - PhotoKit helpers

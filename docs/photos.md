@@ -48,8 +48,9 @@ title is never returned.
 
 `add_photos_to_album` reads the album back after the change to confirm that the
 asset is in it. If the asset is absent, the call returns `outcome_unknown` with
-reason `unconfirmed`. A nil change request fails with `album does not allow
-changes`.
+reason `unconfirmed`. A nil change request fails like an album that refuses
+changes: code `internal_error`, reason `eventkit_error`, message `the album does
+not allow changes`.
 
 ## Bounds
 
@@ -135,7 +136,8 @@ Photos uses the public codes and adds `details.reason`. See
   need macOS 27 evidence, and import and delete need a proven confirmation
   flow. See [decision 0009](decisions/0009-photos-write-deferral.md).
 - Shared albums stay read only: PhotoKit reports no edit capability on them,
-  and the helper refuses an add with reason `album_does_not_allow_changes`.
+  and the helper refuses an add with the message `the album does not allow
+  changes` (code `internal_error`, reason `eventkit_error`).
   A shared album comes back from `list_photo_albums` with kind `album`, so the
   caller cannot tell it from a personal album until issue #346 maps it to
   `shared_album`. Its assets read and export like any other asset.
