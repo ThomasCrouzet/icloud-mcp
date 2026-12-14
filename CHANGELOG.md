@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.12.2] - 2026-12-14
+
+This release confirms each Photos album add with a read-back, removes three
+unchecked integer conversions that CodeQL reported, and moves the Go
+dependencies and the docs site packages to their patched versions.
+
 ### Security
 - Three integer bounds that CodeQL reported are now explicit. The nominal
   iCalendar duration parser bounds its day count by the largest whole-day
@@ -22,6 +28,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   change request, and it reads the album back after the change to confirm that
   the asset is present. An absent asset returns `outcome_unknown` with reason
   `unconfirmed`. (#354)
+
+### Changed
+- The Go dependencies move to mcp-go v1.9.0, go-webdav v0.8.1,
+  golang.org/x/sys v0.51.0, and golang.org/x/text v0.45.0. (#361)
+- The docs site moves to @astrojs/starlight 0.43.3 and astro 7.5.1. (#364)
 
 ## [1.12.1] - 2026-12-10
 
