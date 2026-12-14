@@ -6,6 +6,37 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.12.2] - 2026-12-14
+
+This release confirms each Photos album add with a read-back, removes three
+unchecked integer conversions that CodeQL reported, and moves the Go
+dependencies and the docs site packages to their patched versions.
+
+### Security
+- Three integer bounds that CodeQL reported are now explicit. The nominal
+  iCalendar duration parser bounds its day count by the largest whole-day
+  `time.Duration`, an integer tool argument given as a JSON number parses
+  directly into `int`, and the grouped vCard property render uses
+  `slices.Concat`. No reachable overflow was found; the change removes the
+  unchecked conversions.
+- The CI SBOM job installs `cyclonedx-gomod` with an unquoted module path, so
+  the OpenSSF Scorecard pinned-dependency check reads its pinned version.
+
+### Fixed
+- `add_photos_to_album` could report success when PhotoKit returned no change
+  request or accepted a change that added nothing. The helper now fails a nil
+  change request, and it reads the album back after the change to confirm that
+  the asset is present. An absent asset returns `outcome_unknown` with reason
+  `unconfirmed`. (#354)
+- A Mail watch that stops while an IMAP command is in flight now reports the
+  stop. Before, the connection error that the stop caused could surface as an
+  IMAP failure.
+
+### Changed
+- The Go dependencies move to mcp-go v1.9.0, go-webdav v0.8.1,
+  golang.org/x/sys v0.51.0, and golang.org/x/text v0.45.0. (#361)
+- The docs site moves to @astrojs/starlight 0.43.3 and astro 7.5.1. (#364)
+
 ## [1.12.1] - 2026-12-10
 
 This release builds with Go 1.27.5, which closes four standard library

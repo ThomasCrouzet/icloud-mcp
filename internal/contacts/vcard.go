@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -771,10 +772,7 @@ func renderGroupedProperty(property rawProperty, group string) []byte {
 	if group == "" {
 		return property.raw
 	}
-	rendered := make([]byte, 0, len(property.raw)+len(group)+1)
-	rendered = append(rendered, group...)
-	rendered = append(rendered, '.')
-	return append(rendered, property.raw...)
+	return slices.Concat([]byte(group), []byte{'.'}, property.raw)
 }
 
 func cloneCard(card vcard.Card) vcard.Card {

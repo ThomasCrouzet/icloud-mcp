@@ -16,9 +16,17 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     private let requestTimeout: TimeInterval
     /// Bound of one encoded JPEG.
     private let maxJPEGBytes = 128 * 1024
+    /// PhotoKit calls of the album add path. Tests replace this seam.
+    private let addBackend: any PhotoAddBackend
 
     public init(requestTimeout: TimeInterval = 8) {
         self.requestTimeout = requestTimeout
+        self.addBackend = PhotoKitAddBackend(requestTimeout: requestTimeout)
+    }
+
+    init(requestTimeout: TimeInterval = 8, addBackend: any PhotoAddBackend) {
+        self.requestTimeout = requestTimeout
+        self.addBackend = addBackend
     }
 
     // MARK: - Authorization
@@ -217,19 +225,26 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     public func addAsset(id: String, toAlbum albumID: String) throws -> PhotoAlbum {
-        guard let asset = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
-        guard let collection = Self.collection(id: albumID) else {
+        guard addBackend.assetExists(id) else { throw PhotoStoreError.assetMissing }
+        guard let target = addBackend.albumState(albumID) else {
             throw PhotoStoreError.albumMissing
         }
-        guard collection.canPerform(.addContent) else {
+        guard target.allowsChanges else {
             throw PhotoStoreError.failed("the album does not allow changes")
         }
-        let assets = [asset] as NSArray
-        try performChanges {
-            guard let request = PHAssetCollectionChangeRequest(for: collection) else { return }
-            request.addAssets(assets)
+        let added = ChangeFlag()
+        let backend = addBackend
+        try backend.performChanges {
+            added.set(backend.addInChangeBlock(assetID: id, albumID: albumID))
         }
-        return Self.album(collection, kind: .album)
+        guard added.value else {
+            throw PhotoStoreError.failed("the album does not allow changes")
+        }
+        guard addBackend.isMember(assetID: id, albumID: albumID) else {
+            throw PhotoStoreError.unconfirmed
+        }
+        // Read the album again so the count reflects the add.
+        return addBackend.albumState(albumID)?.album ?? target.album
     }
 
     // MARK: - PhotoKit helpers
@@ -324,6 +339,98 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             return nil
         }
         return (data, bitmap.pixelsWide, bitmap.pixelsHigh)
+    }
+}
+
+/// PhotoKit operations of the album add path. The protocol is internal so
+/// tests inject a fake and never touch real photos.
+protocol PhotoAddBackend: Sendable {
+    func assetExists(_ id: String) -> Bool
+    func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)?
+    func performChanges(_ changes: @escaping () -> Void) throws
+    /// Returns false when PhotoKit makes no change request for the album.
+    func addInChangeBlock(assetID: String, albumID: String) -> Bool
+    /// Reads back whether the album contains the asset.
+    func isMember(assetID: String, albumID: String) -> Bool
+}
+
+/// PhotoKit default of the album add backend.
+struct PhotoKitAddBackend: PhotoAddBackend {
+    let requestTimeout: TimeInterval
+
+    func assetExists(_ id: String) -> Bool {
+        guard !id.isEmpty else { return false }
+        return PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject != nil
+    }
+
+    func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)? {
+        guard let collection = Self.collection(id: id) else { return nil }
+        let estimated = collection.estimatedAssetCount
+        let album = PhotoAlbum(
+            id: collection.localIdentifier,
+            title: collection.localizedTitle ?? "",
+            kind: .album,
+            count: estimated == NSNotFound ? nil : estimated
+        )
+        return (album, collection.canPerform(.addContent))
+    }
+
+    func performChanges(_ changes: @escaping () -> Void) throws {
+        let box = FailureBox()
+        let done = DispatchSemaphore(value: 0)
+        PHPhotoLibrary.shared().performChanges(changes) { success, error in
+            box.set(success: success, error: error)
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + requestTimeout) == .success else {
+            throw PhotoStoreError.unconfirmed
+        }
+        if let message = box.failure() {
+            throw PhotoStoreError.failed(message)
+        }
+    }
+
+    func addInChangeBlock(assetID: String, albumID: String) -> Bool {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject,
+              let collection = Self.collection(id: albumID),
+              let request = PHAssetCollectionChangeRequest(for: collection) else {
+            return false
+        }
+        request.addAssets([asset] as NSArray)
+        return true
+    }
+
+    func isMember(assetID: String, albumID: String) -> Bool {
+        guard let collection = Self.collection(id: albumID) else { return false }
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "localIdentifier == %@", assetID)
+        return PHAsset.fetchAssets(in: collection, options: options).count > 0
+    }
+
+    private static func collection(id: String) -> PHAssetCollection? {
+        guard !id.isEmpty else { return nil }
+        return PHAssetCollection.fetchAssetCollections(
+            withLocalIdentifiers: [id],
+            options: nil
+        ).firstObject
+    }
+}
+
+/// Carries the change-block outcome across the change callback.
+private final class ChangeFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+
+    func set(_ value: Bool) {
+        lock.lock()
+        flag = value
+        lock.unlock()
+    }
+
+    var value: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return flag
     }
 }
 

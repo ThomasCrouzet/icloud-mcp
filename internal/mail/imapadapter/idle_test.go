@@ -32,6 +32,10 @@ type idleScript struct {
 	// noStatusUIDNext omits UIDNEXT from every STATUS reply, as a server that
 	// does not maintain it does.
 	noStatusUIDNext bool
+	// idling, when set, holds the first IDLE before its continuation: the
+	// server closes idling and waits for release.
+	idling  chan struct{}
+	release chan struct{}
 }
 
 func (s *idleScript) serve(conn net.Conn) {
@@ -103,6 +107,11 @@ func (s *idleScript) serve(conn net.Conn) {
 					return
 				}
 				continue
+			}
+			if s.idling != nil {
+				close(s.idling)
+				<-s.release
+				return
 			}
 			if !write("+ idling\r\n") {
 				return
@@ -377,6 +386,40 @@ func TestIdleWatchFallsBackToPollingAfterTwoRefusals(t *testing.T) {
 	}
 	if !strings.Contains(script.sent(), "STATUS") {
 		t.Fatalf("no STATUS command in the fallback: %s", script.sent())
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("IdleWatch = %v, want the cancellation", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch did not stop")
+	}
+}
+
+// A cancellation closes the connection, so a command in flight fails. The
+// watch must report the cancellation, not that IMAP failure.
+func TestIdleWatchReportsCancellationOverAConnectionFailure(t *testing.T) {
+	script := &idleScript{idling: make(chan struct{}), release: make(chan struct{})}
+	defer close(script.release)
+	clientConn, serverConn := net.Pipe()
+	go script.serve(serverConn)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	session, err := NewWatchSession(ctx, clientConn, "person@example.test", "app-password")
+	if err != nil {
+		t.Fatalf("watch session: %v", err)
+	}
+	defer func() { _ = session.Close() }()
+	done := make(chan error, 1)
+	go func() {
+		done <- session.IdleWatch(ctx, "INBOX", time.Minute, func() {})
+	}()
+	select {
+	case <-script.idling:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch did not send IDLE")
 	}
 	cancel()
 	select {

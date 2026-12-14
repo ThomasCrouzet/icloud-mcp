@@ -174,7 +174,7 @@ SBOM_TOOL_VERSION = "v1.12.0"
 SBOM_TOOL_MODULE_SUM = "h1:OuFUYNhnjpju7RNArOVPPchFPWNobGfhrHODDPKcgZs="
 SBOM_TOOL_INSTALL = (
     'GOBIN="${RUNNER_TEMP}/bin" go install '
-    f"'{SBOM_TOOL_MODULE}@{SBOM_TOOL_VERSION}'"
+    f"{SBOM_TOOL_MODULE}@{SBOM_TOOL_VERSION}"
 )
 SBOM_STEP = "Build the SBOM"
 SBOM_UPLOAD_STEP = "Upload the SBOM"
@@ -1291,7 +1291,9 @@ def check_sbom_job(label, workflow, errors):
         for line in logical_lines(text)
         if "go install" in line
     ]
-    if SBOM_TOOL_INSTALL not in text:
+    # The install is unquoted so the OpenSSF Scorecard parser reads the pinned
+    # version. The install must therefore end its line exactly.
+    if SBOM_TOOL_INSTALL not in installs:
         errors.append(
             f"{label}: the SBOM tool must be pinned to {SBOM_TOOL_VERSION} with "
             f"{SBOM_TOOL_MODULE_SUM}, installed as {SBOM_TOOL_INSTALL!r}"
