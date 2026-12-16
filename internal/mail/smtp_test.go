@@ -197,14 +197,16 @@ func TestSMTPInboundBudgetRejectsOversizedGreetingWithoutWaitingForDeadline(t *t
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// The operation deadline is 30 s, so a reader that waits for it fails the
+	// 10 s bound with a wide margin under a loaded race run.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	started := time.Now()
 	session, err := newSMTPSessionWithTLS(ctx, clientConn, clientTLS)
 	if session != nil || !errors.Is(err, errSMTPInboundLimit) {
 		t.Fatalf("oversized greeting returned session=%T, err=%v", session, err)
 	}
-	if time.Since(started) >= time.Second {
+	if time.Since(started) >= 10*time.Second {
 		t.Fatal("oversized greeting waited for the operation deadline")
 	}
 	if got := errorCode(t, mapSMTPError(err, ctx, false, "SMTP greeting failed")); got != CodePayloadTooLarge {
@@ -218,14 +220,14 @@ func TestSMTPInboundBudgetContinuesAcrossSTARTTLS(t *testing.T) {
 	line := "250-" + strings.Repeat("x", 1000) + "\r\n"
 	postTLSReply := strings.Repeat(line, int(maxSMTPInboundBytes)/len(line)+100)
 	clientConn, events, serverErr := startScriptedSMTP(serverTLS, postTLSReply, "", false)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	started := time.Now()
 	session, err := newSMTPSessionWithTLS(ctx, clientConn, clientTLS)
 	if session != nil || !errors.Is(err, errSMTPInboundLimit) {
 		t.Fatalf("oversized post-TLS EHLO returned session=%T, err=%v", session, err)
 	}
-	if time.Since(started) >= time.Second {
+	if time.Since(started) >= 10*time.Second {
 		t.Fatal("oversized post-TLS EHLO waited for the operation deadline")
 	}
 	if got := errorCode(t, mapSMTPError(err, ctx, false, "SMTP EHLO failed")); got != CodePayloadTooLarge {

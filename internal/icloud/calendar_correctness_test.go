@@ -110,11 +110,14 @@ func TestRecurrenceSelectorProductsAreBoundedBeforeIteration(t *testing.T) {
 		"BYMINUTE=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59;" +
 		"BYSECOND=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27"
 	master := Event{UID: "selector-product", StartTime: start, EndTime: start.Add(time.Hour), Recurrence: adversarial}
-	began := time.Now()
-	_, _, err := ExpandOccurrences(master, nil, start, start.AddDate(1, 0, 0), 10)
+	// Count the work units instead of the wall time: a preflight that lets the
+	// iterator run debits at least one unit per candidate of the first period,
+	// 24 hours by 60 minutes by 28 seconds.
+	remaining := maxRecurrenceSearchWork
+	_, _, err := expandOccurrencesContext(context.Background(), master, nil, start, start.AddDate(1, 0, 0), 10, &remaining)
 	requireICloudCode(t, err, CodePayloadTooLarge)
-	if elapsed := time.Since(began); elapsed > 500*time.Millisecond {
-		t.Fatalf("selector product preflight took %v", elapsed)
+	if used, product := maxRecurrenceSearchWork-remaining, int64(24*60*28); used >= product {
+		t.Fatalf("selector product preflight used %d work units, want fewer than the %d candidates of one period", used, product)
 	}
 
 	duplicates := strings.Repeat("0,", 100) + "0"

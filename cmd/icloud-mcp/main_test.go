@@ -35,23 +35,38 @@ func TestToolTimeoutBelowHTTPTimeout(t *testing.T) {
 
 func TestTimeoutMiddleware(t *testing.T) {
 	mw := timeoutMiddleware(30 * time.Millisecond)
-	// Handler ignores cancellation past the grace window.
+	// The handler ignores cancellation and runs until the test releases it.
+	// A result while it still runs proves that the middleware did not wait
+	// for it. The failsafe is more than 10 times deadline plus grace.
+	release := make(chan struct{})
+	defer close(release)
 	slow := mw(func(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		time.Sleep(toolTimeoutGrace + 500*time.Millisecond)
+		<-release
 		return mcp.NewToolResultText("late"), nil
 	})
+	type outcome struct {
+		res *mcp.CallToolResult
+		err error
+	}
+	done := make(chan outcome, 1)
 	start := time.Now()
-	res, err := slow(context.Background(), mcp.CallToolRequest{})
+	go func() {
+		res, err := slow(context.Background(), mcp.CallToolRequest{})
+		done <- outcome{res, err}
+	}()
+	var out outcome
+	select {
+	case out = <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("middleware waited for the handler past deadline+grace")
+	}
 	elapsed := time.Since(start)
+	res, err := out.res, out.err
 	if err != nil {
 		t.Fatalf("err = %v, want nil tool error result", err)
 	}
 	if res == nil || !res.IsError {
 		t.Fatalf("result = %+v, want isError timeout payload", res)
-	}
-	// deadline 30ms + grace 2s; must not wait for the full handler sleep.
-	if elapsed > toolTimeoutGrace+300*time.Millisecond {
-		t.Fatalf("elapsed = %v, want near deadline+grace", elapsed)
 	}
 	if elapsed < toolTimeoutGrace {
 		t.Fatalf("elapsed = %v, want at least grace window", elapsed)

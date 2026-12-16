@@ -63,9 +63,11 @@ check-registry: ## Verify the published registry against server.json and the pub
 	python3 scripts/check_release.py registry --signed-platform darwin/arm64 \
 		$(if $(REQUIRE_COSIGN),--require-cosign,)
 
-check-docs: ## Check public documentation against source and itself. No network.
+check-docs: ## Check public documentation against source and itself, and test timing bounds. No network.
 	python3 scripts/check_docs.py
 	python3 -m unittest scripts/test_check_docs.py
+	python3 scripts/check_test_timing.py .
+	python3 -m unittest scripts/test_check_test_timing.py
 
 check-platforms: ## Check platform claims against Makefile TARGETS and the CI matrix.
 	python3 scripts/check_platforms.py
