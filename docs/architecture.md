@@ -325,6 +325,11 @@ create, update, or delete
 that loses its reply after dispatch returns `outcome_unknown` and is never
 repeated.
 
+A request that passes its work budget becomes a late request. The helper stops
+with exit status 4 when a late request runs for 10 times its budget, or when
+late requests fill every connection slot. The next request starts a new
+helper. See [slow requests and recovery](macos-helper.md#slow-requests-and-recovery).
+
 Update and delete need `if_last_modified`. The helper runs every create,
 update, and delete on one serial queue, and refuses a second write while one
 runs (`busy`). It reads the item from a new EventKit
