@@ -367,11 +367,15 @@ type GetContactChangesInput struct {
 
 // ContactChange is one resource reported by a CardDAV sync-collection report.
 // A deleted resource has no UID, because the server reports only its href.
+// A changed resource whose card does not decode has no UID and no display
+// name either; Undecodable marks it so that one bad card does not stop the
+// change read.
 type ContactChange struct {
 	UID         string `json:"uid,omitempty"`
 	ETag        string `json:"etag,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
 	Deleted     bool   `json:"deleted,omitempty"`
+	Undecodable bool   `json:"undecodable,omitempty"`
 	Resource    string `json:"resource"`
 }
 

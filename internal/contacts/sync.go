@@ -172,7 +172,9 @@ func syncResourceName(target *url.URL) string {
 	return truncateUTF8(name, maxDisplayNameBytes)
 }
 
-// syncCard names one changed resource after a bounded GET.
+// syncCard names one changed resource after a bounded GET. A body that does
+// not decode returns a nil card and no error, so the caller flags the resource
+// and the read continues.
 func (c *Client) syncCard(ctx context.Context, book bookRecord, target *url.URL) (vcard.Card, string, bool, error) {
 	header := make(http.Header)
 	header.Set("Accept", "text/vcard")
@@ -189,13 +191,13 @@ func (c *Client) syncCard(ctx context.Context, book bookRecord, target *url.URL)
 	if !urlWithin(response.URL, book.url, false) {
 		return nil, "", false, newError(CodeProtocolError, 0, "contact GET resolved outside its address book")
 	}
-	card, _, _, err := decodeRawCard(response.Body)
-	if err != nil {
-		return nil, "", false, err
-	}
+	card, _, _, decodeErr := decodeRawCard(response.Body)
 	etag, etagErr := strongETagFromHeader(response.Header)
 	if etagErr != nil {
 		return nil, "", false, newError(CodeProtocolError, response.Status, "contact GET returned an invalid ETag")
+	}
+	if decodeErr != nil {
+		return nil, etag, false, nil
 	}
 	return card, etag, false, nil
 }
@@ -380,9 +382,13 @@ func (c *Client) contactSyncReport(ctx context.Context, book bookRecord, serverT
 		if !entry.deleted {
 			switch {
 			case entry.data != "":
+				// A card that does not decode is reported as changed with
+				// the undecodable flag and no content, so one bad card does
+				// not stop every later read.
 				card, _, _, decodeErr := decodeRawCard([]byte(entry.data))
 				if decodeErr != nil {
-					return ContactChanges{}, decodeErr
+					change.Undecodable = true
+					break
 				}
 				change.UID = card.Value(vcard.FieldUID)
 				change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
@@ -396,11 +402,15 @@ func (c *Client) contactSyncReport(ctx context.Context, book bookRecord, serverT
 					change = ContactChange{Resource: change.Resource, Deleted: true}
 					break
 				}
-				change.UID = card.Value(vcard.FieldUID)
-				change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
 				if change.ETag == "" {
 					change.ETag = cardETag
 				}
+				if card == nil {
+					change.Undecodable = true
+					break
+				}
+				change.UID = card.Value(vcard.FieldUID)
+				change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
 			default:
 				result.Unresolved++
 			}

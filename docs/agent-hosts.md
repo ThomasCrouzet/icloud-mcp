@@ -576,6 +576,9 @@ identify each tool set.
   new baseline. Never edit or store it for another address book.
 - A deleted entry in `get_contact_changes` carries only `resource` and no `uid`,
   because CardDAV reports no data for it. Match it against your own snapshot.
+- An entry with `undecodable: true` is a changed card that did not decode. It
+  carries `resource` and `etag` but no `uid`, so no read or write can address
+  it. Keep the new token and ask the user to fix the card in Contacts.
 - Known update results stay for 15 minutes. Uncertain results stay for 24
   hours. See the [update contract](architecture.md#update-idempotency).
 - Match the structured `code` field. See the [error codes](error-codes.md).
