@@ -45,6 +45,13 @@ class UpperBoundTests(unittest.TestCase):
 """
         self.assertEqual(bounds(text), [1_000_000_000, 100_000_000, 1_500_000_000])
 
+    def test_count_after_the_unit_is_read(self):
+        text = """
+	if time.Since(started) > time.Second*5 {
+	if time.Millisecond*1500 < time.Since(started) {
+"""
+        self.assertEqual(bounds(text), [5_000_000_000, 1_500_000_000])
+
     def test_sub_of_a_now_variable_is_found(self):
         text = """
 	began := time.Now()

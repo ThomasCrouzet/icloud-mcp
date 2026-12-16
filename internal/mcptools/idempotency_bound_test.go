@@ -86,3 +86,23 @@ func TestConfirmUncertainAcceptExpiresWithRetainedBound(t *testing.T) {
 		t.Fatal("uncertain accept outlived the retained update cache entry")
 	}
 }
+
+// The expiry counts from the accept time, not from the end of the effect. The
+// update cache stamps its entry after the effect, so the confirmation is gone
+// when the cache entry is gone.
+func TestConfirmRecordExpiresFromTheAcceptTime(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	store := newConfirmStore()
+	store.now = func() time.Time { return now }
+	accepted := store.clock()
+	now = now.Add(time.Minute)
+	store.recordAt("update_event", "key", "fingerprint", true, accepted)
+	now = accepted.Add(idempotencyRetainedTTL - time.Nanosecond)
+	if !store.accepted("update_event", "key", "fingerprint") {
+		t.Fatal("confirmation expired before the bound")
+	}
+	now = accepted.Add(idempotencyRetainedTTL)
+	if store.accepted("update_event", "key", "fingerprint") {
+		t.Fatal("confirmation outlived the bound counted from the accept time")
+	}
+}

@@ -144,7 +144,9 @@ the item again before a new change.
 The work can continue after the reply. EventKit and PhotoKit calls cannot be
 stopped. An iCloud Drive call can wait on a file coordination, for example
 while another app holds the file. The helper cancels that coordination when
-the budget ends, so the call returns and makes no change.
+the budget ends, so the call returns. A coordination that was still blocked
+makes no change. A write that was already inside the file write can land, so
+the caller keeps `outcome_unknown`.
 
 A request that still runs after its reply is a late request. While a late
 change runs, the helper refuses each other change with `unavailable` and

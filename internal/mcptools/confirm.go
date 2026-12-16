@@ -142,6 +142,19 @@ func (s *confirmStore) accepted(tool, key, fingerprint string) bool {
 // record stores one accepted confirmation. retain keeps it for
 // idempotencyRetainedTTL, for an outcome the server cannot classify.
 func (s *confirmStore) record(tool, key, fingerprint string, retain bool) {
+	s.recordAt(tool, key, fingerprint, retain, s.clock())
+}
+
+// clock returns the store time. A nil store returns the zero time.
+func (s *confirmStore) clock() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	return s.now()
+}
+
+// recordAt stores one accepted confirmation that expires from the time at.
+func (s *confirmStore) recordAt(tool, key, fingerprint string, retain bool, at time.Time) {
 	if s == nil || tool == "" || key == "" || fingerprint == "" {
 		return
 	}
@@ -153,9 +166,9 @@ func (s *confirmStore) record(tool, key, fingerprint string, retain bool) {
 	}
 	record := confirmRecord{fingerprint: fingerprint}
 	if retain {
-		record.expires = s.now().Add(idempotencyRetainedTTL)
+		record.expires = at.Add(idempotencyRetainedTTL)
 	} else {
-		record.expires = s.now().Add(confirmRetention)
+		record.expires = at.Add(confirmRetention)
 	}
 	s.entries[tool+"\x00"+key] = record
 }
@@ -428,8 +441,12 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 		}
 		effectCtx, cancel := confirmEffectContext(ctx, waited)
 		defer cancel()
+		// The record expires from a time before the effect. The update
+		// cache stamps its entry after the effect, so the confirmation
+		// never outlives the cached result.
+		accepted := deps.confirm.clock()
 		result, err := next(effectCtx, req)
-		deps.confirm.record(name, key, fingerprint, confirmOutcomeUncertain(result))
+		deps.confirm.recordAt(name, key, fingerprint, confirmOutcomeUncertain(result), accepted)
 		return result, err
 	case mcp.ElicitationResponseActionDecline:
 		logConfirmDenied(deps.Audit, name, fingerprint)

@@ -29,14 +29,17 @@ UNITS = {
     "Minute": 60_000_000_000,
     "Hour": 3_600_000_000_000,
 }
-DURATION = r"(?:(\d+(?:\.\d+)?)\s*\*\s*)?time\.(Nanosecond|Microsecond|Millisecond|Second|Minute|Hour)\b"
+DURATION = (
+    r"(?:(\d+(?:\.\d+)?)\s*\*\s*)?time\.(Nanosecond|Microsecond|Millisecond|Second|Minute|Hour)\b"
+    r"(?:\s*\*\s*(\d+(?:\.\d+)?))?"
+)
 NOW_VAR = re.compile(r"\b(\w+)\s*:?=\s*time\.Now\(\)\s*$")
 ELAPSED_VAR = re.compile(r"\b(\w+)\s*:?=\s*(?:time\.Since\(|time\.Now\(\)\.Sub\(|(\w+)\.Sub\()")
 SINCE_CALL = r"time\.Since\([^()]*(?:\([^()]*\))?[^()]*\)"
 
 
-def duration_ns(count, unit):
-    return int(float(count or "1") * UNITS[unit])
+def duration_ns(count, unit, trailing=None):
+    return int(float(count or "1") * float(trailing or "1") * UNITS[unit])
 
 
 def elapsed_names(text):
@@ -70,7 +73,7 @@ def upper_bounds(text):
                 start = match.start()
                 if pattern is forward and start > 0 and (code[start - 1].isalnum() or code[start - 1] == "_"):
                     continue
-                yield number, duration_ns(match.group(1), match.group(2)), line.strip()
+                yield number, duration_ns(match.group(1), match.group(2), match.group(3)), line.strip()
 
 
 def violations(root):

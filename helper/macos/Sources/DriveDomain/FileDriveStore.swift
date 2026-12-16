@@ -403,7 +403,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
 
     private static let resourceKeys: [URLResourceKey] = [
         .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey,
-        .contentModificationDateKey, .isUbiquitousItemKey,
+        .isUbiquitousItemKey,
         .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey,
     ]
 
@@ -514,6 +514,9 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         let box = CoordinatorBox(coordinator)
         let remove = cancellation?.onCancel { box.coordinator.cancel() } ?? {}
         defer { remove() }
+        // A cancel can arrive between the first check and the registration.
+        // The action then ran before the coordination started, so check again.
+        try Self.checkNotCancelled(cancellation)
         try body(cancellation)
         try Self.checkNotCancelled(cancellation)
     }

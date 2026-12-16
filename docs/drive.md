@@ -204,10 +204,12 @@ Drive uses the public codes and adds `details.reason`. See
 - A call can wait on a file coordination while another app or iCloud holds
   the item. When the work budget of 10 seconds ends, the helper cancels the
   coordination and replies `timeout`. A write, move, or delete then returns
-  `outcome_unknown` and is never repeated; the cancelled coordination makes no
-  change. The write slot is free again at once, so the next change does not
-  get `busy`. A call that does not return stops the helper after 100 seconds,
-  and the next call starts a new one. See
+  `outcome_unknown` and is never repeated. A coordination that was still
+  blocked makes no change; a write that was already inside the file write can
+  land. The write slot is free again at once, so the next change does not
+  get `busy`. A call that does not return stops the helper after 10 times its
+  budget (100 seconds, or 950 seconds for `request_access`), and the next call
+  starts a new one. See
   [slow requests and recovery](macos-helper.md#slow-requests-and-recovery).
 
 ## Evidence

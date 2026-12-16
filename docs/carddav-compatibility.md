@@ -201,7 +201,8 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
   other row. No card content appears in the result, an error, or a log line.
   A GET that fails on transport or status still fails the whole read, and a
   card above the 1 MiB card limit still fails the report as
-  `payload_too_large`.
+  `payload_too_large`. A smaller card with more than 10,000 properties does
+  not decode and is reported as an undecodable row.
 - An undecodable row has no UID, so `get_contact`, `update_contact`, and
   `delete_contact` cannot address it: they refuse an empty UID with
   `validation` and reach no card. Reads that decode cards, such as
