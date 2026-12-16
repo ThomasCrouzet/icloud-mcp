@@ -459,8 +459,10 @@ return their saved results. The `/status` health endpoint reports `entries`,
 `pending`, `retained`, and `limit` under `rateLimits.idempotency`. It never
 reports keys.
 
-An accepted confirmation for an uncertain outcome follows the same 24 hour
-bound. A same-key retry after that bound asks the user again.
+An accepted confirmation for an `outcome_unknown` result follows the same 24
+hour bound, counted from the accept time. Any other accepted confirmation,
+including one that ends in `timeout`, lasts 15 minutes. A same-key retry after
+that time asks the user again.
 
 All entries exist only in process memory. Another process cannot use them.
 Process exit removes every entry. After expiry or restart, the same key can

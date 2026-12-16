@@ -34,9 +34,10 @@ const (
 	// round trip. A client returns the answer under the same key.
 	confirmRequestID = "confirm_effect"
 
-	// confirmRetention keeps an accepted confirmation for as long as the update
-	// and send caches keep their results. An accepted confirmation with an
-	// uncertain outcome stays for idempotencyRetainedTTL, the update cache bound.
+	// confirmRetention keeps an accepted confirmation for the short window of
+	// the update and send caches, counted from the accept time. An accepted
+	// confirmation with an outcome_unknown result stays for
+	// idempotencyRetainedTTL, the update cache bound.
 	// The send cache keeps such outcomes longer, so a later send retry asks
 	// again and then replays the cached outcome.
 	confirmRetention  = 15 * time.Minute
@@ -535,7 +536,10 @@ func confirmOutcomeUncertain(result *mcp.CallToolResult) bool {
 	if err := json.Unmarshal([]byte(text.Text), &payload); err != nil {
 		return false
 	}
-	return payload.Code == string(icloud.CodeOutcomeUnknown) || payload.Code == string(icloud.CodeTimeout)
+	// A timeout is not in this list. The update cache can keep a timeout
+	// result for the short window only, and the confirmation must not
+	// outlive the cached result.
+	return payload.Code == string(icloud.CodeOutcomeUnknown)
 }
 
 // confirmIdempotencyKey returns the replay key of this call. Only a call that

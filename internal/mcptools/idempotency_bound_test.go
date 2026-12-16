@@ -106,3 +106,17 @@ func TestConfirmRecordExpiresFromTheAcceptTime(t *testing.T) {
 		t.Fatal("confirmation outlived the bound counted from the accept time")
 	}
 }
+
+// The update cache keeps a timeout result for the short window only. A
+// confirmation that stayed longer would let a same-key retry run a second
+// effect without a new prompt.
+func TestConfirmTimeoutResultIsNotRetained(t *testing.T) {
+	timeout := errResult(nil, "updating event", icloud.NewError(icloud.CodeTimeout, 0, "deadline reached", nil))
+	if confirmOutcomeUncertain(timeout) {
+		t.Fatal("a timeout result keeps the confirmation for the long bound")
+	}
+	unknown := errResult(nil, "updating event", icloud.NewError(icloud.CodeOutcomeUnknown, 0, "reply lost", nil))
+	if !confirmOutcomeUncertain(unknown) {
+		t.Fatal("an outcome_unknown result does not keep the confirmation")
+	}
+}
