@@ -50,7 +50,7 @@ type ContactsDeps struct {
 	Audit          *security.AuditLogger
 	Redactor       *security.Redactor
 	ResourceScopes config.ResourceScopes
-	Idempotency    *idempotencyStore
+	Idempotency    *IdempotencyStore
 	ContactsCursor *contactsCursorCodec
 }
 

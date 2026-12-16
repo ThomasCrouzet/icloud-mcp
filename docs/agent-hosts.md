@@ -514,7 +514,7 @@ the capability from an earlier request.
 
 A keyed call is not asked twice for the same effect. After an accept, the
 server keeps that decision for the tool and `idempotency_key` pair for 15
-minutes, and it keeps it until process exit when the outcome is uncertain. A
+minutes, and it keeps it for 24 hours when the outcome is uncertain. A
 retry with the same key and unchanged arguments re-enters the tool without a
 second prompt. When the effect completed, the tool answers that retry from its
 replay cache.
@@ -576,12 +576,14 @@ identify each tool set.
   new baseline. Never edit or store it for another address book.
 - A deleted entry in `get_contact_changes` carries only `resource` and no `uid`,
   because CardDAV reports no data for it. Match it against your own snapshot.
-- Known update results stay for 15 minutes. Uncertain results stay until process
-  exit. See the [update contract](architecture.md#update-idempotency).
+- Known update results stay for 15 minutes. Uncertain results stay for 24
+  hours. See the [update contract](architecture.md#update-idempotency).
 - Match the structured `code` field. See the [error codes](error-codes.md).
 - Obey `retry_after_seconds` for `rate_limited` and `unavailable` errors.
 - After an `outcome_unknown` update, read the resource before you select a new key.
-- If the update cache is full, keep the key and wait for capacity.
+- If the update cache is full, an immediate retry fails again. Reconcile the
+  resource. Capacity returns when an uncertain entry reaches 24 hours or after a
+  restart.
 
 ## Tool annotations
 

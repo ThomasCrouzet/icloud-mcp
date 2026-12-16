@@ -36,7 +36,9 @@ const (
 
 	// confirmRetention keeps an accepted confirmation for as long as the update
 	// and send caches keep their results. An accepted confirmation with an
-	// uncertain outcome stays until process exit.
+	// uncertain outcome stays for idempotencyRetainedTTL, the update cache bound.
+	// The send cache keeps such outcomes longer, so a later send retry asks
+	// again and then replays the cached outcome.
 	confirmRetention  = 15 * time.Minute
 	maxConfirmRecords = 128
 
@@ -137,8 +139,8 @@ func (s *confirmStore) accepted(tool, key, fingerprint string) bool {
 	return entry.fingerprint == fingerprint
 }
 
-// record stores one accepted confirmation. retain keeps it until process exit,
-// for an outcome the server cannot classify.
+// record stores one accepted confirmation. retain keeps it for
+// idempotencyRetainedTTL, for an outcome the server cannot classify.
 func (s *confirmStore) record(tool, key, fingerprint string, retain bool) {
 	if s == nil || tool == "" || key == "" || fingerprint == "" {
 		return
@@ -150,7 +152,9 @@ func (s *confirmStore) record(tool, key, fingerprint string, retain bool) {
 		return
 	}
 	record := confirmRecord{fingerprint: fingerprint}
-	if !retain {
+	if retain {
+		record.expires = s.now().Add(idempotencyRetainedTTL)
+	} else {
 		record.expires = s.now().Add(confirmRetention)
 	}
 	s.entries[tool+"\x00"+key] = record

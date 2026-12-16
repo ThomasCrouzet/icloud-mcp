@@ -321,11 +321,11 @@ func TestChangeWatchStatusReportsTheState(t *testing.T) {
 		t.Fatalf("snapshot limits = %+v", snapshot.Limits)
 	}
 	// /status publishes the same snapshot under the watcher key.
-	status := collectRateLimits(nil, nil, nil, changeWatcher)
+	status := collectRateLimits(nil, nil, nil, changeWatcher, nil)
 	if _, ok := status["watcher"]; !ok {
 		t.Fatalf("status has no watcher entry: %v", status)
 	}
-	if status := collectRateLimits(nil, nil, nil, nil); len(status) != 0 {
+	if status := collectRateLimits(nil, nil, nil, nil, nil); len(status) != 0 {
 		t.Fatalf("status of a disabled watcher = %v", status)
 	}
 }

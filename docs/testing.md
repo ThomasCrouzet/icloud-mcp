@@ -443,7 +443,7 @@ Calendar and Contacts:
   successful with `resultIncomplete` and is not ambiguous.
 - Calendar retries only reads. It never repeats PUT, DELETE, or full-series
   delete. An ambiguous dispatched mutation returns `outcome_unknown`.
-- Keyed updates keep ambiguous outcomes until process exit. Duplicate callers
+- Keyed updates keep ambiguous outcomes for 24 hours. Duplicate callers
   cannot release pending claims. See the [cache contract](architecture.md#update-idempotency).
 
 Mail:

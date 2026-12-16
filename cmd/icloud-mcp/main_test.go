@@ -366,7 +366,7 @@ func TestDomainStatusAndRateLimitsHelpers(t *testing.T) {
 		t.Fatalf("domainStatus(false) = %q", got)
 	}
 	calendar := icloud.NewGuardedService(&icloud.MockService{}, 0, 0)
-	limits := collectRateLimits(calendar, nil, nil, nil)
+	limits := collectRateLimits(calendar, nil, nil, nil, nil)
 	if _, ok := limits["calendar"]; !ok {
 		t.Fatalf("collectRateLimits missing calendar: %#v", limits)
 	}
@@ -375,6 +375,14 @@ func TestDomainStatusAndRateLimitsHelpers(t *testing.T) {
 	}
 	if _, ok := limits["mail"]; ok {
 		t.Fatalf("unexpected mail limits with nil service: %#v", limits)
+	}
+	if _, ok := limits["idempotency"]; ok {
+		t.Fatalf("unexpected idempotency status with nil store: %#v", limits)
+	}
+	limits = collectRateLimits(nil, nil, nil, nil, mcptools.NewIdempotencyStore())
+	idem, ok := limits["idempotency"].(map[string]any)
+	if !ok || idem["entries"] != 0 || idem["pending"] != 0 || idem["retained"] != 0 || idem["limit"] != 1024 {
+		t.Fatalf("idempotency status = %#v", limits["idempotency"])
 	}
 }
 
@@ -433,7 +441,7 @@ func TestDoctorRejectsUnknownFormatWithoutNetwork(t *testing.T) {
 }
 
 func TestLazyDomainHelpers(t *testing.T) {
-	limits := collectRateLimits(nil, nil, nil, nil)
+	limits := collectRateLimits(nil, nil, nil, nil, nil)
 	if len(limits) != 0 {
 		t.Fatalf("collectRateLimits without domains = %#v", limits)
 	}

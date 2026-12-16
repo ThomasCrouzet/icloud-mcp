@@ -193,10 +193,12 @@ return the saved result, including its error flag. The domain applies redaction
 and result limits again. A cached error remains an error.
 
 Success and definitive domain errors stay for 15 minutes after the request
-completes. Unknown outcomes, unclassified errors, and internal errors stay until
-process exit. Response serialization or size errors after a successful write
-also stay until process exit. Pending claims never expire. See the
+completes. Unknown outcomes, unclassified errors, and internal errors stay for
+24 hours. Response serialization or size errors after a successful write also
+stay for 24 hours. Pending claims never expire while their handler runs. See the
 [cache contract](architecture.md#update-idempotency) for entry and payload limits.
+The `/status` health endpoint reports the entry counts under
+`rateLimits.idempotency`.
 
 ### Recover an ambiguous update
 
@@ -223,9 +225,13 @@ original claim stays active.
 - **Different parameters:** read the resource before deciding on a new operation.
   A changed `etag` also counts as different parameters. Both update tools return
   `conflict`; a Contacts key conflict is not `validation_error`.
-- **Full cache:** keep the key. Wait for capacity. The failed claim sends no
-  mutation. Pending and uncertain entries do not expire to make space.
-  Existing keys can still return their saved results.
+- **Full cache:** the cache holds 1,024 entries. The new claim returns
+  `conflict` with the message `idempotency_key cache is full` and sends no
+  mutation. An immediate retry fails again. Uncertain entries free capacity
+  24 hours after their request completes, and a restart clears the cache.
+  Pending claims are never removed to make space. Reconcile the resource with
+  `get_event` or `get_contact` first. Existing keys can still return their
+  saved results.
 - **Cached definitive error:** the same key returns that error during its
   15 minute lifetime. Retry metadata does not invalidate the cached result.
   Before a new operation, read the resource. Obey any `retry_after_seconds`

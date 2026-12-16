@@ -232,6 +232,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 	// 5. MCP server.
 	s := newMCPServer(red, plan, resourceSubscriptionOptions(cfg)...)
 	healthEnabled := healthAddr != ""
+	idempotency := mcptools.NewIdempotencyStore()
 	mcptools.RegisterUnified(s, mcptools.Deps{
 		Service:          calendarService,
 		ContactsService:  contactsService,
@@ -246,6 +247,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		HealthEnabled:    healthEnabled,
 		ResourceScopes:   cfg.ResourceScopes,
 		ConfirmEffects:   cfg.ConfirmEffects,
+		Idempotency:      idempotency,
 
 		CalendarWriteExplicit:    cfg.Permissions.ExplicitCalendarWrite(),
 		CalendarDeleteExplicit:   cfg.Permissions.ExplicitCalendarDelete(),
@@ -285,7 +287,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 			domains["watcher"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
 		h, err := health.Start(healthAddr, version, domains, func() any {
-			return collectRateLimits(guardedCalendar, contactsService, mailService, changeWatcher)
+			return collectRateLimits(guardedCalendar, contactsService, mailService, changeWatcher, idempotency)
 		})
 		if err != nil {
 			return fmt.Errorf("healthcheck startup failed: %w", err)
@@ -563,7 +565,7 @@ type rateLimitReporter interface {
 	RateLimitStatus() map[string]any
 }
 
-func collectRateLimits(calendar *icloud.GuardedService, contactsService contacts.Service, mailService maildomain.Service, changeWatcher *changeWatch) map[string]any {
+func collectRateLimits(calendar *icloud.GuardedService, contactsService contacts.Service, mailService maildomain.Service, changeWatcher *changeWatch, idempotency *mcptools.IdempotencyStore) map[string]any {
 	out := map[string]any{}
 	if calendar != nil {
 		out["calendar"] = calendar.RateLimitStatus()
@@ -576,6 +578,9 @@ func collectRateLimits(calendar *icloud.GuardedService, contactsService contacts
 	}
 	if changeWatcher != nil {
 		out["watcher"] = changeWatcher.Snapshot()
+	}
+	if idempotency != nil {
+		out["idempotency"] = idempotency.Status()
 	}
 	return out
 }

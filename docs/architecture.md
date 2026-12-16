@@ -436,9 +436,9 @@ It does not release the owner's claim or permit another write.
 |-------------|----------|
 | Pending claim | No expiry while the process runs |
 | Success or definitive domain error | 15 minutes after the request completes |
-| `outcome_unknown`, unclassified error, or `internal_error` | Until process exit |
-| Response serialization or result-size error after a successful write | Until process exit |
-| Interrupted handler or result that cannot be recorded | Bounded `outcome_unknown` result until process exit |
+| `outcome_unknown`, unclassified error, or `internal_error` | 24 hours after the request completes |
+| Response serialization or result-size error after a successful write | 24 hours after the request completes |
+| Interrupted handler or result that cannot be recorded | Bounded `outcome_unknown` result for 24 hours |
 
 The server saves result text and the MCP `IsError` flag. Cache hits return the
 saved result through the domain writer, which applies redaction and result
@@ -446,9 +446,16 @@ limits again. A cache hit does not extend the expiry interval. Local validation
 failures before a claim do not create an entry.
 
 The cache has a shared limit of 1,024 entries and a 256 KiB payload limit per
-entry. Expired known results free capacity. Pending and uncertain entries are
-not removed to make space. A full cache returns `conflict` for a new claim before
-it calls the service. Existing entries can still return their saved results.
+entry. Expired entries free capacity. Pending claims are never removed, and
+unexpired entries are not removed to make space. A full cache returns `conflict`
+for a new claim before it calls the service. The message states the 24 hour
+bound, because an immediate retry cannot succeed. Existing entries can still
+return their saved results. The `/status` health endpoint reports `entries`,
+`pending`, `retained`, and `limit` under `rateLimits.idempotency`. It never
+reports keys.
+
+An accepted confirmation for an uncertain outcome follows the same 24 hour
+bound. A same-key retry after that bound asks the user again.
 
 All entries exist only in process memory. Another process cannot use them.
 Process exit removes every entry. After expiry or restart, the same key can
