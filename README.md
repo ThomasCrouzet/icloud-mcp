@@ -35,12 +35,12 @@ Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>
 - **Read-only by default.** The default preset of `icloud-mcp setup` reads
   Calendar and Contacts and changes nothing. Each kind of change needs its
   own permission.
-- **Releases that you can verify.** Each release asset has a SHA-256 checksum
-  and a cosign signature from the release workflow. Starting with 1.10.0,
-  each asset also has a GitHub build provenance attestation. Starting with
-  1.12.1, each release also carries a CycloneDX SBOM of the
-  Go module, listed in the same checksums file and signed with the other
-  assets.
+- **Releases that you can verify.** Each archive and each MCPB bundle of a
+  current release has a SHA-256 checksum, a cosign signature from the release
+  workflow, and a GitHub build provenance attestation. The release also
+  carries a signed CycloneDX SBOM of the Go module. Releases before 1.10.0
+  have no attestation, and releases before 1.12.1 have no SBOM. See
+  [verify a release](docs/quickstart.md#release-archive-linux-or-macos).
 - **Recorded evidence.** The
   [decision records](docs/decisions/0001-recurrence-and-invitations.md)
   state what a live iCloud account accepted in each probe. The
@@ -111,23 +111,41 @@ icloud-mcp setup --host hermes
 icloud-mcp setup --host claude-code --write
 ```
 
-Setup asks for your Apple Account email and the app-specific password, checks
-the credential, and stores the password in the macOS Keychain, in the Linux
-Secret Service, or in a file with mode `0600`. The default preset gives
-read-only access to Calendar and Contacts. Setup then prints the host
-configuration for the preset, the Mail answer, and the password store that
-you chose. Setup does not write a YAML or TOML host file and asks no write
-question there: it prints the file location with the block. Paste the block
-into `~/.hermes/config.yaml`. See the [setup guide](docs/setup.md).
+Setup does three things:
 
-The subcommands are `setup`, `config`, `helper`, and `reminders`. With no
-subcommand the binary serves MCP on stdio. Any other first argument, such as
-`icloud-mcp doctor` (the doctor check is the `-doctor` flag), prints the valid
-forms and exits with status 2.
+1. It asks for your Apple Account email and the app-specific password, and
+   checks them with iCloud.
+2. It stores the password in the macOS Keychain, in the Linux Secret Service,
+   or in a file with mode `0600`. The host configuration never holds the
+   password.
+3. It prints the host configuration. The default preset gives read-only
+   access to Calendar and Contacts, and to Mail if you confirm an iCloud Mail
+   address.
+
+For Hermes Agent, paste the printed block into `~/.hermes/config.yaml`. Setup
+does not write a YAML or TOML host file: it prints the file location with the
+block. See the [setup guide](docs/setup.md).
 
 Restart the host after the change. Then ask: "Call `icloud_capabilities`,
 then `list_calendars`." The first call must show `readOnly` as true and 14
 tools, or 19 tools if you confirmed an iCloud Mail address during setup.
+
+**Reminders, iCloud Drive, and Photos on a Mac.** These domains need macOS 14
+or later and the signed release binary with its helper app. The `assistant`
+and `full` presets enable them. Grant access once, at the Mac, in your
+logged-in session:
+
+```sh
+icloud-mcp helper authorize    # or one domain: helper authorize reminders|photos|drive
+icloud-mcp helper status       # prints each grant and asks for nothing
+```
+
+See the [macOS helper guide](docs/macos-helper.md).
+
+**Other commands.** The subcommands are `setup`, `config`, `helper`, and
+`reminders`. With no subcommand, the binary serves MCP on stdio. The checks
+are flags: `icloud-mcp -doctor` and `icloud-mcp -version`. Any other first
+argument prints the valid forms and exits with status 2.
 
 To print a host block again without a new credential, run
 `icloud-mcp config --host hermes --email you@example.com`. This command does
@@ -146,18 +164,6 @@ value and the configuration file of each host. To write the entry by hand,
 see [host configuration](docs/agent-hosts.md#host-configuration) and the
 files in [examples/profiles](examples/profiles).
 
-**Reminders, iCloud Drive, and Photos on a Mac.** These domains need macOS 14
-or later and the signed release binary with its helper app. The `assistant`
-and `full` presets enable them. Grant access once, at the Mac, in your
-logged-in session:
-
-```sh
-icloud-mcp helper authorize    # or one domain: helper authorize reminders|photos|drive
-icloud-mcp helper status       # prints each grant and asks for nothing
-```
-
-See the [macOS helper guide](docs/macos-helper.md).
-
 ## Permissions
 
 <a id="configuration"></a><a id="mcp-tools"></a>
@@ -165,11 +171,12 @@ See the [macOS helper guide](docs/macos-helper.md).
 Reads are the default. No switch, flag, or missing setting grants an effect.
 With no permission set, the server registers
 **8 tools with the default read-only profile**, including
-`icloud_capabilities`. On macOS, it registers
+`icloud_capabilities`. It registers
 **67 when explicit permissions and domain gates enable every capability**.
-On other platforms, that maximum is 42. A disabled tool does not exist for
-the host. A wrong setting stops the server at start, before any network
-access.
+Of these, 25 belong to Reminders, iCloud Drive, and Photos and work on macOS
+only: on another platform, each of their calls returns `unavailable`. A
+disabled tool does not exist for the host. A wrong setting stops the server
+at start, before any network access.
 
 A preset is a named set of permissions. `icloud-mcp setup` and
 `icloud-mcp config` take it in `--preset`:
@@ -180,8 +187,9 @@ A preset is a named set of permissions. `icloud-mcp setup` and
   Mail, draft creation. On macOS, it adds Reminders reads and writes, iCloud
   Drive reads, and Photos reads. 29 tools on macOS and 16 elsewhere, or 36
   and 23 with Mail.
-- `full`: every effect, including each delete and Mail send. Every tool that
-  the platform supports. Select it only with an explicit decision.
+- `full`: every effect, including each delete and Mail send. 67 tools on
+  macOS and 42 elsewhere, because the preset leaves out the Mac-only domains
+  there. Select it only with an explicit decision.
 - `custom`: the exact permissions that you name in `--permissions`.
 
 `ICLOUD_MCP_PERMISSIONS` holds the list. There are 29 permissions:
@@ -277,14 +285,6 @@ Reminders, iCloud Drive, and Photos exist on macOS only. macOS on Intel is
 not a release target. Apple Notes, Find My, Messages, Home, and Apple TV are
 out of scope. See the [platform support matrix](docs/platform-support.md).
 
-## Upgrade from 1.5.0 or earlier
-
-The helper app is now `IcloudMcpHelper.app`. It replaces
-`IcloudMcpReminders.app`, so macOS asks for Reminders access again, one time.
-Run `icloud-mcp helper authorize reminders` and accept the prompt. See the
-[upgrade steps](docs/macos-helper.md#upgrade-from-icloudmcpremindersapp) and
-the [changelog](CHANGELOG.md).
-
 ## Troubleshooting
 
 Run `icloud-mcp -doctor` to check your connection. It only reads. It never
@@ -295,6 +295,11 @@ Then see
 the [error codes](docs/error-codes.md),
 [Mail network troubleshooting](docs/mail-network-troubleshooting.md), and
 [macOS helper troubleshooting](docs/macos-helper.md#troubleshooting).
+
+If you upgrade from 1.5.0 or earlier, macOS asks for Reminders access again,
+one time, because the helper app has a new name. Run
+`icloud-mcp helper authorize reminders`. See the
+[upgrade steps](docs/macos-helper.md#upgrade-from-icloudmcpremindersapp).
 
 To report a bug, use
 [GitHub Issues](https://github.com/ThomasCrouzet/icloud-mcp/issues). Include
