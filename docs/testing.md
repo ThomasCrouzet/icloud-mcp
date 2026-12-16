@@ -43,7 +43,7 @@ Each parser and security package must have native fuzz targets:
 
 | Package | Targets |
 |---------|---------|
-| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref` |
+| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref`, `FuzzParseCalendarObject` |
 | `./internal/security` | `FuzzRedactor`, `FuzzRedactingWriter`, `FuzzIsICloudHost` |
 | `./internal/contacts` | `FuzzContactsDAVXML`, `FuzzStrictVCardDecode` |
 | `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody`, `FuzzParsePartID`, `FuzzDecodeTransferEncoding`, `FuzzDocxText`, `FuzzOutboundFilename`, `FuzzHTMLToText` |

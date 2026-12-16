@@ -364,6 +364,21 @@ opens, and the darwin-only helper stays the supported path. See
   fixed-offset VTIMEZONE that a date in the object uses states a different
   TZOFFSETTO, the read fails with `protocol_error`. Writes from user input
   still need an IANA zone.
+- Reads resolve a TZID of server data in this order:
+  1. An IANA zone name, such as `Europe/Berlin`.
+  2. A fixed-offset name, such as `GMT+0200`, as described above.
+  3. A Windows zone name that Outlook and Exchange write, such as
+     `W. Europe Standard Time`. A static table maps it to the IANA zone. The
+     table holds the default (`territory="001"`) mappings of Unicode CLDR
+     release 49 `windowsZones.xml`. DST rules come from the IANA zone.
+  4. A VTIMEZONE of the same object with that TZID, when all its observances
+     state one TZOFFSETFROM and TZOFFSETTO. The event uses that one offset.
+  5. Any other TZID fails the read with `protocol_error`. An unknown zone
+     with a DST rule is not interpreted, so an offset is never guessed.
+
+  The order applies to DTSTART, DTEND, EXDATE, RECURRENCE-ID, and recurrence
+  expansion. Writes from user input still need an IANA zone. A Windows name
+  is not accepted as a new event zone.
 - Expansion handles EXDATE and RECURRENCE-ID overrides. It includes occurrences
   that overlap the range start.
 - Each override must have a unique recurrence identifier and a recurring master.

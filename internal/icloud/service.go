@@ -102,6 +102,10 @@ type Event struct {
 	// Recurrence expansion uses it so a DST gap cannot silently normalize the
 	// series clock. Zero for DATE, UTC, and floating events.
 	wallStart time.Time
+	// location is the zone that the read path resolved for Timezone. It can
+	// come from the object's own VTIMEZONE, so expansion must not reload it
+	// by name. Nil when the event has no TZID.
+	location *time.Location
 	// A VEVENT DURATION with days or weeks is nominal calendar time under RFC
 	// 5545, not a fixed multiple of 24 elapsed hours across DST transitions.
 	hasNominalDuration       bool
