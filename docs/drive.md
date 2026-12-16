@@ -201,6 +201,14 @@ Drive uses the public codes and adds `details.reason`. See
   A restore with `replaceItem` does not keep the replaced text as a version.
   See [decision 0013](decisions/0013-drive-file-versions.md).
 - `list_drive_items` sorts by name only. It has no modification-date order.
+- A call can wait on a file coordination while another app or iCloud holds
+  the item. When the work budget of 10 seconds ends, the helper cancels the
+  coordination and replies `timeout`. A write, move, or delete then returns
+  `outcome_unknown` and is never repeated; the cancelled coordination makes no
+  change. The write slot is free again at once, so the next change does not
+  get `busy`. A call that does not return stops the helper after 100 seconds,
+  and the next call starts a new one. See
+  [slow requests and recovery](macos-helper.md#slow-requests-and-recovery).
 
 ## Evidence
 

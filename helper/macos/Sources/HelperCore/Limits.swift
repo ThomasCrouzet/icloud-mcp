@@ -39,6 +39,9 @@ public enum Limits {
     public static let writeTimeoutSeconds: TimeInterval = 5
     public static let maxIdentifierBytes = 1024
     public static let maxConcurrentConnections = 16
+    /// A late worker that still runs after this multiple of its budget
+    /// stops the helper: 100 s for a normal request.
+    public static let lateWorkerCeiling: Double = 10
     public static let maxTokenFileBytes = 4096
 }
 

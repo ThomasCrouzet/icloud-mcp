@@ -133,6 +133,32 @@ use System Settings, Privacy and Security.
   domain that the client did not enable returns `authorization` with reason
   `domain_not_enabled`.
 
+## Slow requests and recovery
+
+The helper gives each request a work budget: 10 seconds, or 95 seconds for
+`request_access`. When the budget ends, the helper replies `timeout` with
+reason `work_timeout` and stops waiting. The client reports a read as
+`timeout` and a change as `outcome_unknown`. It never repeats a change. Read
+the item again before a new change.
+
+The work can continue after the reply. EventKit and PhotoKit calls cannot be
+stopped. An iCloud Drive call can wait on a file coordination, for example
+while another app holds the file. The helper cancels that coordination when
+the budget ends, so the call returns and makes no change.
+
+A request that still runs after its reply is a late request. While a late
+change runs, the helper refuses each other change with `unavailable` and
+reason `busy`. Reads continue. The helper does not exit on idle while a late
+request runs.
+
+The helper stops itself when a late request runs 10 times its budget (100
+seconds for a normal request), or when late requests hold all 16 connection
+slots. It removes its socket, lets the other open connections get their
+replies, writes one line to standard error, and exits with status 4. The next
+tool call finds no socket and starts a new helper. You do not need to stop the
+helper by hand. A change that was late at the exit can have been made or not:
+it already returned `outcome_unknown`.
+
 ## Upgrade from IcloudMcpReminders.app
 
 Version 1.9 renames the helper app to `IcloudMcpHelper.app`, with the bundle

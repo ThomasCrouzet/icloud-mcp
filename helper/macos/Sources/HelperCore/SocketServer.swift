@@ -15,6 +15,9 @@ public struct ServerConfig: Sendable {
     public var maxRequestBytes: Int
     public var maxResponseBytes: Int
     public var maxConnections: Int
+    /// A late worker that runs past this multiple of its budget stops the
+    /// helper with `ServerStop.stuckWorker`.
+    public var lateWorkerCeiling: Double
 
     public init(
         socketPath: String,
@@ -27,7 +30,8 @@ public struct ServerConfig: Sendable {
         requestAccessTimeout: TimeInterval = Limits.requestAccessBudgetSeconds,
         maxRequestBytes: Int = Limits.maxRequestBytes,
         maxResponseBytes: Int = Limits.maxResponseBytes,
-        maxConnections: Int = Limits.maxConcurrentConnections
+        maxConnections: Int = Limits.maxConcurrentConnections,
+        lateWorkerCeiling: Double = Limits.lateWorkerCeiling
     ) {
         self.socketPath = socketPath
         self.token = token
@@ -40,6 +44,7 @@ public struct ServerConfig: Sendable {
         self.maxRequestBytes = maxRequestBytes
         self.maxResponseBytes = maxResponseBytes
         self.maxConnections = maxConnections
+        self.lateWorkerCeiling = lateWorkerCeiling
     }
 }
 
@@ -47,6 +52,18 @@ public enum ServerStop: Sendable, Equatable {
     case idle
     case stopped
     case failed(String)
+    /// A late worker passed the ceiling, or late workers filled every
+    /// connection slot. The helper exits, so the client starts a new one.
+    case stuckWorker
+
+    /// Exit status of the helper process for this stop.
+    public var exitStatus: Int32 {
+        switch self {
+        case .idle, .stopped: return 0
+        case .failed: return 1
+        case .stuckWorker: return 4
+        }
+    }
 }
 
 /// Unix domain socket server. One request per connection, no network
@@ -60,10 +77,11 @@ public final class SocketServer: @unchecked Sendable {
     private var listenFD: Int32 = -1
     private var socketIdentity: (dev: dev_t, ino: ino_t)?
     private var active = 0
-    /// Workers that still run after their connection got a timeout reply.
-    /// They count toward maxConnections and keep the helper from its idle
-    /// exit.
-    private var lateWorkers = 0
+    /// Workers that still run after their connection got a timeout reply,
+    /// with the time at which each one passes the ceiling. They count toward
+    /// maxConnections and keep the helper from its idle exit.
+    private var lateDeadlines: [ObjectIdentifier: Date] = [:]
+    private var lateWorkers: Int { lateDeadlines.count }
     /// Create, update, and delete requests that run now, late ones
     /// included. At most one runs at a time.
     private var mutationsInFlight = 0
@@ -188,10 +206,14 @@ public final class SocketServer: @unchecked Sendable {
         while true {
             lock.lock()
             let stop = stopRequested
-            let idleFor = Date().timeIntervalSince(lastActivity)
+            let now = Date()
+            let idleFor = now.timeIntervalSince(lastActivity)
             let busy = active > 0 || lateWorkers > 0
+            let stuck = lateWorkers >= config.maxConnections
+                || lateDeadlines.values.contains { $0 <= now }
             lock.unlock()
             if stop { return .stopped }
+            if stuck { return stopStuck() }
             if !busy, idleFor >= config.idleInterval { return .idle }
 
             let remaining = busy ? 0.25 : min(0.25, config.idleInterval - idleFor)
@@ -237,6 +259,24 @@ public final class SocketServer: @unchecked Sendable {
         lock.lock()
         stopRequested = true
         lock.unlock()
+    }
+
+    /// A late worker passed the ceiling, or late workers hold every slot. A
+    /// blocked worker cannot be stopped from inside the process, so the
+    /// helper stops serving: it removes its socket at once, lets the
+    /// connections that still run send their replies, and returns. The
+    /// process then exits, which ends the blocked work, and the client
+    /// starts a new helper on the next request.
+    private func stopStuck() -> ServerStop {
+        shutdownListener()
+        while true {
+            lock.lock()
+            let running = active
+            lock.unlock()
+            if running == 0 { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return .stuckWorker
     }
 
     private func shutdownListener() {
@@ -352,23 +392,29 @@ public final class SocketServer: @unchecked Sendable {
 
     /// Runs the handler on a worker and stops waiting after `budget`.
     /// EventKit calls cannot be cancelled, so a late worker finishes in the
-    /// background and its result is dropped.
+    /// background and its result is dropped. When the budget ends, the
+    /// server cancels the work, which ends a blocked file coordination.
     /// A worker that outlives its budget counts as a late worker until it
-    /// returns.
+    /// returns. A late worker that still runs at `lateWorkerCeiling` times
+    /// its budget stops the helper.
     private func runBounded(_ request: Request, budget: TimeInterval) -> JSONValue {
         let box = ResultBox()
         let state = WorkerState()
+        let cancellation = WorkCancellation()
         let done = DispatchSemaphore(value: 0)
         let handler = self.handler
         let mutation = handler.isMutation(request)
+        let started = Date()
         let worker = Thread { [self] in
             let result: JSONValue
             do {
-                result = Envelope.success(try handler.handle(request, abandoned: {
-                    self.lock.lock()
-                    defer { self.lock.unlock() }
-                    return state.abandoned
-                }))
+                result = Envelope.success(try cancellation.run {
+                    try handler.handle(request, abandoned: {
+                        self.lock.lock()
+                        defer { self.lock.unlock() }
+                        return state.abandoned
+                    })
+                })
             } catch let error as HelperError {
                 result = Envelope.failure(error)
             } catch {
@@ -379,7 +425,7 @@ public final class SocketServer: @unchecked Sendable {
             state.finished = true
             if mutation { self.mutationsInFlight -= 1 }
             if state.abandoned {
-                self.lateWorkers -= 1
+                self.lateDeadlines[ObjectIdentifier(state)] = nil
                 self.lastActivity = Date()
             }
             self.lock.unlock()
@@ -391,10 +437,11 @@ public final class SocketServer: @unchecked Sendable {
             let late = !state.finished
             if late {
                 state.abandoned = true
-                lateWorkers += 1
+                lateDeadlines[ObjectIdentifier(state)] = started.addingTimeInterval(budget * config.lateWorkerCeiling)
             }
             lock.unlock()
             if late {
+                cancellation.cancel()
                 return Envelope.failure(.timeout(ErrorReason.workTimeout, "the helper work did not finish in time"))
             }
         }

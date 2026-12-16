@@ -310,6 +310,47 @@ func TestMutationIsNeverReplayed(t *testing.T) {
 	}
 }
 
+// A helper that stops at its stuck-worker ceiling removes its socket. The
+// timed-out write returns outcome_unknown and is sent once. The next call
+// finds no helper, starts a new one, and sends its own request once.
+func TestTimedOutWriteThenStoppedHelperRelaunches(t *testing.T) {
+	tripper := &fakeTripper{}
+	tripper.reply = func(map[string]any) ([]byte, error) {
+		switch tripper.count() {
+		case 1:
+			return failureLine("timeout", "work_timeout"), nil
+		case 2:
+			return nil, Unavailable(ReasonHelperUnreachable, "not reachable")
+		default:
+			return successLine(t, sample{Path: "/b.txt"}), nil
+		}
+	}
+	client, launcher := newTestClient(t, tripper)
+	err := client.Call(context.Background(), "write_file", map[string]string{"path": "/a.txt"}, true, &sample{})
+	if typed := AsError(err); typed == nil || typed.Code != CodeOutcomeUnknown {
+		t.Fatalf("error = %v, want outcome_unknown", err)
+	}
+	if tripper.count() != 1 {
+		t.Fatalf("requests = %d, want 1", tripper.count())
+	}
+	var out sample
+	if err := client.Call(context.Background(), "write_file", map[string]string{"path": "/b.txt"}, true, &out); err != nil {
+		t.Fatalf("call after the helper stopped: %v", err)
+	}
+	if launcher.launches != 2 {
+		t.Fatalf("launches = %d, want 2", launcher.launches)
+	}
+	if tripper.count() != 3 {
+		t.Fatalf("requests = %d, want 3", tripper.count())
+	}
+	for index, want := range []string{"/a.txt", "/b.txt", "/b.txt"} {
+		args, _ := tripper.requests[index]["args"].(map[string]any)
+		if args["path"] != want {
+			t.Fatalf("request %d path = %v, want %s", index, args["path"], want)
+		}
+	}
+}
+
 func TestReadAfterDispatchIsRetryable(t *testing.T) {
 	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
 		return nil, &machelper.AfterDispatchError{Err: &net.DNSError{Err: "timeout", IsTimeout: true}}

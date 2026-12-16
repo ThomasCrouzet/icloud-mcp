@@ -318,18 +318,23 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         }
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordinationError: NSError?
-        var failure: DriveStoreError?
-        coordinator.coordinate(
-            writingItemAt: origin,
-            options: .forMoving,
-            writingItemAt: target,
-            options: .forReplacing,
-            error: &coordinationError
-        ) { sourceURL, targetURL in
-            do {
-                try FileManager.default.moveItem(at: sourceURL, to: targetURL)
-            } catch {
-                failure = .failed("the item could not be moved")
+        var failure: Error?
+        try cancellable(coordinator) { cancellation in
+            coordinator.coordinate(
+                writingItemAt: origin,
+                options: .forMoving,
+                writingItemAt: target,
+                options: .forReplacing,
+                error: &coordinationError
+            ) { sourceURL, targetURL in
+                do {
+                    try Self.checkNotCancelled(cancellation)
+                    try FileManager.default.moveItem(at: sourceURL, to: targetURL)
+                } catch let error as HelperError {
+                    failure = error
+                } catch {
+                    failure = DriveStoreError.failed("the item could not be moved")
+                }
             }
         }
         if let failure { throw failure }
@@ -498,16 +503,43 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
 
     // MARK: - Coordination
 
+    /// Ends a coordination when the server abandons the work. It checks the
+    /// cancellation of the worker before the coordination starts and cancels
+    /// the coordinator when the budget ends, so a blocked coordination
+    /// returns instead of holding the worker. A cancelled coordination maps
+    /// to the work timeout, never to a file system failure.
+    private func cancellable(_ coordinator: NSFileCoordinator, _ body: (WorkCancellation?) throws -> Void) throws {
+        let cancellation = WorkCancellation.current
+        try Self.checkNotCancelled(cancellation)
+        let box = CoordinatorBox(coordinator)
+        let remove = cancellation?.onCancel { box.coordinator.cancel() } ?? {}
+        defer { remove() }
+        try body(cancellation)
+        try Self.checkNotCancelled(cancellation)
+    }
+
+    private static func checkNotCancelled(_ cancellation: WorkCancellation?) throws {
+        if cancellation?.isCancelled == true {
+            throw HelperError.timeout(
+                ErrorReason.workTimeout,
+                "the iCloud Drive work stopped because the request timed out"
+            )
+        }
+    }
+
     private func coordinatedRead<Result>(_ url: URL, _ body: (URL) throws -> Result) throws -> Result {
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordinationError: NSError?
         var outcome: Result?
         var failure: Error?
-        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
-            do {
-                outcome = try body(readURL)
-            } catch {
-                failure = error
+        try cancellable(coordinator) { cancellation in
+            coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
+                do {
+                    try Self.checkNotCancelled(cancellation)
+                    outcome = try body(readURL)
+                } catch {
+                    failure = error
+                }
             }
         }
         if let failure { throw failure }
@@ -524,11 +556,14 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordinationError: NSError?
         var failure: Error?
-        coordinator.coordinate(writingItemAt: url, options: options, error: &coordinationError) { writeURL in
-            do {
-                try body(writeURL)
-            } catch {
-                failure = error
+        try cancellable(coordinator) { cancellation in
+            coordinator.coordinate(writingItemAt: url, options: options, error: &coordinationError) { writeURL in
+                do {
+                    try Self.checkNotCancelled(cancellation)
+                    try body(writeURL)
+                } catch {
+                    failure = error
+                }
             }
         }
         if let failure { throw failure }
@@ -553,5 +588,15 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         default:
             return .failed("the file system refused the operation")
         }
+    }
+}
+
+/// Carries a file coordinator to the cancel action of the worker.
+/// `NSFileCoordinator.cancel()` is safe to call from another thread.
+private final class CoordinatorBox: @unchecked Sendable {
+    let coordinator: NSFileCoordinator
+
+    init(_ coordinator: NSFileCoordinator) {
+        self.coordinator = coordinator
     }
 }
