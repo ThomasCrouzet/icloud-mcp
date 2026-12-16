@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 )
 
 func idempotencyStatusCounts(t *testing.T, s *IdempotencyStore) (entries, pending, retained, limit int) {
