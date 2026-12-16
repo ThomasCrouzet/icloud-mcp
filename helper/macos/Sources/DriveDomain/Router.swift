@@ -29,6 +29,13 @@ public struct DriveRouter: Sendable {
     }
 
     public func handle(_ request: Request) throws -> JSONValue {
+        try handle(request, abandoned: { false })
+    }
+
+    /// `abandoned` returns true after the server stopped waiting for this
+    /// request. The router checks it before each store call, so an
+    /// abandoned request does no more file work.
+    public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         switch request.op {
         case .status:
             try request.args.rejectUnknown(allowed: [])
@@ -58,37 +65,37 @@ public struct DriveRouter: Sendable {
         switch request.op {
         case .listItems:
             try request.args.rejectUnknown(allowed: ["path", "limit", "after"])
-            return try listItems(request.args)
+            return try listItems(request.args, abandoned)
         case .get:
             try request.args.rejectUnknown(allowed: ["path"])
             let path = try DrivePath.parse(try request.args.requiredString("path"))
-            return itemResult(try item(path))
+            return itemResult(try item(path, abandoned))
         case .readFile:
             try request.args.rejectUnknown(allowed: ["path", "max_bytes"])
-            return try readFile(request.args)
+            return try readFile(request.args, abandoned)
         case .createFolder:
             try request.args.rejectUnknown(allowed: ["path"])
             let path = try requireWritable(try request.args.requiredString("path"))
-            return itemResult(try map { try store.createFolder(at: path) })
+            return itemResult(try map(abandoned) { try store.createFolder(at: path) })
         case .writeFile:
             try request.args.rejectUnknown(allowed: ["path", "content", "if_modified"])
-            return try writeFile(request.args)
+            return try writeFile(request.args, abandoned)
         case .moveItem:
             try request.args.rejectUnknown(allowed: ["from", "to"])
             let from = try requireWritable(try request.args.requiredString("from"))
             let to = try requireWritable(try request.args.requiredString("to"))
-            return itemResult(try map { try store.move(from: from, to: to) })
+            return itemResult(try map(abandoned) { try store.move(from: from, to: to) })
         case .delete:
             try request.args.rejectUnknown(allowed: ["path", "confirm_name", "recursive"])
-            return try delete(request.args)
+            return try delete(request.args, abandoned)
         case .downloadItem:
             try request.args.rejectUnknown(allowed: ["path"])
             let path = try DrivePath.parse(try request.args.requiredString("path"))
-            return itemResult(try map { try store.download(at: path) })
+            return itemResult(try map(abandoned) { try store.download(at: path) })
         case .evictItem:
             try request.args.rejectUnknown(allowed: ["path"])
             let path = try DrivePath.parse(try request.args.requiredString("path"))
-            return itemResult(try map { try store.evict(at: path) })
+            return itemResult(try map(abandoned) { try store.evict(at: path) })
         default:
             throw HelperError.validation(ErrorReason.unknownOp, "unreachable operation")
         }
@@ -115,7 +122,7 @@ public struct DriveRouter: Sendable {
         }
     }
 
-    private func listItems(_ args: JSONObject) throws -> JSONValue {
+    private func listItems(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
         let path: DrivePath
         if let text = try args.optionalString("path") {
             path = try DrivePath.parse(text)
@@ -134,7 +141,7 @@ public struct DriveRouter: Sendable {
             throw HelperError.validation(ErrorReason.invalidField, "after must not be empty")
         }
         // One extra row tells the router whether the listing was cut.
-        let rows = try map { try store.items(at: path, limit: limit + 1, after: after) }
+        let rows = try map(abandoned) { try store.items(at: path, limit: limit + 1, after: after) }
         let truncated = rows.count > limit
         let visible = truncated ? Array(rows.prefix(limit)) : rows
         var object = JSONObject()
@@ -147,7 +154,7 @@ public struct DriveRouter: Sendable {
         return .object(object)
     }
 
-    private func readFile(_ args: JSONObject) throws -> JSONValue {
+    private func readFile(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
         let path = try DrivePath.parse(try args.requiredString("path"))
         let maxBytes = try args.optionalInt("max_bytes") ?? DriveLimits.defaultReadBytes
         guard (1...DriveLimits.maxReadBytes).contains(maxBytes) else {
@@ -156,7 +163,7 @@ public struct DriveRouter: Sendable {
                 "max_bytes must be between 1 and \(DriveLimits.maxReadBytes)"
             )
         }
-        let item = try item(path)
+        let item = try item(path, abandoned)
         guard item.kind == .file else {
             if item.kind == .symlink {
                 throw HelperError.validation(
@@ -178,7 +185,7 @@ public struct DriveRouter: Sendable {
                 "the file is in iCloud only; run download_drive_item first, then read it again"
             )
         }
-        let text = try map { try store.text(at: path, maxBytes: maxBytes) }
+        let text = try map(abandoned) { try store.text(at: path, maxBytes: maxBytes) }
         // The reply frame counts the escaped text, not the file bytes. A text
         // of control characters grows six times, so it is refused here with a
         // message that names the fix, instead of losing the whole reply to the
@@ -200,12 +207,12 @@ public struct DriveRouter: Sendable {
         return .object(object)
     }
 
-    private func writeFile(_ args: JSONObject) throws -> JSONValue {
+    private func writeFile(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
         let path = try requireWritable(try args.requiredString("path"))
         let content = try args.requiredText("content", limit: DriveLimits.maxWriteBytes)
         var ifModified: String?
         if let token = try args.optionalString("if_modified") {
-            guard TimestampText.isExact(token) else {
+            guard DriveModified.isExact(token) else {
                 throw HelperError.validation(
                     ErrorReason.invalidField,
                     "if_modified must be a modified value from get_drive_item"
@@ -213,12 +220,12 @@ public struct DriveRouter: Sendable {
             }
             ifModified = token
         }
-        return itemResult(try map {
+        return itemResult(try map(abandoned) {
             try store.writeFile(at: path, content: content, ifModified: ifModified)
         })
     }
 
-    private func delete(_ args: JSONObject) throws -> JSONValue {
+    private func delete(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
         let text = try args.requiredString("path")
         let confirmation = try args.requiredString("confirm_name")
         let recursive = try args.optionalBool("recursive") ?? false
@@ -229,8 +236,8 @@ public struct DriveRouter: Sendable {
                 "confirm_name must repeat the name of the item exactly"
             )
         }
-        _ = try item(path)
-        try map { try store.remove(at: path, recursive: recursive) }
+        _ = try item(path, abandoned)
+        try map(abandoned) { try store.remove(at: path, recursive: recursive) }
         var object = JSONObject()
         object["deleted"] = .bool(true)
         object["path"] = .string(path.absolute)
@@ -252,8 +259,8 @@ public struct DriveRouter: Sendable {
         return path
     }
 
-    private func item(_ path: DrivePath) throws -> DriveItem {
-        try map { try store.item(at: path) }
+    private func item(_ path: DrivePath, _ abandoned: () -> Bool) throws -> DriveItem {
+        try map(abandoned) { try store.item(at: path) }
     }
 
     private func itemResult(_ item: DriveItem) -> JSONValue {
@@ -262,8 +269,15 @@ public struct DriveRouter: Sendable {
         return .object(object)
     }
 
-    /// Runs one store call and maps its failure to a protocol error.
-    private func map<Result>(_ body: () throws -> Result) throws -> Result {
+    /// Runs one store call and maps its failure to a protocol error. A
+    /// request that the server abandoned makes no store call.
+    private func map<Result>(_ abandoned: () -> Bool, _ body: () throws -> Result) throws -> Result {
+        guard !abandoned() else {
+            throw HelperError.timeout(
+                ErrorReason.workTimeout,
+                "the iCloud Drive work stopped because the request timed out"
+            )
+        }
         do {
             return try body()
         } catch let error as DriveStoreError {
@@ -271,7 +285,7 @@ public struct DriveRouter: Sendable {
         } catch let error as HelperError {
             throw error
         } catch {
-            throw HelperError.internalFailure("the iCloud Drive store failed")
+            throw HelperError.internalFailure("the iCloud Drive store failed", reason: ErrorReason.fileError)
         }
     }
 
@@ -329,7 +343,7 @@ public struct DriveRouter: Sendable {
         case .notText:
             return .unavailable(ErrorReason.notText, "the file is not UTF-8 text")
         case .failed(let message):
-            return .internalFailure(message)
+            return .internalFailure(message, reason: ErrorReason.fileError)
         }
     }
 }

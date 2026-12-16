@@ -49,6 +49,8 @@ const (
 	ReasonTCCDenied        = "tcc_denied"
 	ReasonTCCRestricted    = "tcc_restricted"
 	ReasonTCCWriteOnly     = "tcc_write_only"
+	// ReasonEventKitError marks a failed EventKit call, with code internal_error.
+	ReasonEventKitError = "eventkit_error"
 )
 
 // AsError returns the typed error in err, or nil.

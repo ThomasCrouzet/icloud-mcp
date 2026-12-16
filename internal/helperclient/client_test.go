@@ -236,6 +236,22 @@ func TestHelperErrorKeepsTheCodeAndBoundsTheMessage(t *testing.T) {
 	}
 }
 
+// TestAReasonOfAnotherHelperBuildPassesThrough covers version skew inside
+// protocol version 3. A helper can add a reason that this server does not
+// know, for example photokit_error from a newer helper. The client keeps a
+// well-formed reason as it is, so the host still reads it.
+func TestAReasonOfAnotherHelperBuildPassesThrough(t *testing.T) {
+	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
+		return failureLine("internal", "reason_from_a_newer_helper"), nil
+	}}
+	client, _ := newTestClient(t, tripper)
+	err := client.Call(context.Background(), "get", nil, false, &sample{})
+	typed := AsError(err)
+	if typed == nil || typed.Code != CodeInternal || typed.Reason != "reason_from_a_newer_helper" {
+		t.Fatalf("error = %v, want internal_error/reason_from_a_newer_helper", err)
+	}
+}
+
 func TestHelperConflictCarriesTheCurrentToken(t *testing.T) {
 	line, _ := json.Marshal(map[string]any{
 		"v": ProtocolVersion, "ok": false,
@@ -294,6 +310,47 @@ func TestMutationIsNeverReplayed(t *testing.T) {
 	}
 }
 
+// A helper that stops at its stuck-worker ceiling removes its socket. The
+// timed-out write returns outcome_unknown and is sent once. The next call
+// finds no helper, starts a new one, and sends its own request once.
+func TestTimedOutWriteThenStoppedHelperRelaunches(t *testing.T) {
+	tripper := &fakeTripper{}
+	tripper.reply = func(map[string]any) ([]byte, error) {
+		switch tripper.count() {
+		case 1:
+			return failureLine("timeout", "work_timeout"), nil
+		case 2:
+			return nil, Unavailable(ReasonHelperUnreachable, "not reachable")
+		default:
+			return successLine(t, sample{Path: "/b.txt"}), nil
+		}
+	}
+	client, launcher := newTestClient(t, tripper)
+	err := client.Call(context.Background(), "write_file", map[string]string{"path": "/a.txt"}, true, &sample{})
+	if typed := AsError(err); typed == nil || typed.Code != CodeOutcomeUnknown {
+		t.Fatalf("error = %v, want outcome_unknown", err)
+	}
+	if tripper.count() != 1 {
+		t.Fatalf("requests = %d, want 1", tripper.count())
+	}
+	var out sample
+	if err := client.Call(context.Background(), "write_file", map[string]string{"path": "/b.txt"}, true, &out); err != nil {
+		t.Fatalf("call after the helper stopped: %v", err)
+	}
+	if launcher.launches != 2 {
+		t.Fatalf("launches = %d, want 2", launcher.launches)
+	}
+	if tripper.count() != 3 {
+		t.Fatalf("requests = %d, want 3", tripper.count())
+	}
+	for index, want := range []string{"/a.txt", "/b.txt", "/b.txt"} {
+		args, _ := tripper.requests[index]["args"].(map[string]any)
+		if args["path"] != want {
+			t.Fatalf("request %d path = %v, want %s", index, args["path"], want)
+		}
+	}
+}
+
 func TestReadAfterDispatchIsRetryable(t *testing.T) {
 	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
 		return nil, &machelper.AfterDispatchError{Err: &net.DNSError{Err: "timeout", IsTimeout: true}}
@@ -339,6 +396,38 @@ func TestOversizedResponseForAReadIsPayloadTooLarge(t *testing.T) {
 	typed := AsError(err)
 	if typed == nil || typed.Code != CodePayloadTooLarge {
 		t.Fatalf("error = %v, want payload_too_large", err)
+	}
+}
+
+func TestValidNanoTimestamp(t *testing.T) {
+	for _, value := range []string{"2026-12-05T20:54:06.389100400Z", "2026-12-05T20:54:06.000000000Z"} {
+		if !ValidNanoTimestamp(value) {
+			t.Fatalf("%q must be valid", value)
+		}
+	}
+	for _, value := range []string{"", "2026-12-05T20:54:06.389Z", "2026-12-05T20:54:06.38910040Z", "2026-12-05T20:54:06.3891004000Z", "2026-02-30T20:54:06.389100400Z", "2026-12-05T20:54:06.389100400+00:00"} {
+		if ValidNanoTimestamp(value) {
+			t.Fatalf("%q must be refused", value)
+		}
+	}
+}
+
+func TestHelperConflictCarriesANanosecondToken(t *testing.T) {
+	line, _ := json.Marshal(map[string]any{
+		"v": ProtocolVersion, "ok": false,
+		"error": map[string]any{
+			"code": "conflict", "reason": "stale", "message": "changed",
+			"current_last_modified": "2026-12-05T20:54:06.389100400Z",
+		},
+	})
+	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
+		return append(line, '\n'), nil
+	}}
+	client, _ := newTestClient(t, tripper)
+	err := client.Call(context.Background(), "write_file", nil, true, &sample{})
+	typed := AsError(err)
+	if typed == nil || typed.CurrentLastModified != "2026-12-05T20:54:06.389100400Z" {
+		t.Fatalf("error = %v, want the nanosecond token", err)
 	}
 }
 

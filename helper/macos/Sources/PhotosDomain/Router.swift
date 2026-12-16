@@ -275,7 +275,7 @@ public struct PhotosRouter: Sendable {
         } catch let error as HelperError {
             throw error
         } catch {
-            throw HelperError.internalFailure("the Photos library call failed")
+            throw HelperError.internalFailure("the Photos library call failed", reason: ErrorReason.photoKitError)
         }
     }
 
@@ -320,7 +320,7 @@ public struct PhotosRouter: Sendable {
                 "the Photos library did not confirm the change in time; read the album or photo again before a retry"
             )
         case .failed(let message):
-            return .internalFailure(message)
+            return .internalFailure(message, reason: ErrorReason.photoKitError)
         }
     }
 }

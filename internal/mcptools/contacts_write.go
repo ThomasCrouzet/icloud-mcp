@@ -239,7 +239,7 @@ func updateContactHandler(deps ContactsDeps) server.ToolHandlerFunc {
 				return deny(err)
 			}
 			nsKey = namespacedIdempotencyKey("update_contact", idemKey)
-			outcome, conflict, hit, ready := store.beginContext(ctx, nsKey, paramsHash)
+			outcome, conflict, hit, ready, full := store.beginContext(ctx, nsKey, paramsHash)
 			if conflict {
 				contactsAudit(deps, "update_contact", resource, "denied")
 				return contactsErrorResult(deps.Redactor, "validation", &contacts.Error{
@@ -260,9 +260,13 @@ func updateContactHandler(deps ContactsDeps) server.ToolHandlerFunc {
 					}), nil
 				}
 				contactsAudit(deps, "update_contact", resource, "denied")
+				message := "idempotency_key is still pending; keep the key and retry later"
+				if full {
+					message = idempotencyFullMessage
+				}
 				return contactsErrorResult(deps.Redactor, "validation", &contacts.Error{
 					Code:    contacts.CodeConflict,
-					Message: "idempotency_key cache is full or the key is still pending; keep the key and retry later",
+					Message: message,
 				}), nil
 			}
 			idemReady = true

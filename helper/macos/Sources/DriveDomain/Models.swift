@@ -22,6 +22,54 @@ public enum DriveDownloadState: String, Sendable, Equatable {
     case notUbiquitous = "not_ubiquitous"
 }
 
+/// Modification time of one item at the full precision of the file system.
+/// APFS keeps nanoseconds. A Date holds binary seconds and loses them, so the
+/// store reads the time with lstat and keeps the two integer parts.
+public struct DriveModified: Sendable, Equatable {
+    public var seconds: Int
+    public var nanoseconds: Int
+
+    public init(seconds: Int, nanoseconds: Int) {
+        self.seconds = seconds
+        self.nanoseconds = nanoseconds
+    }
+
+    /// The modification time of one path, read without a cache and without
+    /// following a final symbolic link, or nil when the path is absent.
+    public init?(path: String) {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        self.init(seconds: Int(info.st_mtimespec.tv_sec), nanoseconds: Int(info.st_mtimespec.tv_nsec))
+    }
+
+    /// Wire text: UTC with nanoseconds, YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ. The
+    /// text has a fixed width, so text order is time order.
+    public var text: String {
+        var time = time_t(seconds)
+        var parts = tm()
+        gmtime_r(&time, &parts)
+        return String(
+            format: "%04d-%02d-%02dT%02d:%02d:%02d.%09dZ",
+            parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday,
+            parts.tm_hour, parts.tm_min, parts.tm_sec, Int32(nanoseconds)
+        )
+    }
+
+    /// True for the nanosecond wire text of a valid moment, or for the
+    /// millisecond text of an earlier release. A millisecond value never
+    /// equals the current text, so the store returns stale with the new value.
+    public static func isExact(_ value: String) -> Bool {
+        if TimestampText.isExact(value) { return true }
+        let bytes = Array(value.utf8)
+        guard bytes.count == 30, bytes[19] == UInt8(ascii: "."), bytes[29] == UInt8(ascii: "Z") else {
+            return false
+        }
+        let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
+        guard bytes[20..<29].allSatisfy({ digits.contains($0) }) else { return false }
+        return TimestampText.isExact(String(value.prefix(19)) + ".000Z")
+    }
+}
+
 /// Metadata of one item. `path` is the canonical absolute path inside the
 /// root, so a caller can pass it back to another tool.
 public struct DriveItem: Sendable, Equatable {
@@ -29,7 +77,7 @@ public struct DriveItem: Sendable, Equatable {
     public var name: String
     public var kind: DriveKind
     public var size: Int?
-    public var modified: Date?
+    public var modified: DriveModified?
     public var downloadState: DriveDownloadState
 
     public init(
@@ -37,7 +85,7 @@ public struct DriveItem: Sendable, Equatable {
         name: String,
         kind: DriveKind,
         size: Int?,
-        modified: Date?,
+        modified: DriveModified?,
         downloadState: DriveDownloadState
     ) {
         self.path = path
@@ -59,7 +107,7 @@ public struct DriveItem: Sendable, Equatable {
             object["size"] = .null
         }
         if let modified {
-            object["modified"] = .string(TimestampText.text(modified))
+            object["modified"] = .string(modified.text)
         } else {
             object["modified"] = .null
         }

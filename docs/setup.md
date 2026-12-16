@@ -49,6 +49,8 @@ appears in the argument list, so `ps` cannot show it.
 Other flags: `--permissions` for the custom preset, `--mail-address` for the
 Mail capability, `--smtp-allowed-recipients` when the token list contains
 `mail.send`, `--default-tz`, `--store`, and `--password-file`.
+`--permissions` needs `--preset custom`. With another preset, or with no
+`--preset`, setup and config refuse it and exit with status 2.
 
 ## Presets
 

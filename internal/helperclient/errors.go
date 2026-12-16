@@ -86,6 +86,17 @@ func ValidTimestamp(value string) bool {
 	return err == nil && parsed.Format("2006-01-02T15:04:05.000Z") == value
 }
 
+// ValidNanoTimestamp accepts the Drive modified format: RFC 3339 UTC with
+// exactly nanosecond precision, for example 2026-12-04T20:54:06.389100400Z.
+func ValidNanoTimestamp(value string) bool {
+	const layout = "2006-01-02T15:04:05.000000000Z"
+	if len(value) != len(layout) {
+		return false
+	}
+	parsed, err := time.Parse(layout, value)
+	return err == nil && parsed.Format(layout) == value
+}
+
 func unavailable(reason, message string) *Error {
 	return machelper.Unavailable(reason, message)
 }

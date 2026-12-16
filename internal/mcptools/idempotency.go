@@ -12,14 +12,22 @@ import (
 )
 
 // The process-local cache retains known outcomes for 15 minutes after completion.
-// Pending and uncertain outcomes never expire. The entry limit bounds memory.
-// Callers must reconcile uncertain outcomes before they select a new key.
+// Uncertain outcomes stay for 24 hours, so a full cache cannot block keyed
+// updates until restart. Pending claims belong to a running handler and never
+// expire. The entry limit bounds memory. Callers must reconcile uncertain
+// outcomes before they select a new key.
 const (
 	idempotencyTTL         = 15 * time.Minute
+	idempotencyRetainedTTL = 24 * time.Hour
 	maxIdempotencyEntries  = 1024
 	maxIdempotencyPayload  = 256 << 10
 	maxIdempotencyKeyBytes = 512
 )
+
+// idempotencyFullMessage names the real bound. A retry with the same new key
+// cannot succeed before a retained entry expires or the process restarts.
+const idempotencyFullMessage = "idempotency_key cache is full. Uncertain outcomes stay for 24 hours. " +
+	"Read the resource to reconcile, then retry after the oldest entry expires or after a restart"
 
 type idempotencyOutcome struct {
 	payload    string
@@ -45,16 +53,41 @@ type idempotencyEntry struct {
 	done       chan struct{}
 }
 
-type idempotencyStore struct {
+// IdempotencyStore keeps keyed update claims and outcomes for one registration.
+type IdempotencyStore struct {
 	mu      sync.Mutex
 	entries map[string]*idempotencyEntry
 	now     func() time.Time
 }
 
-func newIdempotencyStore() *idempotencyStore {
-	return &idempotencyStore{
+// NewIdempotencyStore returns an empty store that uses the process clock.
+func NewIdempotencyStore() *IdempotencyStore {
+	return newIdempotencyStore()
+}
+
+func newIdempotencyStore() *IdempotencyStore {
+	return &IdempotencyStore{
 		entries: make(map[string]*idempotencyEntry),
 		now:     time.Now,
+	}
+}
+
+// Status reports entry counts for the health endpoint. It never reports keys.
+func (s *IdempotencyStore) Status() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.purgeLocked()
+	pending := 0
+	for _, entry := range s.entries {
+		if entry.pending {
+			pending++
+		}
+	}
+	return map[string]any{
+		"entries":  len(s.entries),
+		"pending":  pending,
+		"retained": len(s.entries) - pending,
+		"limit":    maxIdempotencyEntries,
 	}
 }
 
@@ -80,34 +113,34 @@ func namespacedIdempotencyKey(tool, key string) string {
 
 // beginContext claims a key for mutation or returns a prior outcome.
 // Concurrent same-key requests wait for the original owner's outcome.
-func (s *idempotencyStore) beginContext(ctx context.Context, key, paramsHash string) (outcome idempotencyOutcome, conflict, hit, ready bool) {
+func (s *IdempotencyStore) beginContext(ctx context.Context, key, paramsHash string) (outcome idempotencyOutcome, conflict, hit, ready, full bool) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if key == "" || paramsHash == "" || len(key) > maxIdempotencyKeyBytes {
-		return idempotencyOutcome{}, false, false, false
+		return idempotencyOutcome{}, false, false, false, false
 	}
 	for {
 		s.mu.Lock()
 		if ctx.Err() != nil {
 			s.mu.Unlock()
-			return idempotencyOutcome{}, false, false, false
+			return idempotencyOutcome{}, false, false, false, false
 		}
 		s.purgeLocked()
 		entry, ok := s.entries[key]
 		if ok && !entry.pending {
 			if entry.paramsHash != paramsHash {
 				s.mu.Unlock()
-				return idempotencyOutcome{}, true, true, false
+				return idempotencyOutcome{}, true, true, false, false
 			}
 			outcome = entry.outcome
 			s.mu.Unlock()
-			return outcome, false, true, false
+			return outcome, false, true, false, false
 		}
 		if ok && entry.pending {
 			if entry.paramsHash != paramsHash {
 				s.mu.Unlock()
-				return idempotencyOutcome{}, true, true, false
+				return idempotencyOutcome{}, true, true, false, false
 			}
 			wait := entry.done
 			s.mu.Unlock()
@@ -120,23 +153,23 @@ func (s *idempotencyStore) beginContext(ctx context.Context, key, paramsHash str
 				outcome, completed := entry.outcome, !entry.pending
 				s.mu.Unlock()
 				if ctx.Err() != nil {
-					return idempotencyOutcome{}, false, false, false
+					return idempotencyOutcome{}, false, false, false, false
 				}
 				// Keep the owner's result even if another request purged its entry.
 				if completed {
-					return outcome, false, true, false
+					return outcome, false, true, false, false
 				}
 			case <-ctx.Done():
 				timer.Stop()
-				return idempotencyOutcome{}, false, false, false
+				return idempotencyOutcome{}, false, false, false, false
 			case <-timer.C:
-				return idempotencyOutcome{}, false, false, false
+				return idempotencyOutcome{}, false, false, false, false
 			}
 			continue
 		}
 		if len(s.entries) >= maxIdempotencyEntries {
 			s.mu.Unlock()
-			return idempotencyOutcome{}, false, false, false
+			return idempotencyOutcome{}, false, false, false, true
 		}
 		s.entries[key] = &idempotencyEntry{
 			paramsHash: paramsHash,
@@ -144,13 +177,14 @@ func (s *idempotencyStore) beginContext(ctx context.Context, key, paramsHash str
 			done:       make(chan struct{}),
 		}
 		s.mu.Unlock()
-		return idempotencyOutcome{}, false, false, true
+		return idempotencyOutcome{}, false, false, true, false
 	}
 }
 
 // complete stores the guarded result and releases waiters. Uncertain outcomes
-// stay until process exit. Missing or invalid results also retain the claim.
-func (s *idempotencyStore) complete(key, paramsHash string, result *mcp.CallToolResult, retain bool) {
+// stay for idempotencyRetainedTTL. Missing or invalid results also retain the
+// claim for that bound.
+func (s *IdempotencyStore) complete(key, paramsHash string, result *mcp.CallToolResult, retain bool) {
 	if key == "" || paramsHash == "" {
 		return
 	}
@@ -175,13 +209,17 @@ func (s *idempotencyStore) complete(key, paramsHash string, result *mcp.CallTool
 	entry.pending = false
 	if valid && !retain {
 		entry.expires = s.now().Add(idempotencyTTL)
+	} else {
+		entry.expires = s.now().Add(idempotencyRetainedTTL)
 	}
 	if entry.done != nil {
 		close(entry.done)
 	}
 }
 
-func (s *idempotencyStore) purgeLocked() {
+// purgeLocked removes completed entries past their bound. It never removes a
+// pending claim, because its owner still runs and will record the outcome.
+func (s *IdempotencyStore) purgeLocked() {
 	now := s.now()
 	for key, entry := range s.entries {
 		if !entry.pending && !entry.expires.IsZero() && !entry.expires.After(now) {

@@ -43,7 +43,7 @@ Each parser and security package must have native fuzz targets:
 
 | Package | Targets |
 |---------|---------|
-| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref` |
+| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref`, `FuzzParseCalendarObject` |
 | `./internal/security` | `FuzzRedactor`, `FuzzRedactingWriter`, `FuzzIsICloudHost` |
 | `./internal/contacts` | `FuzzContactsDAVXML`, `FuzzStrictVCardDecode` |
 | `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody`, `FuzzParsePartID`, `FuzzDecodeTransferEncoding`, `FuzzDocxText`, `FuzzOutboundFilename`, `FuzzHTMLToText` |
@@ -176,6 +176,30 @@ defaults) remain the largest cost. They start fresh MCP runtimes to prove schema
 refusal and optional-field behavior without state leaking between cases. The
 race-only run remains about 160 seconds. Splitting or caching those runtimes
 would weaken the isolation the tests provide, so they stay in the same package.
+
+### Wall-clock bounds
+
+CI runs the whole module under `-race` on shared runners. This slows a test
+path by 2 to 10 times, so a short upper bound on elapsed time fails at random.
+Do not assert that a step took less than a short time. Use one of these instead,
+in this order:
+
+1. An ordering check. Hold the slow part on a channel until the test releases
+   it, or count work units or probes. A result that arrives while the slow part
+   is still held proves that the code did not wait for it.
+2. An injected clock that the code already accepts.
+3. An upper bound of at least 10 times the nominal duration. Make the behavior
+   that the test guards against slower still, for example a 30 second deadline
+   against a 10 second bound, so that a regression fails by a wide margin.
+
+A lower bound ("took at least X") is safe under load. Keep it. Never retry a
+test to hide a timing failure.
+
+`make check-docs` runs `scripts/check_test_timing.py`. It fails on an upper
+bound below 2 seconds on `time.Since(...)`, `time.Now().Sub(...)`, or a
+variable assigned from one of them, in a `_test.go` file. The check reads only
+literal `time` durations. It does not see a bound built from a constant, such
+as `grace + 300*time.Millisecond`, so review those by hand.
 
 ### MCP protocol versions
 
@@ -443,7 +467,7 @@ Calendar and Contacts:
   successful with `resultIncomplete` and is not ambiguous.
 - Calendar retries only reads. It never repeats PUT, DELETE, or full-series
   delete. An ambiguous dispatched mutation returns `outcome_unknown`.
-- Keyed updates keep ambiguous outcomes until process exit. Duplicate callers
+- Keyed updates keep ambiguous outcomes for 24 hours. Duplicate callers
   cannot release pending claims. See the [cache contract](architecture.md#update-idempotency).
 
 Mail:

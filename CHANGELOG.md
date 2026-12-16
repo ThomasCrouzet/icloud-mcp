@@ -6,6 +6,45 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Keyed `update_event` and `update_contact` calls no longer fail until restart
+  after 1024 interrupted updates. An uncertain or interrupted result now
+  expires after 24 hours, and so does its accepted confirmation. The refusal
+  for a full cache says so and tells the caller to read the resource. The
+  health status reports the cache counts, never the keys. (#367)
+- Calendar reads no longer fail when one event uses a Windows time zone name.
+  A read now maps the name through a static CLDR table, then falls back to a
+  `VTIMEZONE` that has one fixed offset. A new event still needs an IANA zone.
+  (#368)
+- An event URL is now written as a URI, without `VALUE=TEXT` and without TEXT
+  escaping, so it no longer comes back with backslashes. A URL stored by an
+  earlier version reads back decoded. (#369)
+- The macOS helper no longer stays stuck after a request that never finishes.
+  A Drive request that passes its budget cancels its file coordination and
+  frees the write slot. A late request that runs for 10 times its budget, or
+  late requests that fill every connection slot, stop the helper with exit
+  status 4, and the next request starts a new one. (#370)
+- `setup` and `config` refuse `--permissions` unless `--preset custom` is set.
+  They print `--permissions needs --preset custom` and exit with status 2.
+  Before, the flag was ignored without a message, and the eight host
+  quickstarts gave a hint that registered 14 tools instead of 8. (#371)
+- Photos failures now report the reason `photokit_error` and Drive failures
+  report `file_error`. Before, both reported `eventkit_error`. Reminders keeps
+  `eventkit_error`. The helper protocol version stays 3. (#373)
+- One contact card that does not decode no longer fails every
+  `get_contact_changes` read. The read reports the card as a changed entry
+  with `undecodable: true` and no `uid`, continues, and advances the token.
+  (#375)
+
+### Changed
+- The Drive `modified` value now carries nanoseconds, and the write
+  precondition compares it exactly. Before, two changes inside one millisecond
+  passed the check. A `modified` value saved from an earlier version is still
+  accepted as input but returns `conflict` with reason `stale`: read the item
+  again and retry with the new value. (#374)
+- Tests no longer assert tight upper bounds on elapsed time. `make check-docs`
+  now rejects a new elapsed-time bound below 2 seconds in a test file. (#372)
+
 ## [1.12.2] - 2026-12-14
 
 This release confirms each Photos album add with a read-back, removes three

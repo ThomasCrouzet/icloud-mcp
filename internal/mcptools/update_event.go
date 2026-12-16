@@ -291,7 +291,7 @@ func updateEventHandler(deps Deps) server.ToolHandlerFunc {
 				return deny("idempotency key", icloud.NewError(icloud.CodeInternal, 0, "update parameters could not be hashed", nil))
 			}
 			nsKey = namespacedIdempotencyKey("update_event", idemKey)
-			outcome, conflict, hit, ready := store.beginContext(ctx, nsKey, paramsHash)
+			outcome, conflict, hit, ready, full := store.beginContext(ctx, nsKey, paramsHash)
 			if conflict {
 				return deny("validation", icloud.NewError(icloud.CodeConflict, 0,
 					"idempotency_key was reused with different update parameters", nil))
@@ -307,8 +307,12 @@ func updateEventHandler(deps Deps) server.ToolHandlerFunc {
 						icloud.CodeTimeout, 0, "tool deadline reached while waiting for the idempotency key", nil,
 					))
 				}
+				if full {
+					return deny("validation", icloud.NewError(icloud.CodeConflict, 0,
+						idempotencyFullMessage, nil))
+				}
 				return deny("validation", icloud.NewError(icloud.CodeConflict, 0,
-					"idempotency_key cache is full or the key is still pending; keep the key and retry later", nil))
+					"idempotency_key is still pending; keep the key and retry later", nil))
 			}
 			idemReady = true
 		}

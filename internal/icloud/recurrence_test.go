@@ -398,13 +398,15 @@ func TestExpandOccurrences_PathologicalHighFrequencyFailsFast(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			master := Event{UID: "uid-fast", StartTime: tc.start, EndTime: tc.start.Add(time.Minute), Recurrence: tc.rule}
-			began := time.Now()
-			_, _, err := ExpandOccurrences(master, nil, tc.rangeStart, tc.rangeEnd, 5)
+			// Count the work units instead of the wall time: the preflight
+			// rejects the rule before the iterator debits a single advance.
+			remaining := maxRecurrenceSearchWork
+			_, _, err := expandOccurrencesContext(context.Background(), master, nil, tc.rangeStart, tc.rangeEnd, 5, &remaining)
 			if typed := AsICloudError(err); typed == nil || typed.Code != CodePayloadTooLarge {
 				t.Fatalf("error = %v, want payload_too_large", err)
 			}
-			if elapsed := time.Since(began); elapsed > time.Second {
-				t.Fatalf("pathological recurrence preflight took %v", elapsed)
+			if used := maxRecurrenceSearchWork - remaining; used != 0 {
+				t.Fatalf("pathological recurrence used %d work units before the rejection, want 0", used)
 			}
 		})
 	}

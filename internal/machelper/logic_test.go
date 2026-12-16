@@ -147,13 +147,18 @@ func TestPollForSocketLimit(t *testing.T) {
 	}
 }
 
+// TestPollForSocketFindsAnExistingSocket orders the probe before any wait
+// without a wall clock: the context is already done, so a poll that waits for
+// a tick or the limit before the first probe returns the context error.
 func TestPollForSocketFindsAnExistingSocket(t *testing.T) {
-	started := time.Now()
-	if err := pollForSocket(context.Background(), "/tmp/x.sock", time.Minute, func(string) bool { return true }); err != nil {
-		t.Fatalf("pollForSocket: %v", err)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	probes := 0
+	if err := pollForSocket(ctx, "/tmp/x.sock", time.Minute, func(string) bool { probes++; return true }); err != nil {
+		t.Fatalf("pollForSocket waited before it probed a socket that exists: %v", err)
 	}
-	if elapsed := time.Since(started); elapsed > time.Second {
-		t.Fatalf("pollForSocket waited %v for a socket that exists", elapsed)
+	if probes != 1 {
+		t.Fatalf("probes = %d, want 1", probes)
 	}
 }
 

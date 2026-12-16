@@ -527,8 +527,10 @@ func TestGuardedService_WriteRateLimitFailsFastWhenDelayExceedsCap(t *testing.T)
 	if ie == nil || ie.Code != CodeRateLimited {
 		t.Fatalf("err = %v, want CodeRateLimited", err)
 	}
-	if elapsed > 500*time.Millisecond {
-		t.Fatalf("waited %v, want fail-fast under 500ms", elapsed)
+	// A call that waits for the token, or for the cap, takes at least
+	// maxRateWait. Fail fast returns at once, so the bound has a wide margin.
+	if elapsed >= maxRateWait {
+		t.Fatalf("waited %v, want fail-fast well under maxRateWait (%v)", elapsed, maxRateWait)
 	}
 	if inner.createCalls != 3 {
 		t.Errorf("createCalls = %d, want 3 (4th never reached inner)", inner.createCalls)

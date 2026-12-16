@@ -262,6 +262,22 @@ func TestWriteFileIsASingleRequest(t *testing.T) {
 	}
 }
 
+func TestWriteFileAcceptsBothModifiedForms(t *testing.T) {
+	for _, token := range []string{"2026-12-05T20:54:06.389100400Z", "2026-12-05T20:54:06.389Z"} {
+		helper := newFakeHelper()
+		helper.replies[OpWriteFile] = ItemResult{Item: Item{Path: "/a.txt", Kind: "file", DownloadState: "current"}}
+		if _, err := newClient(helper).WriteFile(context.Background(), WriteArgs{
+			Path: "/a.txt", Content: "hello", IfModified: token,
+		}); err != nil {
+			t.Fatalf("write with %q: %v", token, err)
+		}
+		args, _ := helper.last()["args"].(map[string]any)
+		if args["if_modified"] != token {
+			t.Fatalf("if_modified = %v, want %q", args["if_modified"], token)
+		}
+	}
+}
+
 func TestMoveRefusesTheSamePathAndTheRoot(t *testing.T) {
 	client := newClient(newFakeHelper())
 	if _, err := client.Move(context.Background(), MoveArgs{From: "/a", To: "/a"}); err == nil {

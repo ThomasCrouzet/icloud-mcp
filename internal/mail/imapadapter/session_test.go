@@ -451,7 +451,9 @@ func TestSessionCloseStalledLogoutStopsAtContextDeadline(t *testing.T) {
 	if err := session.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if time.Since(secondClose) > 50*time.Millisecond {
+	// A second Close is a no-op. A second LOGOUT would wait for a server that
+	// never answers, so a 2 s bound still catches it under a loaded race run.
+	if time.Since(secondClose) > 2*time.Second {
 		t.Fatal("idempotent Close blocked")
 	}
 	if err := <-serverErr; err != nil {

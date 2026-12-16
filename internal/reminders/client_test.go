@@ -151,11 +151,13 @@ func TestClientOversizedResponse(t *testing.T) {
 	helper := reminderstest.NewHelper(t, func(reminderstest.Request) reminderstest.Reply {
 		return reminderstest.Reply{Behavior: reminderstest.Oversized}
 	})
-	client, _, _ := reminderstest.NewClient(helper, 5*time.Second)
+	// The client timeout is 30 s, so a reader that waits for it fails the
+	// 10 s bound with a wide margin under a loaded race run.
+	client, _, _ := reminderstest.NewClient(helper, 30*time.Second)
 	start := time.Now()
 	_, err := client.Search(context.Background(), reminders.SearchArgs{})
 	requireCode(t, err, reminders.CodePayloadTooLarge, reminders.ReasonResponseTooLarge)
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("oversized response took %s", elapsed)
 	}
 	_, err = client.Create(context.Background(), reminders.CreateArgs{ListID: "L1", Title: "x"})
@@ -170,7 +172,7 @@ func TestClientHelperThatNeverAnswersTimesOut(t *testing.T) {
 	start := time.Now()
 	_, err := client.Get(context.Background(), "R1")
 	requireCode(t, err, reminders.CodeTimeout, "")
-	if elapsed := time.Since(start); elapsed > 2*time.Second {
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
 		t.Fatalf("hang took %s, want the 300 ms bound", elapsed)
 	}
 

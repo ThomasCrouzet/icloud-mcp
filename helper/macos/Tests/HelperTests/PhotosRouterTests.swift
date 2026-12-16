@@ -12,6 +12,8 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
     var assets: [String: PhotoAsset] = [:]
     var export: PhotoExport?
     var failure: PhotoStoreError?
+    /// An error of another type, as a PhotoKit call can throw.
+    var otherFailure: (any Error)?
     var lastQuery: PhotoQuery?
     private(set) var calls: [String] = []
     private let lock = NSLock()
@@ -25,6 +27,7 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
     func albums(limit: Int) throws -> [PhotoAlbum] {
         note("albums")
         if let failure { throw failure }
+        if let otherFailure { throw otherFailure }
         return Array(albumRows.prefix(limit))
     }
 
@@ -371,6 +374,26 @@ final class PhotosRouterTests: XCTestCase {
         ]))
         XCTAssertEqual(error?.code, .notFound)
         XCTAssertEqual(error?.reason, ErrorReason.albumMissing)
+    }
+
+    /// The protocol contract names the reason of a failed PhotoKit call. The
+    /// Go side pins the same value in photos.ReasonPhotoKitError.
+    func testALibraryFailureNamesPhotoKit() {
+        let library = FakePhotoLibrary()
+        library.failure = .failed("the album does not allow changes")
+        let error = photoError(makeRouter(library), .addToAlbum, object([
+            ("id", .string("ASSET/1")), ("album_id", .string("ALBUM/1")),
+        ]))
+        XCTAssertEqual(error?.code, .internalError)
+        XCTAssertEqual(error?.reason, "photokit_error")
+        XCTAssertEqual(error?.message, "the album does not allow changes")
+
+        let other = FakePhotoLibrary()
+        other.otherFailure = NSError(domain: "PHPhotosErrorDomain", code: 3300)
+        let unknown = photoError(makeRouter(other), .listAlbums)
+        XCTAssertEqual(unknown?.code, .internalError)
+        XCTAssertEqual(unknown?.reason, "photokit_error")
+        XCTAssertNotEqual(unknown?.reason, ErrorReason.eventKitError)
     }
 
     func testDriveOperationIsRefused() {

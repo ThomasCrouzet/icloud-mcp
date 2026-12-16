@@ -67,8 +67,8 @@ Service holds the password there. Keep the value that your own command prints.
 
 `--write` on either command merges the entry into `~/.config/zed/settings.json` after a timestamped backup. Only the `context_servers` object changes.
 
-Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 14.
+Use `--preset custom --permissions calendar.read` to keep Calendar reads only.
+That block registers 8 tools instead of 14.
 
 The block is the `context_servers` object of the settings file, not the complete
 file.

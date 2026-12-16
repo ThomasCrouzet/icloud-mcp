@@ -452,6 +452,35 @@ func TestDriveWriteNeedsTheModifiedValueAndAudits(t *testing.T) {
 	}
 }
 
+// TestDriveWriteAcceptsTheNanosecondModifiedValue: the helper returns
+// modified with nanoseconds (#374). The schema and the handler must pass that
+// value, and the millisecond value of an earlier release, to the helper.
+func TestDriveWriteAcceptsTheNanosecondModifiedValue(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	for i, token := range []string{"2026-12-05T20:54:06.389100400Z", "2026-12-05T20:54:06.389Z"} {
+		written := fixture.call(t, "write_drive_file", map[string]any{
+			"path": "/note.txt", "content": "x", "if_modified": token,
+		})
+		if written.result == nil || written.result.IsError {
+			t.Fatalf("write with %q failed: %+v", token, written.result)
+		}
+		if fixture.drive.Count() != i+1 {
+			t.Fatalf("write with %q did not reach the helper", token)
+		}
+	}
+	for _, token := range []string{"2026-12-05T20:54:06.38910040Z", "2026-12-05T20:54:06.3891004001Z"} {
+		refused := fixture.call(t, "write_drive_file", map[string]any{
+			"path": "/note.txt", "content": "x", "if_modified": token,
+		})
+		if refused.result == nil || !refused.result.IsError {
+			t.Fatalf("%q must be refused: %+v", token, refused.result)
+		}
+	}
+	if fixture.drive.Count() != 2 {
+		t.Fatal("a bad precondition reached the helper")
+	}
+}
+
 // TestDriveWriteRefusesMultibyteContentAboveTheByteLimit: the input schema
 // maxLength counts characters while the enforced limit counts bytes, so a
 // three-byte character passes the character bound well before the byte limit.

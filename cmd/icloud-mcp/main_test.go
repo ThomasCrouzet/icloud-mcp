@@ -35,23 +35,38 @@ func TestToolTimeoutBelowHTTPTimeout(t *testing.T) {
 
 func TestTimeoutMiddleware(t *testing.T) {
 	mw := timeoutMiddleware(30 * time.Millisecond)
-	// Handler ignores cancellation past the grace window.
+	// The handler ignores cancellation and runs until the test releases it.
+	// A result while it still runs proves that the middleware did not wait
+	// for it. The failsafe is more than 10 times deadline plus grace.
+	release := make(chan struct{})
+	defer close(release)
 	slow := mw(func(ctx context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		time.Sleep(toolTimeoutGrace + 500*time.Millisecond)
+		<-release
 		return mcp.NewToolResultText("late"), nil
 	})
+	type outcome struct {
+		res *mcp.CallToolResult
+		err error
+	}
+	done := make(chan outcome, 1)
 	start := time.Now()
-	res, err := slow(context.Background(), mcp.CallToolRequest{})
+	go func() {
+		res, err := slow(context.Background(), mcp.CallToolRequest{})
+		done <- outcome{res, err}
+	}()
+	var out outcome
+	select {
+	case out = <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("middleware waited for the handler past deadline+grace")
+	}
 	elapsed := time.Since(start)
+	res, err := out.res, out.err
 	if err != nil {
 		t.Fatalf("err = %v, want nil tool error result", err)
 	}
 	if res == nil || !res.IsError {
 		t.Fatalf("result = %+v, want isError timeout payload", res)
-	}
-	// deadline 30ms + grace 2s; must not wait for the full handler sleep.
-	if elapsed > toolTimeoutGrace+300*time.Millisecond {
-		t.Fatalf("elapsed = %v, want near deadline+grace", elapsed)
 	}
 	if elapsed < toolTimeoutGrace {
 		t.Fatalf("elapsed = %v, want at least grace window", elapsed)
@@ -366,7 +381,7 @@ func TestDomainStatusAndRateLimitsHelpers(t *testing.T) {
 		t.Fatalf("domainStatus(false) = %q", got)
 	}
 	calendar := icloud.NewGuardedService(&icloud.MockService{}, 0, 0)
-	limits := collectRateLimits(calendar, nil, nil, nil)
+	limits := collectRateLimits(calendar, nil, nil, nil, nil)
 	if _, ok := limits["calendar"]; !ok {
 		t.Fatalf("collectRateLimits missing calendar: %#v", limits)
 	}
@@ -375,6 +390,14 @@ func TestDomainStatusAndRateLimitsHelpers(t *testing.T) {
 	}
 	if _, ok := limits["mail"]; ok {
 		t.Fatalf("unexpected mail limits with nil service: %#v", limits)
+	}
+	if _, ok := limits["idempotency"]; ok {
+		t.Fatalf("unexpected idempotency status with nil store: %#v", limits)
+	}
+	limits = collectRateLimits(nil, nil, nil, nil, mcptools.NewIdempotencyStore())
+	idem, ok := limits["idempotency"].(map[string]any)
+	if !ok || idem["entries"] != 0 || idem["pending"] != 0 || idem["retained"] != 0 || idem["limit"] != 1024 {
+		t.Fatalf("idempotency status = %#v", limits["idempotency"])
 	}
 }
 
@@ -433,7 +456,7 @@ func TestDoctorRejectsUnknownFormatWithoutNetwork(t *testing.T) {
 }
 
 func TestLazyDomainHelpers(t *testing.T) {
-	limits := collectRateLimits(nil, nil, nil, nil)
+	limits := collectRateLimits(nil, nil, nil, nil, nil)
 	if len(limits) != 0 {
 		t.Fatalf("collectRateLimits without domains = %#v", limits)
 	}

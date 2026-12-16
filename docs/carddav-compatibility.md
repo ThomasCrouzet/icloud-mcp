@@ -192,6 +192,24 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
 - When the server omits `address-data`, the client resolves up to 25 changed
   resources with one bounded GET each. A GET that answers 404 marks the resource
   deleted. A resource beyond that count is counted in `unresolved`.
+- A changed card that does not decode does not stop the read. This covers
+  inline `address-data` and a body from the bounded GET: an invalid vCard, an
+  unsupported version, or a missing or invalid UID. The change reports the
+  resource name, the ETag, and `undecodable: true`, with no UID and no display
+  name. The read continues and the token advances, so a later read does not
+  fail on the same card. The row counts toward the 200-change page like any
+  other row. No card content appears in the result, an error, or a log line.
+  A GET that fails on transport or status still fails the whole read, and a
+  card above the 1 MiB card limit still fails the report as
+  `payload_too_large`. A smaller card with more than 10,000 properties does
+  not decode and is reported as an undecodable row.
+- An undecodable row has no UID, so `get_contact`, `update_contact`, and
+  `delete_contact` cannot address it: they refuse an empty UID with
+  `validation` and reach no card. Reads that decode cards, such as
+  `search_contacts`, keep their fail-closed rule. To recover, fix or remove the
+  card in the Contacts app or on iCloud.com. The next change read then reports
+  it as updated or deleted. Calendar keeps its fail-closed rule for an
+  undecodable event; Contacts change reads do not.
 - A server `valid-sync-token` precondition, returned as 403 or 412, becomes
   `sync_token_invalid`. The caller takes a new baseline.
 - A page holds at most 200 changes in resource-name order. A page that leaves

@@ -129,7 +129,7 @@ func buildEventCalendar(uid string, ne *NewEvent) (*ical.Calendar, error) {
 		ev.Props.SetText(ical.PropTransparency, s)
 	}
 	if ne.URL != "" {
-		ev.Props.SetText(ical.PropURL, ne.URL)
+		setEventURL(ev.Props, ne.URL)
 	}
 
 	alarms, err := buildAlarmComponents(collectAlarmSpecs(ne))
@@ -214,6 +214,86 @@ func loadEventLocation(tzid string) (*time.Location, error) {
 		return nil, err
 	}
 	return time.FixedZone(tzid, offset), nil
+}
+
+// objectZones holds the single fixed-offset VTIMEZONE zones of one calendar
+// object, keyed by TZID. A nil value marks a TZID that has no usable zone.
+// The read path uses it; writes keep the strict loadEventLocation.
+type objectZones map[string]*time.Location
+
+// newObjectZones collects each VTIMEZONE whose observances all state the same
+// TZOFFSETFROM and TZOFFSETTO. Such a zone has one offset at all times, so the
+// object itself defines the instant. A zone with a DST change, no observance,
+// or a duplicate TZID gives no entry.
+func newObjectZones(cal *ical.Calendar) objectZones {
+	if cal == nil {
+		return nil
+	}
+	zones := objectZones{}
+	for _, child := range cal.Children {
+		if child == nil || child.Name != ical.CompTimezone {
+			continue
+		}
+		tzidProp := child.Props.Get(ical.PropTimezoneID)
+		if tzidProp == nil || tzidProp.Value == "" {
+			continue
+		}
+		tzid := tzidProp.Value
+		if _, duplicate := zones[tzid]; duplicate {
+			zones[tzid] = nil
+			continue
+		}
+		offset, ok := singleVTimezoneOffset(child)
+		if !ok {
+			zones[tzid] = nil
+			continue
+		}
+		zones[tzid] = time.FixedZone(tzid, offset)
+	}
+	return zones
+}
+
+// singleVTimezoneOffset returns the one UTC offset of a VTIMEZONE, or false
+// when the zone has no observance or more than one offset.
+func singleVTimezoneOffset(tz *ical.Component) (int, bool) {
+	offset, found := 0, false
+	for _, obs := range tz.Children {
+		if obs == nil || (obs.Name != ical.CompTimezoneStandard && obs.Name != ical.CompTimezoneDaylight) {
+			continue
+		}
+		for _, name := range []string{ical.PropTimezoneOffsetFrom, ical.PropTimezoneOffsetTo} {
+			prop := obs.Props.Get(name)
+			if prop == nil {
+				return 0, false
+			}
+			got, ok := parseUTCOffsetValue(prop.Value)
+			if !ok || got < -14*3600 || got > 14*3600 || (found && got != offset) {
+				return 0, false
+			}
+			offset, found = got, true
+		}
+	}
+	return offset, found
+}
+
+// load resolves a TZID of server data. The order is: an IANA name, a
+// fixed-offset name such as GMT+0200, a Windows zone name from the CLDR table,
+// then a single fixed-offset VTIMEZONE of the same object. Any other TZID
+// keeps the unknown TZID error, so an offset is never guessed.
+func (z objectZones) load(tzid string) (*time.Location, error) {
+	loc, err := loadEventLocation(tzid)
+	if err == nil {
+		return loc, nil
+	}
+	if iana, ok := windowsZoneToIANA[tzid]; ok {
+		if loc, ierr := time.LoadLocation(iana); ierr == nil {
+			return loc, nil
+		}
+	}
+	if loc := z[tzid]; loc != nil {
+		return loc, nil
+	}
+	return nil, err
 }
 
 // IsNamedLocation reports whether loc is UTC or a resolvable IANA zone. Go's
@@ -478,6 +558,28 @@ func setSequence(vevent *ical.Event, n int) {
 	prop := ical.NewProp(ical.PropSequence)
 	prop.Value = strconv.Itoa(n)
 	vevent.Props.Set(prop)
+}
+
+// setEventURL sets URL as a raw URI property (go-ical's default type for this
+// property). Do NOT use SetText: it adds VALUE=TEXT and escapes commas,
+// semicolons, and backslashes, which then appear in the URL that clients read.
+func setEventURL(props ical.Props, value string) {
+	prop := ical.NewProp(ical.PropURL)
+	prop.Value = value
+	props.Set(prop)
+}
+
+// eventURL reads URL. Earlier versions wrote it as VALUE=TEXT with TEXT
+// escapes, so a valid TEXT value is decoded. Any other value, or TEXT with an
+// invalid escape, stays raw.
+func eventURL(prop *ical.Prop) string {
+	if !strings.EqualFold(prop.Params.Get(ical.ParamValue), string(ical.ValueText)) {
+		return prop.Value
+	}
+	if text, err := propText(prop); err == nil {
+		return text
+	}
+	return prop.Value
 }
 
 func incrementSequence(vevent *ical.Event) error {
@@ -977,6 +1079,9 @@ func validateCalendarObjectIdentity(cal *ical.Calendar, expectedUID string) erro
 	uid := ""
 	masterRecurring := false
 	overrideIDs := make(map[int64]struct{})
+	// The duplicate check reads RECURRENCE-ID with the read-path TZID order.
+	// Mutation paths still parse dates with the strict resolver.
+	zones := newObjectZones(cal)
 	type componentPosition struct {
 		component *ical.Component
 		direct    bool
@@ -1042,11 +1147,11 @@ func validateCalendarObjectIdentity(cal *ical.Calendar, expectedUID string) erro
 			continue
 		}
 		overrides++
-		recurrenceID, err := propInstant(&recurrenceIDs[0])
+		recurrenceID, err := parseEventDateTimePropIn(&recurrenceIDs[0], zones.load)
 		if err != nil {
 			return NewError(CodeProtocolError, 0, "Calendar event data has an invalid VEVENT identity", nil)
 		}
-		key := recurrenceID.UTC().Unix()
+		key := recurrenceID.instant.UTC().Unix()
 		if _, duplicate := overrideIDs[key]; duplicate {
 			return NewError(CodeProtocolError, 0, "Calendar event data has an invalid VEVENT identity", nil)
 		}
@@ -1176,6 +1281,7 @@ func parseCalendarObject(obj *extcaldav.CalendarObject) (*Event, []Event, error)
 	var master *Event
 	var overrides []Event
 	var exDates []time.Time
+	zones := newObjectZones(obj.Data)
 
 	for _, child := range obj.Data.Children {
 		if child.Name != ical.CompEvent {
@@ -1184,7 +1290,7 @@ func parseCalendarObject(obj *extcaldav.CalendarObject) (*Event, []Event, error)
 		vevent := ical.NewEvent()
 		vevent.Component = child
 
-		ev, isOverride, evExDates, err := parseVEvent(vevent, obj.Path)
+		ev, isOverride, evExDates, err := parseVEventIn(vevent, obj.Path, zones)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1303,6 +1409,12 @@ func truncateNotes(s string, limit int) string {
 }
 
 func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, exDates []time.Time, err error) {
+	return parseVEventIn(vevent, path, nil)
+}
+
+// parseVEventIn parses one VEVENT of server data. zones holds the fixed-offset
+// VTIMEZONEs of the same object; see objectZones.load for the TZID order.
+func parseVEventIn(vevent *ical.Event, path string, zones objectZones) (ev *Event, isOverride bool, exDates []time.Time, err error) {
 	e := &Event{Path: path}
 
 	if p := vevent.Props.Get(ical.PropUID); p != nil {
@@ -1323,7 +1435,7 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 	}
 
 	if p := vevent.Props.Get(ical.PropDateTimeStart); p != nil {
-		parsed, derr := parseEventDateTimeProp(p)
+		parsed, derr := parseEventDateTimePropIn(p, zones.load)
 		if derr != nil {
 			return nil, false, nil, NewError(CodeProtocolError, 0, "Calendar event start time is invalid", nil)
 		}
@@ -1334,10 +1446,11 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 		e.wallStart = parsed.wall
 		if parsed.tzid != "" {
 			e.Timezone = parsed.tzid
+			e.location = parsed.loc
 		}
 	}
 	if p := vevent.Props.Get(ical.PropDateTimeEnd); p != nil {
-		parsed, derr := parseEventDateTimeProp(p)
+		parsed, derr := parseEventDateTimePropIn(p, zones.load)
 		if derr != nil {
 			return nil, false, nil, NewError(CodeProtocolError, 0, "Calendar event end time is invalid", nil)
 		}
@@ -1392,7 +1505,7 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 		e.Transp = p.Value
 	}
 	if p := vevent.Props.Get(ical.PropURL); p != nil {
-		e.URL = p.Value
+		e.URL = eventURL(p)
 	}
 	// The map pin and the travel duration are optional Apple metadata. A value
 	// this server cannot read stays untouched on write and is reported as
@@ -1409,7 +1522,7 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 	}
 
 	if p := vevent.Props.Get(ical.PropRecurrenceID); p != nil {
-		parsed, derr := parseEventDateTimeProp(p)
+		parsed, derr := parseEventDateTimePropIn(p, zones.load)
 		if derr != nil {
 			return nil, false, nil, NewError(CodeProtocolError, 0, "Calendar recurrence identifier is invalid", nil)
 		}
@@ -1427,7 +1540,7 @@ func parseVEvent(vevent *ical.Event, path string) (ev *Event, isOverride bool, e
 		if err := validateExDateForm(vevent.Props.Get(ical.PropDateTimeStart), &prop); err != nil {
 			return nil, false, nil, NewError(CodeProtocolError, 0, "Calendar exception date value type does not match DTSTART", nil)
 		}
-		dates, derr := parseExDateProp(&prop)
+		dates, derr := parseExDatePropIn(&prop, zones.load)
 		if derr != nil {
 			return nil, false, nil, NewError(CodeProtocolError, 0, "Calendar exception date is invalid", nil)
 		}
@@ -1489,12 +1602,20 @@ type parsedEventDateTime struct {
 	form     iCalDateTimeForm
 	tzid     string
 	adjusted bool
+	// loc is the zone resolved for tzid. Nil when tzid is empty.
+	loc *time.Location
 }
 
 // parseEventDateTimeProp parses an event date property without losing its
 // form. A floating value keeps its wall-clock components in UTC; no offset is
-// invented.
+// invented. A TZID resolves through the strict loadEventLocation.
 func parseEventDateTimeProp(p *ical.Prop) (parsedEventDateTime, error) {
+	return parseEventDateTimePropIn(p, loadEventLocation)
+}
+
+// parseEventDateTimePropIn is parseEventDateTimeProp with an explicit TZID
+// resolver. The read path passes objectZones.load.
+func parseEventDateTimePropIn(p *ical.Prop, loadLocation func(string) (*time.Location, error)) (parsedEventDateTime, error) {
 	if p == nil {
 		return parsedEventDateTime{}, fmt.Errorf("missing property")
 	}
@@ -1514,7 +1635,7 @@ func parseEventDateTimeProp(p *ical.Prop) (parsedEventDateTime, error) {
 		}
 		return parsedEventDateTime{instant: t, wall: t, form: form}, nil
 	case formZoned:
-		loc, err := loadEventLocation(tzid)
+		loc, err := loadLocation(tzid)
 		if err != nil {
 			return parsedEventDateTime{}, fmt.Errorf("unknown TZID %q", tzid)
 		}
@@ -1523,7 +1644,7 @@ func parseEventDateTimeProp(p *ical.Prop) (parsedEventDateTime, error) {
 			return parsedEventDateTime{}, err
 		}
 		t, adjusted := ResolveWallClock(wall, loc)
-		return parsedEventDateTime{instant: t, wall: wall, form: form, tzid: tzid, adjusted: adjusted}, nil
+		return parsedEventDateTime{instant: t, wall: wall, form: form, tzid: tzid, adjusted: adjusted, loc: loc}, nil
 	case formFloating:
 		wall, err := time.ParseInLocation("20060102T150405", p.Value, time.UTC)
 		if err != nil {
@@ -1605,13 +1726,18 @@ func validateExDateForm(start *ical.Prop, ex *ical.Prop) error {
 // comma-separated dates (RFC 5545 section 3.8.5.1). go-ical Prop.DateTime only
 // handles a single value, so split manually.
 func parseExDateProp(p *ical.Prop) ([]time.Time, error) {
+	return parseExDatePropIn(p, loadEventLocation)
+}
+
+// parseExDatePropIn is parseExDateProp with an explicit TZID resolver.
+func parseExDatePropIn(p *ical.Prop, loadLocation func(string) (*time.Location, error)) ([]time.Time, error) {
 	var out []time.Time
 	for _, part := range strings.Split(p.Value, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}
-		t, err := parseICalDateTimeValue(part, p.Params.Get(ical.PropTimezoneID))
+		t, err := parseICalDateTimeValueIn(part, p.Params.Get(ical.PropTimezoneID), loadLocation)
 		if err != nil {
 			return nil, err
 		}
@@ -1868,6 +1994,12 @@ func checkedICalDuration(count uint64, unit time.Duration, negative bool) (time.
 // parseICalDateTimeValue parses a raw iCalendar date/date-time value
 // (formats "20060102", "20060102T150405Z", or "20060102T150405" plus TZID).
 func parseICalDateTimeValue(value, tzid string) (time.Time, error) {
+	return parseICalDateTimeValueIn(value, tzid, loadEventLocation)
+}
+
+// parseICalDateTimeValueIn is parseICalDateTimeValue with an explicit TZID
+// resolver.
+func parseICalDateTimeValueIn(value, tzid string, loadLocation func(string) (*time.Location, error)) (time.Time, error) {
 	switch {
 	case len(value) == 8:
 		return time.ParseInLocation("20060102", value, time.UTC)
@@ -1878,7 +2010,7 @@ func parseICalDateTimeValue(value, tzid string) (time.Time, error) {
 			// Floating value: keep the wall-clock components in UTC.
 			return time.ParseInLocation("20060102T150405", value, time.UTC)
 		}
-		loc, err := loadEventLocation(tzid)
+		loc, err := loadLocation(tzid)
 		if err != nil {
 			return time.Time{}, fmt.Errorf("unknown TZID %q", tzid)
 		}

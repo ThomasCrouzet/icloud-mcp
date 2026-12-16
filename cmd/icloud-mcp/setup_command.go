@@ -22,7 +22,8 @@ diagnostic, and offers a host configuration.
 Options:
   --email APPLE_ID              Apple ID. Default ICLOUD_EMAIL.
   --preset NAME                 read-only (default), assistant, full, custom.
-  --permissions TOKENS          Capability tokens of the custom preset.
+  --permissions TOKENS          Capability tokens of the custom preset. It
+                                needs --preset custom.
   --mail-address ADDRESS        iCloud Mail address. It adds the Mail capability
                                 to the read-only and assistant presets. Leave it
                                 empty when the Apple ID has no iCloud Mail.
@@ -74,6 +75,9 @@ func runSetupCommand(args []string, stdin *os.File, stdout, stderr io.Writer) in
 	}
 	if flags.NArg() != 0 {
 		_, _ = io.WriteString(stderr, setupUsage)
+		return 2
+	}
+	if !permissionsFlagAllowed(flags, *preset, "setup", stderr) {
 		return 2
 	}
 	command := strings.TrimSpace(*binaryFlag)

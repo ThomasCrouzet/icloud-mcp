@@ -111,14 +111,20 @@ escapes to six bytes.
 
 ## Conflict and write rules
 
-`get_drive_item` returns `modified`, a UTC timestamp with milliseconds. A
-replace needs that value in `if_modified`:
+`get_drive_item` returns `modified`, a UTC timestamp with nanoseconds, for
+example `2026-12-05T20:54:06.389100400Z`. This is the full precision of the
+file system, so a change in the same millisecond as the read still changes the
+value. Treat the value as opaque and pass it back unchanged. A replace needs
+that value in `if_modified`:
 
 - The file exists and `if_modified` is absent: `conflict` with reason
   `already_exists`.
 - The file changed since the read: `conflict` with reason `stale` and
   `details.current_last_modified`.
 - The file is absent and `if_modified` is present: `not_found`.
+- `if_modified` holds a millisecond value from an earlier release: the
+  value cannot prove that the file is unchanged, so the reply is `conflict`
+  with reason `stale`. Read the item again and retry with the new value.
 
 The helper checks the existence and the `modified` token inside the
 coordinated write, so a change that lands after the read is a conflict and
@@ -175,6 +181,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
+| `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
 ## Known limits
 
@@ -194,6 +201,16 @@ Drive uses the public codes and adds `details.reason`. See
   A restore with `replaceItem` does not keep the replaced text as a version.
   See [decision 0013](decisions/0013-drive-file-versions.md).
 - `list_drive_items` sorts by name only. It has no modification-date order.
+- A call can wait on a file coordination while another app or iCloud holds
+  the item. When the work budget of 10 seconds ends, the helper cancels the
+  coordination and replies `timeout`. A write, move, or delete then returns
+  `outcome_unknown` and is never repeated. A coordination that was still
+  blocked makes no change; a write that was already inside the file write can
+  land. The write slot is free again at once, so the next change does not
+  get `busy`. A call that does not return stops the helper after 10 times its
+  budget (100 seconds, or 950 seconds for `request_access`), and the next call
+  starts a new one. See
+  [slow requests and recovery](macos-helper.md#slow-requests-and-recovery).
 
 ## Evidence
 

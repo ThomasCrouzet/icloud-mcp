@@ -49,7 +49,7 @@ type wireProtocol struct {
 	puts      atomic.Int32
 	deletes   atomic.Int32
 	audit     bytes.Buffer
-	idem      *idempotencyStore
+	idem      *IdempotencyStore
 	clock     atomic.Int64 // idempotency clock offset in nanoseconds
 
 	mu        sync.Mutex

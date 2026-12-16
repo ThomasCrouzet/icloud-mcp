@@ -448,13 +448,19 @@ func TestDiscoveryWaiterCanCancel(t *testing.T) {
 	go func() { first <- client.Discover(context.Background()) }()
 	<-entered
 
+	// The first discovery stays blocked until release, so a waiter that
+	// returns at all has left on its own context. The 5 s failsafe only turns
+	// a waiter that ignores its context into a failure instead of a hang.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	started := time.Now()
-	err := client.Discover(ctx)
-	requireICloudCode(t, err, CodeTimeout)
-	if time.Since(started) > 250*time.Millisecond {
-		t.Fatalf("canceled discovery waiter blocked too long")
+	waiter := make(chan error, 1)
+	go func() { waiter <- client.Discover(ctx) }()
+	select {
+	case err := <-waiter:
+		requireICloudCode(t, err, CodeTimeout)
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("canceled discovery waiter blocked until the first discovery ended")
 	}
 	close(release)
 	if err := <-first; err != nil {

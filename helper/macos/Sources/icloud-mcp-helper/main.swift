@@ -11,7 +11,7 @@ import RemindersDomain
 // `--socket <path> --token-file <path> --domains <list> [--request-access]`.
 // It serves the protocol on a 0600 Unix socket and exits after 60 s without a
 // connection. Exit status: 0 idle exit, 1 system failure, 2 bad launch,
-// 3 socket in use.
+// 3 socket in use, 4 stuck worker (the client starts a new helper).
 
 signal(SIGPIPE, SIG_IGN)
 
@@ -114,11 +114,15 @@ for number in [SIGTERM, SIGINT] {
 
 Thread.detachNewThread {
     let stop = server.run()
-    if case .failed(let message) = stop {
+    switch stop {
+    case .failed(let message):
         FileHandle.standardError.write(Data("icloud-mcp-helper: \(message)\n".utf8))
-        exit(1)
+    case .stuckWorker:
+        FileHandle.standardError.write(Data("icloud-mcp-helper: a request did not end after the ceiling; exiting so the client starts a new helper\n".utf8))
+    case .idle, .stopped:
+        break
     }
-    exit(0)
+    exit(stop.exitStatus)
 }
 
 // The main thread runs an accessory application, so that macOS can show

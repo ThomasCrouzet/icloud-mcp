@@ -300,7 +300,7 @@ func TestProtocolIdempotencyAmbiguousDispatch(t *testing.T) {
 			first := f.call(t, t.Context(), "lost-acknowledgement", request)
 			assertIdempotencyProtocolError(t, first, "outcome_unknown")
 			assertIdempotencyProtocolSame(t, first, f.call(t, t.Context(), "same-key", request))
-			f.clock.Add(int64(24 * time.Hour))
+			f.clock.Add(int64(idempotencyRetainedTTL - time.Minute))
 			assertIdempotencyProtocolSame(t, first, f.call(t, t.Context(), "after-success-ttl", request))
 			f.read(t, "Applied", `"v1"`)
 			assertIdempotencyProtocolError(t, f.call(t, t.Context(), "conflict", f.update("unknown-key", "Different")), "conflict")
@@ -466,7 +466,7 @@ func TestProtocolIdempotencyPostDispatchFailures(t *testing.T) {
 				if !first.IsError {
 					t.Fatal("expected a guarded error result")
 				}
-				f.clock.Add(int64(24 * time.Hour))
+				f.clock.Add(int64(idempotencyRetainedTTL - time.Minute))
 				next := f.call(t, t.Context(), "retained-after-ttl", request)
 				if mode == "panic" {
 					assertIdempotencyProtocolError(t, next, "outcome_unknown")
@@ -499,29 +499,66 @@ func TestProtocolIdempotencyNamespaces(t *testing.T) {
 	f.read(t, "Contact", `"v2"`)
 }
 
+// The store refuses a new key while full and names the real bound. The test
+// clock then moves past the retained lifetime, and keyed updates work again.
 func TestProtocolIdempotencyCapacityRetainsUnknown(t *testing.T) {
-	f := newIdempotencyProtocolFixture(t, "calendar", "ambiguous")
-	var first *mcp.CallToolResult
-	for i := 0; i < maxIdempotencyEntries; i++ {
-		key := fmt.Sprintf("capacity-%04d", i)
-		response := f.call(t, t.Context(), key, f.update(key, "Applied"))
-		assertIdempotencyProtocolError(t, response, "outcome_unknown")
-		if i == 0 {
-			first = response
-		}
+	for _, domain := range []string{"calendar", "contacts"} {
+		t.Run(domain, func(t *testing.T) {
+			f := newIdempotencyProtocolFixture(t, domain, "ambiguous")
+			var first *mcp.CallToolResult
+			for i := 0; i < maxIdempotencyEntries; i++ {
+				key := fmt.Sprintf("capacity-%04d", i)
+				request := f.update(key, "Applied")
+				response, err := f.client.CallTool(t.Context(), request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertIdempotencyProtocolError(t, response, "outcome_unknown")
+				if i == 0 {
+					first = response
+				}
+			}
+			f.clock.Add(int64(idempotencyRetainedTTL - time.Minute))
+			denied := f.call(t, t.Context(), "capacity-denied", f.update("one-too-many", "Different"))
+			assertIdempotencyProtocolError(t, denied, "conflict")
+			payload := contactsErrorPayloadFromResult(t, denied)
+			if payload.Retryable {
+				t.Fatalf("full cache claimed an immediate retry: %+v", payload)
+			}
+			for _, want := range []string{"idempotency_key cache is full", "24 hours", "Read the resource"} {
+				if !strings.Contains(payload.Message, want) {
+					t.Fatalf("capacity message %q lacks %q", payload.Message, want)
+				}
+			}
+			for _, forbidden := range []string{"retry later", "still pending", "without a key"} {
+				if strings.Contains(payload.Message, forbidden) {
+					t.Fatalf("capacity message %q contains %q", payload.Message, forbidden)
+				}
+			}
+			assertIdempotencyProtocolSame(t, first, f.call(t, t.Context(), "retained-at-capacity", f.update("capacity-0000", "Applied")))
+			f.read(t, "Applied", fmt.Sprintf(`"v%d"`, maxIdempotencyEntries))
+			_, _, calls, writes := f.state.snapshot()
+			if calls != maxIdempotencyEntries || writes != maxIdempotencyEntries {
+				t.Fatalf("full cache dispatched another update: calls/writes = %d/%d", calls, writes)
+			}
+
+			// Past the bound every retained entry frees its slot.
+			f.clock.Add(int64(time.Minute))
+			fresh := f.update("after-bound", "Fresh")
+			fresh.GetArguments()["etag"] = fmt.Sprintf(`"v%d"`, maxIdempotencyEntries)
+			assertIdempotencyProtocolError(t, f.call(t, t.Context(), "keyed-after-bound", fresh), "outcome_unknown")
+			f.read(t, "Fresh", fmt.Sprintf(`"v%d"`, maxIdempotencyEntries+1))
+			_, _, calls, writes = f.state.snapshot()
+			if calls != maxIdempotencyEntries+1 || writes != maxIdempotencyEntries+1 {
+				t.Fatalf("keyed update after the bound: calls/writes = %d/%d", calls, writes)
+			}
+		})
 	}
-	f.clock.Add(int64(24 * time.Hour))
-	denied := f.call(t, t.Context(), "capacity-denied", f.update("one-too-many", "Different"))
-	assertIdempotencyProtocolError(t, denied, "conflict")
-	if strings.Contains(resultText(t, denied), "without a key") {
-		t.Fatal("capacity error advised bypassing the key")
-	}
-	assertIdempotencyProtocolSame(t, first, f.call(t, t.Context(), "retained-at-capacity", f.update("capacity-0000", "Applied")))
-	f.read(t, "Applied", fmt.Sprintf(`"v%d"`, maxIdempotencyEntries))
-	_, _, calls, writes := f.state.snapshot()
-	if calls != maxIdempotencyEntries || writes != maxIdempotencyEntries {
-		t.Fatalf("full cache dispatched another update: calls/writes = %d/%d", calls, writes)
-	}
+}
+
+// A pending claim has a live owner. No clock movement purges it.
+func TestProtocolIdempotencyPendingOutlivesRetainedBound(t *testing.T) {
+	testIdempotencyProtocolWaiter(t, 2*idempotencyRetainedTTL, false)
 }
 
 func TestUpdateEventIdempotencyBindsSchedulingApproval(t *testing.T) {

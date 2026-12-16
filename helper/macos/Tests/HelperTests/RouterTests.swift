@@ -171,6 +171,7 @@ final class RouterTests: XCTestCase {
     func testStoreFailureDoesNotLeakDetails() {
         let error = RequestRouter.mapStoreError(NSError(domain: "EKErrorDomain", code: 57, userInfo: [NSLocalizedDescriptionKey: "list Secret"]))
         XCTAssertEqual(error.code, .internalError)
+        XCTAssertEqual(error.reason, "eventkit_error")
         XCTAssertFalse(error.message.contains("Secret"))
     }
 }

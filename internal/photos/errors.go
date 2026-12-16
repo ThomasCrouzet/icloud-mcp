@@ -46,6 +46,8 @@ const (
 	ReasonAssetNotLocal         = "asset_not_local"
 	ReasonAssetMissing          = "asset_missing"
 	ReasonAlbumMissing          = "album_missing"
+	// ReasonPhotoKitError marks a failed PhotoKit call, with code internal_error.
+	ReasonPhotoKitError = "photokit_error"
 )
 
 // AsError returns the typed error in err, or nil.

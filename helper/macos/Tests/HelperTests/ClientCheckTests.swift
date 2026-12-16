@@ -202,17 +202,31 @@ final class LateWorkerTests: XCTestCase {
         XCTAssertEqual(store.writes, 1)
     }
 
-    /// A late worker holds a connection slot until it returns.
+    /// A late worker holds a connection slot until it returns. The ceiling
+    /// is high here, so the late worker does not stop the helper.
     func testLateWorkerCountsTowardMaxConnections() throws {
         let store = FakeStore()
         store.workDelay = 1.0
         let running = try RunningServer(directory: directory, store: store) { config in
             config.workTimeout = 0.2
-            config.maxConnections = 1
+            config.maxConnections = 2
+            config.lateWorkerCeiling = 1000
         }
         defer { running.shutdown() }
         let first = parseResponse(try exchange(running.path, requestLine(op: "list_lists"))) ?? .null
         XCTAssertEqual(field(first, "error", "reason"), .string(ErrorReason.workTimeout))
+        // A silent connection takes the second slot: the late worker and it
+        // fill both, so the next connection closes without a reply.
+        let silent = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(silent) }
+        var address = try SocketAddress.make(running.path)
+        let connected = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { raw in
+                connect(silent, raw, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        XCTAssertEqual(connected, 0)
+        Thread.sleep(forTimeInterval: 0.1)
         XCTAssertTrue(try exchange(running.path, requestLine(op: "status")).isEmpty)
         Thread.sleep(forTimeInterval: 1.2)
         let later = parseResponse(try exchange(running.path, requestLine(op: "status"))) ?? .null
@@ -226,6 +240,7 @@ final class LateWorkerTests: XCTestCase {
         let running = try RunningServer(directory: directory, store: store) { config in
             config.workTimeout = 0.1
             config.idleInterval = 0.3
+            config.lateWorkerCeiling = 1000
         }
         let first = parseResponse(try exchange(running.path, requestLine(op: "list_lists"))) ?? .null
         XCTAssertEqual(field(first, "error", "reason"), .string(ErrorReason.workTimeout))

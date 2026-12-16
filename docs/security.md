@@ -331,7 +331,7 @@ effect and ends the call after the grace. Without an accept the call ends at the
 the grace.
 
 An accepted decision is remembered for the tool and `idempotency_key` pair for
-15 minutes, and until process exit when the outcome is uncertain. A retry with
+15 minutes, and for 24 hours when the outcome is uncertain. A retry with
 the same key and unchanged arguments is not asked again; when the effect
 completed, the tool answers it from its replay cache. A changed argument, a different key, an expired decision,
 a replayed multi round-trip answer, and a call without `idempotency_key` ask
@@ -481,8 +481,8 @@ bounded metadata cannot fit, the tool returns `payload_too_large`.
 Keyed `update_event` and `update_contact` calls keep bounded result text and its
 error flag in memory. The domain writer applies redaction and size limits
 before caching and again on each cache hit. Pending claims cannot expire or
-lose ownership when a duplicate caller cancels. Uncertain results stay until
-process exit. The [cache contract](architecture.md#update-idempotency) defines
+lose ownership when a duplicate caller cancels. Uncertain results stay for 24
+hours. The [cache contract](architecture.md#update-idempotency) defines
 lifetimes, capacity, and conflict handling.
 
 ### Mail UIDVALIDITY and MODSEQ

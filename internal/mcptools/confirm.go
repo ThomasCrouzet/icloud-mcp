@@ -34,9 +34,12 @@ const (
 	// round trip. A client returns the answer under the same key.
 	confirmRequestID = "confirm_effect"
 
-	// confirmRetention keeps an accepted confirmation for as long as the update
-	// and send caches keep their results. An accepted confirmation with an
-	// uncertain outcome stays until process exit.
+	// confirmRetention keeps an accepted confirmation for the short window of
+	// the update and send caches, counted from the accept time. An accepted
+	// confirmation with an outcome_unknown result stays for
+	// idempotencyRetainedTTL, the update cache bound.
+	// The send cache keeps such outcomes longer, so a later send retry asks
+	// again and then replays the cached outcome.
 	confirmRetention  = 15 * time.Minute
 	maxConfirmRecords = 128
 
@@ -137,9 +140,22 @@ func (s *confirmStore) accepted(tool, key, fingerprint string) bool {
 	return entry.fingerprint == fingerprint
 }
 
-// record stores one accepted confirmation. retain keeps it until process exit,
-// for an outcome the server cannot classify.
+// record stores one accepted confirmation. retain keeps it for
+// idempotencyRetainedTTL, for an outcome the server cannot classify.
 func (s *confirmStore) record(tool, key, fingerprint string, retain bool) {
+	s.recordAt(tool, key, fingerprint, retain, s.clock())
+}
+
+// clock returns the store time. A nil store returns the zero time.
+func (s *confirmStore) clock() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	return s.now()
+}
+
+// recordAt stores one accepted confirmation that expires from the time at.
+func (s *confirmStore) recordAt(tool, key, fingerprint string, retain bool, at time.Time) {
 	if s == nil || tool == "" || key == "" || fingerprint == "" {
 		return
 	}
@@ -150,8 +166,10 @@ func (s *confirmStore) record(tool, key, fingerprint string, retain bool) {
 		return
 	}
 	record := confirmRecord{fingerprint: fingerprint}
-	if !retain {
-		record.expires = s.now().Add(confirmRetention)
+	if retain {
+		record.expires = at.Add(idempotencyRetainedTTL)
+	} else {
+		record.expires = at.Add(confirmRetention)
 	}
 	s.entries[tool+"\x00"+key] = record
 }
@@ -424,8 +442,12 @@ func finishConfirmed(ctx context.Context, req mcp.CallToolRequest, deps Deps, na
 		}
 		effectCtx, cancel := confirmEffectContext(ctx, waited)
 		defer cancel()
+		// The record expires from a time before the effect. The update
+		// cache stamps its entry after the effect, so the confirmation
+		// never outlives the cached result.
+		accepted := deps.confirm.clock()
 		result, err := next(effectCtx, req)
-		deps.confirm.record(name, key, fingerprint, confirmOutcomeUncertain(result))
+		deps.confirm.recordAt(name, key, fingerprint, confirmOutcomeUncertain(result), accepted)
 		return result, err
 	case mcp.ElicitationResponseActionDecline:
 		logConfirmDenied(deps.Audit, name, fingerprint)
@@ -514,7 +536,10 @@ func confirmOutcomeUncertain(result *mcp.CallToolResult) bool {
 	if err := json.Unmarshal([]byte(text.Text), &payload); err != nil {
 		return false
 	}
-	return payload.Code == string(icloud.CodeOutcomeUnknown) || payload.Code == string(icloud.CodeTimeout)
+	// A timeout is not in this list. The update cache can keep a timeout
+	// result for the short window only, and the confirmation must not
+	// outlive the cached result.
+	return payload.Code == string(icloud.CodeOutcomeUnknown)
 }
 
 // confirmIdempotencyKey returns the replay key of this call. Only a call that

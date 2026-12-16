@@ -634,7 +634,7 @@ func applyFieldUpdate(vevent *ical.Event, up *EventUpdate) error {
 		if *up.URL == "" {
 			vevent.Props.Del(ical.PropURL)
 		} else {
-			vevent.Props.SetText(ical.PropURL, *up.URL)
+			setEventURL(vevent.Props, *up.URL)
 		}
 	}
 	if up.Alarms != nil {

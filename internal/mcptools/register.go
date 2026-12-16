@@ -71,7 +71,7 @@ type Deps struct {
 
 	// Idempotency scopes update claims and results to one registration. It is
 	// initialized by RegisterUnified when nil.
-	Idempotency    *idempotencyStore
+	Idempotency    *IdempotencyStore
 	ContactsCursor *contactsCursorCodec
 }
 

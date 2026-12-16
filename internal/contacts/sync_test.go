@@ -19,6 +19,7 @@ type syncFixture struct {
 	records []requestRecord
 	cards   map[string]string
 	tokens  map[string]string
+	failGET bool
 }
 
 func newSyncFixture() *syncFixture {
@@ -75,6 +76,8 @@ func (f *syncFixture) Do(req *http.Request) (*http.Response, error) {
 			return httpResponse(req, http.StatusMultiStatus, report, nil), nil
 		}
 		return httpResponse(req, http.StatusForbidden, `<?xml version="1.0"?><D:error xmlns:D="DAV:"><D:valid-sync-token/></D:error>`, nil), nil
+	case req.Method == http.MethodGet && f.failGET:
+		return httpResponse(req, http.StatusForbidden, "", nil), nil
 	case req.Method == http.MethodGet:
 		card, ok := f.cards[req.URL.Path]
 		if !ok {

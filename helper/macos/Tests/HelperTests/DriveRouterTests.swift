@@ -13,6 +13,8 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
     /// Folders that hold entries, so a delete needs `recursive`.
     var nonEmptyFolders: Set<String> = []
     var failure: DriveStoreError?
+    /// An error of another type, as a file system call can throw.
+    var otherFailure: (any Error)?
     private(set) var calls: [String] = []
     private let lock = NSLock()
 
@@ -30,6 +32,7 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
     func items(at path: DrivePath, limit: Int, after: String?) throws -> [DriveItem] {
         note("items")
         if let failure { throw failure }
+        if let otherFailure { throw otherFailure }
         return Array(listing.prefix(limit))
     }
 
@@ -58,7 +61,7 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
         if let failure { throw failure }
         return DriveItem(
             path: path.absolute, name: path.name, kind: .file,
-            size: content.utf8.count, modified: Date(timeIntervalSince1970: 1_800_000_000),
+            size: content.utf8.count, modified: DriveModified(seconds: 1_800_000_000, nanoseconds: 0),
             downloadState: .current
         )
     }
@@ -121,7 +124,7 @@ private func file(_ path: String, size: Int = 10, state: DriveDownloadState = .c
         name: (path as NSString).lastPathComponent,
         kind: .file,
         size: size,
-        modified: Date(timeIntervalSince1970: 1_800_000_000),
+        modified: DriveModified(seconds: 1_800_000_000, nanoseconds: 0),
         downloadState: state
     )
 }
@@ -277,7 +280,7 @@ final class DriveRouterTests: XCTestCase {
 
     func testWriteNeedsAnExactModifiedToken() {
         let store = FakeDriveStore()
-        for token in ["2026-12-05T20:54:06Z", "yesterday"] {
+        for token in ["2026-12-05T20:54:06Z", "yesterday", "2026-12-05T20:54:06.38910040Z", "2026-12-05T20:54:06.3891004001Z"] {
             let error = routerError(makeRouter(store), .writeFile, object([
                 ("path", .string("/note.txt")),
                 ("content", .string("x")),
@@ -300,6 +303,19 @@ final class DriveRouterTests: XCTestCase {
         ))
         XCTAssertEqual(field(result, "item", "path")?.stringValue, "/note.txt")
         XCTAssertEqual(field(result, "item", "size")?.intValue, 5)
+        XCTAssertEqual(store.count("writeFile"), 1)
+    }
+
+    func testWritePassesANanosecondToken() throws {
+        let store = FakeDriveStore()
+        _ = try makeRouter(store).handle(Request(
+            token: testToken, op: .writeFile,
+            args: object([
+                ("path", .string("/note.txt")),
+                ("content", .string("hello")),
+                ("if_modified", .string("2027-01-15T08:00:00.100100400Z")),
+            ])
+        ))
         XCTAssertEqual(store.count("writeFile"), 1)
     }
 
@@ -434,6 +450,23 @@ final class DriveRouterTests: XCTestCase {
         let error = routerError(makeRouter(store), .downloadItem, object([("path", .string("/a.txt"))]))
         XCTAssertEqual(error?.code, .validation)
         XCTAssertEqual(error?.reason, ErrorReason.notUbiquitous)
+    }
+
+    /// The protocol contract names the reason of a failed file system call.
+    /// The Go side pins the same value in drive.ReasonFileError.
+    func testAStoreFailureNamesTheFileSystem() {
+        let store = FakeDriveStore()
+        store.failure = .failed("the iCloud Drive store failed")
+        let error = routerError(makeRouter(store), .listItems)
+        XCTAssertEqual(error?.code, .internalError)
+        XCTAssertEqual(error?.reason, "file_error")
+
+        let other = FakeDriveStore()
+        other.otherFailure = NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError)
+        let unknown = routerError(makeRouter(other), .listItems)
+        XCTAssertEqual(unknown?.code, .internalError)
+        XCTAssertEqual(unknown?.reason, "file_error")
+        XCTAssertNotEqual(unknown?.reason, ErrorReason.eventKitError)
     }
 
     func testOtherDomainOperationsAreRefused() {

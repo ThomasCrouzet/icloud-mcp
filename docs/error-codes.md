@@ -129,6 +129,7 @@ Reminders errors use the public codes above and add `details.reason`. A
 | `protocol_error` | `bad_response` | The helper reply does not match protocol version 3. |
 | `protocol_error` | `helper_version_mismatch` | The helper speaks another protocol version, for example the old `IcloudMcpReminders.app`. Install `IcloudMcpHelper.app` from the same release as the binary. |
 | `outcome_unknown` | `unconfirmed` | A create, update, or delete lost its reply after dispatch: a client timeout, a helper `timeout` reply (the helper cannot stop EventKit work that ran out of time), a closed connection, or a reply that is too large or not valid. The write can have happened. Not retryable. The client never repeats it. Read the reminder, or search for a created one, before a retry. |
+| `internal_error` | `eventkit_error` | An EventKit call failed. Only Reminders uses this reason. Report it with redacted logs. Read the reminder before another update. |
 
 ## iCloud Drive
 
@@ -151,6 +152,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
 | `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch. Read the item again before a retry. |
+| `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
 ## Photos
 
@@ -169,6 +171,7 @@ surface.
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
+| `internal_error` | `photokit_error` | A PhotoKit call failed, or an album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
 
 ## Mail doctor diagnostics (unreleased)
 
@@ -193,10 +196,12 @@ return the saved result, including its error flag. The domain applies redaction
 and result limits again. A cached error remains an error.
 
 Success and definitive domain errors stay for 15 minutes after the request
-completes. Unknown outcomes, unclassified errors, and internal errors stay until
-process exit. Response serialization or size errors after a successful write
-also stay until process exit. Pending claims never expire. See the
+completes. Unknown outcomes, unclassified errors, and internal errors stay for
+24 hours. Response serialization or size errors after a successful write also
+stay for 24 hours. Pending claims never expire while their handler runs. See the
 [cache contract](architecture.md#update-idempotency) for entry and payload limits.
+The `/status` health endpoint reports the entry counts under
+`rateLimits.idempotency`.
 
 ### Recover an ambiguous update
 
@@ -223,9 +228,13 @@ original claim stays active.
 - **Different parameters:** read the resource before deciding on a new operation.
   A changed `etag` also counts as different parameters. Both update tools return
   `conflict`; a Contacts key conflict is not `validation_error`.
-- **Full cache:** keep the key. Wait for capacity. The failed claim sends no
-  mutation. Pending and uncertain entries do not expire to make space.
-  Existing keys can still return their saved results.
+- **Full cache:** the cache holds 1,024 entries. The new claim returns
+  `conflict` with the message `idempotency_key cache is full` and sends no
+  mutation. An immediate retry fails again. Uncertain entries free capacity
+  24 hours after their request completes, and a restart clears the cache.
+  Pending claims are never removed to make space. Reconcile the resource with
+  `get_event` or `get_contact` first. Existing keys can still return their
+  saved results.
 - **Cached definitive error:** the same key returns that error during its
   15 minute lifetime. Retry metadata does not invalidate the cached result.
   Before a new operation, read the resource. Obey any `retry_after_seconds`

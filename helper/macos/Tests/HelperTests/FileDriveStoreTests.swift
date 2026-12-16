@@ -91,7 +91,7 @@ final class FileDriveStoreTests: XCTestCase {
         XCTAssertThrowsError(try store.writeFile(at: path, content: "two", ifModified: nil)) { error in
             XCTAssertEqual(error as? DriveStoreError, .alreadyExists)
         }
-        guard let token = first.modified.map(TimestampText.text) else {
+        guard let token = first.modified?.text else {
             return XCTFail("the file has no modification date")
         }
         let replaced = try store.writeFile(at: path, content: "two", ifModified: token)
@@ -108,6 +108,57 @@ final class FileDriveStoreTests: XCTestCase {
             }
             XCTAssertNotEqual(current, "2020-01-01T00:00:00.000Z")
         }
+    }
+
+    /// The `modified` value of one item, as the caller reads it in a reply.
+    private func modifiedValue(_ item: DriveItem) -> String? {
+        field(item.json, "modified")?.stringValue
+    }
+
+    /// Sets the modification time of one file with an explicit attribute.
+    private func setModified(_ date: Date, of url: URL) throws {
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+    }
+
+    /// A change in the same millisecond as the read still changes the
+    /// `modified` value, so the write is a conflict (#374).
+    func testChangeInsideOneMillisecondIsStale() throws {
+        let path = try DrivePath.parse("note.txt")
+        let target = root.appendingPathComponent("note.txt")
+        _ = try store.writeFile(at: path, content: "one", ifModified: nil)
+        // Both times fall inside millisecond .100 of the same second.
+        try setModified(Date(timeIntervalSince1970: 1_900_000_000.100_100), of: target)
+        guard let token = modifiedValue(try store.item(at: path)) else {
+            return XCTFail("the file has no modified value")
+        }
+        try Data("other writer".utf8).write(to: target)
+        try setModified(Date(timeIntervalSince1970: 1_900_000_000.100_400), of: target)
+        XCTAssertThrowsError(try store.writeFile(at: path, content: "mine", ifModified: token)) { error in
+            guard case .stale(let current)? = error as? DriveStoreError else {
+                return XCTFail("expected a stale conflict, got \(error)")
+            }
+            XCTAssertNotEqual(current, token)
+        }
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "other writer")
+    }
+
+    /// A millisecond value from an earlier release cannot prove that the file
+    /// is unchanged. The write is a conflict that carries the current value.
+    func testMillisecondValueFromAnEarlierReleaseIsStale() throws {
+        let path = try DrivePath.parse("note.txt")
+        let target = root.appendingPathComponent("note.txt")
+        _ = try store.writeFile(at: path, content: "one", ifModified: nil)
+        try setModified(Date(timeIntervalSince1970: 1_900_000_000.100_100), of: target)
+        let current = modifiedValue(try store.item(at: path))
+        XCTAssertThrowsError(
+            try store.writeFile(at: path, content: "mine", ifModified: "2030-03-17T17:46:40.100Z")
+        ) { error in
+            guard case .stale(let reported)? = error as? DriveStoreError else {
+                return XCTFail("expected a stale conflict, got \(error)")
+            }
+            XCTAssertEqual(reported, current)
+        }
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "one")
     }
 
     func testTokenNeedsAnExistingFile() throws {
@@ -303,7 +354,7 @@ final class FileDriveStoreTests: XCTestCase {
         let path = try DrivePath.parse("note.txt")
         let target = root.appendingPathComponent("note.txt")
         let first = try store.writeFile(at: path, content: "one", ifModified: nil)
-        guard let token = first.modified.map(TimestampText.text) else {
+        guard let token = first.modified?.text else {
             return XCTFail("the file has no modification date")
         }
         let later = Date(timeIntervalSince1970: 1_900_000_000)
@@ -317,7 +368,7 @@ final class FileDriveStoreTests: XCTestCase {
             guard case .stale(let current)? = error as? DriveStoreError else {
                 return XCTFail("expected a stale conflict, got \(error)")
             }
-            XCTAssertEqual(current, TimestampText.text(later))
+            XCTAssertEqual(current, "2030-03-17T17:46:40.000000000Z")
         }
         XCTAssertTrue(hookRan, "the hook did not run")
         XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "other writer")
