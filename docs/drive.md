@@ -175,6 +175,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
+| `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
 ## Known limits
 

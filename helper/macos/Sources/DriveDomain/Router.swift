@@ -271,7 +271,7 @@ public struct DriveRouter: Sendable {
         } catch let error as HelperError {
             throw error
         } catch {
-            throw HelperError.internalFailure("the iCloud Drive store failed")
+            throw HelperError.internalFailure("the iCloud Drive store failed", reason: ErrorReason.fileError)
         }
     }
 
@@ -329,7 +329,7 @@ public struct DriveRouter: Sendable {
         case .notText:
             return .unavailable(ErrorReason.notText, "the file is not UTF-8 text")
         case .failed(let message):
-            return .internalFailure(message)
+            return .internalFailure(message, reason: ErrorReason.fileError)
         }
     }
 }

@@ -236,6 +236,22 @@ func TestHelperErrorKeepsTheCodeAndBoundsTheMessage(t *testing.T) {
 	}
 }
 
+// TestAReasonOfAnotherHelperBuildPassesThrough covers version skew inside
+// protocol version 3. A helper can add a reason that this server does not
+// know, for example photokit_error from a newer helper. The client keeps a
+// well-formed reason as it is, so the host still reads it.
+func TestAReasonOfAnotherHelperBuildPassesThrough(t *testing.T) {
+	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
+		return failureLine("internal", "reason_from_a_newer_helper"), nil
+	}}
+	client, _ := newTestClient(t, tripper)
+	err := client.Call(context.Background(), "get", nil, false, &sample{})
+	typed := AsError(err)
+	if typed == nil || typed.Code != CodeInternal || typed.Reason != "reason_from_a_newer_helper" {
+		t.Fatalf("error = %v, want internal_error/reason_from_a_newer_helper", err)
+	}
+}
+
 func TestHelperConflictCarriesTheCurrentToken(t *testing.T) {
 	line, _ := json.Marshal(map[string]any{
 		"v": ProtocolVersion, "ok": false,

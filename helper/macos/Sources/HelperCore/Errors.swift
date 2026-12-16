@@ -31,6 +31,10 @@ public enum ErrorReason {
     public static let fieldTooLarge = "field_too_large"
     public static let insecureTokenFile = "insecure_token_file"
     public static let eventKitError = "eventkit_error"
+    /// A PhotoKit call failed. The Photos domain uses it in place of eventkit_error.
+    public static let photoKitError = "photokit_error"
+    /// A file system call failed. The Drive domain uses it in place of eventkit_error.
+    public static let fileError = "file_error"
     public static let badRequest = "bad_request"
     public static let unknownDomain = "unknown_domain"
     public static let domainNotEnabled = "domain_not_enabled"
@@ -107,8 +111,12 @@ public struct HelperError: Error, Sendable, Equatable {
         HelperError(code: .timeout, reason: reason, message: message)
     }
 
-    public static func internalFailure(_ message: String) -> HelperError {
-        HelperError(code: .internalError, reason: ErrorReason.eventKitError, message: message)
+    /// The reason defaults to eventkit_error for the Reminders domain. Other
+    /// domains name the reason of their own framework.
+    public static func internalFailure(
+        _ message: String, reason: String = ErrorReason.eventKitError
+    ) -> HelperError {
+        HelperError(code: .internalError, reason: reason, message: message)
     }
 
     public var json: JSONValue {

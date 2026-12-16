@@ -49,7 +49,7 @@ title is never returned.
 `add_photos_to_album` reads the album back after the change to confirm that the
 asset is in it. If the asset is absent, the call returns `outcome_unknown` with
 reason `unconfirmed`. A nil change request fails like an album that refuses
-changes: code `internal_error`, reason `eventkit_error`, message `the album does
+changes: code `internal_error`, reason `photokit_error`, message `the album does
 not allow changes`.
 
 ## Bounds
@@ -126,6 +126,7 @@ Photos uses the public codes and adds `details.reason`. See
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `validation` | `invalid_field` | A date has no offset, a media type is unknown, or a flag is missing. |
 | `outcome_unknown` | `unconfirmed` | The library did not confirm the change in time. Read the albums or the photo again before a retry. |
+| `internal_error` | `photokit_error` | A PhotoKit call failed, or an album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
 
 ## Known limits
 
@@ -137,7 +138,7 @@ Photos uses the public codes and adds `details.reason`. See
   flow. See [decision 0009](decisions/0009-photos-write-deferral.md).
 - Shared albums stay read only: PhotoKit reports no edit capability on them,
   and the helper refuses an add with the message `the album does not allow
-  changes` (code `internal_error`, reason `eventkit_error`).
+  changes` (code `internal_error`, reason `photokit_error`).
   A shared album comes back from `list_photo_albums` with kind `album`, so the
   caller cannot tell it from a personal album until issue #346 maps it to
   `shared_album`. Its assets read and export like any other asset.

@@ -45,6 +45,8 @@ const (
 	ReasonNotDownloaded         = "not_downloaded"
 	ReasonAlreadyExists         = "already_exists"
 	ReasonStale                 = "stale"
+	// ReasonFileError marks a failed file system call, with code internal_error.
+	ReasonFileError = "file_error"
 )
 
 // AsError returns the typed error in err, or nil.
