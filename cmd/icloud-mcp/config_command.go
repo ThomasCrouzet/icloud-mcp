@@ -22,7 +22,8 @@ Options:
   --email APPLE_ID              Apple ID. Default ICLOUD_EMAIL.
   --mail-address ADDRESS        iCloud Mail address. It adds the Mail capability
                                 to the read-only and assistant presets.
-  --permissions TOKENS          Capability tokens of the custom preset.
+  --permissions TOKENS          Capability tokens of the custom preset. It
+                                needs --preset custom.
   --smtp-allowed-recipients L   Exact recipients. Required by mail.send.
   --default-tz ZONE             IANA zone for ICLOUD_MCP_DEFAULT_TZ.
   --credential-source VALUE     keychain, secret-service, or file:PATH.
@@ -31,6 +32,19 @@ Options:
   --write                       Merge the block into the host file after a
                                 timestamped backup. JSON hosts only.
 `
+
+// permissionsFlagAllowed reports whether the --permissions flag fits the
+// preset. Only the custom preset reads the flag, so any other preset, the
+// default included, refuses it instead of ignoring it.
+func permissionsFlagAllowed(flags *flag.FlagSet, preset, command string, stderr io.Writer) bool {
+	set := false
+	flags.Visit(func(f *flag.Flag) { set = set || f.Name == "permissions" })
+	if !set || preset == onboard.CustomPresetName {
+		return true
+	}
+	_, _ = fmt.Fprintf(stderr, "icloud-mcp %s: --permissions needs --preset custom\n", command)
+	return false
+}
 
 // runConfigCommand runs "icloud-mcp config".
 func runConfigCommand(args []string, stdout, stderr io.Writer) int {
@@ -56,6 +70,9 @@ func runConfigCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	if flags.NArg() != 0 || strings.TrimSpace(*host) == "" {
 		_, _ = io.WriteString(stderr, configUsage)
+		return 2
+	}
+	if !permissionsFlagAllowed(flags, *preset, "config", stderr) {
 		return 2
 	}
 

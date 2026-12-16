@@ -68,8 +68,8 @@ Service holds the password there. Keep the value that your own command prints.
 
 `--write` on either command merges the entry into `~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` when that variable is set, after a timestamped backup.
 
-Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 14.
+Use `--preset custom --permissions calendar.read` to keep Calendar reads only.
+That block registers 8 tools instead of 14.
 
 The entry carries `"type": "stdio"` and a top-level `mcpServers` object, as the
 Copilot harness reads it. The deprecated Local harness reads `.vscode/mcp.json`

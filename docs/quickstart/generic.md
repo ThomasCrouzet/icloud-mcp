@@ -67,8 +67,8 @@ Service holds the password there. Keep the value that your own command prints.
 
 This host has no documented file, so `--write` cannot place the block. Paste it into the custom stdio server setting of the host.
 
-Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 14.
+Use `--preset custom --permissions calendar.read` to keep Calendar reads only.
+That block registers 8 tools instead of 14.
 
 The entry is a portable `mcpServers` object with a `command`, `args`, and quoted
 `env` values.

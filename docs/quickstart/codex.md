@@ -62,8 +62,8 @@ Service holds the password there. Keep the value that your own command prints.
 
 Codex CLI reads a TOML file, so `--write` refuses this host and the block stays a paste. Setup asks no write question here: it prints this block with the file location. Copy it into `~/.codex/config.toml` yourself.
 
-Add `--permissions calendar.read` to keep Calendar reads only. That block
-registers 8 tools instead of 14.
+Use `--preset custom --permissions calendar.read` to keep Calendar reads only.
+That block registers 8 tools instead of 14.
 
 Keep the file out of version control when it names private paths.
 
