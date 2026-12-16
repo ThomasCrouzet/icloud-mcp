@@ -146,7 +146,7 @@ final class ServerTests: XCTestCase {
         let store = FakeDriveStore()
         store.items["/big.txt"] = DriveItem(
             path: "/big.txt", name: "big.txt", kind: .file, size: DriveLimits.maxWriteBytes,
-            modified: Date(timeIntervalSince1970: 1_800_000_000), downloadState: .current
+            modified: DriveModified(seconds: 1_800_000_000, nanoseconds: 0), downloadState: .current
         )
         let running = try RunningServer(directory: directory, registry: makeDriveRegistry(store))
         defer { running.shutdown() }
@@ -189,7 +189,7 @@ final class ServerTests: XCTestCase {
         ] {
             store.items[path] = DriveItem(
                 path: path, name: String(path.dropFirst()), kind: .file, size: content.utf8.count,
-                modified: Date(timeIntervalSince1970: 1_800_000_000), downloadState: .current
+                modified: DriveModified(seconds: 1_800_000_000, nanoseconds: 0), downloadState: .current
             )
             store.text[path] = DriveText(
                 path: path, content: content, size: content.utf8.count, bytes: content.utf8.count,

@@ -358,6 +358,38 @@ func TestOversizedResponseForAReadIsPayloadTooLarge(t *testing.T) {
 	}
 }
 
+func TestValidNanoTimestamp(t *testing.T) {
+	for _, value := range []string{"2026-12-05T20:54:06.389100400Z", "2026-12-05T20:54:06.000000000Z"} {
+		if !ValidNanoTimestamp(value) {
+			t.Fatalf("%q must be valid", value)
+		}
+	}
+	for _, value := range []string{"", "2026-12-05T20:54:06.389Z", "2026-12-05T20:54:06.38910040Z", "2026-12-05T20:54:06.3891004000Z", "2026-02-30T20:54:06.389100400Z", "2026-12-05T20:54:06.389100400+00:00"} {
+		if ValidNanoTimestamp(value) {
+			t.Fatalf("%q must be refused", value)
+		}
+	}
+}
+
+func TestHelperConflictCarriesANanosecondToken(t *testing.T) {
+	line, _ := json.Marshal(map[string]any{
+		"v": ProtocolVersion, "ok": false,
+		"error": map[string]any{
+			"code": "conflict", "reason": "stale", "message": "changed",
+			"current_last_modified": "2026-12-05T20:54:06.389100400Z",
+		},
+	})
+	tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
+		return append(line, '\n'), nil
+	}}
+	client, _ := newTestClient(t, tripper)
+	err := client.Call(context.Background(), "write_file", nil, true, &sample{})
+	typed := AsError(err)
+	if typed == nil || typed.CurrentLastModified != "2026-12-05T20:54:06.389100400Z" {
+		t.Fatalf("error = %v, want the nanosecond token", err)
+	}
+}
+
 func TestValidTimestamp(t *testing.T) {
 	for _, value := range []string{"2026-12-05T20:54:06.389Z"} {
 		if !ValidTimestamp(value) {

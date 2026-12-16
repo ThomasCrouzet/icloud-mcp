@@ -111,14 +111,20 @@ escapes to six bytes.
 
 ## Conflict and write rules
 
-`get_drive_item` returns `modified`, a UTC timestamp with milliseconds. A
-replace needs that value in `if_modified`:
+`get_drive_item` returns `modified`, a UTC timestamp with nanoseconds, for
+example `2026-12-05T20:54:06.389100400Z`. This is the full precision of the
+file system, so a change in the same millisecond as the read still changes the
+value. Treat the value as opaque and pass it back unchanged. A replace needs
+that value in `if_modified`:
 
 - The file exists and `if_modified` is absent: `conflict` with reason
   `already_exists`.
 - The file changed since the read: `conflict` with reason `stale` and
   `details.current_last_modified`.
 - The file is absent and `if_modified` is present: `not_found`.
+- `if_modified` holds a millisecond value from an earlier release: the
+  value cannot prove that the file is unchanged, so the reply is `conflict`
+  with reason `stale`. Read the item again and retry with the new value.
 
 The helper checks the existence and the `modified` token inside the
 coordinated write, so a change that lands after the read is a conflict and

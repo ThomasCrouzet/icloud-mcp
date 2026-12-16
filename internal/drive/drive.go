@@ -293,7 +293,7 @@ func (c *Client) WriteFile(ctx context.Context, args WriteArgs) (Item, error) {
 	if len(args.Content) > MaxWriteBytes {
 		return Item{}, validation("content must be at most 262144 bytes")
 	}
-	if args.IfModified != "" && !helperclient.ValidTimestamp(args.IfModified) {
+	if args.IfModified != "" && !ValidTimestamp(args.IfModified) {
 		return Item{}, validation("if_modified must be a modified value from get_drive_item")
 	}
 	wire := WriteArgs{Path: canonical, Content: args.Content, IfModified: args.IfModified}

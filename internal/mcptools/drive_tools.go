@@ -166,7 +166,7 @@ func newWriteDriveFileTool() mcp.Tool {
 		false, true, false, driveSchema([]string{"path", "content"}, map[string]any{
 			"path":        drivePathProperty(drivePathHelp),
 			"content":     driveTextProperty("UTF-8 text to store; at most 262144 bytes, whatever the character count"),
-			"if_modified": map[string]any{"type": "string", "maxLength": 24, "pattern": `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$`, "description": "modified value of the file to replace, from get_drive_item"},
+			"if_modified": map[string]any{"type": "string", "maxLength": 30, "pattern": `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.([0-9]{3}|[0-9]{9})Z$`, "description": "modified value of the file to replace, from get_drive_item"},
 		}))
 }
 

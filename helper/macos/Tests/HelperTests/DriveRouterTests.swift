@@ -61,7 +61,7 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
         if let failure { throw failure }
         return DriveItem(
             path: path.absolute, name: path.name, kind: .file,
-            size: content.utf8.count, modified: Date(timeIntervalSince1970: 1_800_000_000),
+            size: content.utf8.count, modified: DriveModified(seconds: 1_800_000_000, nanoseconds: 0),
             downloadState: .current
         )
     }
@@ -124,7 +124,7 @@ private func file(_ path: String, size: Int = 10, state: DriveDownloadState = .c
         name: (path as NSString).lastPathComponent,
         kind: .file,
         size: size,
-        modified: Date(timeIntervalSince1970: 1_800_000_000),
+        modified: DriveModified(seconds: 1_800_000_000, nanoseconds: 0),
         downloadState: state
     )
 }
@@ -280,7 +280,7 @@ final class DriveRouterTests: XCTestCase {
 
     func testWriteNeedsAnExactModifiedToken() {
         let store = FakeDriveStore()
-        for token in ["2026-12-05T20:54:06Z", "yesterday"] {
+        for token in ["2026-12-05T20:54:06Z", "yesterday", "2026-12-05T20:54:06.38910040Z", "2026-12-05T20:54:06.3891004001Z"] {
             let error = routerError(makeRouter(store), .writeFile, object([
                 ("path", .string("/note.txt")),
                 ("content", .string("x")),
@@ -303,6 +303,19 @@ final class DriveRouterTests: XCTestCase {
         ))
         XCTAssertEqual(field(result, "item", "path")?.stringValue, "/note.txt")
         XCTAssertEqual(field(result, "item", "size")?.intValue, 5)
+        XCTAssertEqual(store.count("writeFile"), 1)
+    }
+
+    func testWritePassesANanosecondToken() throws {
+        let store = FakeDriveStore()
+        _ = try makeRouter(store).handle(Request(
+            token: testToken, op: .writeFile,
+            args: object([
+                ("path", .string("/note.txt")),
+                ("content", .string("hello")),
+                ("if_modified", .string("2027-01-15T08:00:00.100100400Z")),
+            ])
+        ))
         XCTAssertEqual(store.count("writeFile"), 1)
     }
 

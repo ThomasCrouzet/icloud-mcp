@@ -53,8 +53,11 @@ const (
 func AsError(err error) *Error { return helperclient.AsError(err) }
 
 // ValidTimestamp accepts the precondition format of a modified value: RFC 3339
-// UTC with exactly millisecond precision.
-func ValidTimestamp(value string) bool { return helperclient.ValidTimestamp(value) }
+// UTC with exactly nanosecond precision. It also accepts the millisecond form
+// of an earlier release; the helper returns stale for that form.
+func ValidTimestamp(value string) bool {
+	return helperclient.ValidNanoTimestamp(value) || helperclient.ValidTimestamp(value)
+}
 
 // AuthorizationReason maps a helper authorization value to the reason that
 // describes why iCloud Drive is not usable. Full access returns "".

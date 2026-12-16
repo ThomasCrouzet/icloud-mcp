@@ -205,7 +205,7 @@ public struct DriveRouter: Sendable {
         let content = try args.requiredText("content", limit: DriveLimits.maxWriteBytes)
         var ifModified: String?
         if let token = try args.optionalString("if_modified") {
-            guard TimestampText.isExact(token) else {
+            guard DriveModified.isExact(token) else {
                 throw HelperError.validation(
                     ErrorReason.invalidField,
                     "if_modified must be a modified value from get_drive_item"

@@ -19,6 +19,22 @@ final class DateTests: XCTestCase {
         }
     }
 
+    func testDriveModifiedKeepsNanoseconds() {
+        XCTAssertEqual(DriveModified(seconds: 1_900_000_000, nanoseconds: 100_100_123).text, "2030-03-17T17:46:40.100100123Z")
+        XCTAssertEqual(DriveModified(seconds: 0, nanoseconds: 5).text, "1970-01-01T00:00:00.000000005Z")
+        XCTAssertNotEqual(
+            DriveModified(seconds: 1_900_000_000, nanoseconds: 100_100_000).text,
+            DriveModified(seconds: 1_900_000_000, nanoseconds: 100_400_000).text
+        )
+        for value in ["2030-03-17T17:46:40.100100123Z", "2030-03-17T17:46:40.100Z"] {
+            XCTAssertTrue(DriveModified.isExact(value), value)
+        }
+        for bad in ["2030-03-17T17:46:40.10010012Z", "2030-03-17T17:46:40.1001001234Z", "2030-13-17T17:46:40.100100123Z",
+                    "2030-03-17T17:46:40.10010012xZ", "2030-03-17T17:46:40,100100123Z", "2030-03-17 17:46:40.100100123Z"] {
+            XCTAssertFalse(DriveModified.isExact(bad), bad)
+        }
+    }
+
     func testDriveAccessRequestGetsTheInteractiveBudget() {
         let domain = DriveDomain(
             store: FakeDriveStore(),

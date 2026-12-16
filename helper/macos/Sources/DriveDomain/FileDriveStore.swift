@@ -136,7 +136,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             throw DriveStoreError.notFound
         }
         let values = try? target.resourceValues(forKeys: Set(Self.resourceKeys))
-        return record(values, name: path.name, path: path.absolute)
+        return record(values, modified: DriveModified(path: target.path), name: path.name, path: path.absolute)
     }
 
     public func text(at path: DrivePath, maxBytes: Int) throws -> DriveText {
@@ -250,10 +250,10 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     private func writeChecked(_ url: URL, data: Data, ifModified: String?) throws {
         if FileManager.default.fileExists(atPath: url.path) {
             guard let ifModified else { throw DriveStoreError.alreadyExists }
-            guard let modified = modificationDate(of: url) else {
+            guard let modified = DriveModified(path: url.path) else {
                 throw DriveStoreError.stale(current: nil)
             }
-            let token = TimestampText.text(modified)
+            let token = modified.text
             guard token == ifModified else {
                 throw DriveStoreError.stale(current: token)
             }
@@ -270,14 +270,6 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             throw DriveStoreError.notFound
         }
         try createExclusively(url, data: data)
-    }
-
-    /// The modification date of one file, read from a new URL. A URL instance
-    /// caches the resource values of one lookup, so the cached value of an
-    /// earlier read would hide a change that landed since.
-    private func modificationDate(of url: URL) -> Date? {
-        let fresh = URL(fileURLWithPath: url.path)
-        return (try? fresh.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
     }
 
     /// Creates one file without replacing an existing one. The content goes to
@@ -436,18 +428,20 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             name: name,
             kind: kind,
             size: size,
-            modified: values?.contentModificationDate,
+            modified: DriveModified(path: url.path),
             downloadState: downloadState
         )
     }
 
-    private func record(_ values: URLResourceValues?, name: String, path: String) -> DriveItem {
+    private func record(
+        _ values: URLResourceValues?, modified: DriveModified?, name: String, path: String
+    ) -> DriveItem {
         DriveItem(
             path: path,
             name: name,
             kind: Self.kind(values),
             size: values?.fileSize,
-            modified: values?.contentModificationDate,
+            modified: modified,
             downloadState: Self.downloadState(values)
         )
     }

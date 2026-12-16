@@ -424,7 +424,7 @@ func helperError(wire *wireError) error {
 		message = "the macOS helper refused the request"
 	}
 	typed := &Error{Code: code, Reason: reason, Message: message, FromHelper: true}
-	if code == CodeConflict && ValidTimestamp(wire.CurrentLastModified) {
+	if code == CodeConflict && (ValidTimestamp(wire.CurrentLastModified) || ValidNanoTimestamp(wire.CurrentLastModified)) {
 		typed.CurrentLastModified = wire.CurrentLastModified
 	}
 	if code == CodeTimeout || code == CodeUnavailable {
