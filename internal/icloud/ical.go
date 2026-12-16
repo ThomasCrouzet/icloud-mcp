@@ -129,7 +129,7 @@ func buildEventCalendar(uid string, ne *NewEvent) (*ical.Calendar, error) {
 		ev.Props.SetText(ical.PropTransparency, s)
 	}
 	if ne.URL != "" {
-		ev.Props.SetText(ical.PropURL, ne.URL)
+		setEventURL(ev.Props, ne.URL)
 	}
 
 	alarms, err := buildAlarmComponents(collectAlarmSpecs(ne))
@@ -558,6 +558,28 @@ func setSequence(vevent *ical.Event, n int) {
 	prop := ical.NewProp(ical.PropSequence)
 	prop.Value = strconv.Itoa(n)
 	vevent.Props.Set(prop)
+}
+
+// setEventURL sets URL as a raw URI property (go-ical's default type for this
+// property). Do NOT use SetText: it adds VALUE=TEXT and escapes commas,
+// semicolons, and backslashes, which then appear in the URL that clients read.
+func setEventURL(props ical.Props, value string) {
+	prop := ical.NewProp(ical.PropURL)
+	prop.Value = value
+	props.Set(prop)
+}
+
+// eventURL reads URL. Earlier versions wrote it as VALUE=TEXT with TEXT
+// escapes, so a valid TEXT value is decoded. Any other value, or TEXT with an
+// invalid escape, stays raw.
+func eventURL(prop *ical.Prop) string {
+	if !strings.EqualFold(prop.Params.Get(ical.ParamValue), string(ical.ValueText)) {
+		return prop.Value
+	}
+	if text, err := propText(prop); err == nil {
+		return text
+	}
+	return prop.Value
 }
 
 func incrementSequence(vevent *ical.Event) error {
@@ -1483,7 +1505,7 @@ func parseVEventIn(vevent *ical.Event, path string, zones objectZones) (ev *Even
 		e.Transp = p.Value
 	}
 	if p := vevent.Props.Get(ical.PropURL); p != nil {
-		e.URL = p.Value
+		e.URL = eventURL(p)
 	}
 	// The map pin and the travel duration are optional Apple metadata. A value
 	// this server cannot read stays untouched on write and is reported as
