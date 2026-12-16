@@ -35,10 +35,11 @@ Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>
 - **Read-only by default.** The default preset of `icloud-mcp setup` reads
   Calendar and Contacts and changes nothing. Each kind of change needs its
   own permission.
-- **Releases that you can verify.** Each release asset has a SHA-256
-  checksum, a cosign signature from the release workflow, and a GitHub build
-  provenance attestation. Each release also carries a CycloneDX SBOM of the
-  Go module. See
+- **Releases that you can verify.** Each archive and each MCPB bundle of a
+  current release has a SHA-256 checksum, a cosign signature from the release
+  workflow, and a GitHub build provenance attestation. The release also
+  carries a signed CycloneDX SBOM of the Go module. Releases before 1.10.0
+  have no attestation, and releases before 1.12.1 have no SBOM. See
   [verify a release](docs/quickstart.md#release-archive-linux-or-macos).
 - **Recorded evidence.** The
   [decision records](docs/decisions/0001-recurrence-and-invitations.md)
@@ -143,7 +144,8 @@ See the [macOS helper guide](docs/macos-helper.md).
 
 **Other commands.** The subcommands are `setup`, `config`, `helper`, and
 `reminders`. With no subcommand, the binary serves MCP on stdio. The checks
-are flags: `icloud-mcp -doctor` and `icloud-mcp -version`.
+are flags: `icloud-mcp -doctor` and `icloud-mcp -version`. Any other first
+argument prints the valid forms and exits with status 2.
 
 To print a host block again without a new credential, run
 `icloud-mcp config --host hermes --email you@example.com`. This command does
