@@ -9,21 +9,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [1.13.0] - 2026-12-17
 
 This release fixes nine bugs in Calendar, Contacts, Drive, Photos, the macOS
-helper, and the `setup` and `config` commands. Five fixes change what a caller
-sees: `get_contact_changes` can return a row with `undecodable: true`, the
-Drive `modified` value carries nanoseconds, Photos and Drive failures use
-their own reason names, an event URL comes back without backslashes, and
-`--permissions` without `--preset custom` is refused. The Go dependencies do
-not change.
+helper, and the `setup` and `config` commands. A caller that depends on the
+earlier output must check five changes: `get_contact_changes` can return a row
+with `undecodable: true`, the Drive `modified` value carries nanoseconds,
+Photos and Drive failures use their own reason names, an event URL comes back
+without backslashes, and `--permissions` without `--preset custom` is refused.
+The Go dependencies do not change.
 
 ### Fixed
 - Keyed `update_event` and `update_contact` calls no longer fail until restart
   after 1024 interrupted updates. An uncertain or interrupted result now
-  expires after 24 hours. An accepted confirmation lasts 24 hours only for an
-  `outcome_unknown` result; any other accepted confirmation lasts 15 minutes.
-  The refusal
-  for a full cache says so and tells the caller to read the resource. The
-  health status reports the cache counts, never the keys. (#367)
+  expires after 24 hours. A confirmation accepted for a keyed call lasts 24
+  hours for an `outcome_unknown` result and 15 minutes for any other result.
+  The refusal for a full cache says so and tells the caller to read the
+  resource. The health status reports the cache counts, never the keys. (#367)
 - Calendar reads no longer fail when one event uses a Windows time zone name.
   A read now maps the name through a static CLDR table, then falls back to a
   `VTIMEZONE` that has one fixed offset. A new event still needs an IANA zone.
