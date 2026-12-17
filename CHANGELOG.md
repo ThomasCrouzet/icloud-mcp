@@ -6,6 +6,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-17
+
+This release fixes nine bugs in Calendar, Contacts, Drive, Photos, the macOS
+helper, and the `setup` and `config` commands. Four fixes change what a caller
+sees: `get_contact_changes` can return a row with `undecodable: true`, the
+Drive `modified` value carries nanoseconds, Photos and Drive failures use
+their own reason names, and `--permissions` without `--preset custom` is
+refused. The Go dependencies do not change.
+
 ### Fixed
 - Keyed `update_event` and `update_contact` calls no longer fail until restart
   after 1024 interrupted updates. An uncertain or interrupted result now
