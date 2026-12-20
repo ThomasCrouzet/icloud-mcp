@@ -432,6 +432,67 @@ class VersionBindingTests(unittest.TestCase):
         self.assertEqual(self.run_guard(broken), 1)
 
 
+class CiTimeoutTests(unittest.TestCase):
+    """The required ci job has room for a slow tag run, and a hang fails fast.
+
+    The go test and fuzz smoke steps each carry a step limit. The job limit
+    holds both step limits plus the measured time of the other steps.
+    """
+
+    def run_guard(self, workflow):
+        with mutated_tree(workflow, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr, contextlib.redirect_stdout(io.StringIO()):
+                status = guard.main([root])
+        return status, stderr.getvalue()
+
+    def step_limit(self, name):
+        job = load_real()["jobs"][guard.CI_JOB]
+        step = guard.step_by_name(job, "ci.yml", name)
+        self.assertIsNotNone(step, name)
+        return step.get("timeout-minutes")
+
+    def test_real_workflow_passes(self):
+        self.assertEqual(self.run_guard(ci_text())[0], 0)
+
+    def test_the_job_limit_holds_both_step_limits(self):
+        job = load_real()["jobs"][guard.CI_JOB]
+        total = sum(int(self.step_limit(name)) for name in guard.CI_TIMED_STEPS)
+        self.assertGreaterEqual(
+            int(job["timeout-minutes"]), total + guard.CI_OTHER_STEPS_MINUTES
+        )
+
+    def test_a_step_without_a_limit_is_rejected(self):
+        text = ci_text()
+        for name in guard.CI_TIMED_STEPS:
+            with self.subTest(step=name):
+                limit = self.step_limit(name)
+                line = f"      - name: {name}\n        timeout-minutes: {limit}\n"
+                self.assertIn(line, text)
+                broken = text.replace(line, f"      - name: {name}\n", 1)
+                status, message = self.run_guard(broken)
+                self.assertEqual(status, 1)
+                self.assertIn("timeout-minutes", message)
+
+    def test_the_old_fifteen_minute_job_limit_is_rejected(self):
+        text = ci_text()
+        job = load_real()["jobs"][guard.CI_JOB]
+        start = text.index(f"\n  {guard.CI_JOB}:\n")
+        line = f"\n    timeout-minutes: {job['timeout-minutes']}\n"
+        position = text.index(line, start)
+        self.assertLess(position, text.index("\n    steps:\n", start))
+        broken = text[:position] + "\n    timeout-minutes: 15\n" + text[position + len(line):]
+        status, message = self.run_guard(broken)
+        self.assertEqual(status, 1)
+        self.assertIn("job 'ci' timeout-minutes", message)
+
+    def test_a_non_numeric_limit_is_rejected(self):
+        name = guard.CI_TIMED_STEPS[0]
+        limit = self.step_limit(name)
+        line = f"      - name: {name}\n        timeout-minutes: {limit}\n"
+        broken = ci_text().replace(line, f"      - name: {name}\n        timeout-minutes: soon\n", 1)
+        self.assertEqual(self.run_guard(broken)[0], 1)
+
+
 class BuilderImageTests(unittest.TestCase):
     """The Makefile and the Dockerfile must pin the same Go builder image.
 

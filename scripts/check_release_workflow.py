@@ -67,6 +67,9 @@ Checks:
     so a job that runs dependabot/fetch-metadata with a write token skips the
     updates of that action, and .github/dependabot.yml keeps that action out of
     every github-actions group, so its branch name stays visible to the job.
+    Timeouts: the go test and fuzz smoke steps of the required ci job carry a
+    step limit, and the job limit holds both step limits plus the measured
+    time of the other steps, so a slow tag run does not stop a release.
 
 The parser reads the workflow subset that these files use: mappings, block
 scalars, and sequences of mappings. Run from the repository root:
@@ -305,6 +308,15 @@ MAKEFILE_CHECK_WORKFLOWS = (
     "python3 -m unittest scripts/test_check_release_workflow.py",
     "python3 -m unittest scripts/test_check_release.py",
 )
+# The required ci job runs go test on every event and fuzz smoke on a tag.
+# Measured on GitHub-hosted runners for the tags v1.10.0 to v1.13.0: go test
+# took 306 s to 499 s, fuzz smoke 183 s to 192 s, and the other steps together
+# 316 s at most. Each of the two steps has its own limit, so a hang fails fast.
+# The job limit holds both step limits plus the other steps, so a slow runner
+# cannot cancel a tag run that every step would pass.
+CI_JOB = "ci"
+CI_TIMED_STEPS = ("go test (race + coverprofile)", "fuzz smoke")
+CI_OTHER_STEPS_MINUTES = 6
 # The release builder image. Dependabot updates the Dockerfile only, so the
 # Makefile pin drifts at the next bump unless a check compares the two.
 GOLANG_IMAGE = re.compile(r"^GOLANG_IMAGE \?= (golang:\S+@sha256:[0-9a-f]{64})$", re.MULTILINE)
@@ -1947,6 +1959,42 @@ def check_cosign_installs(label, workflow, errors):
             )
 
 
+def minutes(value):
+    """Return a positive whole number of minutes, or None."""
+    if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]*", value):
+        return int(value)
+    return None
+
+
+def check_ci_timeouts(label, workflow, errors):
+    job = jobs(workflow, label).get(CI_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {CI_JOB!r} is absent")
+        return
+    total = 0
+    for name in CI_TIMED_STEPS:
+        step = step_by_name(job, label, name)
+        if step is None:
+            errors.append(f"{label}: job {CI_JOB!r} has no step {name!r}")
+            return
+        limit = minutes(step.get("timeout-minutes"))
+        if limit is None:
+            errors.append(
+                f"{label}: job {CI_JOB!r} step {name!r} needs a whole positive "
+                "timeout-minutes, so a hang fails fast"
+            )
+            return
+        total += limit
+    needed = total + CI_OTHER_STEPS_MINUTES
+    limit = minutes(job.get("timeout-minutes"))
+    if limit is None or limit < needed:
+        errors.append(
+            f"{label}: job {CI_JOB!r} timeout-minutes must be at least {needed}: "
+            f"the step limits of {', '.join(CI_TIMED_STEPS)} plus "
+            f"{CI_OTHER_STEPS_MINUTES} minutes for the other steps"
+        )
+
+
 def makefile_recipes(text):
     recipes = {}
     current = None
@@ -2050,6 +2098,7 @@ def main(argv=None):
         if "ci.yml" not in loaded:
             raise WorkflowError("ci.yml is absent")
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
+        check_ci_timeouts("ci.yml", loaded["ci.yml"], errors)
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
         check_helper_job("ci.yml", loaded["ci.yml"], errors)
         check_sbom_job("ci.yml", loaded["ci.yml"], errors)

@@ -35,7 +35,10 @@ jobs:
   ci:
     name: gofmt / vet / lint / test / build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The job limit holds the go test and fuzz smoke step limits plus about
+    # 6 minutes for the other steps. scripts/check_release_workflow.py checks
+    # the sum, and docs/testing.md gives the measured times.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -132,6 +135,7 @@ jobs:
         run: make lint
 
       - name: go test (race + coverprofile)
+        timeout-minutes: 12
         run: |
           go test ./... -race -coverprofile=coverage.out -covermode=atomic
           go tool cover -func=coverage.out | tail -1
@@ -179,6 +183,7 @@ jobs:
           go mod tidy -diff
 
       - name: fuzz smoke
+        timeout-minutes: 8
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.fuzz)
         run: |
           set -e
