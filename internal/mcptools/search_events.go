@@ -25,7 +25,7 @@ func newSearchEventsTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithString("start", mcp.Required(), mcp.Description(datetimeParamDescription("Range start", defaultLoc))),
-		mcp.WithString("end", mcp.Required(), mcp.Description(datetimeParamDescription("Range end", defaultLoc)+" At most 366 days after start.")),
+		mcp.WithString("end", mcp.Required(), mcp.Description("Range end, in the form of start. At most 366 days after start.")),
 		mcp.WithString("calendar", mcp.Description("One calendar path; all calendars when omitted")),
 		mcp.WithString("calendars", mcp.Description("Up to 10 comma-separated paths; merged with calendar")),
 		mcp.WithString("query", mcp.MaxLength(icloud.MaxQueryLen), mcp.Description("Case-insensitive title/location/notes filter; max 200 UTF-8 bytes")),

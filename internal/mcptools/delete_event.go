@@ -13,7 +13,8 @@ import (
 
 func newDeleteEventTool(defaultLoc *time.Location) mcp.Tool {
 	return newTool("delete_event",
-		mcp.WithDescription("Deletes a series or excludes one occurrence. Use recurrenceId for an occurrence, etag for concurrency safety, and dry_run to validate. Obtain human confirmation before deletion."),
+		mcp.WithOutputSchema[deleteEventResponse](),
+		mcp.WithDescription("Deletes a series or excludes one occurrence. Use dry_run to validate. Obtain human confirmation before deletion."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),

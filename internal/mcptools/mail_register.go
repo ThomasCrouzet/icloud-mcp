@@ -139,6 +139,7 @@ func newGetMessageTool() mcp.Tool {
 
 func newSetMessageFlagsTool() mcp.Tool {
 	tool := newTool("set_message_flags",
+		mcp.WithOutputSchema[maildomain.SetFlagsResult](),
 		mcp.WithDescription("Adds or removes documented flags and one Apple Mail color on one message identified by (mailbox, UIDVALIDITY, UID). Flags: seen, flagged, answered, forwarded, junk, not_junk. Colors: red, orange, yellow, green, blue, purple, gray, stored as the $MailFlagBit0-2 keywords; adding a color also sets flagged, because clients ignore the keywords without it, and removing one clears all three. At least one of flags and color is required. It never replaces all flags and cannot set Deleted, Recent, or an arbitrary keyword. expected_modseq is required when the server advertises CONDSTORE. One UID STORE with UNCHANGEDSINCE must return FETCH metadata, so a stale MODSEQ returns concurrent_modification and an unverifiable return reports outcome_unknown. Mutations are never automatically retried."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
@@ -172,6 +173,7 @@ func newSetMessageFlagsTool() mcp.Tool {
 
 func newMoveMessageTool() mcp.Tool {
 	return newTool("move_message",
+		mcp.WithOutputSchema[maildomain.MoveResult](),
 		mcp.WithDescription("Moves one message identified by (mailbox, UIDVALIDITY, UID) to a selectable destination returned by list_mailboxes. It rejects SPECIAL-USE Trash and Junk destinations. Use trash_message for intentional deletion. It uses native UID MOVE or the UIDPLUS-only safe fallback, never plain or mailbox-wide EXPUNGE. Partial or ambiguous outcomes require reconciliation and are never automatically retried."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
@@ -186,6 +188,7 @@ func newMoveMessageTool() mcp.Tool {
 
 func newTrashMessageTool() mcp.Tool {
 	return newTool("trash_message",
+		mcp.WithOutputSchema[maildomain.MoveResult](),
 		mcp.WithDescription("Moves one message identified by (mailbox, UIDVALIDITY, UID) to the single selectable SPECIAL-USE Trash mailbox. This tool exposes no permanent-delete option and never uses plain or mailbox-wide EXPUNGE. Partial or ambiguous outcomes require reconciliation and are never automatically retried."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
@@ -219,7 +222,7 @@ func newSendMessageTool(withAttachments bool) mcp.Tool {
 	if withAttachments {
 		options = append(options, mailAttachmentRefsProperty("Optional parts already on the mail server, attached by reference"))
 	}
-	tool := newTool("send_message", options...)
+	tool := newTool("send_message", append(options, mcp.WithOutputSchema[maildomain.SendResult]())...)
 	schema, err := json.Marshal(map[string]any{
 		"type":                 tool.InputSchema.Type,
 		"properties":           tool.InputSchema.Properties,

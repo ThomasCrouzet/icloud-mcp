@@ -40,6 +40,7 @@ func newGetAttachmentTool() mcp.Tool {
 
 func newStageAttachmentTool() mcp.Tool {
 	return newTool("stage_attachment",
+		mcp.WithOutputSchema[maildomain.StageResult](),
 		mcp.WithDescription("Stages one new file for create_draft in server memory, in base64 chunks of at most 524288 characters. The first call omits handle and sets filename and content_type; later calls pass the returned handle. A staged file holds at most 2 MiB, at most 8 files are staged, and a file expires 30 minutes after its last chunk. Nothing is written to disk and nothing is sent. The bytes pass through the model, so use this only for small files."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
@@ -54,6 +55,7 @@ func newStageAttachmentTool() mcp.Tool {
 
 func newCreateDraftTool() mcp.Tool {
 	return newTool("create_draft",
+		mcp.WithOutputSchema[maildomain.DraftResult](),
 		mcp.WithDescription("Appends one plain-text draft with optional attachments to the single SPECIAL-USE Drafts mailbox. Attachments come from stage_attachment handles or from parts already on the mail server. It never sends mail and never contacts SMTP. When ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS is set, each recipient must pass that allowlist, as for send_message; without it, recipients are not checked. The result returns the draft identity and the partId of each attachment, so send_message can attach them by reference. The user can also review and send the draft in Mail. APPEND is never automatically retried; an ambiguous outcome reports outcome_unknown."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),

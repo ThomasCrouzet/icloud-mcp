@@ -19,6 +19,7 @@ import (
 
 func newCreateCalendarTool() mcp.Tool {
 	return newTool("create_calendar",
+		mcp.WithOutputSchema[createCalendarResponse](),
 		mcp.WithDescription("Creates a calendar that holds events, with a display name and an optional hex color and order. Requires the calendar.collections permission. Call list_calendars to read the new path."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),
@@ -31,6 +32,7 @@ func newCreateCalendarTool() mcp.Tool {
 
 func newUpdateCalendarTool() mcp.Tool {
 	return newTool("update_calendar",
+		mcp.WithOutputSchema[updateCalendarResponse](),
 		mcp.WithDescription("Changes the name, color, or order of a calendar. Requires the calendar.collections permission. Supply at least one field. A color name is refused: iCloud stores the old value and reports success."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),
@@ -44,6 +46,7 @@ func newUpdateCalendarTool() mcp.Tool {
 
 func newDeleteCalendarTool() mcp.Tool {
 	return newTool("delete_calendar",
+		mcp.WithOutputSchema[deleteCalendarResponse](),
 		mcp.WithDescription("Deletes a calendar and, only with delete_events=true, every event in it. Requires the calendar.collections.delete permission and the exact current name in confirm_name. Obtain human confirmation before deletion."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),

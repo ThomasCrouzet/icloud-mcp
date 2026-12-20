@@ -24,7 +24,7 @@ func newFindFreeSlotsTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithString("start", mcp.Required(), mcp.Description(datetimeParamDescription("Search range start", defaultLoc))),
-		mcp.WithString("end", mcp.Required(), mcp.Description(datetimeParamDescription("Search range end", defaultLoc)+" At most 366 days after start.")),
+		mcp.WithString("end", mcp.Required(), mcp.Description("Search range end, in the form of start. At most 366 days after start.")),
 		mcp.WithInteger("duration_minutes", mcp.Required(), mcp.Min(1), mcp.Max(24*60), mcp.Description("Required free slot length in minutes")),
 		mcp.WithString("calendar", mcp.Description("One calendar path")),
 		mcp.WithString("calendars", mcp.Description("Up to 10 comma-separated paths; all calendars when omitted")),

@@ -4,7 +4,7 @@ import "github.com/mark3labs/mcp-go/mcp"
 
 // toolTitles holds the short display title of each tool. A host shows the
 // title instead of the raw name, for example when it asks the user to approve
-// a call. TestEveryToolHasOutputSchemaAndTitle fails when a registered tool has
+// a call. TestEveryToolHasTitle fails when a registered tool has
 // no title.
 var toolTitles = map[string]string{
 	"icloud_capabilities":   "iCloud capabilities",
