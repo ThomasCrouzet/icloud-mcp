@@ -140,7 +140,19 @@ class DocumentationTests(unittest.TestCase):
         for path in quickstart:
             with self.subTest(path=path):
                 self.assertFalse(ci_paths.is_documentation(path, references))
-        self.assertTrue(ci_paths.is_documentation("docs/testing.md", references))
+        # No Go source names docs/testing.md. A literal Markdown glob, for
+        # example "../../docs/quickstart/*.md" in
+        # internal/mcptools/setup_doc_counts_test.go, sets any_glob: the
+        # command cannot tell which files it reads, so every Markdown file
+        # under docs/ runs everything.
+        names, glob_dirs, any_glob = references
+        self.assertNotIn("testing.md", names)
+        self.assertEqual(
+            ci_paths.is_documentation("docs/testing.md", references), not any_glob
+        )
+        self.assertTrue(
+            ci_paths.is_documentation("docs/testing.md", (names, glob_dirs, False))
+        )
 
 
 class HelperTests(unittest.TestCase):
