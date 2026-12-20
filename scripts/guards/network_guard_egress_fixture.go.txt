@@ -1,0 +1,36 @@
+package fixture
+
+// Each line with a want marker holds one egress shape. The runner requires a
+// guard diagnostic on that line that contains the marker text.
+
+import (
+  "context"
+  "crypto/tls"
+  "net"
+  "net/http"
+)
+
+func egress(scheme, host string) {
+  target := scheme + "://" + host + "/"
+  request, _ := http.NewRequest("GET", target, nil)
+  _, _ = http.DefaultClient.Do(request) // want: egress primitive http.DefaultClient
+  _, _ = http.DefaultClient.Get(target) // want: egress primitive http.DefaultClient
+  get := http.Get // want: egress primitive http.Get
+  _, _ = get(target)
+  _, _ = net.DialTimeout("tcp", host, 0) // want: egress primitive net.DialTimeout
+  _, _ = net.LookupHost(host) // want: egress primitive net.LookupHost
+  _, _ = net.DialTCP("tcp", nil, nil) // want: egress primitive net.DialTCP
+  _, _ = net.DialUDP("udp", nil, nil) // want: egress primitive net.DialUDP
+  resolver := &net.Resolver{} // want: egress primitive net.Resolver
+  _, _ = resolver.LookupHost(context.Background(), host)
+  _, _ = net.DefaultResolver.LookupHost(context.Background(), host) // want: egress primitive net.DefaultResolver
+  _, _ = net.Listen("tcp", host) // want: egress primitive net.Listen
+  var dialer net.Dialer // want: egress primitive net.Dialer
+  _, _ = dialer.DialContext(context.Background(), "tcp", host)
+  _, _ = tls.Dial("tcp", host, nil) // want: egress primitive tls.Dial
+  transport := http.DefaultTransport // want: egress primitive http.DefaultTransport
+  _ = transport
+  client := &http.Client{} // want: egress primitive http.Client value
+  _, _ = client.Get(target)
+  _ = new(http.Transport) // want: egress primitive http.Transport value
+}

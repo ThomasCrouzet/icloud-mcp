@@ -2,11 +2,14 @@
 """Run the versioned network and production-policy AST guards.
 
 The guard sources live in scripts/guards/*.go.txt. This runner copies them to a
-temporary directory, runs the negative network fixture, then scans the repository.
-Exit status is zero only when accepted code passes and the negative fixture fails.
+temporary directory, runs the negative network fixtures, then scans the repository.
+Each fixture line with a want marker must get a guard diagnostic that holds the
+marker text. Exit status is zero only when accepted code passes and the negative
+fixtures fail with every expected diagnostic.
 """
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -15,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 GUARDS = ROOT / "guards"
+WANT = re.compile(r"// want: (.+)$")
 
 
 def run_guard(source, root, label):
@@ -36,12 +40,36 @@ def run_guard(source, root, label):
     return result.returncode
 
 
+def expected_diagnostics(fixture, name):
+    """Return (line, text) pairs from the want markers of one fixture."""
+    expected = []
+    lines = fixture.read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, start=1):
+        marker = WANT.search(line)
+        if marker:
+            expected.append((name, number, marker.group(1).strip()))
+    return expected
+
+
+def missing_diagnostics(output, expected):
+    """Return the want markers without a matching guard diagnostic."""
+    missing = []
+    for name, number, text in expected:
+        prefix = re.compile(r"(?:^|/)" + re.escape(name) + ":" + str(number) + r":[0-9]+: ")
+        found = any(prefix.search(line) and text in line for line in output.splitlines())
+        if not found:
+            missing.append(f"{name}:{number}: {text}")
+    return missing
+
+
 def negative_fixture():
     with tempfile.TemporaryDirectory(prefix="icloud-mcp-guard-fixture-") as temp:
         base = Path(temp)
         root = base / "fixture"
         root.mkdir()
         shutil.copyfile(GUARDS / "network_guard_fixture.go.txt", root / "dynamic.go")
+        egress = GUARDS / "network_guard_egress_fixture.go.txt"
+        shutil.copyfile(egress, root / "egress.go")
         tool = base / "network_guard.go"
         shutil.copyfile(GUARDS / "network_guard.go.txt", tool)
         result = subprocess.run(
@@ -58,11 +86,12 @@ def negative_fixture():
         "unresolved dynamic direct HTTP target",
     ]
     missing = [message for message in required if message not in output]
+    missing += missing_diagnostics(output, expected_diagnostics(egress, "egress.go"))
     if missing:
         sys.stderr.write(output)
         print("network guard negative fixture missed: " + ", ".join(missing), file=sys.stderr)
         return 1
-    print("network guard rejected both expected invalid destinations")
+    print("network guard rejected every expected invalid destination and egress primitive")
     return 0
 
 
