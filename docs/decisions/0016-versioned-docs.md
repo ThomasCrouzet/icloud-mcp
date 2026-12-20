@@ -1,6 +1,7 @@
 # 0016 Versioned documentation
 
-- Status: proposed, 2026-12-20.
+- Status: no-go for a versioned site, go for a docs link per release, accepted
+  2026-12-20.
 - Issue: #402.
 - Scope: the documentation site in `site/`, the release notes, and the README
   links. No tool, no variable, and no product dependency.
