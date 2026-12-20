@@ -52,6 +52,23 @@ func Generate(options GenerateOptions) (Generated, error) {
 	if err != nil {
 		return Generated{}, err
 	}
+	return generateHost(options, host, preset)
+}
+
+// generatePreset builds one host configuration for a preset that is already
+// resolved. Setup uses it, because the answer none to the Mail question
+// changes the preset. PresetName and CustomTokens are not read.
+func generatePreset(options GenerateOptions, preset Preset) (Generated, error) {
+	host, ok := HostByName(options.HostName)
+	if !ok {
+		return Generated{}, fmt.Errorf("unknown host %q: choose one of %s", options.HostName, strings.Join(HostNames(), ", "))
+	}
+	return generateHost(options, host, preset)
+}
+
+// generateHost renders and validates one configuration for a resolved host
+// and preset.
+func generateHost(options GenerateOptions, host Host, preset Preset) (Generated, error) {
 	if strings.TrimSpace(options.Command) == "" {
 		return Generated{}, fmt.Errorf("the server command path is empty")
 	}

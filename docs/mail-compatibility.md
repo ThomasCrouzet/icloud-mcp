@@ -24,7 +24,7 @@ permission that each tool needs.
 
 | Protocol | Host | Port | Encryption | Username |
 |----------|------|------|------------|----------|
-| IMAP | `imap.mail.me.com` | 993 | Required implicit verified TLS | Mail address local part first, then full address fallback |
+| IMAP | `imap.mail.me.com` | 993 | Required implicit verified TLS | Remembered LOGIN form first (local part by default), then the other form once |
 | SMTP submission | `smtp.mail.me.com` | 587 | Mandatory verified STARTTLS | Full iCloud Mail address |
 
 Both protocols use an app-specific password. The client does not support POP.
@@ -54,10 +54,14 @@ fixed dial -> verified implicit TLS -> greeting -> LOGIN -> capability snapshot
 The IMAP user must be the iCloud Mail address of the account, not a separate
 Apple Account identifier. Set `ICLOUD_MAIL_ADDRESS` to that full address.
 
-The first LOGIN username is the local part of `ICLOUD_MAIL_ADDRESS`. The adapter
-tries the full address once after an explicit authentication rejection. It does
-not use this fallback after a network, timeout, or generic protocol error.
-Errors do not identify the attempted identity. The 2026-12-05 probe logged in
+The first LOGIN username of a process is the local part of
+`ICLOUD_MAIL_ADDRESS`. The adapter tries the full address once after an
+explicit authentication rejection. It does not use this fallback after a
+network, timeout, or generic protocol error. The adapter remembers in memory
+the form that succeeded, for the life of the process, and tries that form first
+in the next calls. After a rejection of the remembered form, it tries the other
+form once and remembers the form that succeeds. Each Mail call still opens its
+own connection. Errors do not identify the attempted identity. The 2026-12-05 probe logged in
 with the configured account address and recorded no rejected attempt, so the
 setup flow must ask for the Mail address and must not ask for another Apple
 Account name. See [probe 0005](research/0005-icloud-imap-probe-20261205.md).

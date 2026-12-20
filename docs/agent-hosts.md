@@ -49,9 +49,9 @@ Exactly **23** product environment variables:
 | `ICLOUD_MAIL_ADDRESS` | none | Full IMAP/SMTP address when Mail is on. `file://` as above. |
 | `ICLOUD_MAIL_FROM` | `ICLOUD_MAIL_ADDRESS` | Optional sender for From and `MAIL FROM`, such as an iCloud+ custom-domain address. Login stays on `ICLOUD_MAIL_ADDRESS`. ASCII only. `file://` as above; an empty file is an error. |
 | `ICLOUD_MAIL_PASSWORD` | `ICLOUD_PASSWORD` | Optional dedicated Mail app password. `file://` as above. |
-| `ICLOUD_MCP_ENABLE_MAIL_WRITE` | `false` | Compatibility gate. Mutation tools require `mail.mutate` or `mail.trash`. |
-| `ICLOUD_MCP_ENABLE_MAIL_SEND` | `false` | Compatibility gate. Send tools require `mail.send`. |
-| `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | none | Required if send is on. Use exact addresses or literal `*`. Literal `*` causes a boot warning. Use exact addresses when possible. |
+| `ICLOUD_MCP_ENABLE_MAIL_WRITE` | `false` | Ignored. Use the `mail.*` permissions. Deprecated: a set value logs one warning at start, and the next major release removes the variable. |
+| `ICLOUD_MCP_ENABLE_MAIL_SEND` | `false` | Ignored. Use the `mail.*` permissions. Deprecated: a set value logs one warning at start, and the next major release removes the variable. |
+| `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | none | Required with `mail.send`. Use exact addresses or literal `*`. Literal `*` causes a boot warning. Use exact addresses when possible. |
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Reminders reads on macOS 14 or later through the local helper. Writes require `reminders.write` or `reminders.delete`. Needs no Apple ID variable. See [Reminders](reminders.md). |
 | `ICLOUD_MCP_ENABLE_DRIVE` | `false` | iCloud Drive reads on macOS 14 or later through the local helper. Writes and deletes require `drive.write` or `drive.delete`. Needs no Apple ID variable. See [Drive](drive.md). |
 | `ICLOUD_MCP_ENABLE_PHOTOS` | `false` | Photos reads on macOS 14 or later through the local helper. Changes require `photos.write`. Needs no Apple ID variable. See [Photos](photos.md). |
@@ -111,12 +111,12 @@ calendar is outside such a name.
 `photos.read`. Each Drive or Photos token needs its domain switch.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
 needs `mail.send`. Both mailbox tokens need `mail.read` and the Mail domain
-switch; `ICLOUD_MCP_ENABLE_MAIL_WRITE` neither grants them nor is it required.
+switch. The deprecated `ICLOUD_MCP_ENABLE_MAIL_WRITE` is ignored.
 Unknown, duplicate, or empty tokens cause a boot error. A Contacts, Mail, or
 Reminders token needs its domain switch. A list with only `reminders.*` tokens
 needs no Apple ID email or password. An unset or empty value grants reads only for the
-enabled domains. Name every effect. The Mail write and send flags do not add
-one. Global read-only still removes every mutation and send tool.
+enabled domains. Name every effect. The deprecated Mail write and send
+variables are ignored. Global read-only still removes every mutation and send tool.
 `calendar.collections` cannot be combined with a `calendar.write` resource
 scope. That scope lists existing calendars, so it cannot authorize a new one,
 and `create_calendar` refuses before any request. `reminders.lists` adds
@@ -412,8 +412,6 @@ The following JSON object shows the required process configuration:
         "ICLOUD_MCP_PERMISSIONS": "calendar.read",
         "ICLOUD_MCP_ENABLE_CONTACTS": "false",
         "ICLOUD_MCP_ENABLE_MAIL": "false",
-        "ICLOUD_MCP_ENABLE_MAIL_WRITE": "false",
-        "ICLOUD_MCP_ENABLE_MAIL_SEND": "false",
         "ICLOUD_MCP_DEFAULT_TZ": "Europe/Paris"
       }
     }

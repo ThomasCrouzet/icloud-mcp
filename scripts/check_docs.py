@@ -111,6 +111,12 @@ DEPENDENCY_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|", re.MULTILI
 DEPENDENCY_COUNT = re.compile(r"exactly \*\*(\d+)\*\* direct\s+requirements")
 GO_REQUIRE = re.compile(r"^(?:require\s+)?(\S+)\s+(v\S+)(\s*//.*)?$")
 
+# Deprecated variables that grant nothing. The host table and the comment
+# above the key in .env.example both say so, so neither reads like a switch.
+DEPRECATED_IGNORED_KEYS = ("ICLOUD_MCP_ENABLE_MAIL_WRITE", "ICLOUD_MCP_ENABLE_MAIL_SEND")
+DEPRECATED_IGNORED_TABLE = "Ignored. Use the `mail.*` permissions."
+DEPRECATED_IGNORED_EXAMPLE = "# Ignored. Use the mail.* permissions."
+
 
 class DocsError(Exception):
     pass
@@ -165,6 +171,25 @@ def check_env_inventory(root):
             "README.md environment table disagrees with source "
             f"(missing: {sorted(keys - in_readme)}; extra: {sorted(in_readme - keys)})"
         )
+    host_rows = {
+        match.group(1): match.group(0)
+        for match in re.finditer(r"^\|\s*`(ICLOUD_[A-Z0-9_]+)`\s*\|.*$", read_text(root, relative), re.MULTILINE)
+    }
+    example_lines = read_text(root, ".env.example").splitlines()
+    for key in DEPRECATED_IGNORED_KEYS:
+        if key not in keys:
+            continue
+        index = next(i for i, line in enumerate(example_lines) if line.startswith(key + "="))
+        comment = []
+        for line in reversed(example_lines[:index]):
+            if not line.startswith("#"):
+                break
+            comment.append(line)
+        if DEPRECATED_IGNORED_TABLE not in host_rows.get(key, "") or DEPRECATED_IGNORED_EXAMPLE not in comment:
+            raise DocsError(
+                f"{key} must say {DEPRECATED_IGNORED_TABLE!r} in the {relative} table "
+                "and above its key in .env.example"
+            )
     for relative, pattern in COUNT_PATTERNS:
         text = read_text(root, relative)
         matches = pattern.findall(text)

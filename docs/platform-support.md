@@ -26,9 +26,11 @@ Definitions:
   certificate and notarized before packaging. The signed, notarized, and
   stapled `IcloudMcpHelper.app` helper ships in the same archive and bundle.
   The helper serves Reminders, iCloud Drive, and Photos, so those three domains
-  work on `darwin/arm64` only. On every other target, an explicit domain gate
-  and its tokens still register the tools, and each call returns `unavailable`
-  with reason `not_darwin`. Without the gate the tools are absent.
+  work on `darwin/arm64` only. On every other target, a profile that grants one
+  of them keeps their tools in `tools/list`, so the tool list of a profile
+  does not change with the host. Each call of such a tool returns
+  `unavailable` with the reason `not_darwin`. The start logs one warning that
+  names the granted domains. The presets never grant them off macOS.
 - **Native executed** means the extracted binary reports the release version,
   fails closed on an empty configuration, completes a synthetic MCP
   initialize and `tools/list` over stdio, and exits cleanly on SIGTERM. The
