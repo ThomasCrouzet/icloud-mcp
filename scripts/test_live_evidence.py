@@ -45,8 +45,7 @@ def valid_mail_env(**overrides):
     env = valid_calendar_env(
         ICLOUD_MCP_READ_ONLY="false",
         ICLOUD_MCP_ENABLE_MAIL="true",
-        ICLOUD_MCP_ENABLE_MAIL_WRITE="true",
-        ICLOUD_MCP_ENABLE_MAIL_SEND="true",
+        ICLOUD_MCP_PERMISSIONS="mail.read,mail.mutate,mail.trash,mail.send",
         ICLOUD_MAIL_ADDRESS="user@example.com",
         ICLOUD_MAIL_PASSWORD="mail-app-specific-password",
         ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS="user@example.com",
@@ -371,7 +370,7 @@ class GateValidationTests(unittest.TestCase):
     def test_mail_child_gate_requires_mail(self):
         env = valid_calendar_env(
             ICLOUD_MCP_READ_ONLY="false",
-            ICLOUD_MCP_ENABLE_MAIL_WRITE="true",
+            ICLOUD_MCP_PERMISSIONS="mail.mutate",
         )
         problems, _state = live_evidence.evaluate_gates(env)
         self.assertIn(
@@ -383,7 +382,7 @@ class GateValidationTests(unittest.TestCase):
         env = valid_calendar_env(
             ICLOUD_MCP_READ_ONLY="true",
             ICLOUD_MCP_ENABLE_MAIL="true",
-            ICLOUD_MCP_ENABLE_MAIL_WRITE="true",
+            ICLOUD_MCP_PERMISSIONS="mail.mutate",
             ICLOUD_MAIL_ADDRESS="user@example.com",
         )
         problems, _state = live_evidence.evaluate_gates(env)
@@ -429,6 +428,31 @@ class GateValidationTests(unittest.TestCase):
         )
         problems, _state = live_evidence.evaluate_gates(env)
         self.assertTrue(any("literal * is refused" in item for item in problems))
+
+    def test_deprecated_mail_variables_grant_no_mail_effect(self):
+        # ICLOUD_MCP_ENABLE_MAIL_WRITE and ICLOUD_MCP_ENABLE_MAIL_SEND are
+        # ignored by the server (#376). Only the mail.* permissions count.
+        env = valid_mail_env(
+            ICLOUD_MCP_PERMISSIONS="mail.read",
+            ICLOUD_MCP_ENABLE_MAIL_WRITE="true",
+            ICLOUD_MCP_ENABLE_MAIL_SEND="true",
+        )
+        problems, state = live_evidence.evaluate_gates(env)
+        self.assertEqual(problems, [])
+        self.assertFalse(state["mail_write"])
+        self.assertFalse(state["mail_send"])
+
+    def test_mail_permissions_set_the_mail_effects(self):
+        for permissions, write, send in (
+            ("mail.read,mail.mutate", True, False),
+            ("mail.read, mail.trash", True, False),
+            ("mail.read,mail.send", False, True),
+        ):
+            with self.subTest(permissions=permissions):
+                env = valid_mail_env(ICLOUD_MCP_PERMISSIONS=permissions)
+                _problems, state = live_evidence.evaluate_gates(env)
+                self.assertEqual(state["mail_write"], write)
+                self.assertEqual(state["mail_send"], send)
 
     def test_exact_self_recipient_configuration_is_valid(self):
         problems, state = live_evidence.evaluate_gates(valid_mail_env())

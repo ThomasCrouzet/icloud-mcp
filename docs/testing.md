@@ -43,16 +43,19 @@ Each parser and security package must have native fuzz targets:
 
 | Package | Targets |
 |---------|---------|
-| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref`, `FuzzParseCalendarObject` |
+| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref`, `FuzzParseCalendarObject`, `FuzzDecodeReportMultiStatus` |
 | `./internal/security` | `FuzzRedactor`, `FuzzRedactingWriter`, `FuzzIsICloudHost` |
 | `./internal/contacts` | `FuzzContactsDAVXML`, `FuzzStrictVCardDecode` |
 | `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody`, `FuzzParsePartID`, `FuzzDecodeTransferEncoding`, `FuzzDocxText`, `FuzzOutboundFilename`, `FuzzHTMLToText` |
 | `./internal/mail/imapadapter` | `FuzzIMAPInboundGuard`, `FuzzCompactUIDSetExpansion`, `FuzzStoreObservation` |
+| `./internal/watch` | `FuzzWatchParseURI` |
+| `./internal/reminders` | `FuzzReminderAlarmsJSON`, `FuzzReminderRecurrenceJSON` |
 
 Use the CI discovery loop to run every target of these packages:
 
 ```bash
-for package in ./internal/icloud ./internal/security ./internal/contacts ./internal/mail ./internal/mail/imapadapter; do
+for package in ./internal/icloud ./internal/security ./internal/contacts ./internal/mail ./internal/mail/imapadapter \
+  ./internal/watch ./internal/reminders; do
   for target in $(go test "$package" -list '^Fuzz' | awk '/^Fuzz[[:alnum:]_]+$/ { print }'); do
     go test "$package" -run=^$ -fuzz="^${target}$" -fuzztime=10s
   done
@@ -430,24 +433,22 @@ the repository. Do not upload these reports.
 
 ## Capability matrix tests
 
-The five booleans are:
+The three Boolean gates are `ICLOUD_MCP_READ_ONLY`,
+`ICLOUD_MCP_ENABLE_CONTACTS`, and `ICLOUD_MCP_ENABLE_MAIL`.
+`ICLOUD_MCP_PERMISSIONS` names each capability. The server ignores the
+deprecated `ICLOUD_MCP_ENABLE_MAIL_WRITE` and `ICLOUD_MCP_ENABLE_MAIL_SEND`.
 
-`ICLOUD_MCP_READ_ONLY`, `ICLOUD_MCP_ENABLE_CONTACTS`,
-`ICLOUD_MCP_ENABLE_MAIL`, `ICLOUD_MCP_ENABLE_MAIL_WRITE`, and
-`ICLOUD_MCP_ENABLE_MAIL_SEND`.
+Configuration and registration tests cover these combinations. They include Mail
+permissions without the Mail gate and a missing SMTP recipient policy. They also include global
+read-only suppression and exact tool inventories.
 
-Configuration and registration tests cover these combinations. They include child
-flags without Mail and a missing SMTP recipient policy. They also include global
-read-only suppression and exact tool inventories. The important expected counts
-are:
-
-| Scenario | Count |
-|----------|-------|
-| Default Calendar read/write plus global capability | 10 |
-| Calendar global read-only | 7 |
-| Calendar plus Contacts read/write | 16 |
-| Calendar plus Mail read | 13 |
-| All domains and all mutation/send capabilities | 24 |
+This page states no tool count, so that no count here can go stale.
+`TestCapabilityPlanAllCombinationsAndRegistrationFormula` in
+`internal/mcptools/register_test.go` holds the expected count of each of the
+32 combinations of read-only, Contacts, Mail, Mail mutations, and Mail send,
+and compares it with the tools that the server registers. [`setup.md`](setup.md) states the
+count of each setup preset, and `TestSetupPageStatesThePresetToolCounts` fails
+when a count there differs from the registered tools.
 
 `icloud_capabilities.tools` and `toolCount` must match the server inventory.
 Disabled tools must be absent. Do not install handlers that return
@@ -507,7 +508,13 @@ runs race tests with a 78% total coverage threshold. It also runs
 `govulncheck`, module verification, and tidy checks.
 
 Release-tag CI runs a fuzz smoke test for each target of the parser packages. A
-manual workflow dispatch can run the same tests. CI builds for multiple
+manual workflow dispatch can run the same tests. The required job has a
+30-minute limit. The race test step has a 12-minute limit, and the fuzz smoke
+step has an 8-minute limit, so a hang fails fast. On the tags v1.10.0 to
+v1.13.0, the race test step took 306 s to 499 s and the fuzz smoke step took
+183 s to 192 s. The other steps took 316 s or less in total.
+`scripts/check_release_workflow.py` requires the job limit to hold both step
+limits plus 6 minutes. CI builds for multiple
 architectures and applies a 20 MiB binary limit. It also runs gitleaks and
 versioned security AST guards.
 
@@ -517,13 +524,31 @@ gate target (`check-docs`, `check-platforms`, `check-workflows`,
 `check-release-candidates`, and `check-release-metadata`). A local pass
 therefore runs every script suite that the CI jobs run. The guard sources live
 in `scripts/guards/`. The runner keeps a negative network fixture: unresolved
-direct dial and HTTP destinations must fail with both diagnostics. CI-only
-checks remain golangci-lint, govulncheck, multi-architecture builds, fuzz smoke,
-gitleaks, and release publication.
+direct dial and HTTP destinations must fail with both diagnostics. A second
+fixture holds one egress primitive on each marked line, and each line must
+fail. CI-only checks remain golangci-lint, govulncheck, multi-architecture
+builds, fuzz smoke, gitleaks, and release publication.
+
+A pull request that changes documentation only skips the heavy steps of the
+required job: golangci-lint, the race tests, the protocol evidence, the
+coverage gates, govulncheck, the builds, and the binary size budget. The job
+still reports success.
+The first step runs `scripts/ci_paths.py` to classify the changed paths. A path
+is documentation only under `docs/` or `site/`, or as a Markdown file at the
+repository root. A Go, Python, or shell file is never documentation. A page
+that a Go string literal names, such as `docs/setup.md`, runs every step,
+because a Go test reads it. A push, a tag, and a manual dispatch run every
+step. If the command cannot list the changed paths, every step runs. The
+formatting, public-text, module (`go mod verify` and `go mod tidy -diff`),
+security guard, documentation, platform, and workflow checks always run. `make check-workflows` runs `scripts/test_ci_paths.py`, and
+`scripts/check_release_workflow.py` refuses a step condition other than the
+heavy condition.
 
 The `reminders-helper` job runs `swift test` for `helper/macos` and builds
 an ad hoc signed helper bundle with `scripts/build-macos-helper.sh` on
-`macos-15`. On a tag, `build-helper` builds the release helper, `sign-macos`
+`macos-15`. On a pull request, it runs only when a path under `helper/`,
+`internal/reminders/`, `internal/machelper/`, `internal/helperclient/`, or
+`.github/`, or a helper script under `scripts/`, changed. On a tag, `build-helper` builds the release helper, `sign-macos`
 signs, notarizes, and staples it, and `native-release-smoke` runs
 `scripts/native_helper_smoke.py` on the extracted archive and bundle. That
 script never starts the helper. Go tests of `internal/reminders` use a fake helper on a real Unix
@@ -534,16 +559,29 @@ Package coverage floors are:
 
 | Package | Floor |
 |---------|-------|
-| `internal/config` | 85% |
+| `internal/watch` | 91% |
 | `internal/health` | 90% |
+| `internal/synctoken` | 87% |
+| `internal/config` | 85% |
 | `internal/reminders` | 85% |
+| `internal/machelper` | 82% |
 | `internal/security` | 80% |
+| `internal/helperclient` | 79% |
+| `internal/photos` | 79% |
 | `internal/icloud` | 78% |
 | `internal/mcptools` | 75% |
+| `internal/onboard` | 72% |
+| `internal/drive` | 66% |
 | `internal/contacts` | 65% |
 | `internal/mail` | 65% |
 | `internal/mail/imapadapter` | 60% |
 | `cmd/icloud-mcp` | 55% |
+
+`internal/reminders/reminderstest` has no floor: it holds the fake helper, and
+its code runs only inside the tests of other packages.
+`scripts/check_coverage.sh` fails when a package under `cmd/` or `internal/`
+has no floor and no reason. A floor counts the statements of the package
+itself, not of its subpackages.
 
 Tag releases build the candidate bytes once, then sign, package, and publish
 them in separate jobs. `release-build` compiles the three binaries with Go
@@ -884,8 +922,7 @@ The Mail mutation/send gate test requires all of:
 
 ```bash
 export ICLOUD_MCP_ENABLE_MAIL='true'
-export ICLOUD_MCP_ENABLE_MAIL_WRITE='true'
-export ICLOUD_MCP_ENABLE_MAIL_SEND='true'
+export ICLOUD_MCP_PERMISSIONS='mail.read,mail.mutate,mail.trash,mail.send'
 export ICLOUD_MCP_READ_ONLY='false'
 export ICLOUD_MAIL_ADDRESS='mailbox@icloud.com'
 export ICLOUD_MAIL_PASSWORD='<ICLOUD_MAIL_PASSWORD>'
@@ -896,7 +933,8 @@ go test -tags=integration -run=TestIntegration_MailMutationAndSend \
   -count=1 -v -timeout=10m .
 ```
 
-Set all five Boolean values above explicitly to the shown values. The
+Set the three Boolean values and the permission list above explicitly to the
+shown values. The
 self-recipient must equal the normalized configured Mail address. An exact
 product SMTP policy must permit this address. The test rejects the literal `*`.
 The address and password must be the dedicated test mailbox from the Mail read

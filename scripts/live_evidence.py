@@ -33,10 +33,12 @@ BOOLEAN_GATES = (
     "ICLOUD_MCP_READ_ONLY",
     "ICLOUD_MCP_ENABLE_CONTACTS",
     "ICLOUD_MCP_ENABLE_MAIL",
-    "ICLOUD_MCP_ENABLE_MAIL_WRITE",
-    "ICLOUD_MCP_ENABLE_MAIL_SEND",
     "ICLOUD_MCP_INTEGRATION_WRITES",
 )
+# Mail mutation and send come from the mail.* permissions only. The server
+# ignores ICLOUD_MCP_ENABLE_MAIL_WRITE and ICLOUD_MCP_ENABLE_MAIL_SEND (#376).
+MAIL_WRITE_PERMISSIONS = ("mail.mutate", "mail.trash")
+MAIL_SEND_PERMISSION = "mail.send"
 # The server reads the app-specific password from ICLOUD_PASSWORD or from this
 # variable: keychain, secret-service, or file:<absolute path>.
 CREDENTIAL_SOURCE = "ICLOUD_MCP_CREDENTIAL_SOURCE"
@@ -188,8 +190,11 @@ def evaluate_gates(env, destructive=False):
     read_only = flags["ICLOUD_MCP_READ_ONLY"]
     contacts = flags["ICLOUD_MCP_ENABLE_CONTACTS"]
     mail = flags["ICLOUD_MCP_ENABLE_MAIL"]
-    mail_write = flags["ICLOUD_MCP_ENABLE_MAIL_WRITE"]
-    mail_send = flags["ICLOUD_MCP_ENABLE_MAIL_SEND"]
+    permissions = {
+        token.strip() for token in env_text(env, "ICLOUD_MCP_PERMISSIONS").split(",")
+    }
+    mail_write = any(token in permissions for token in MAIL_WRITE_PERMISSIONS)
+    mail_send = MAIL_SEND_PERMISSION in permissions
     writes = flags["ICLOUD_MCP_INTEGRATION_WRITES"]
 
     calendar_present = True
@@ -684,8 +689,8 @@ def check_command(env, destructive=False):
     print(f"- Contacts gate: {'on' if state['contacts'] else 'off'}")
     print(f"- Mail gate: {'on' if state['mail'] else 'off'}")
     print(f"- Mail sender override: {'on' if state['mail_from_set'] else 'off'}")
-    print(f"- Mail write gate: {'on' if state['mail_write'] else 'off'}")
-    print(f"- Mail send gate: {'on' if state['mail_send'] else 'off'}")
+    print(f"- Mail write permission: {'on' if state['mail_write'] else 'off'}")
+    print(f"- Mail send permission: {'on' if state['mail_send'] else 'off'}")
     print(f"- Destructive gate: {'on' if state['integration_writes'] else 'off'}")
     print(f"- Destructive request: {'on' if destructive else 'off'}")
     print("network: not used")

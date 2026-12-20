@@ -117,6 +117,9 @@ func runConfigCommand(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "icloud-mcp config: %v\n", err)
 		return 1
 	}
+	if generated.Preset.CopiesAppleIDToMail(*mailAddress) {
+		_, _ = fmt.Fprintln(stderr, onboard.MailAddressCopyNote)
+	}
 	_, _ = io.WriteString(stdout, generated.Block)
 	if generated.Host.Note != "" {
 		_, _ = fmt.Fprintf(stdout, "\n%s\n", generated.Host.Note)

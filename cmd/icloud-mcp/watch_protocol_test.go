@@ -68,7 +68,7 @@ type watchPeer struct {
 func newWatchPeer(t *testing.T, watcherEnabled bool) *watchPeer {
 	t.Helper()
 	red := security.NewRedactor("synthetic-watch-secret")
-	plan := mcptools.NewCapabilityPlan(false, false, false, false, false)
+	plan := testCapabilityPlan(false, false, false, false, false)
 	cfg := &config.Config{EnableWatcher: watcherEnabled}
 	s := newMCPServer(red, plan, resourceSubscriptionOptions(cfg)...)
 	mcptools.RegisterUnified(s, mcptools.Deps{
@@ -297,7 +297,7 @@ func TestChangeWatchDoctorReportsTheConfiguration(t *testing.T) {
 
 func TestChangeWatchStatusReportsTheState(t *testing.T) {
 	red := security.NewRedactor("synthetic-watch-secret")
-	plan := mcptools.NewCapabilityPlan(false, false, false, false, false)
+	plan := testCapabilityPlan(false, false, false, false, false)
 	s := newMCPServer(red, plan, resourceSubscriptionOptions(&config.Config{EnableWatcher: true})...)
 	mcptools.RegisterUnified(s, mcptools.Deps{
 		Service:  &icloud.MockService{},

@@ -36,13 +36,11 @@ import (
 )
 
 const (
-	contactsEnabledEnv  = "ICLOUD_MCP_ENABLE_CONTACTS"
-	mailEnabledEnv      = "ICLOUD_MCP_ENABLE_MAIL"
-	mailWriteEnabledEnv = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
-	mailSendEnabledEnv  = "ICLOUD_MCP_ENABLE_MAIL_SEND"
-	readOnlyEnv         = "ICLOUD_MCP_READ_ONLY"
-	writesEnabledEnv    = "ICLOUD_MCP_INTEGRATION_WRITES"
-	selfRecipientEnv    = "ICLOUD_MCP_INTEGRATION_SELF_RECIPIENT"
+	contactsEnabledEnv = "ICLOUD_MCP_ENABLE_CONTACTS"
+	mailEnabledEnv     = "ICLOUD_MCP_ENABLE_MAIL"
+	readOnlyEnv        = "ICLOUD_MCP_READ_ONLY"
+	writesEnabledEnv   = "ICLOUD_MCP_INTEGRATION_WRITES"
+	selfRecipientEnv   = "ICLOUD_MCP_INTEGRATION_SELF_RECIPIENT"
 )
 
 func requireIntegrationEnabled(t *testing.T, envVar string) {
@@ -398,8 +396,6 @@ func TestIntegration_MailListSearchGetMetadata(t *testing.T) {
 
 func TestIntegration_MailMutationAndSend(t *testing.T) {
 	requireIntegrationEnabled(t, mailEnabledEnv)
-	requireIntegrationEnabled(t, mailWriteEnabledEnv)
-	requireIntegrationEnabled(t, mailSendEnabledEnv)
 	requireIntegrationDisabled(t, readOnlyEnv)
 	requireIntegrationEnabled(t, writesEnabledEnv)
 	selfRecipient := os.Getenv(selfRecipientEnv)
@@ -414,7 +410,7 @@ func TestIntegration_MailMutationAndSend(t *testing.T) {
 		t.Skip("Mail mutation/send requires an exact self-recipient allowlist, not wildcard policy")
 	}
 	if !cfg.EffectiveMailWrite() || !cfg.EffectiveMailSend() || !cfg.SMTPRecipientPolicy.Allows(selfRecipient) {
-		t.Skip("Mail mutation/send requires enabled Mail write and send configuration with the self recipient allowed")
+		t.Skip("Mail mutation/send requires the mail.mutate or mail.trash and mail.send permissions with the self recipient allowed")
 	}
 
 	client := newIntegrationMailClient(t, cfg)

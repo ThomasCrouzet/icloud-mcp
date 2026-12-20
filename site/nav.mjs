@@ -48,6 +48,7 @@ export const sidebar = [
   {
     label: 'Architecture and design',
     items: [
+      { slug: 'architecture-tour' },
       { slug: 'architecture' },
       { slug: 'case-study' },
       { label: 'Decisions', collapsed: true, items: [{ autogenerate: { directory: 'decisions' } }] },

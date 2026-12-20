@@ -9,7 +9,11 @@ Checks:
     Capability tokens: every accepted ICLOUD_MCP_PERMISSIONS token and every
     resource-scope action is documented in docs/agent-hosts.md. The README
     states the permission count.
-    Relative links: every local Markdown link target exists.
+    Relative links: every local Markdown link target exists. A link with an
+    anchor to a Markdown file, or to the same page, names a heading or an
+    explicit id attribute of that file.
+    README anchors: the README keeps the anchors that server.json and other
+    published metadata link to.
     Pull request template: the contributor checklist names local make targets
     that the Makefile defines, and the registry check only for a release pull
     request after publication.
@@ -17,12 +21,15 @@ Checks:
     method, the ICLOUD_MCP_PERMISSIONS list with the domain switches, and the
     -doctor output, and it names no environment key that .env.example lacks.
     Fuzz targets: the table in docs/testing.md lists every native fuzz target
-    of the tree, and no target that the tree lacks.
+    of the tree, and no target that the tree lacks. The fuzz smoke step of
+    ci.yml and the weekly fuzz workflow run each package that holds a target.
     Security policy: SECURITY.md states which domains global read-only removes
     and which versions receive a security fix.
     Docker context: .dockerignore keeps local .env files out of the build
     context and keeps .env.example in it.
     Release metadata: server.json and CHANGELOG.md share one version.
+    Direct dependencies: the table of docs/architecture.md names each direct
+    requirement of go.mod with its exact version, and states their count.
 
 Tool counts and tool names are checked from Go by
 internal/mcptools/docs_consistency_test.go.
@@ -49,6 +56,11 @@ README_TABLE_KEY = re.compile(
 PERMISSION_CASE = re.compile(r'case "([a-z][a-z.]+)":')
 SCOPE_ACTION = re.compile(r'Resource\w+\s*=\s*"([a-z][a-z.]+)"')
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+EXPLICIT_ID = re.compile(r"""\bid=["']([^"']+)["']""")
+# Published links point to these README anchors: server.json websiteUrl and
+# the MCPB homepage use quick-start, and older listings use the others.
+README_ANCHORS = ("quick-start", "get-started", "configuration", "mcp-tools", "security-summary")
 NON_ASCII = re.compile(r"[^\t -~]")
 # The French landing page is the one Markdown file that may hold letters
 # outside ASCII. French without accents is incorrect French. The
@@ -77,6 +89,9 @@ FUZZ_PAGE = Path("docs/testing.md")
 FUZZ_FUNCTION = re.compile(r"^func (Fuzz[A-Za-z0-9_]*)\(.*\*testing\.F\)", re.MULTILINE)
 FUZZ_ROW = re.compile(r"^\| `(\./[^`]+)` \| (.+) \|$", re.MULTILINE)
 FUZZ_NAME = re.compile(r"`(Fuzz[A-Za-z0-9_]+)`")
+FUZZ_CI = Path(".github/workflows/ci.yml")
+FUZZ_WEEKLY = Path(".github/workflows/fuzz.yml")
+FUZZ_WEEKLY_PACKAGES = re.compile(r'^\s*packages="([^"]*)"\s*$', re.MULTILINE)
 DOCKERIGNORE = Path(".dockerignore")
 SECURITY_PAGE = Path("SECURITY.md")
 READ_ONLY_BULLET = "**Global read-only:**"
@@ -94,6 +109,17 @@ COUNT_PATTERNS = (
     (Path("docs/architecture.md"), re.compile(r"reads and validates the (\d+) environment variables")),
 )
 README_PERMISSION_COUNT = re.compile(r"\*\*(\d+) permissions\*\*")
+DEPENDENCY_PAGE = Path("docs/architecture.md")
+DEPENDENCY_SECTION = "## Direct dependencies"
+DEPENDENCY_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|", re.MULTILINE)
+DEPENDENCY_COUNT = re.compile(r"exactly \*\*(\d+)\*\* direct\s+requirements")
+GO_REQUIRE = re.compile(r"^(?:require\s+)?(\S+)\s+(v\S+)(\s*//.*)?$")
+
+# Deprecated variables that grant nothing. The host table and the comment
+# above the key in .env.example both say so, so neither reads like a switch.
+DEPRECATED_IGNORED_KEYS = ("ICLOUD_MCP_ENABLE_MAIL_WRITE", "ICLOUD_MCP_ENABLE_MAIL_SEND")
+DEPRECATED_IGNORED_TABLE = "Ignored. Use the `mail.*` permissions."
+DEPRECATED_IGNORED_EXAMPLE = "# Ignored. Use the mail.* permissions."
 
 
 class DocsError(Exception):
@@ -149,6 +175,25 @@ def check_env_inventory(root):
             "README.md environment table disagrees with source "
             f"(missing: {sorted(keys - in_readme)}; extra: {sorted(in_readme - keys)})"
         )
+    host_rows = {
+        match.group(1): match.group(0)
+        for match in re.finditer(r"^\|\s*`(ICLOUD_[A-Z0-9_]+)`\s*\|.*$", read_text(root, relative), re.MULTILINE)
+    }
+    example_lines = read_text(root, ".env.example").splitlines()
+    for key in DEPRECATED_IGNORED_KEYS:
+        if key not in keys:
+            continue
+        index = next(i for i, line in enumerate(example_lines) if line.startswith(key + "="))
+        comment = []
+        for line in reversed(example_lines[:index]):
+            if not line.startswith("#"):
+                break
+            comment.append(line)
+        if DEPRECATED_IGNORED_TABLE not in host_rows.get(key, "") or DEPRECATED_IGNORED_EXAMPLE not in comment:
+            raise DocsError(
+                f"{key} must say {DEPRECATED_IGNORED_TABLE!r} in the {relative} table "
+                "and above its key in .env.example"
+            )
     for relative, pattern in COUNT_PATTERNS:
         text = read_text(root, relative)
         matches = pattern.findall(text)
@@ -202,8 +247,41 @@ def check_capability_docs(root):
     return len(permissions), len(actions)
 
 
+def github_slug(text):
+    """Return the anchor that GitHub and the docs site give a heading."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = text.replace("`", "").replace("**", "").replace("*", "")
+    text = re.sub(r"\s+", " ", text).strip().lower()
+    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+
+
+def markdown_anchors(path, cache):
+    """Return the heading anchors and the explicit ids of one Markdown file."""
+    if path in cache:
+        return cache[path]
+    anchors = set()
+    seen = {}
+    in_fence = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        anchors.update(EXPLICIT_ID.findall(line))
+        match = HEADING.match(line)
+        if match:
+            base = github_slug(match.group(2))
+            count = seen.get(base, 0)
+            seen[base] = count + 1
+            anchors.add(base if count == 0 else f"{base}-{count}")
+    cache[path] = anchors
+    return anchors
+
+
 def check_relative_links(root):
     checked = 0
+    anchor_cache = {}
     for path in sorted(root.rglob("*.md")):
         relative = path.relative_to(root)
         if any(part in SKIPPED_DIRS for part in relative.parts):
@@ -221,10 +299,14 @@ def check_relative_links(root):
                 continue
             for target in MARKDOWN_LINK.findall(line):
                 target = target.strip()
-                if target.startswith(("<", "http://", "https://", "mailto:", "#")):
+                if target.startswith(("<", "http://", "https://", "mailto:")):
                     continue
-                target = target.split("#", 1)[0].split("?", 1)[0]
+                link = target
+                target, _, anchor = target.partition("#")
+                target = target.split("?", 1)[0]
                 if not target:
+                    if anchor and anchor not in markdown_anchors(path, anchor_cache):
+                        raise DocsError(f"{relative} links to a missing anchor: {link}")
                     continue
                 candidate = (path.parent / target).resolve()
                 try:
@@ -234,9 +316,41 @@ def check_relative_links(root):
                 checked += 1
                 if not candidate.exists():
                     raise DocsError(f"{relative} links to a missing target: {target}")
+                if (
+                    anchor
+                    and candidate.suffix == ".md"
+                    and candidate.is_file()
+                    and anchor not in markdown_anchors(candidate, anchor_cache)
+                ):
+                    raise DocsError(f"{relative} links to a missing anchor: {link}")
     if checked == 0:
         raise DocsError("no relative Markdown links found")
     return checked
+
+
+def check_readme_anchors(root):
+    """The README keeps the anchors that published metadata links to.
+
+    A registry listing or an installed bundle cannot follow a renamed heading,
+    so each of these anchors must stay in README.md.
+    """
+    anchors = markdown_anchors(root / "README.md", {})
+    for anchor in README_ANCHORS:
+        if anchor not in anchors:
+            raise DocsError(f"README.md has no anchor {anchor}")
+    try:
+        server = json.loads(read_text(root, "server.json"))
+    except json.JSONDecodeError as exc:
+        raise DocsError(f"cannot parse server.json: {exc}") from exc
+    website = server.get("websiteUrl", "")
+    if isinstance(website, str) and "#" in website:
+        anchor = website.partition("#")[2]
+        if anchor not in anchors:
+            raise DocsError(
+                f"server.json websiteUrl names the README anchor {anchor}, "
+                "which README.md does not define"
+            )
+    return len(README_ANCHORS)
 
 
 def check_text_policy(root):
@@ -371,6 +485,17 @@ def check_fuzz_targets(root):
                 f"{relative} lists the fuzz targets {', '.join(extra)} of {package}, "
                 "which the package does not define"
             )
+    ci_text = read_text(root, str(FUZZ_CI))
+    ci_calls = set(re.findall(r"^\s*run_fuzz_targets (\S+)\s*$", ci_text, re.MULTILINE))
+    weekly = FUZZ_WEEKLY_PACKAGES.findall(read_text(root, str(FUZZ_WEEKLY)))
+    weekly_packages = {package for line in weekly for package in line.split()}
+    for package in sorted(targets):
+        if f"{package}/" not in ci_calls:
+            raise DocsError(
+                f"{FUZZ_CI} does not run the fuzz targets of {package} in the fuzz smoke step"
+            )
+        if f"{package}/" not in weekly_packages:
+            raise DocsError(f"{FUZZ_WEEKLY} does not run the fuzz targets of {package}")
     return sum(len(names) for names in targets.values())
 
 
@@ -445,6 +570,69 @@ def check_release_version(root):
     return version
 
 
+def go_mod_direct_requirements(root):
+    """Return the direct requirements of go.mod, module to version."""
+    requirements = {}
+    in_block = False
+    for raw in read_text(root, "go.mod").splitlines():
+        line = raw.strip()
+        if line.startswith("require ("):
+            in_block = True
+            continue
+        if in_block and line == ")":
+            in_block = False
+            continue
+        if not (in_block or line.startswith("require ")):
+            continue
+        match = GO_REQUIRE.match(line)
+        if match and "indirect" not in (match.group(3) or ""):
+            requirements[match.group(1)] = match.group(2)
+    if not requirements:
+        raise DocsError("go.mod has no direct requirement")
+    return requirements
+
+
+def check_direct_dependencies(root):
+    """Keep the dependency table of docs/architecture.md equal to go.mod.
+
+    A reader uses the table to audit what the binary links. A version that
+    differs from go.mod makes the table untrustworthy.
+    """
+    relative = str(DEPENDENCY_PAGE)
+    text = read_text(root, relative)
+    if DEPENDENCY_SECTION not in text:
+        raise DocsError(f"{relative} has no '{DEPENDENCY_SECTION}' section")
+    section = text.partition(DEPENDENCY_SECTION)[2]
+    following = re.search(r"^## ", section, re.MULTILINE)
+    if following:
+        section = section[: following.start()]
+    listed = {}
+    for module, version in DEPENDENCY_ROW.findall(section):
+        listed[module] = version
+    required = go_mod_direct_requirements(root)
+    for module in sorted(set(listed) - set(required)):
+        raise DocsError(
+            f"{relative} lists {module}, which go.mod does not require directly"
+        )
+    for module in sorted(set(required) - set(listed)):
+        raise DocsError(f"{relative} omits the direct dependency {module}")
+    for module in sorted(required):
+        if listed[module] != required[module]:
+            raise DocsError(
+                f"{relative} lists {module} {listed[module]}, "
+                f"go.mod requires {required[module]}"
+            )
+    stated = DEPENDENCY_COUNT.findall(section)
+    if not stated:
+        raise DocsError(f"{relative} does not state the direct requirement count")
+    for value in stated:
+        if int(value) != len(required):
+            raise DocsError(
+                f"{relative} states {value} direct requirements, go.mod has {len(required)}"
+            )
+    return len(required)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     root = Path(argv[0]).resolve() if argv else Path.cwd().resolve()
@@ -452,6 +640,7 @@ def main(argv=None):
         keys = check_env_inventory(root)
         permissions, actions = check_capability_docs(root)
         links = check_relative_links(root)
+        readme_anchors = check_readme_anchors(root)
         check_text_policy(root)
         make_targets = check_pull_request_template(root)
         bug_fields = check_bug_report_form(root)
@@ -459,6 +648,7 @@ def main(argv=None):
         read_only_domains = check_security_policy(root)
         docker_patterns = check_docker_context(root)
         version = check_release_version(root)
+        dependencies = check_direct_dependencies(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
         return 1
@@ -466,9 +656,11 @@ def main(argv=None):
         "documentation checks passed: "
         f"{keys} environment keys, {permissions} capability tokens, "
         f"{actions} scope actions, {links} relative links, "
+        f"{readme_anchors} README anchors, "
         f"{make_targets} pull request make targets, {bug_fields} bug form "
         f"fields, {fuzz} fuzz targets, {read_only_domains} read-only domains, "
-        f"{docker_patterns} docker ignore patterns, version {version}"
+        f"{docker_patterns} docker ignore patterns, version {version}, "
+        f"{dependencies} direct dependencies"
     )
     return 0
 

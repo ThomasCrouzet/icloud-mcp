@@ -37,7 +37,7 @@ type confirmProtocolPeer struct {
 func newConfirmProtocolPeer(t *testing.T, policy config.ConfirmPolicy, timeout time.Duration) *confirmProtocolPeer {
 	t.Helper()
 	red := security.NewRedactor("synthetic-confirm-secret")
-	plan := mcptools.NewCapabilityPlan(false, false, false, false, false)
+	plan := testCapabilityPlan(false, false, false, false, false)
 	service := &icloud.MockService{}
 	s := newMCPServer(red, plan)
 	mcptools.RegisterUnified(s, mcptools.Deps{

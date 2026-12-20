@@ -6,6 +6,92 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Every tool now has a short title. A host can show it in place of the raw
+  tool name, for example when it asks the user to approve a call. (#379)
+- The write tools of Calendar, Contacts, and Mail and `validate_event` now
+  declare an output schema: create, update, and delete for events, calendars,
+  and contacts, `set_message_flags`, `move_message`, `trash_message`,
+  `send_message`, `reply_message`, `stage_attachment`, and `create_draft`. A
+  caller reads the new UID, the ETag, or the moved UID from
+  `structuredContent`. The result fields do not change. (#379)
+- Interactive setup offers the time zone of the host as the default for
+  `ICLOUD_MCP_DEFAULT_TZ`, and asks again after an answer that is not an IANA
+  zone name. The quickstarts describe the question. (#388)
+- Interactive setup now asks for the iCloud Mail address with the `full`
+  preset, and with the `custom` preset when its tokens name Mail. Enter keeps
+  the Apple Account email. The answer `none` removes every Mail token, the
+  Mail gate, the Mail address, and the recipient question. A `custom` list of
+  Mail tokens only refuses the answer `none`, because no capability would
+  remain. (#389)
+- `setup` and `config` print a note on standard error when a preset copies the
+  Apple Account email into `ICLOUD_MAIL_ADDRESS`. `icloud-mcp doctor` and
+  `icloud-mcp version` print `Use icloud-mcp -doctor` or
+  `Use icloud-mcp -version` before the usage line, and the exit status stays 2.
+  (#389)
+- A start that grants Reminders, iCloud Drive, or Photos on a platform other
+  than macOS logs one warning. The tools stay in `tools/list`, and each call
+  returns `unavailable` with the reason `not_darwin`. The `server started` log
+  line has `remindersEnabled`. (#387)
+- New fuzz targets cover the CalDAV REPORT decoder, watch resource URIs, and
+  reminder alarm and recurrence JSON. The weekly fuzz workflow and the
+  release-tag fuzz smoke now run `internal/watch` and `internal/reminders`, and
+  `make check-docs` fails when a package with a fuzz target is missing from
+  either. (#380)
+- Coverage floors now cover `internal/watch`, `internal/synctoken`,
+  `internal/machelper`, `internal/helperclient`, `internal/photos`,
+  `internal/onboard`, and `internal/drive`. The coverage check fails when a new
+  package has no floor and no reason. (#384)
+
+### Changed
+- `ICLOUD_MCP_ENABLE_MAIL_WRITE` and `ICLOUD_MCP_ENABLE_MAIL_SEND` are
+  deprecated and ignored. A start with either variable set logs one warning
+  that names the variable and no value. Use the `mail.*` permissions. The next
+  major release removes both variables, and the product variable count goes
+  from 23 to 21. (#376)
+- The two deprecated Mail variables no longer add a boot requirement.
+  `ICLOUD_MCP_ENABLE_MAIL_SEND=true` without a permission list now starts
+  without `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`. The `mail.send` permission still
+  needs the recipient policy. The example profiles no longer set the two
+  variables, and the MCPB bundle marks its two settings as deprecated and
+  leaves them empty by default, so a default install logs no warning. (#376)
+- Tool results now return compact JSON text without indentation. The fields,
+  their order, and the structured content do not change. The 256 KiB text
+  limit applies to the compact form. (#378)
+- `update_contact` refers to `create_contact` for the descriptions of its
+  nested fields, and the Calendar end parameters refer to the rule of start.
+  The full tool list measures 126,472 bytes, and its test ceiling is now
+  132,795 bytes. (#379)
+- Mail remembers the IMAP LOGIN form that succeeded for the life of the
+  process. An account that refuses the local part no longer sends one refused
+  LOGIN per call. (#385)
+- Read-only mode now also clears the `mail.archive` capability in the
+  capability plan. The exported `mcptools.Register` and
+  `mcptools.NewCapabilityPlan` entry points are removed: build a plan with
+  `NewCapabilityPlanFromConfig`. (#377)
+- The network AST guard now refuses every reference to a `net`, `crypto/tls`,
+  or `net/http` egress primitive outside an explicit list of files and
+  primitives. A negative fixture proves each shape. (#381)
+- CI: the required tag job has a 30 minute limit, and the go test and fuzz
+  smoke steps have their own step limits, so a slow runner no longer cancels a
+  release run. (#397)
+- CI: a pull request that changes documentation only skips lint, race tests,
+  coverage, govulncheck, and the builds. A document that a Go test reads still
+  runs them. The macOS helper job runs only for helper paths. Scorecard runs
+  weekly instead of on each push. (#383)
+- `make release` reads the Go builder image from the Dockerfile, so a
+  Dependabot digest update no longer fails the required check. (#394)
+- The Makefile recipe checks moved from the workflow guard to the script
+  hygiene tests. (#318)
+
+### Fixed
+- A watch URI with a third leading slash or an encoded `://` is now refused as
+  `invalid_uri`. Before, its canonical URI did not parse back, so one calendar
+  could hold two watches and an unsubscribe could miss the watch. (#380)
+- A reminder recurrence with an interval of 0 under a key in another case, for
+  example `Interval`, is now refused. Before, it was accepted as interval 1.
+  (#380)
+
 ### Documentation
 - The README is shorter and starts with the quick start. The table of the 23
   environment variables and the list of the 29 permissions are now in
@@ -15,6 +101,32 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The chat demo in the README has an 18 second loop in place of a 29.5 second
   loop, and it is 500 units high in place of 660. The image now states that
   the chat is a simulation with fictional data.
+- Platform support states that a gated Reminders, iCloud Drive, or Photos
+  domain registers its tools off macOS, and the agent skill now says the same.
+  (#387)
+- The French page adds the Mail address confirmation, the first call, the
+  helper grant on a Mac, and `-doctor`, and names the release it matches. The
+  FAQ holds the one out-of-scope list, and the README, the French page, and the
+  feature request form link to it. The setup guide states the measured tool
+  list sizes, and a test compares them. The architecture page names every Go
+  package, and a test keeps the table complete. (#390)
+- CONTRIBUTING.md states that the server binary adds no network destination
+  and no credential, and that a helper domain that contacts Apple names that
+  effect in its decision record. (#347)
+- `make check-docs` verifies the anchor of each relative link and the README
+  anchors that published metadata links to. The preset tool counts of the
+  README and of each quickstart are tested against the registered tools.
+  (#391)
+- The direct dependencies table of `docs/architecture.md` matches `go.mod`,
+  and `make check-docs` keeps it equal. (#400)
+- Decision record 0015 plans the move of go-imap v2 from the beta to a stable
+  tag, with migration triggers and a re-check list. (#401)
+- Decision record 0016 keeps one documentation site and links each release to
+  the docs at its tag. (#402)
+- Decision record 0017 covers Linux packaging, with a `systemd --user` timer
+  example that runs the read-only diagnostic. (#403)
+- The new "Architecture in five minutes" page helps new contributors, and
+  CONTRIBUTING.md links to it. (#404)
 
 ## [1.13.0] - 2026-12-17
 

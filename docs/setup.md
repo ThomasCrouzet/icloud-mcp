@@ -21,11 +21,19 @@ The flow is:
 ```text
 Apple ID, then the app-specific password without echo
   -> read-only Calendar credential check (a failed check saves nothing)
-  -> capability preset, then the iCloud Mail address
+  -> capability preset, then the iCloud Mail address, then the time zone
   -> password storage
   -> read-only diagnostic of the selected domains
   -> host configuration, with a write offer for a JSON host file
 ```
+
+Setup offers the time zone of the host as the default answer, such as
+`Time zone [Europe/Paris]`. It reads `TZ` first, then the target of
+`/etc/localtime`, then the local zone name. Press Enter to accept the default,
+or type another IANA zone name. Setup asks again after an answer that is not an
+IANA zone name. The block then contains `ICLOUD_MCP_DEFAULT_TZ`. When the host
+names no zone, setup asks no question and the block has no time zone.
+`--default-tz` replaces the question. Non-interactive setup uses only the flag.
 
 The exit status is 0 on success, 1 when the credential check or the diagnostic
 fails, and 2 for a usage error. Ctrl-C at the password prompt restores the
@@ -64,15 +72,23 @@ same table. Each preset also sets the domain gates its tokens need.
 | `full` | every token, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, `mail.mailboxes.write`, `mail.mailboxes.delete`, `calendar.collections`, `calendar.collections.delete`, and on macOS `reminders.delete`, `reminders.lists`, `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`, `photos.read`, and `photos.write` | false | 67 / 42 |
 | `custom` | the exact tokens you name | true when no token grants an effect | depends |
 
-Many Apple IDs have no iCloud Mail address. `read-only` and `assistant`
-therefore keep every Mail token out until you confirm the address. Setup asks
-`iCloud Mail address` with the Apple ID as the default answer. Press Enter when
-the Apple ID is the iCloud Mail address, name another address when it differs,
-and answer `none` for no Mail. Without a confirmed address the block carries no
-Mail token and no `ICLOUD_MAIL_ADDRESS`, and `ICLOUD_MCP_ENABLE_MAIL` is false.
-`--mail-address` does the same in non-interactive use and in the generator.
-`full` and `custom` name their Mail tokens, so they use the Apple ID as the Mail
-address unless `--mail-address` names another one.
+Many Apple IDs have no iCloud Mail address. In interactive setup, every preset
+that grants Mail asks `iCloud Mail address, or none for no Mail`. This applies
+to `read-only`, `assistant`, `full`, and `custom` when its tokens name Mail. The
+Apple ID is the default answer. Press Enter when the Apple ID is the iCloud Mail
+address. Name another address when it differs. Answer `none` for no Mail.
+After the answer `none`, the block carries no Mail token, no
+`ICLOUD_MAIL_ADDRESS`, and no recipient list, and `ICLOUD_MCP_ENABLE_MAIL` is
+false. Setup asks no recipient question. After the answer `none`, `full`
+registers 51 tools on macOS and 26 on other platforms. A `custom` list of Mail
+tokens only has no capability after the answer `none`, so setup refuses it.
+`--mail-address` skips the question.
+
+Without `--mail-address`, non-interactive setup and the generator act per
+preset. `read-only` and `assistant` keep every Mail token out. `full` and
+`custom` name their Mail tokens, so they use the Apple ID as the Mail address.
+In that case, setup and config print one note on standard error. The note names
+no address, and the printed block does not change.
 
 `full` grants every effect. The server keeps the global read-only switch off for
 that preset, so a mistake in a host file can change an account. Select it only
@@ -99,14 +115,17 @@ context on every turn. These are the serialized `tools/list` sizes, measured by
 
 | Surface | Tools | Bytes |
 |---|---|---|
-| Default profile, without any optional domain | 8 | 16,097 |
-| Every domain through the legacy permission switch | 33 | 79,042 |
-| Preset `read-only` on macOS, Mail address confirmed | 19 | 40,556 |
-| Preset `assistant` on macOS, Mail address confirmed | 36 | 71,857 |
-| Preset `full` on macOS | 67 | 120,425 |
+| Default profile, without any optional domain | 8 | 16,292 |
+| Calendar, Contacts, and Mail through explicit permissions | 33 | 82,324 |
+| Preset `read-only` on macOS, Mail address confirmed | 19 | 41,196 |
+| Preset `assistant` on macOS, Mail address confirmed | 36 | 73,652 |
+| Preset `full` on macOS | 67 | 126,472 |
 
-The full profile must stay below 126,446 bytes, its measured size plus 5
-percent. A change that adds a tool or lengthens a description past that ceiling
+`TestSetupPageStatesTheToolListSizes` fails when a value in this table differs
+from the measured size by more than 0.2 percent.
+
+The full profile must stay below 132,795 bytes: 5 percent above its size when
+the ceiling was set. A change that adds a tool or lengthens a description past that ceiling
 fails the test, so the list cannot grow without a decision. Descriptions state
 every limit, enum, and safety rule, so the way to make the list smaller is a
 shorter sentence, never a dropped rule.
@@ -238,6 +257,55 @@ env ICLOUD_EMAIL=owner@example.com ICLOUD_MCP_CREDENTIAL_SOURCE=keychain \
 The diagnostic makes bounded read-only account requests. See
 [authenticated diagnostics](agent-hosts.md#authenticated-diagnostics) for the exit status
 and the limits.
+
+### Scheduled diagnostic with systemd
+
+The MCP host starts the server and talks to it on stdin and stdout. The server
+stops when stdin closes, so do not run it as a long-running service. On Linux,
+a `systemd --user` timer can run the read-only diagnostic instead. A failed
+probe makes the unit fail, and `systemctl --user --failed` shows it.
+
+Save this unit as `~/.config/systemd/user/icloud-mcp-doctor.service`. Replace
+the Apple ID, and keep the binary path of your installation:
+
+```ini
+[Unit]
+Description=icloud-mcp read-only diagnostic
+Documentation=https://thomascrouzet.github.io/icloud-mcp/setup/#diagnostics
+
+[Service]
+Type=oneshot
+Environment=ICLOUD_EMAIL=owner@example.com
+Environment=ICLOUD_MCP_CREDENTIAL_SOURCE=secret-service
+ExecStart=/usr/local/bin/icloud-mcp -doctor
+```
+
+Save this timer as `~/.config/systemd/user/icloud-mcp-doctor.timer`:
+
+```ini
+[Unit]
+Description=Daily icloud-mcp read-only diagnostic
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Start the timer and read the last result:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now icloud-mcp-doctor.timer
+journalctl --user -u icloud-mcp-doctor.service -n 20
+```
+
+The Secret Service item must be readable in your user session. Do not put the
+password in the unit. [Decision 0017](decisions/0017-linux-packaging.md)
+records why the project has no deb or rpm package.
 
 ## What setup does not do
 

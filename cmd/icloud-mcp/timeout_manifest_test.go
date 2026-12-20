@@ -149,8 +149,8 @@ func TestEffectWaitBoundStopsAtTheCap(t *testing.T) {
 // No second list of effectful tool names can silently omit a new tool here.
 func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 	plans := map[string]mcptools.CapabilityPlan{
-		"legacy-all": mcptools.NewCapabilityPlan(false, true, true, true, true),
-		"read-only":  mcptools.NewCapabilityPlan(true, true, true, true, true),
+		"legacy-all": testCapabilityPlan(false, true, true, true, true),
+		"read-only":  testCapabilityPlan(true, true, true, true, true),
 		// Every token, including the helper domains, so the manifest holds every
 		// tool this process can register.
 		"permissions-max": mcptools.NewCapabilityPlanFromConfig(false, config.CapabilitySet{

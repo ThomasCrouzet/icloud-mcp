@@ -129,14 +129,21 @@ the official MCP Registry as `io.github.ThomasCrouzet/icloud-mcp`. Other
 repositories carry the same name and are separate projects. This page speaks
 only for that one.
 
-## Does it support Apple Notes, Messages, Find My, or Apple TV?
+## Which Apple services are out of scope?
 
-No. Notes, Messages, Find My, Home, and Apple TV are out of scope. Apple
-publishes no Notes framework. [Decision 0008](decisions/0008-apple-notes-no-go.md)
-records the other reasons for Notes. Apple publishes no API for Find My or for
-the TV app data, and the project uses no AppleScript or Apple Events.
-[Decision 0014](decisions/0014-find-my-apple-tv-and-apple-events-no-go.md)
-records these reasons.
+This is the one out-of-scope list of the project. Other pages link here. The
+server does not support these services:
+
+- Apple Notes. Apple publishes no Notes framework.
+  [Decision 0008](decisions/0008-apple-notes-no-go.md) records the other
+  reasons.
+- Find My and Apple TV. Apple publishes no API for Find My or for the TV app
+  data.
+  [Decision 0014](decisions/0014-find-my-apple-tv-and-apple-events-no-go.md)
+  records these reasons.
+- Messages, Home, Hide My Email, Keychain passwords, and Health.
+
+The project uses no AppleScript or Apple Events (decision 0014).
 
 ## Does it work on Windows?
 

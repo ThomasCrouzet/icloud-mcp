@@ -24,6 +24,9 @@ func TestLoginFallsBackToFullAddressAfterAuthenticationRejection(t *testing.T) {
 	} {
 		rejection := rejection
 		t.Run(strings.TrimSpace(rejection), func(t *testing.T) {
+			// A fresh process memory starts with the local part.
+			forgetLoginForms()
+			t.Cleanup(forgetLoginForms)
 			clientConn, serverConn := net.Pipe()
 			commands := make(chan string, 3)
 			serverErr := make(chan error, 1)
@@ -99,6 +102,8 @@ func TestLoginDoesNotFallbackAfterNonAuthenticationNO(t *testing.T) {
 		{name: "UNAVAILABLE", code: "UNAVAILABLE", wantKind: ErrorUnavailable},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			forgetLoginForms()
+			t.Cleanup(forgetLoginForms)
 			clientConn, serverConn := net.Pipe()
 			commands := make(chan string, 2)
 			serverErr := make(chan error, 1)

@@ -144,7 +144,9 @@ func ParseURI(uri string) (Resource, error) {
 }
 
 // decodeIdentifier undoes the encoding and the optional leading separator, so
-// the encoded and the readable form name one collection.
+// the encoded and the readable form name one collection. It refuses a second
+// leading separator and a decoded "://", because the canonical URI of such an
+// identifier would not parse back to it.
 func decodeIdentifier(raw string) (string, error) {
 	text := raw
 	if strings.ContainsRune(text, '%') {
@@ -155,7 +157,7 @@ func decodeIdentifier(raw string) (string, error) {
 		text = decoded
 	}
 	text = strings.TrimPrefix(text, "/")
-	if text == "" {
+	if text == "" || strings.HasPrefix(text, "/") || strings.Contains(text, "://") {
 		return "", ErrInvalidURI
 	}
 	return text, nil

@@ -22,9 +22,9 @@ import (
 // with it until a page returns the token.
 
 func newGetCalendarChangesTool() mcp.Tool {
-	return mcp.NewTool("get_calendar_changes",
+	return newTool("get_calendar_changes",
 		mcp.WithOutputSchema[calendarChangesResponse](),
-		mcp.WithDescription("Lists the events that changed in one calendar since sync_token, with deleted UIDs. Omit sync_token to take a baseline token: the first read returns no items. A page holds at most 200 items. When changes remain, the page carries continuation instead of syncToken: send it back with the same calendar to read the next page, and repeat until a page returns syncToken."),
+		mcp.WithDescription("Lists events changed in one calendar since sync_token, with deleted UIDs. Without sync_token, it returns a baseline token and no items. A page holds at most 200 items. A page with continuation instead of syncToken has more: send continuation back with the same calendar until a page returns syncToken."),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),

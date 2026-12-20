@@ -183,6 +183,15 @@ class BundleTests(unittest.TestCase):
             "smtp_allowed_recipients",
         ):
             self.assertEqual(manifest["user_config"][key]["default"], "", key)
+        # #376: the server ignores ICLOUD_MCP_ENABLE_MAIL_WRITE and
+        # ICLOUD_MCP_ENABLE_MAIL_SEND and warns when one is set. The settings
+        # stay for installed bundles, but a default install leaves both unset.
+        for key in ("enable_mail_write", "enable_mail_send"):
+            option = manifest["user_config"][key]
+            self.assertEqual(option["default"], "", key)
+            self.assertTrue(option["title"].startswith("Deprecated:"), key)
+            self.assertIn("Ignored", option["description"], key)
+            self.assertIn("next major release", option["description"], key)
 
     def test_build_from_release_archive(self):
         archive = self.root / "release.tar.gz"

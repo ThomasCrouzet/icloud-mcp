@@ -327,7 +327,7 @@ func TestOptionalServiceConstructionIsLazyAndGated(t *testing.T) {
 
 func TestProductionServerEnforcesStrictInputSchemas(t *testing.T) {
 	redactor := security.NewRedactor("unused-secret")
-	plan := mcptools.NewCapabilityPlan(true, false, false, false, false)
+	plan := testCapabilityPlan(true, false, false, false, false)
 	mcpServer := newMCPServer(redactor, plan)
 	svc := &icloud.MockService{}
 	mcptools.RegisterUnified(mcpServer, mcptools.Deps{
@@ -552,5 +552,31 @@ func TestSubcommandDispatchKeepsTheDefaultForm(t *testing.T) {
 	}
 	if stderr.Len() == 0 {
 		t.Fatal("an incomplete config command printed no usage")
+	}
+}
+
+// TestDoctorAndVersionArgumentsPrintTheFlagHint covers #389: the first
+// arguments doctor and version name the flag form before the usage line and
+// keep exit status 2.
+func TestDoctorAndVersionArgumentsPrintTheFlagHint(t *testing.T) {
+	for _, name := range []string{"doctor", "version"} {
+		var stdout, stderr bytes.Buffer
+		code, handled := runSubcommand([]string{name}, os.Stdin, &stdout, &stderr)
+		if !handled || code != 2 {
+			t.Fatalf("%s: code=%d handled=%t, want 2 and handled", name, code, handled)
+		}
+		text := stderr.String()
+		hint := strings.Index(text, "Use icloud-mcp -"+name+"\n")
+		usage := strings.Index(text, subcommandUsage)
+		if hint < 0 || usage < 0 || hint > usage {
+			t.Fatalf("%s: the hint does not precede the usage line: %q", name, text)
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("%s: wrote to stdout: %q", name, stdout.String())
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code, _ := runSubcommand([]string{"stup"}, os.Stdin, &stdout, &stderr); code != 2 || strings.Contains(stderr.String(), "Use icloud-mcp -") {
+		t.Fatalf("another unknown argument got a flag hint: code=%d %q", code, stderr.String())
 	}
 }

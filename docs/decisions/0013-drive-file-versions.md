@@ -18,9 +18,9 @@
 | Q5. Are conflict versions visible, and does `isResolved` remove them? | No-go | No conflict exists on one Mac, so the call was never made. The conflict count was 0 in every case (probe 0009 section 7). |
 | Q6. What happens for an item that is only in iCloud? | Go for the list, with a read that downloads | The version rows stayed visible while the file was evicted, and a download returned the content (probe 0009 section 8). |
 
-The tools ship: `list_drive_file_versions` and `read_drive_file_version` under
-`drive.read`, and `restore_drive_file_version` under `drive.write`. No conflict
-tool ships.
+The tools ship with #345: `list_drive_file_versions` and
+`read_drive_file_version` under `drive.read`, and `restore_drive_file_version`
+under `drive.write`. No conflict tool ships.
 
 ## What the tool surface promises
 

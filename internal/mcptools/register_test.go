@@ -11,6 +11,7 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
@@ -172,7 +173,70 @@ func TestCapabilityPlanAllCombinationsAndRegistrationFormula(t *testing.T) {
 				t.Fatalf("plan/registration/tools-list mismatch: plan=%v registered=%v listed=%v",
 					plan.RegisteredTools(), registered, listed)
 			}
+			if readOnly {
+				assertPlanHasNoEffect(t, plan)
+			}
 		})
+	}
+
+	// Read-only is the second line of defense after the config layer, so it
+	// must clear every effect of a raw capability set that grants all tokens.
+	t.Run("read-only clears every effect of an all-on set", func(t *testing.T) {
+		assertPlanHasNoEffect(t, NewCapabilityPlanFromConfig(true, allCapabilityTokens()))
+	})
+}
+
+// allCapabilityTokens returns a capability set that grants every token.
+func allCapabilityTokens() config.CapabilitySet {
+	return config.CapabilitySet{
+		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
+		CalendarCollections: true, CalendarCollectionsDelete: true,
+		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
+		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
+		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
+		MailMailboxesWrite: true, MailMailboxesDelete: true,
+		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
+		RemindersLists: true, RemindersListsDelete: true,
+		DriveRead: true, DriveWrite: true, DriveDelete: true,
+		PhotosRead: true, PhotosWrite: true,
+	}
+}
+
+// assertPlanHasNoEffect fails when a plan enables any effect: a write, a
+// delete, a send, or the Sent-copy archive.
+func assertPlanHasNoEffect(t *testing.T, plan CapabilityPlan) {
+	t.Helper()
+	effects := map[string]bool{
+		"calendar.write":           plan.CalendarCreateUpdateEnabled(),
+		"calendar.delete":          plan.CalendarDeleteEnabled(),
+		"calendar.collections":     plan.CalendarCollectionsEnabled(),
+		"calendar.collections.del": plan.CalendarCollectionsDeleteEnabled(),
+		"contacts.write":           plan.ContactsCreateUpdateEnabled(),
+		"contacts.delete":          plan.ContactsDeleteEnabled(),
+		"mail.mutate":              plan.MailMutationsEnabled(),
+		"mail.trash":               plan.MailTrashEnabled(),
+		"mail.send":                plan.MailSendEnabled(),
+		"mail.reply":               plan.MailReplyEnabled(),
+		"mail.archive":             plan.MailArchiveEnabled(),
+		"mail.attachments.send":    plan.MailAttachmentsSendEnabled(),
+		"mail.drafts":              plan.MailDraftsEnabled(),
+		"mail.mailboxes.write":     plan.MailMailboxesWriteEnabled(),
+		"mail.mailboxes.delete":    plan.MailMailboxesDeleteEnabled(),
+		"reminders.write":          plan.RemindersWriteEnabled(),
+		"reminders.delete":         plan.RemindersDeleteEnabled(),
+		"reminders.lists":          plan.RemindersListsEnabled(),
+		"reminders.lists.delete":   plan.RemindersListsDeleteEnabled(),
+		"drive.write":              plan.DriveWriteEnabled(),
+		"drive.delete":             plan.DriveDeleteEnabled(),
+		"photos.write":             plan.PhotosWriteEnabled(),
+	}
+	if !plan.ReadOnly() {
+		t.Error("read-only plan does not report ReadOnly")
+	}
+	for name, enabled := range effects {
+		if enabled {
+			t.Errorf("read-only plan enables effect %s", name)
+		}
 	}
 }
 

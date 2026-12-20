@@ -129,7 +129,7 @@ type timeoutConfirmCase struct {
 // deadline and returns the in-process host that answers the prompt.
 func timeoutConfirmPeer(t *testing.T, c timeoutConfirmCase) (*client.Client, chan struct{}) {
 	t.Helper()
-	plan := mcptools.NewCapabilityPlan(false, false, false, false, false)
+	plan := testCapabilityPlan(false, false, false, false, false)
 	red := security.NewRedactor("synthetic-confirm-secret")
 	slots := make(chan struct{}, 2)
 	s := newMCPServerWithLimit(red, plan, c.deadline, c.grace, slots)

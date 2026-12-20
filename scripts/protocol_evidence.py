@@ -77,8 +77,6 @@ class Peer:
             "ICLOUD_MCP_READ_ONLY": "true",
             "ICLOUD_MCP_ENABLE_CONTACTS": "false",
             "ICLOUD_MCP_ENABLE_MAIL": "false",
-            "ICLOUD_MCP_ENABLE_MAIL_WRITE": "false",
-            "ICLOUD_MCP_ENABLE_MAIL_SEND": "false",
             "ICLOUD_MCP_PROTOCOL_FIXTURE": mode,
         })
         env.update(gates)
@@ -231,14 +229,13 @@ def run_stdio(binary, output, results):
     all_reads = CALENDAR_READS | CONTACT_READS | MAIL_READS
     all_writes = CALENDAR_WRITES | CONTACT_WRITES | MAIL_WRITES
     scenarios = [
-        ("read-only", "normal", {"ICLOUD_MCP_ENABLE_CONTACTS": "true", "ICLOUD_MCP_ENABLE_MAIL": "true",
-         "ICLOUD_MCP_ENABLE_MAIL_WRITE": "true", "ICLOUD_MCP_ENABLE_MAIL_SEND": "true"}, all_reads),
+        ("read-only", "normal", {"ICLOUD_MCP_ENABLE_CONTACTS": "true", "ICLOUD_MCP_ENABLE_MAIL": "true"},
+         all_reads),
         ("default", "normal", {"ICLOUD_MCP_READ_ONLY": "false",
          "ICLOUD_MCP_PERMISSIONS": "calendar.read,calendar.write,calendar.delete"},
          CALENDAR_READS | CALENDAR_WRITES),
         ("all-tools", "normal", {"ICLOUD_MCP_READ_ONLY": "false", "ICLOUD_MCP_ENABLE_CONTACTS": "true",
-         "ICLOUD_MCP_ENABLE_MAIL": "true", "ICLOUD_MCP_ENABLE_MAIL_WRITE": "true",
-         "ICLOUD_MCP_ENABLE_MAIL_SEND": "true",
+         "ICLOUD_MCP_ENABLE_MAIL": "true",
          "ICLOUD_MCP_PERMISSIONS": "calendar.read,calendar.write,calendar.delete,contacts.read,contacts.write,contacts.delete,mail.read,mail.mutate,mail.trash,mail.send,mail.archive"},
          all_reads | all_writes),
         ("mail-read-only", "normal", {"ICLOUD_MCP_READ_ONLY": "false", "ICLOUD_MCP_ENABLE_MAIL": "true",

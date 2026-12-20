@@ -35,13 +35,31 @@ jobs:
   ci:
     name: gofmt / vet / lint / test / build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The job limit holds the go test and fuzz smoke step limits plus about
+    # 6 minutes for the other steps. scripts/check_release_workflow.py checks
+    # the sum, and docs/testing.md gives the measured times.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The public-text check reads the commits in the pull request or push.
           fetch-depth: 0
+
+      - name: Classify the changed paths
+        # A pull request that changes documentation only skips lint, race
+        # tests, protocol evidence, the coverage gates, the vulnerability
+        # check, the builds, and the binary size budget.
+        # The job still reports success, so the required check passes. A push,
+        # a tag, and a dispatch run every step. The other steps always run.
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci_paths.py --event "$EVENT_NAME" \
+            --base "$BASE_SHA" --head "$HEAD_SHA" --output "$GITHUB_OUTPUT"
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -125,6 +143,7 @@ jobs:
           exit "$status"
 
       - name: golangci-lint
+        if: steps.changes.outputs.heavy == 'true'
         # Build the pinned linter through the Go module proxy. The GitHub
         # release download in the action is not reliable during CDN incidents.
         env:
@@ -132,26 +151,32 @@ jobs:
         run: make lint
 
       - name: go test (race + coverprofile)
+        timeout-minutes: 12
+        if: steps.changes.outputs.heavy == 'true'
         run: |
           go test ./... -race -coverprofile=coverage.out -covermode=atomic
           go tool cover -func=coverage.out | tail -1
 
       - name: executable and in-process protocol evidence
+        if: steps.changes.outputs.heavy == 'true'
         run: |
           python3 scripts/protocol_evidence.py --output "${RUNNER_TEMP}/protocol-evidence"
           python3 scripts/protocol_evidence.py --merge-coverage coverage.out \
             coverage.out "${RUNNER_TEMP}/protocol-evidence/executable-coverage.out"
 
       - name: coverage threshold
+        if: steps.changes.outputs.heavy == 'true'
         run: bash scripts/check_coverage.sh coverage.out
 
       - name: govulncheck (go.mod vulnerabilities)
+        if: steps.changes.outputs.heavy == 'true'
         run: |
           # Use a fixed version to prevent unexpected CI changes from @latest.
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           "$(go env GOPATH)/bin/govulncheck" ./...
 
       - name: build (linux/amd64 + linux/arm64 + darwin/arm64 + windows/amd64 smoke)
+        if: steps.changes.outputs.heavy == 'true'
         run: |
           mkdir -p dist
           version="v$(jq -r .version server.json)-ci"
@@ -179,6 +204,7 @@ jobs:
           go mod tidy -diff
 
       - name: fuzz smoke
+        timeout-minutes: 8
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.fuzz)
         run: |
           set -e
@@ -212,6 +238,8 @@ jobs:
           run_fuzz_targets ./internal/contacts/
           run_fuzz_targets ./internal/mail/
           run_fuzz_targets ./internal/mail/imapadapter/
+          run_fuzz_targets ./internal/watch/
+          run_fuzz_targets ./internal/reminders/
 
       - name: security guardrails
         run: python3 scripts/security_guards.py .
@@ -226,6 +254,7 @@ jobs:
         run: make check-workflows
 
       - name: binary size budget (linux/arm64)
+        if: steps.changes.outputs.heavy == 'true'
         run: |
           # Static stripped arm64 binary should stay under 20 MiB.
           SIZE=$(wc -c < dist/icloud-mcp-linux-arm64)
@@ -235,8 +264,36 @@ jobs:
             exit 1
           fi
 
+  # The macOS helper job runs only when a helper path changed, and on every
+  # push, tag, and dispatch. A skipped run of this job blocks no merge, because
+  # it is not a required check. The required ci job classifies the paths in its
+  # own step, so a failed classification fails that job and never skips it.
+  changes:
+    name: classify changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      helper: ${{ steps.changes.outputs.helper }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify the changed paths
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci_paths.py --event "$EVENT_NAME" \
+            --base "$BASE_SHA" --head "$HEAD_SHA" --output "$GITHUB_OUTPUT"
+
   reminders-helper:
     name: Reminders helper swift test / ad hoc bundle
+    needs: [changes]
+    if: needs.changes.outputs.helper == 'true'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -280,9 +337,6 @@ jobs:
 
       - name: Validate local release metadata
         run: make check-release-metadata
-
-      - name: Test release metadata checks
-        run: python3 -m unittest scripts/test_check_release.py
 
       - name: Test exact release candidate verification
         run: make check-release-candidates

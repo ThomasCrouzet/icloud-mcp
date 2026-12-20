@@ -28,8 +28,10 @@ Checks:
     the registry verification keeps the signed-platform rule. Each capability
     probe names exactly its own flag, so the rule cannot downgrade to a warning.
     A job that passes --require-cosign installs cosign in an earlier step, with
-    a commit-pinned installer and the release version that the tests use. The
-    Makefile check-registry and check-workflows targets keep their commands.
+    a commit-pinned installer and the release version that the tests use.
+    scripts/test_scripts_hygiene.py checks that the Makefile check-registry and
+    check-workflows targets keep their commands, and this guard checks that the
+    check-workflows target keeps that test, so neither can leave unseen.
     SBOM: the sbom job holds no environment and no secret, runs only for a tag
     or an explicit native dispatch, and installs one tool pinned by version and
     module checksum through the Go module proxy. Its step builds the SBOM with
@@ -67,6 +69,15 @@ Checks:
     so a job that runs dependabot/fetch-metadata with a write token skips the
     updates of that action, and .github/dependabot.yml keeps that action out of
     every github-actions group, so its branch name stays visible to the job.
+    Timeouts: the go test and fuzz smoke steps of the required ci job carry a
+    step limit, and the job limit holds both step limits plus the measured
+    time of the other steps, so a slow tag run does not stop a release.
+    Path filter: the required ci job classifies the changed paths with
+    scripts/ci_paths.py in a step that always runs. The job has no needs and
+    no condition. Each step condition is the exact heavy condition, except the
+    fuzz smoke condition, and the documentation, guard, and text checks always
+    run. The macOS helper job runs under the exact helper condition of the
+    changes job.
 
 The parser reads the workflow subset that these files use: mappings, block
 scalars, and sequences of mappings. Run from the repository root:
@@ -297,18 +308,54 @@ REGISTRY_PROBES = (
     "supports registry --require-cosign",
 )
 REGISTRY_CHECK_COMMAND = "make check-registry REQUIRE_COSIGN=1"
-MAKEFILE_CHECK_REGISTRY = (
-    "python3 scripts/check_release.py registry --signed-platform darwin/arm64"
+# The required ci job runs go test on every event and fuzz smoke on a tag.
+# Measured on GitHub-hosted runners for the tags v1.10.0 to v1.13.0: go test
+# took 306 s to 499 s, fuzz smoke 183 s to 192 s, and the other steps together
+# 316 s at most. Each of the two steps has its own limit, so a hang fails fast.
+# The job limit holds both step limits plus the other steps, so a slow runner
+# cannot cancel a tag run that every step would pass.
+CI_JOB = "ci"
+CI_TIMED_STEPS = ("go test (race + coverprofile)", "fuzz smoke")
+CI_OTHER_STEPS_MINUTES = 6
+# A pull request that changes documentation only skips the heavy steps of the
+# required ci job. The job classifies the paths in its own first step and never
+# skips as a job, because a skipped job reports success to a required check.
+# Each other step of the job either always runs or reads the classification
+# with the exact condition below. scripts/ci_paths.py runs everything for an
+# event other than pull_request.
+CHANGES_JOB = "changes"
+CHANGES_STEP = "Classify the changed paths"
+CHANGES_ID = "changes"
+CHANGES_ENV = {
+    "EVENT_NAME": "${{ github.event_name }}",
+    "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+    "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+}
+CHANGES_COMMAND = (
+    'python3 scripts/ci_paths.py --event "$EVENT_NAME" '
+    '--base "$BASE_SHA" --head "$HEAD_SHA" --output "$GITHUB_OUTPUT"'
 )
-MAKEFILE_CHECK_WORKFLOWS = (
-    "python3 scripts/check_release_workflow.py .",
-    "python3 -m unittest scripts/test_check_release_workflow.py",
-    "python3 -m unittest scripts/test_check_release.py",
+HEAVY_CONDITION = "steps.changes.outputs.heavy == 'true'"
+HELPER_CONDITION = "needs.changes.outputs.helper == 'true'"
+HELPER_OUTPUT = "${{ steps.changes.outputs.helper }}"
+FUZZ_STEP = "fuzz smoke"
+FUZZ_CONDITION = (
+    "startsWith(github.ref, 'refs/tags/v') || "
+    "(github.event_name == 'workflow_dispatch' && inputs.fuzz)"
 )
-# The release builder image. Dependabot updates the Dockerfile only, so the
-# Makefile pin drifts at the next bump unless a check compares the two.
-GOLANG_IMAGE = re.compile(r"^GOLANG_IMAGE \?= (golang:\S+@sha256:[0-9a-f]{64})$", re.MULTILINE)
-DOCKERFILE_BUILD_STAGE = re.compile(r"^FROM (\S+) AS build$", re.MULTILINE)
+# The Makefile command that runs the recipe checks. The hygiene test requires
+# the guard command in the same target, so each one keeps the other.
+MAKEFILE_HYGIENE_TARGET = "check-workflows"
+MAKEFILE_HYGIENE_COMMAND = "python3 -m unittest scripts/test_scripts_hygiene.py"
+CI_ALWAYS_STEPS = (
+    "gofmt",
+    "public text policy",
+    "mod verify and tidy",
+    "security guardrails",
+    "documentation consistency",
+    "platform claim consistency",
+    "release workflow guard",
+)
 EXPECTED_SIGN_SECRETS = [
     "APPLE_API_ISSUER",
     "APPLE_API_KEY",
@@ -1143,6 +1190,36 @@ def check_tap_job(label, workflow, errors):
             errors.append(f"{label}: the {TAP_JOB} cleanup lacks {required!r}")
 
 
+def check_hygiene_command(root, errors):
+    """The check-workflows target must run the script hygiene test.
+
+    That test holds the recipe checks of the Makefile. Without this rule, the
+    deletion of one recipe line would remove them from the required check.
+    """
+    path = root / "Makefile"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"Makefile: cannot read {path}: {exc}")
+        return
+    recipe = []
+    current = None
+    for raw in text.splitlines():
+        if raw.startswith("\t"):
+            if current == MAKEFILE_HYGIENE_TARGET:
+                recipe.append(raw.strip())
+            continue
+        if raw and not raw.startswith((" ", "#")):
+            current = raw.split(":", 1)[0].strip() if ":" in raw else None
+        elif raw:
+            current = None
+    if MAKEFILE_HYGIENE_COMMAND not in recipe:
+        errors.append(
+            f"Makefile: the {MAKEFILE_HYGIENE_TARGET} target must run "
+            f"{MAKEFILE_HYGIENE_COMMAND!r}"
+        )
+
+
 def check_cask_template(root, errors):
     path = root / CASK_TEMPLATE
     try:
@@ -1947,89 +2024,121 @@ def check_cosign_installs(label, workflow, errors):
             )
 
 
-def makefile_recipes(text):
-    recipes = {}
-    current = None
-    for raw in text.splitlines():
-        if raw.startswith("\t") and current:
-            recipes.setdefault(current, []).append(raw.strip())
+def minutes(value):
+    """Return a positive whole number of minutes, or None."""
+    if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]*", value):
+        return int(value)
+    return None
+
+
+def check_ci_timeouts(label, workflow, errors):
+    job = jobs(workflow, label).get(CI_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {CI_JOB!r} is absent")
+        return
+    total = 0
+    for name in CI_TIMED_STEPS:
+        step = step_by_name(job, label, name)
+        if step is None:
+            errors.append(f"{label}: job {CI_JOB!r} has no step {name!r}")
+            return
+        limit = minutes(step.get("timeout-minutes"))
+        if limit is None:
+            errors.append(
+                f"{label}: job {CI_JOB!r} step {name!r} needs a whole positive "
+                "timeout-minutes, so a hang fails fast"
+            )
+            return
+        total += limit
+    needed = total + CI_OTHER_STEPS_MINUTES
+    limit = minutes(job.get("timeout-minutes"))
+    if limit is None or limit < needed:
+        errors.append(
+            f"{label}: job {CI_JOB!r} timeout-minutes must be at least {needed}: "
+            f"the step limits of {', '.join(CI_TIMED_STEPS)} plus "
+            f"{CI_OTHER_STEPS_MINUTES} minutes for the other steps"
+        )
+
+
+def check_changes_step(label, job_name, job, errors):
+    """Return the index of the classification step, or None."""
+    for index, step in enumerate(steps(job, label)):
+        if step.get("name") != CHANGES_STEP:
             continue
-        if raw and not raw.startswith((" ", "\t", "#")):
-            current = raw.split(":", 1)[0].strip() if ":" in raw else None
-        elif raw and not raw.startswith("\t"):
-            current = None
-    return recipes
+        if step.get("id") != CHANGES_ID:
+            errors.append(f"{label}: job {job_name!r} step {CHANGES_STEP!r} must have id {CHANGES_ID!r}")
+        if "if" in step or "continue-on-error" in step:
+            errors.append(f"{label}: job {job_name!r} step {CHANGES_STEP!r} must always run")
+        if step.get("env") != CHANGES_ENV:
+            errors.append(
+                f"{label}: job {job_name!r} step {CHANGES_STEP!r} must bind exactly "
+                f"{CHANGES_ENV!r}, so EVENT_NAME and the commits come from the event"
+            )
+        if " ".join(logical_lines(step.get("run") or "")) != CHANGES_COMMAND:
+            errors.append(
+                f"{label}: job {job_name!r} step {CHANGES_STEP!r} must run exactly "
+                f"{CHANGES_COMMAND!r}"
+            )
+        return index
+    errors.append(f"{label}: job {job_name!r} has no step {CHANGES_STEP!r}")
+    return None
 
 
-def builder_image_digest(makefile):
-    """Return the builder image the Makefile pins, or an empty string.
-
-    The image carries a digest, so make release builds the same bytes on every
-    machine that holds it.
-    """
-    match = GOLANG_IMAGE.search(makefile)
-    return match.group(1) if match else ""
-
-
-def check_builder_image(root, errors):
-    """The Makefile and the Dockerfile must pin the same Go builder image.
-
-    Dependabot updates the Dockerfile digest only. Nothing compared the two
-    pins before, so the first bump would leave make release on an older image
-    and the two builds would stop matching.
-    """
-    try:
-        makefile = (root / "Makefile").read_text(encoding="utf-8")
-    except OSError as exc:
-        errors.append(f"Makefile: cannot read {root / 'Makefile'}: {exc}")
+def check_path_filter(label, workflow, errors):
+    all_jobs = jobs(workflow, label)
+    job = all_jobs.get(CI_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {CI_JOB!r} is absent")
         return
-    image = builder_image_digest(makefile)
-    if not image:
+    if "needs" in job or "if" in job:
         errors.append(
-            "Makefile: GOLANG_IMAGE must pin golang:<version>@sha256:<digest>, "
-            "so make release builds one known image"
+            f"{label}: job {CI_JOB!r} must have no needs and no condition, "
+            "because a skipped job passes a required check"
         )
-        return
-    try:
-        dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
-    except OSError as exc:
-        errors.append(f"Dockerfile: cannot read {root / 'Dockerfile'}: {exc}")
-        return
-    stage = DOCKERFILE_BUILD_STAGE.search(dockerfile)
-    if stage is None:
-        errors.append(
-            "Dockerfile: no 'FROM <image> AS build' line for the Go builder stage"
-        )
-        return
-    if stage.group(1) != image:
-        errors.append(
-            f"the builder image differs: the Makefile pins {image!r}, the "
-            f"Dockerfile builds on {stage.group(1)!r}"
-        )
+    classify = check_changes_step(label, CI_JOB, job, errors)
+    names = set()
+    for index, step in enumerate(steps(job, label)):
+        name = step.get("name", "")
+        names.add(name)
+        condition = step.get("if")
+        if condition is None:
+            continue
+        if name == FUZZ_STEP and condition == FUZZ_CONDITION:
+            continue
+        if condition != HEAVY_CONDITION:
+            errors.append(
+                f"{label}: job {CI_JOB!r} step {name!r} condition must be "
+                f"{HEAVY_CONDITION!r}, not {condition!r}"
+            )
+        elif classify is None or index < classify:
+            errors.append(
+                f"{label}: job {CI_JOB!r} step {name!r} runs before {CHANGES_STEP!r}"
+            )
+        if name in CI_ALWAYS_STEPS:
+            errors.append(f"{label}: job {CI_JOB!r} step {name!r} must always run")
+    for name in CI_ALWAYS_STEPS:
+        if name not in names:
+            errors.append(f"{label}: job {CI_JOB!r} has no step {name!r}")
 
-
-def check_makefile(root, errors):
-    path = root / "Makefile"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        errors.append(f"Makefile: cannot read {path}: {exc}")
-        return
-    recipes = makefile_recipes(text)
-    registry = "\n".join(
-        logical_lines("\n".join(recipes.get("check-registry", [])))
-    )
-    if MAKEFILE_CHECK_REGISTRY not in registry:
-        errors.append(
-            f"Makefile: the check-registry target must run "
-            f"{MAKEFILE_CHECK_REGISTRY!r}"
-        )
-    workflows = "\n".join(
-        logical_lines("\n".join(recipes.get("check-workflows", [])))
-    )
-    for required in MAKEFILE_CHECK_WORKFLOWS:
-        if required not in workflows:
-            errors.append(f"Makefile: the check-workflows target lacks {required!r}")
+    changes = all_jobs.get(CHANGES_JOB)
+    if not isinstance(changes, dict):
+        errors.append(f"{label}: job {CHANGES_JOB!r} is absent")
+    else:
+        if "if" in changes or "needs" in changes:
+            errors.append(f"{label}: job {CHANGES_JOB!r} must have no needs and no condition")
+        if (changes.get("outputs") or {}).get("helper") != HELPER_OUTPUT:
+            errors.append(
+                f"{label}: job {CHANGES_JOB!r} output helper must be {HELPER_OUTPUT!r}"
+            )
+        check_changes_step(label, CHANGES_JOB, changes, errors)
+    ad_hoc = all_jobs.get(AD_HOC_JOB)
+    if isinstance(ad_hoc, dict):
+        if ad_hoc.get("if") != HELPER_CONDITION:
+            errors.append(
+                f"{label}: job {AD_HOC_JOB!r} condition must be exactly {HELPER_CONDITION!r}"
+            )
+        if CHANGES_JOB not in need_names(ad_hoc):
+            errors.append(f"{label}: job {AD_HOC_JOB!r} must need {CHANGES_JOB!r}")
 
 
 def main(argv=None):
@@ -2050,6 +2159,8 @@ def main(argv=None):
         if "ci.yml" not in loaded:
             raise WorkflowError("ci.yml is absent")
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
+        check_ci_timeouts("ci.yml", loaded["ci.yml"], errors)
+        check_path_filter("ci.yml", loaded["ci.yml"], errors)
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
         check_helper_job("ci.yml", loaded["ci.yml"], errors)
         check_sbom_job("ci.yml", loaded["ci.yml"], errors)
@@ -2060,6 +2171,7 @@ def main(argv=None):
         check_action_pinning("ci.yml", loaded["ci.yml"], errors)
         check_helper_entitlements("ci.yml", loaded["ci.yml"], root, errors)
         check_cask_template(root, errors)
+        check_hygiene_command(root, errors)
         if "publish-registry.yml" in loaded:
             check_registry_workflow("publish-registry.yml", loaded["publish-registry.yml"], errors)
             check_release_path_suppression(
@@ -2075,8 +2187,6 @@ def main(argv=None):
         check_release_path_suppression(
             "ci.yml", loaded["ci.yml"], RELEASE_PATH_JOBS, errors
         )
-        check_makefile(root, errors)
-        check_builder_image(root, errors)
         if "dependabot-auto-merge.yml" in loaded:
             check_auto_merge_policy(
                 "dependabot-auto-merge.yml", loaded["dependabot-auto-merge.yml"], errors

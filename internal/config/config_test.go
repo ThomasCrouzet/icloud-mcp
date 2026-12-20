@@ -933,12 +933,15 @@ func TestLoad_MailDependencies(t *testing.T) {
 		readOnly string
 		wantErr  bool
 	}{
-		{name: "write requires mail", write: "true", wantErr: true},
-		{name: "send requires mail", send: "true", allowed: "recipient@example.com", wantErr: true},
-		{name: "send requires allowlist", mail: "true", send: "true", wantErr: true},
-		{name: "read-only still validates allowlist", mail: "true", send: "true", readOnly: "true", wantErr: true},
+		// #376: the deprecated Mail gates grant nothing, so they add no boot
+		// requirement. The permission list keeps its own requirements.
+		{name: "deprecated write without mail", write: "true"},
+		{name: "deprecated send without mail", send: "true", allowed: "recipient@example.com"},
+		{name: "deprecated send without allowlist", mail: "true", send: "true"},
+		{name: "deprecated send read-only without allowlist", mail: "true", send: "true", readOnly: "true"},
 		{name: "mail write", mail: "true", write: "true"},
 		{name: "mail send", mail: "true", send: "true", allowed: "recipient@example.com"},
+		{name: "invalid deprecated value", mail: "true", send: "maybe", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -989,13 +992,8 @@ func TestLoad_GeneratedFeatureGateCombinations(t *testing.T) {
 			}
 
 			cfg, err := Load()
-			valid := (!mailWrite || mailEnabled) && (!mailSend || mailEnabled && policyPresent)
-			if !valid {
-				if err == nil {
-					t.Fatal("Load() succeeded for an invalid dependency combination")
-				}
-				return
-			}
+			// #376: the deprecated Mail gates add no requirement, so every
+			// combination of valid booleans loads.
 			if err != nil {
 				t.Fatalf("Load() error = %v", err)
 			}
@@ -1608,5 +1606,48 @@ func TestLoad_EnableWatcherWithMailReads(t *testing.T) {
 	}
 	if !cfg.EnableWatcher {
 		t.Fatal("EnableWatcher is false with Mail reads")
+	}
+}
+
+// TestLoad_DeprecatedMailGatesAreNamedNotGranted covers #376: Load records the
+// name of each deprecated Mail gate that the environment sets, never its
+// value, and the mail.send permission keeps its recipient policy requirement.
+func TestLoad_DeprecatedMailGatesAreNamedNotGranted(t *testing.T) {
+	env := func(extra map[string]string) func(string) string {
+		values := map[string]string{
+			"ICLOUD_MCP_ENABLE_MAIL": "true",
+			"ICLOUD_MAIL_ADDRESS":    "mailbox@example.com",
+			"ICLOUD_MAIL_PASSWORD":   "mail-app-password",
+			"ICLOUD_MCP_PERMISSIONS": "mail.read",
+		}
+		for key, value := range extra {
+			values[key] = value
+		}
+		return func(key string) string { return values[key] }
+	}
+	cfg, err := LoadFrom(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.DeprecatedVariables) != 0 {
+		t.Fatalf("DeprecatedVariables = %v, want none", cfg.DeprecatedVariables)
+	}
+	cfg, err = LoadFrom(env(map[string]string{
+		"ICLOUD_MCP_ENABLE_MAIL_SEND":  "true",
+		"ICLOUD_MCP_ENABLE_MAIL_WRITE": "false",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"ICLOUD_MCP_ENABLE_MAIL_WRITE", "ICLOUD_MCP_ENABLE_MAIL_SEND"}
+	if strings.Join(cfg.DeprecatedVariables, ",") != strings.Join(want, ",") {
+		t.Fatalf("DeprecatedVariables = %v, want %v", cfg.DeprecatedVariables, want)
+	}
+	if cfg.EffectiveMailSend() || cfg.EffectiveMailWrite() {
+		t.Fatal("a deprecated Mail gate granted an effect")
+	}
+	_, err = LoadFrom(env(map[string]string{"ICLOUD_MCP_PERMISSIONS": "mail.read,mail.send"}))
+	if err == nil || !strings.Contains(err.Error(), "ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS") {
+		t.Fatalf("mail.send without a recipient policy: err = %v, want a policy error", err)
 	}
 }

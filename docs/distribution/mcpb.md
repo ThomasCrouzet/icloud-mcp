@@ -66,7 +66,7 @@ not five bundles. The install default is Calendar read-only.
 | Calendar and Contacts read-only | `read_only=true`, `permissions=calendar.read,contacts.read`, `enable_contacts=true` |
 | Calendar scoped write | `read_only=false`, `permissions=calendar.read,calendar.write`, `resource_scopes=calendar.read=/cal/allowed/;calendar.write=/cal/allowed/` |
 | Mail read-only | `read_only=true`, `permissions=mail.read`, `enable_mail=true`, `mail_address`, `mail_password` |
-| Mail exact send | `read_only=false`, `permissions=mail.send`, `enable_mail=true`, `enable_mail_send=true`, `smtp_allowed_recipients` |
+| Mail exact send | `read_only=false`, `permissions=mail.send`, `enable_mail=true`, `smtp_allowed_recipients` |
 
 The same values are in `examples/profiles/`. Use exact recipients. A literal `*`
 is unsafe.
@@ -89,12 +89,16 @@ environment variable:
 | `mail_address` | `ICLOUD_MAIL_ADDRESS` | No |
 | `mail_from` | `ICLOUD_MAIL_FROM` | No |
 | `mail_password` | `ICLOUD_MAIL_PASSWORD` | Yes |
-| `enable_mail_write` | `ICLOUD_MCP_ENABLE_MAIL_WRITE` | No |
-| `enable_mail_send` | `ICLOUD_MCP_ENABLE_MAIL_SEND` | No |
+| `enable_mail_write` (deprecated) | `ICLOUD_MCP_ENABLE_MAIL_WRITE` | No |
+| `enable_mail_send` (deprecated) | `ICLOUD_MCP_ENABLE_MAIL_SEND` | No |
 | `smtp_allowed_recipients` | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | No |
 | `enable_reminders` | `ICLOUD_MCP_ENABLE_REMINDERS` | No |
 | `enable_drive` | `ICLOUD_MCP_ENABLE_DRIVE` | No |
 | `enable_photos` | `ICLOUD_MCP_ENABLE_PHOTOS` | No |
+
+The server ignores `enable_mail_write` and `enable_mail_send`. Leave them
+empty. A set value logs one warning at start. Use `mail.mutate`, `mail.trash`,
+and `mail.send` in `permissions`. The next major release removes both settings.
 
 The last three settings are in the macOS bundle only. Each one defaults to
 `false`. A capability needs its switch: `reminders.read` in `Capability list`

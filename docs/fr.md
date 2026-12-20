@@ -2,8 +2,8 @@
 
 ThomasCrouzet/icloud-mcp connecte un agent IA au calendrier, aux contacts et au mail iCloud, sur macOS et Linux. Programme local, en lecture seule par défaut.
 
-Cette page résume le projet en français. Le reste de la documentation est en
-anglais.
+Cette page résume le projet en français. Elle correspond à la version 1.13.0.
+Le reste de la documentation est en anglais.
 
 ## Ce que c'est
 
@@ -59,6 +59,29 @@ vérifie l'accès, puis range le mot de passe dans le trousseau macOS, dans le
 Secret Service de Linux ou dans un fichier en mode 0600. Elle affiche ensuite
 le bloc de configuration de votre hôte. Ce bloc ne contient aucun secret.
 
+La commande `setup` demande aussi l'adresse iCloud Mail. Appuyez sur Entrée si
+c'est l'adresse du compte Apple. Donnez une autre adresse si elle est
+différente. Répondez `none` si le compte n'a pas d'adresse iCloud Mail : le
+mail reste alors désactivé.
+
+Redémarrez ensuite votre hôte et demandez : "Call `icloud_capabilities`, then
+`list_calendars`." La réponse doit indiquer `readOnly` à true et 14 outils, ou
+19 outils si vous avez confirmé une adresse iCloud Mail.
+
+Sur un Mac, les préréglages `assistant` et `full` activent les rappels, iCloud
+Drive et Photos. Chaque domaine demande une autorisation de macOS. Donnez-la
+une fois, sur le Mac, dans votre session :
+
+```sh
+icloud-mcp helper authorize
+icloud-mcp helper status
+```
+
+La commande `helper status` affiche chaque autorisation et ne demande rien.
+
+Pour vérifier la connexion, lancez `icloud-mcp -doctor`. Cette commande lit
+seulement. Elle ne crée, ne modifie et n'envoie rien.
+
 Les guides détaillés sont en anglais : [démarrage rapide](quickstart.md),
 [Hermes Agent](quickstart/hermes.md), [Claude Code](quickstart/claude-code.md)
 et [guide de la commande setup](setup.md).
@@ -79,7 +102,9 @@ permissions. Les détails sont dans les
 
 - Les rappels, iCloud Drive et Photos demandent un Mac. Ils ne fonctionnent
   pas sur Linux.
-- Notes, Messages, Localiser et Maison ne sont pas pris en charge.
+- Certains services Apple, par exemple Notes et Localiser, ne sont pas pris
+  en charge. La [liste des services exclus](faq.md#which-apple-services-are-out-of-scope)
+  les nomme tous (en anglais).
 - Windows et les Mac à processeur Intel n'ont pas de version publiée.
 
 ## Pour aller plus loin

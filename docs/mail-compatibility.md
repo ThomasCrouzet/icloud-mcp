@@ -24,7 +24,7 @@ permission that each tool needs.
 
 | Protocol | Host | Port | Encryption | Username |
 |----------|------|------|------------|----------|
-| IMAP | `imap.mail.me.com` | 993 | Required implicit verified TLS | Mail address local part first, then full address fallback |
+| IMAP | `imap.mail.me.com` | 993 | Required implicit verified TLS | Remembered LOGIN form first (local part by default), then the other form once |
 | SMTP submission | `smtp.mail.me.com` | 587 | Mandatory verified STARTTLS | Full iCloud Mail address |
 
 Both protocols use an app-specific password. The client does not support POP.
@@ -54,10 +54,14 @@ fixed dial -> verified implicit TLS -> greeting -> LOGIN -> capability snapshot
 The IMAP user must be the iCloud Mail address of the account, not a separate
 Apple Account identifier. Set `ICLOUD_MAIL_ADDRESS` to that full address.
 
-The first LOGIN username is the local part of `ICLOUD_MAIL_ADDRESS`. The adapter
-tries the full address once after an explicit authentication rejection. It does
-not use this fallback after a network, timeout, or generic protocol error.
-Errors do not identify the attempted identity. The 2026-12-05 probe logged in
+The first LOGIN username of a process is the local part of
+`ICLOUD_MAIL_ADDRESS`. The adapter tries the full address once after an
+explicit authentication rejection. It does not use this fallback after a
+network, timeout, or generic protocol error. The adapter remembers in memory
+the form that succeeded, for the life of the process, and tries that form first
+in the next calls. After a rejection of the remembered form, it tries the other
+form once and remembers the form that succeeds. Each Mail call still opens its
+own connection. Errors do not identify the attempted identity. The 2026-12-05 probe logged in
 with the configured account address and recorded no rejected attempt, so the
 setup flow must ask for the Mail address and must not ask for another Apple
 Account name. See [probe 0005](research/0005-icloud-imap-probe-20261205.md).
@@ -105,7 +109,8 @@ Three tools change the mailbox list: `create_mailbox`, `rename_mailbox`, and
 
 Both tokens need `mail.read` and `ICLOUD_MCP_ENABLE_MAIL=true`. A global
 read-only process registers none of the three tools.
-`ICLOUD_MCP_ENABLE_MAIL_WRITE` neither grants them nor is it required. A mailbox
+The deprecated `ICLOUD_MCP_ENABLE_MAIL_WRITE` is ignored: it neither grants them
+nor is it required. A mailbox
 scope falls back to the mutate scope, then to the read scope, and the delete
 scope also falls back to the mailbox write scope. An existing Mail policy
 therefore keeps a working mailbox policy without a new scope entry.
@@ -364,7 +369,7 @@ within 256 KiB. Metadata that cannot fit returns `payload_too_large`.
 
 ## IMAP decode limits
 
-`internal/mail/imapadapter` isolates the beta go-imap client. Before the library
+`internal/mail/imapadapter` isolates the beta go-imap client. [Decision 0015](decisions/0015-go-imap-stable-migration.md) lists the migration triggers and the re-check list for each update. Before the library
 creates recursive BODYSTRUCTURE values, `guardedConn` applies these limits:
 
 | Resource | Limit |

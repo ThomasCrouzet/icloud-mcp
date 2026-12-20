@@ -103,6 +103,7 @@ not change a successful discovery cache.
 | Package | Role |
 |---------|------|
 | `cmd/icloud-mcp` | Configuration wiring, independent domain construction, capability plan, timeouts, stdio |
+| `internal/onboard` | Guided `setup` and the `config` generator: terminal prompts, presets, credential check, password store, and host configuration blocks and file writes. The MCP server never imports it |
 | `internal/config` | Strict booleans, environment validation, `file://` secrets (0600+, 4 KiB), Mail recipient policy |
 | `internal/security` | DAV and socket allowlists, TLS policy, redaction, process-local audit tokens |
 | `internal/icloud` | Calendar CalDAV, iCalendar, recurrence, free slots, and validation.<br>Calendar retry/rate policy; per-calendar materialization 2,500; multi-calendar materialization 10,000; imported-UID REPORT +/-50y. |
@@ -110,8 +111,11 @@ not change a successful discovery cache.
 | `internal/mail` | Mail service, MIME handling, IMAP mutation policy, SMTP submission |
 | `internal/mail/imapadapter` | Narrow beta go-imap boundary and decode-time protocol guard |
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
+| `internal/watch` | Change notifications for one watched collection per subscription: bounded subscription engine, Calendar sync token polling, restart with backoff; a report carries the resource URI only |
+| `internal/synctoken` | Seals a WebDAV sync token with its collection identity and a message authentication code into one opaque value for Calendar and Contacts |
 | `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
 | `internal/reminders` | Reminders domain of the helper: operations, arguments, bounds, and result checks |
+| `internal/reminders/reminderstest` | Test support only: a fake Reminders helper on a real Unix socket, a fake launcher, and a fake peer verifier |
 | `internal/helperclient` | Shared helper wire client for the Reminders, Drive, and Photos domains: request line, response decoder, retry and outcome rules |
 | `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
 | `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |
@@ -147,9 +151,10 @@ The following table groups the complete surface:
 | Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 
 Default registration has eight tools: seven Calendar read tools and the global
-capability tool. An explicit operator profile enables all 67 tools. The legacy
-switches reach at most 33 tools, because no switch grants the attachment and
-draft tokens. Disabled
+capability tool. An explicit operator profile enables all 67 tools. Without a
+permission list, the domain switches grant read tools only. Calendar, Contacts,
+and Mail permissions without the attachment, draft, mailbox, and calendar
+collection tokens reach 33 tools. Disabled
 tools have no handler. Disabled optional domains have no client.
 
 The same immutable registration plan generates the local
@@ -486,10 +491,17 @@ most 960 KiB, which stays below the 1 MiB frame. A JSON payload is sent as
 structured content and as the text copy that hosts without structured-content
 support read. When both copies together exceed 960 KiB, the result keeps the
 text copy alone, because it carries the same JSON and every host reads it. The
-text form of one result, and of one page that a cursor assembles, is at most
-256 KiB, so the reduced form always fits. A result that cannot fit returns the
+text copy is compact JSON without indentation, with the same fields in the same
+order as the structured content. The text form of one result, and of one page
+that a cursor assembles, is at most 256 KiB in this compact form, so the reduced
+form always fits. A result that cannot fit returns the
 `payload_too_large` tool error with the arguments that narrow it. The caller
 never receives a transport error for an ordinary result.
+
+Every Calendar, Contacts, and Mail tool declares an `outputSchema`. A write
+tool returns its result in `structuredContent`, for example the new UID, the
+ETag, or the moved UID that the next call needs. The Reminders, iCloud Drive,
+and Photos tools declare no output schema.
 
 mcp-go checks the input schema before any middleware or handler. Its refusal
 text can repeat caller values. `mcptools.ConfigureSchemaRefusals` adds an
@@ -538,13 +550,14 @@ Each Mail call uses a fresh IMAP or SMTP session.
 
 Use Go 1.26.0 or newer. The project has one module and exactly **13** direct
 requirements, and all are runtime dependencies. If you add a direct
-dependency, add its justification here.
+dependency, add its justification here. `scripts/check_docs.py` fails when a
+module or a version in this table differs from `go.mod`.
 
 | Dependency | Exact version | Justification |
 |------------|---------------|---------------|
-| `github.com/emersion/go-webdav` | `v0.8.0` | CalDAV primitives. Discovery and conditional operations remain hand-written. |
+| `github.com/emersion/go-webdav` | `v0.8.1` | CalDAV primitives. Discovery and conditional operations remain hand-written. |
 | `github.com/emersion/go-ical` | `v0.0.0-20261112170022-46c5b53a1723` | iCalendar parse/encode |
-| `github.com/mark3labs/mcp-go` | `v1.7.0` | MCP stdio, schemas, JSON-RPC |
+| `github.com/mark3labs/mcp-go` | `v1.9.0` | MCP stdio, schemas, JSON-RPC |
 | `github.com/teambition/rrule-go` | `v1.8.2` | Bounded recurrence with timezone preservation |
 | `golang.org/x/time` | `v0.16.0` | Per-domain rate limiters |
 | `github.com/emersion/go-vcard` | `v0.1.0` | vCard 3.0/4.0 read, 3.0 write |
@@ -552,8 +565,8 @@ dependency, add its justification here.
 | `github.com/emersion/go-message` | `v0.18.2` | MIME / plain-text bounds |
 | `github.com/emersion/go-smtp` | `v0.26.0` | SMTP + STARTTLS |
 | `github.com/emersion/go-sasl` | `v0.0.0-20241020182733-b788ff22d5a6` | SASL PLAIN after STARTTLS |
-| `golang.org/x/text` | `v0.44.0` | RFC 5051-compatible Unicode collation for local Contacts matching. It was already a transitive dependency. |
-| `golang.org/x/sys` | `v0.50.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the macOS helper check. New in the build, linked into the macOS binary only. |
+| `golang.org/x/text` | `v0.45.0` | RFC 5051-compatible Unicode collation for local Contacts matching. It was already a transitive dependency. |
+| `golang.org/x/sys` | `v0.51.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the macOS helper check. New in the build, linked into the macOS binary only. |
 | `github.com/santhosh-tekuri/jsonschema/v6` | `v6.0.3` | Names the failed arguments of an input schema refusal. Tests check published schemas and actual outputs. The MCP SDK already links it. |
 
 ## Hand-rolled DAV boundaries

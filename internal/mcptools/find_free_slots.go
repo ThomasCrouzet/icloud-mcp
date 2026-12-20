@@ -17,14 +17,14 @@ import (
 const maxExplicitFreeSlotCalendars = 10
 
 func newFindFreeSlotsTool(defaultLoc *time.Location) mcp.Tool {
-	return mcp.NewTool("find_free_slots",
+	return newTool("find_free_slots",
 		mcp.WithOutputSchema[freeSlotsResponse](),
 		mcp.WithDescription("Finds free slots locally across calendars, with recurrence, working hours, buffers, and DST. Busy event details are never returned."),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithString("start", mcp.Required(), mcp.Description(datetimeParamDescription("Search range start", defaultLoc))),
-		mcp.WithString("end", mcp.Required(), mcp.Description(datetimeParamDescription("Search range end", defaultLoc)+" At most 366 days after start.")),
+		mcp.WithString("end", mcp.Required(), mcp.Description("Search range end, in the form of start. At most 366 days after start.")),
 		mcp.WithInteger("duration_minutes", mcp.Required(), mcp.Min(1), mcp.Max(24*60), mcp.Description("Required free slot length in minutes")),
 		mcp.WithString("calendar", mcp.Description("One calendar path")),
 		mcp.WithString("calendars", mcp.Description("Up to 10 comma-separated paths; all calendars when omitted")),

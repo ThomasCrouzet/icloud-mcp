@@ -2,8 +2,9 @@ name: OpenSSF Scorecard
 
 # Scorecard rates the supply chain posture of the repository. The run uploads
 # the result to code scanning and publishes it to the OpenSSF API, which feeds
-# the Scorecard badge. The workflow runs on main, on a branch protection change,
-# on a weekly schedule, and on demand.
+# the Scorecard badge. The workflow runs on a branch protection change, on a
+# weekly schedule, and on demand. A push to main does not start it: the score
+# reads repository settings more than code, so a weekly run keeps it current.
 #
 # The job holds two writes: security-events for the SARIF upload and id-token for
 # the keyless publication. contents is read for the repository API and the
@@ -13,8 +14,6 @@ on:
   branch_protection_rule:
   schedule:
     - cron: '30 1 * * 1'
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions: read-all

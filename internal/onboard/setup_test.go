@@ -62,6 +62,8 @@ func setupOptions(t *testing.T, in *os.File, out *bytes.Buffer) SetupOptions {
 		Doctor:   func([]Variable, string) int { return 0 },
 		Store:    &fakeStore{kind: CredentialStoreKeychain, source: "keychain"},
 		Now:      fixedClock,
+		// No test reads the zone of the host.
+		SystemZone: func() string { return "" },
 	}
 }
 
@@ -437,3 +439,237 @@ func TestSetupStillAsksToWriteAJsonHost(t *testing.T) {
 		t.Fatalf("setup did not ask to write a JSON host file: %s", out.String())
 	}
 }
+
+// TestSetupNotesTheMailAddressCopyOnStderr covers #389 for setup: the full
+// preset copies the Apple Account email into the Mail address, and one note
+// on the error stream says so without the address.
+func TestSetupNotesTheMailAddressCopyOnStderr(t *testing.T) {
+	var out, errOut bytes.Buffer
+	input := inputPipe(t, "app-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.Err = &errOut
+	options.NonInteractive = true
+	options.Email = "owner@example.invalid"
+	options.PresetName = "full"
+	options.AllowedRecipients = "recipient@example.invalid"
+	options.HostName = "generic"
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	const note = "Mail address set to the Apple Account email. Use --mail-address if your iCloud Mail address differs.\n"
+	if errOut.String() != note {
+		t.Fatalf("stderr = %q, want the one note", errOut.String())
+	}
+	if strings.Contains(out.String(), "Mail address set to") {
+		t.Fatal("the note went to standard output")
+	}
+	if !strings.Contains(result.Block, `"ICLOUD_MAIL_ADDRESS": "owner@example.invalid"`) {
+		t.Fatalf("the block changed: %s", result.Block)
+	}
+}
+
+// mailQuestion is the Mail address question of every preset that grants Mail.
+const mailQuestion = "iCloud Mail address, or none for no Mail"
+
+// fullPresetSetup runs the interactive setup with the full preset, picked from
+// the menu, and the given answers after the preset choice. Out and Err are
+// separate buffers.
+func fullPresetSetup(t *testing.T, answers string) (Result, string, string, error) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	input := inputPipe(t, "owner@example.invalid\napp-specific-password\n3\n"+answers)
+	options := setupOptions(t, input, &out)
+	options.Err = &errOut
+	options.HostName = "generic"
+	result, err := Run(options)
+	return result, out.String(), errOut.String(), err
+}
+
+// TestSetupFullPresetAsksTheMailAddress covers the #389 follow-up: the
+// interactive full preset asks the Mail address question with the Apple
+// Account email as the default. Enter gives the block of the address copy, and
+// no copy note, because the operator answered.
+func TestSetupFullPresetAsksTheMailAddress(t *testing.T) {
+	result, out, errOut, err := fullPresetSetup(t, "\nrecipient@example.invalid\n")
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, mailQuestion+" [owner@example.invalid]") {
+		t.Fatalf("setup asked no Mail question with the Apple ID default: %s", out)
+	}
+	if errOut != "" {
+		t.Fatalf("stderr = %q, want no copy note after an answer", errOut)
+	}
+	want, err := Generate(GenerateOptions{
+		HostName: "generic", PresetName: "full", AppleID: "owner@example.invalid",
+		MailAddress: "owner@example.invalid", CredentialSource: "keychain",
+		AllowedRecipients: "recipient@example.invalid", Command: "/usr/local/bin/icloud-mcp", Goos: "darwin",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Block != want.Block {
+		t.Fatalf("Enter changed the block:\n%s\n---\n%s", result.Block, want.Block)
+	}
+}
+
+// TestSetupFullPresetAnswerNoneDropsMail covers the answer none of the full
+// preset: no Mail token, no Mail gate, no Mail address, no recipient question,
+// and the same report line as the read-only preset.
+func TestSetupFullPresetAnswerNoneDropsMail(t *testing.T) {
+	result, out, errOut, err := fullPresetSetup(t, "none\n")
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	for _, absent := range []string{"mail.", "ICLOUD_MAIL_ADDRESS", "ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS", "ICLOUD_MCP_DRAFTS_MAILBOX"} {
+		if strings.Contains(result.Block, absent) {
+			t.Fatalf("the block carries %s: %s", absent, result.Block)
+		}
+	}
+	for _, want := range []string{`"ICLOUD_MCP_ENABLE_MAIL": "false"`, `"ICLOUD_MCP_READ_ONLY": "false"`, "calendar.delete", "photos.write"} {
+		if !strings.Contains(result.Block, want) {
+			t.Fatalf("the block omits %s: %s", want, result.Block)
+		}
+	}
+	if strings.Contains(out, "Allowed recipients") {
+		t.Fatalf("setup asked for recipients without Mail: %s", out)
+	}
+	if !strings.Contains(out, "No iCloud Mail address: the configuration has no Mail capability.\n") {
+		t.Fatalf("setup did not report the missing Mail capability: %s", out)
+	}
+	if errOut != "" {
+		t.Fatalf("stderr = %q, want nothing", errOut)
+	}
+}
+
+// TestSetupCustomPresetAsksTheMailAddressOnlyForMailTokens covers the custom
+// preset: a Mail token brings the question, and the answer none removes the
+// Mail tokens and recomputes the read-only switch. A list without a Mail token
+// asks nothing. A list of Mail tokens only refuses the answer none before the
+// password is stored.
+func TestSetupCustomPresetAsksTheMailAddressOnlyForMailTokens(t *testing.T) {
+	run := func(answers string) (Result, *fakeStore, string, error) {
+		t.Helper()
+		var out bytes.Buffer
+		options := setupOptions(t, inputPipe(t, "owner@example.invalid\napp-specific-password\n4\n"+answers), &out)
+		options.HostName = "generic"
+		result, err := Run(options)
+		return result, options.Store.(*fakeStore), out.String(), err
+	}
+
+	result, _, out, err := run("calendar.read,mail.read\n\n")
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, mailQuestion) {
+		t.Fatalf("custom with a Mail token asked no Mail question: %s", out)
+	}
+	if !strings.Contains(result.Block, `"ICLOUD_MAIL_ADDRESS": "owner@example.invalid"`) {
+		t.Fatalf("Enter did not keep the Apple ID as the Mail address: %s", result.Block)
+	}
+
+	result, _, out, err = run("calendar.write,mail.read,mail.send\nnone\n")
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	if got := result.Preset.PermissionsValue("darwin", true); got != "calendar.write" {
+		t.Fatalf("permissions after none = %q, want calendar.write", got)
+	}
+	for _, absent := range []string{"mail.", "ICLOUD_MAIL_ADDRESS"} {
+		if strings.Contains(result.Block, absent) {
+			t.Fatalf("the block carries %s: %s", absent, result.Block)
+		}
+	}
+	if strings.Contains(out, "Allowed recipients") {
+		t.Fatalf("setup asked for recipients without Mail: %s", out)
+	}
+
+	result, _, out, err = run("calendar.read,mail.read\nnone\n")
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	if !result.Preset.ReadOnly || !strings.Contains(result.Block, `"ICLOUD_MCP_READ_ONLY": "true"`) {
+		t.Fatalf("the read-only switch did not follow the remaining tokens: %s", result.Block)
+	}
+
+	_, _, out, err = run("calendar.read,calendar.write\n")
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out)
+	}
+	if strings.Contains(out, mailQuestion) {
+		t.Fatalf("custom without a Mail token asked the Mail question: %s", out)
+	}
+
+	_, store, out, err := run("mail.read,mail.drafts\nnone\n")
+	if err == nil {
+		t.Fatalf("a custom list of Mail tokens only was accepted after none: %s", out)
+	}
+	if !strings.Contains(err.Error(), "only Mail tokens") {
+		t.Fatalf("error = %v, want the only Mail tokens sentence", err)
+	}
+	if store.saved {
+		t.Fatal("setup stored the password before the refusal")
+	}
+	if strings.Contains(out, "ICLOUD_MCP_PERMISSIONS") {
+		t.Fatalf("setup printed a block: %s", out)
+	}
+}
+
+// TestSetupNonInteractiveFullKeepsTheBlockAndTheNote pins the exact standard
+// output and standard error of the non-interactive full preset without
+// --mail-address. They are the output of 9282f53: the follow-up of #389
+// changes only the interactive setup.
+func TestSetupNonInteractiveFullKeepsTheBlockAndTheNote(t *testing.T) {
+	var out, errOut bytes.Buffer
+	options := setupOptions(t, inputPipe(t, "app-specific-password\n"), &out)
+	options.Err = &errOut
+	options.NonInteractive = true
+	options.Email = "owner@example.invalid"
+	options.PresetName = "full"
+	options.AllowedRecipients = "recipient@example.invalid"
+	options.HostName = "generic"
+	options.Goos = "linux"
+	if _, err := Run(options); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	const wantOut = "icloud-mcp setup\n\n" +
+		"Create an app-specific password at support.apple.com/102654 first.\n" +
+		"Use it here, never the main Apple ID password.\n\n\n" +
+		"Credential check: ready\n" +
+		"Password stored in the fake keychain store.\n\n\n" +
+		"Host configuration for Any stdio host:\n\n" +
+		pinnedFullBlock +
+		"\nPortable mcpServers object for a host without a documented file location.\n" +
+		"Restart Any stdio host after you paste the block.\n"
+	if out.String() != wantOut {
+		t.Fatalf("stdout changed:\n%s\n--- want\n%s", out.String(), wantOut)
+	}
+	if errOut.String() != MailAddressCopyNote+"\n" {
+		t.Fatalf("stderr = %q, want the copy note only", errOut.String())
+	}
+}
+
+// pinnedFullBlock is the generic block of the full preset on Linux with the
+// Apple Account email copied into the Mail address, as printed at 9282f53.
+const pinnedFullBlock = `{
+  "mcpServers": {
+    "icloud": {
+      "command": "/usr/local/bin/icloud-mcp",
+      "args": [],
+      "env": {
+        "ICLOUD_EMAIL": "owner@example.invalid",
+        "ICLOUD_MAIL_ADDRESS": "owner@example.invalid",
+        "ICLOUD_MCP_CREDENTIAL_SOURCE": "keychain",
+        "ICLOUD_MCP_DRAFTS_MAILBOX": "Drafts",
+        "ICLOUD_MCP_ENABLE_CONTACTS": "true",
+        "ICLOUD_MCP_ENABLE_MAIL": "true",
+        "ICLOUD_MCP_PERMISSIONS": "calendar.read,calendar.write,calendar.delete,calendar.schedule,calendar.collections,calendar.collections.delete,contacts.read,contacts.write,contacts.delete,mail.read,mail.mutate,mail.trash,mail.send,mail.archive,mail.attachments.read,mail.attachments.send,mail.drafts,mail.mailboxes.write,mail.mailboxes.delete",
+        "ICLOUD_MCP_READ_ONLY": "false",
+        "ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS": "recipient@example.invalid"
+      }
+    }
+  }
+}
+`

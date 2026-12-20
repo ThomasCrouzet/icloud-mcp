@@ -56,9 +56,10 @@ type SetupOptions struct {
 	PresetName string
 	// CustomTokens is the permission list of the custom preset.
 	CustomTokens string
-	// MailAddress is the confirmed iCloud Mail address. It enables the Mail
-	// tokens of the read-only and assistant presets. An empty value asks in
-	// interactive mode and keeps Mail off in non-interactive mode.
+	// MailAddress is the confirmed iCloud Mail address. An empty value asks
+	// in interactive mode for every preset that grants Mail. In
+	// non-interactive mode, an empty value keeps Mail off for the read-only
+	// and assistant presets, and the full and custom presets use the Apple ID.
 	MailAddress string
 	// AllowedRecipients is required when the token list contains mail.send.
 	AllowedRecipients string
@@ -85,6 +86,10 @@ type SetupOptions struct {
 	Doctor Doctor
 	Store  SecretStore
 	Now    func() time.Time
+	// SystemZone returns the IANA zone of the host, or an empty string. The
+	// interactive setup offers it as the default time zone. Nil reads the
+	// host sources.
+	SystemZone func() string
 }
 
 // Result reports what setup did.
@@ -193,11 +198,12 @@ func Run(options SetupOptions) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	mailAddress, err := chooseMailAddress(options, preset, prompt, email)
+	grantsMail := preset.Mail
+	preset, mailAddress, err := chooseMailAddress(options, preset, prompt, email)
 	if err != nil {
 		return Result{}, err
 	}
-	if mailAddress == "" && preset.MailConfirm {
+	if grantsMail && mailAddress == "" && !preset.CopiesAppleIDToMail(mailAddress) {
 		say(options.Out, "No iCloud Mail address: the configuration has no Mail capability.\n")
 	}
 	recipients := strings.TrimSpace(options.AllowedRecipients)
@@ -214,6 +220,12 @@ func Run(options SetupOptions) (Result, error) {
 			return Result{}, errors.New("mail.send needs exact allowed recipients")
 		}
 	}
+
+	timezone, err := chooseTimezone(options, prompt)
+	if err != nil {
+		return Result{}, err
+	}
+	options.DefaultTimezone = timezone
 
 	// 3. Select the store and check the configuration shape before saving.
 	store, err := resolveStore(options)
@@ -234,6 +246,9 @@ func Run(options SetupOptions) (Result, error) {
 	}
 	if err := ValidateEnvironment(env); err != nil {
 		return Result{}, fmt.Errorf("the configuration cannot boot: %w", err)
+	}
+	if preset.CopiesAppleIDToMail(mailAddress) {
+		say(options.Err, "%s\n", MailAddressCopyNote)
 	}
 	if err := ValidateSecret(env, password); err != nil {
 		return Result{}, fmt.Errorf("the app-specific password is not usable: %w", err)
@@ -280,10 +295,9 @@ func Run(options SetupOptions) (Result, error) {
 		say(options.Out, "\nRun icloud-mcp config --host <name> to print a host configuration.\n")
 		return result, nil
 	}
-	generated, err := Generate(GenerateOptions{
+	// The preset goes in as resolved: the answer none changed it.
+	generated, err := generatePreset(GenerateOptions{
 		HostName:          options.HostName,
-		PresetName:        preset.Name,
-		CustomTokens:      strings.Join(preset.Tokens(options.Goos, false), ","),
 		AppleID:           email,
 		MailAddress:       mailAddress,
 		CredentialSource:  store.CredentialSource(),
@@ -291,7 +305,7 @@ func Run(options SetupOptions) (Result, error) {
 		DefaultTimezone:   options.DefaultTimezone,
 		Command:           options.Command,
 		Goos:              options.Goos,
-	})
+	}, preset)
 	if err != nil {
 		return Result{}, err
 	}
@@ -375,22 +389,54 @@ func choosePreset(options SetupOptions, prompt *Prompter) (Preset, error) {
 // Mail address.
 const noMailAnswer = "none"
 
-// chooseMailAddress returns the confirmed iCloud Mail address. A preset that
-// asks for the confirmation gets the Apple ID as the default answer, and the
-// answer "none" keeps Mail off. A preset without Mail returns nothing.
-func chooseMailAddress(options SetupOptions, preset Preset, prompt *Prompter, email string) (string, error) {
+// chooseMailAddress returns the preset and the confirmed iCloud Mail address.
+// In interactive mode, every preset that grants Mail asks the question, with
+// the Apple ID as the default answer. The answer "none" removes the Mail
+// tokens and the Mail gate from the preset. A flag value, the non-interactive
+// mode, and a preset without Mail ask nothing and keep the preset.
+func chooseMailAddress(options SetupOptions, preset Preset, prompt *Prompter, email string) (Preset, string, error) {
 	address := strings.TrimSpace(options.MailAddress)
-	if !preset.MailConfirm || address != "" || options.NonInteractive {
-		return address, nil
+	if !preset.Mail || address != "" || options.NonInteractive {
+		return preset, address, nil
 	}
 	answer, err := prompt.Default("iCloud Mail address, or "+noMailAnswer+" for no Mail", email)
 	if err != nil {
-		return "", err
+		return Preset{}, "", err
 	}
 	if strings.EqualFold(strings.TrimSpace(answer), noMailAnswer) {
+		withoutMail, err := preset.WithoutMail()
+		return withoutMail, "", err
+	}
+	return preset, strings.TrimSpace(answer), nil
+}
+
+// chooseTimezone returns the ICLOUD_MCP_DEFAULT_TZ value. The flag wins. In
+// interactive mode, setup offers the zone of the host as the default answer
+// and asks again after an answer that is not an IANA zone name. A host
+// without a readable zone, and the non-interactive mode, ask nothing.
+func chooseTimezone(options SetupOptions, prompt *Prompter) (string, error) {
+	timezone := strings.TrimSpace(options.DefaultTimezone)
+	if timezone != "" || options.NonInteractive {
+		return timezone, nil
+	}
+	systemZone := options.SystemZone
+	if systemZone == nil {
+		systemZone = func() string { return DetectZone(SystemZoneSources()) }
+	}
+	detected := systemZone()
+	if detected == "" {
 		return "", nil
 	}
-	return strings.TrimSpace(answer), nil
+	for {
+		answer, err := prompt.Default("Time zone", detected)
+		if err != nil {
+			return "", err
+		}
+		if answer = strings.TrimSpace(answer); validZone(answer) {
+			return answer, nil
+		}
+		say(options.Out, "Use an IANA time zone name, such as Europe/Paris.\n")
+	}
 }
 
 // resolveStore returns the store of the request.

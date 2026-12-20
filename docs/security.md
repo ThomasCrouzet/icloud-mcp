@@ -63,6 +63,43 @@ fixed value is `ServerName=smtp.mail.me.com`.
 Tests inject fake HTTP clients or dialers. This injection does not make
 production hosts configurable.
 
+### Network AST guard
+
+`scripts/security_guards.py` runs the network guard
+(`scripts/guards/network_guard.go.txt`) in CI and in `make check`. The guard
+reads the syntax tree of each non-test Go file. It applies these rules:
+
+- It refuses each reference to an egress primitive outside an explicit file
+  list. A call, a method value, a type, and a variable are all references.
+  The primitives are the `net` dial, listen, lookup, and resolve functions,
+  `net.Dialer`, `net.Resolver`, `net.DefaultResolver`, the `crypto/tls` dial
+  functions and `tls.Dialer`, `http.DefaultClient`, `http.DefaultTransport`,
+  the `net/http` request and server helpers, and an `http.Client` or
+  `http.Transport` value made by a literal or by `new`.
+- The file list names each file and the primitives that it can use: the DAV
+  transport constructor (`internal/security/allowlist.go`), the IMAP and SMTP
+  dialers (`internal/security/mail_dial.go`), the helper socket
+  (`internal/machelper/socket.go`), the health server
+  (`internal/health/health.go`), and the fake helper of the Reminders tests
+  (`internal/reminders/reminderstest/helper.go`).
+- It refuses a dot import of `net`, `crypto/tls`, or `net/http`.
+- It refuses each URL or host literal that is not an allowed destination.
+- It refuses a `Dial` or `DialContext` call with a dynamic or unauthorized
+  target, except the helper dial on a local Unix socket.
+- It refuses `InsecureSkipVerify`.
+- It refuses an `os/exec` import outside the listed credential and helper
+  files. This rule also reads test files.
+
+A negative fixture holds one line for each egress shape. The runner fails when
+the guard does not report each line.
+
+The guard does not prove that the egress is safe. It reads names, not types.
+It does not see a primitive that a third-party package calls, a value passed
+through an interface, or a call made by reflection. It does not see a variable
+of type `http.Client` that has no literal. The runtime controls in
+`internal/security` are the real boundary: `AllowlistTransport` and the fixed
+IMAP and SMTP dialers check each destination before the connection.
+
 ## Credentials and redaction
 
 Calendar and Contacts use separate credential objects. `ICLOUD_EMAIL` and

@@ -25,14 +25,15 @@ func hasExplicitDateTimeOffset(value string) bool {
 }
 
 func newCreateEventTool(defaultLoc *time.Location) mcp.Tool {
-	return mcp.NewTool("create_event",
-		mcp.WithDescription("Creates a timed or all-day event with recurrence, up to 5 alarms, and an optional idempotency_key that becomes the resource UID. An existing UID conflicts; attendees are unsupported."),
+	return newTool("create_event",
+		mcp.WithOutputSchema[createEventResponse](),
+		mcp.WithDescription("Creates a timed or all-day event with recurrence and up to 5 alarms. Attendees are unsupported."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithIdempotentHintAnnotation(false),
 		mcp.WithString("title", mcp.Required(), mcp.MinLength(1), mcp.MaxLength(icloud.MaxTitleLen), mcp.Description("Event title; max 500 UTF-8 bytes")),
 		mcp.WithString("start", mcp.Required(), mcp.Description(datetimeParamDescription("Start time", defaultLoc)+" For all_day, a date (YYYY-MM-DD) or any datetime (date component used) is accepted.")),
-		mcp.WithString("end", mcp.Required(), mcp.Description(datetimeParamDescription("End time", defaultLoc)+" Must be after start. For all_day, exclusive end date (day after the last day of the event).")),
+		mcp.WithString("end", mcp.Required(), mcp.Description("End time, in the form of start. Must be after start. For all_day, exclusive end date (day after the last day of the event).")),
 		mcp.WithString("calendar", mcp.Required(), mcp.MaxLength(1024), mcp.Description("Calendar path from list_calendars; max 1024 UTF-8 bytes")),
 		mcp.WithString("location", mcp.MaxLength(icloud.MaxLocationLen), mcp.Description("Location; max 1000 UTF-8 bytes")),
 		mcp.WithString("notes", mcp.MaxLength(icloud.MaxNotesLen), mcp.Description("Notes; max 4000 UTF-8 bytes")),
@@ -41,17 +42,17 @@ func newCreateEventTool(defaultLoc *time.Location) mcp.Tool {
 		mcp.WithString("travel_duration", mcp.MaxLength(32), mcp.Description("Travel time as an iCalendar duration such as PT30M; up to 24 hours")),
 		mcp.WithBoolean("all_day", mcp.DefaultBool(false), mcp.Description("If true, write an all-day event (VALUE=DATE)")),
 		mcp.WithString("rrule", mcp.MaxLength(1024), mcp.Description("Raw RRULE without prefix; max 1024 UTF-8 bytes")),
-		mcp.WithString("recurrence_frequency", mcp.Enum("daily", "weekly", "monthly", "yearly"), mcp.Description("Structured recurrence frequency")),
-		mcp.WithInteger("recurrence_interval", mcp.DefaultNumber(1), mcp.Min(1), mcp.Max(366), mcp.Description("Structured recurrence interval")),
+		mcp.WithString("recurrence_frequency", mcp.Enum("daily", "weekly", "monthly", "yearly")),
+		mcp.WithInteger("recurrence_interval", mcp.DefaultNumber(1), mcp.Min(1), mcp.Max(366)),
 		mcp.WithInteger("recurrence_count", mcp.Min(1), mcp.Max(2000), mcp.Description("Structured recurrence COUNT (mutually exclusive with recurrence_until)")),
 		mcp.WithString("recurrence_until", mcp.Description("UNTIL as RFC3339 or YYYY-MM-DD")),
 		mcp.WithString("recurrence_by_day", mcp.Description("BYDAY list: MO,TU,WE,TH,FR,SA,SU")),
 		mcp.WithString("recurrence_exceptions", mcp.Description("Comma-separated EXDATE datetimes")),
-		mcp.WithString("status", mcp.Enum("TENTATIVE", "CONFIRMED", "CANCELLED"), mcp.Description("Event status")),
-		mcp.WithString("transparency", mcp.Enum("OPAQUE", "TRANSPARENT"), mcp.Description("Time transparency")),
+		mcp.WithString("status", mcp.Enum("TENTATIVE", "CONFIRMED", "CANCELLED")),
+		mcp.WithString("transparency", mcp.Enum("OPAQUE", "TRANSPARENT")),
 		mcp.WithString("url", mcp.MaxLength(icloud.MaxURLLen), mcp.Description("http(s) URL; max 2000 UTF-8 bytes")),
 		mcp.WithString("timezone", mcp.MaxLength(255), mcp.Description("IANA timezone for timed writes; defaults to ICLOUD_MCP_DEFAULT_TZ for recurrence")),
-		mcp.WithString("idempotency_key", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Resource UID. An existing UID conflicts; keep the same key to reconcile an uncertain outcome")),
+		mcp.WithString("idempotency_key", mcp.MaxLength(icloud.MaxUIDLen), mcp.Description("Optional resource UID. An existing UID conflicts; keep the same key to reconcile an uncertain outcome")),
 	)
 }
 

@@ -54,7 +54,11 @@ const (
 '''
 README = """# fixture
 
+<a id="quick-start"></a><a id="get-started"></a>
+
 The binary reads exactly **6 product environment variables**.
+
+<a id="configuration"></a><a id="mcp-tools"></a><a id="security-summary"></a>
 
 `ICLOUD_MCP_PERMISSIONS` holds a list from the **2 permissions**.
 
@@ -79,7 +83,32 @@ It applies for all 6 product variables.
 
 `ICLOUD_MCP_RESOURCE_SCOPES` accepts `calendar.read` and `mail.archive`.
 """
-ARCHITECTURE = "# Architecture\n\n`config.Load` reads and validates the 6 environment variables.\n"
+ARCHITECTURE = """# Architecture
+
+`config.Load` reads and validates the 6 environment variables.
+
+## Direct dependencies
+
+The project has one module and exactly **2** direct requirements.
+
+| Dependency | Exact version | Justification |
+|------------|---------------|---------------|
+| `github.com/mark3labs/mcp-go` | `v1.9.0` | MCP stdio |
+| `golang.org/x/sys` | `v0.51.0` | Peer credentials |
+
+## Next section
+"""
+GO_MOD = """module github.com/example/fixture
+
+go 1.26.0
+
+require (
+\tgithub.com/mark3labs/mcp-go v1.9.0
+\tgolang.org/x/sys v0.51.0
+)
+
+require github.com/google/uuid v1.6.0 // indirect
+"""
 FUZZ_PAGE = """# Testing
 
 Each parser package must have native fuzz targets:
@@ -98,6 +127,21 @@ func FuzzValidateUID(f *testing.F) {}
 MAIL_FUZZ = """package mail
 
 func FuzzParsePartID(f *testing.F) {}
+"""
+FUZZ_CI = """jobs:
+  ci:
+    steps:
+      - name: fuzz smoke
+        run: |
+          run_fuzz_targets ./internal/icloud/
+          run_fuzz_targets ./internal/mail/
+"""
+FUZZ_WEEKLY = """jobs:
+  fuzz:
+    steps:
+      - name: Fuzz every target
+        run: |
+          packages="./internal/icloud/ ./internal/mail/"
 """
 DOCKERIGNORE = """.github
 docs
@@ -187,6 +231,7 @@ SERVER = {
     "title": "fixture",
     "description": "Fixture server.",
     "repository": {"url": "https://github.com/example/fixture", "source": "github"},
+    "websiteUrl": "https://github.com/example/fixture#quick-start",
     "version": "0.5.0",
 }
 
@@ -201,11 +246,15 @@ def make_repo(root):
     (root / "docs" / "agent-hosts.md").write_text(AGENT_HOSTS, encoding="utf-8")
     (root / "docs" / "architecture.md").write_text(ARCHITECTURE, encoding="utf-8")
     (root / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
+    (root / "go.mod").write_text(GO_MOD, encoding="utf-8")
     (root / "Makefile").write_text(MAKEFILE, encoding="utf-8")
     (root / ".github").mkdir()
     (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
         PULL_REQUEST_TEMPLATE, encoding="utf-8"
     )
+    (root / ".github" / "workflows").mkdir()
+    (root / ".github" / "workflows" / "ci.yml").write_text(FUZZ_CI, encoding="utf-8")
+    (root / ".github" / "workflows" / "fuzz.yml").write_text(FUZZ_WEEKLY, encoding="utf-8")
     (root / ".github" / "ISSUE_TEMPLATE").mkdir()
     (root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text(
         BUG_REPORT_FORM, encoding="utf-8"
@@ -265,6 +314,44 @@ class CheckDocsTest(unittest.TestCase):
         self.assertNotIn("| `ICLOUD_EMAIL` |", README)
         self.assertEqual(check_docs.main([str(self.root)]), 0)
 
+    def add_deprecated_mail_gate(self, env_comment, table_text):
+        # The fixture gains one deprecated key in every source of the inventory.
+        key = "ICLOUD_MCP_ENABLE_MAIL_SEND"
+        (self.root / ".env.example").write_text(
+            ENV_EXAMPLE + f"# {env_comment}\n{key}=\n", encoding="utf-8"
+        )
+        go = self.root / "internal" / "config" / "config.go"
+        go.write_text(
+            CONFIG_GO.replace(")\n", f'\tmailSendEnvVar  = "{key}"\n)\n', 1), encoding="utf-8"
+        )
+        hosts = AGENT_HOSTS.replace("**6**", "**7**").replace("all 6", "all 7").replace(
+            "| `ICLOUD_MCP_ENABLE_PHOTOS` | false |\n",
+            f"| `ICLOUD_MCP_ENABLE_PHOTOS` | false |\n| `{key}` | false | {table_text} |\n",
+        )
+        (self.root / "docs" / "agent-hosts.md").write_text(hosts, encoding="utf-8")
+        (self.root / "README.md").write_text(README.replace("**6 product", "**7 product"), encoding="utf-8")
+        (self.root / "docs" / "architecture.md").write_text(
+            ARCHITECTURE.replace("the 6 environment", "the 7 environment"), encoding="utf-8"
+        )
+
+    def test_deprecated_mail_gate_with_the_ignored_wording_passes(self):
+        self.add_deprecated_mail_gate(
+            "Ignored. Use the mail.* permissions.", "Ignored. Use the `mail.*` permissions."
+        )
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
+    def test_deprecated_mail_gate_described_as_a_gate_in_the_table_fails(self):
+        self.add_deprecated_mail_gate(
+            "Ignored. Use the mail.* permissions.", "Compatibility gate. Send tools require `mail.send`."
+        )
+        self.assertFails("ICLOUD_MCP_ENABLE_MAIL_SEND must say")
+
+    def test_deprecated_mail_gate_described_as_a_gate_in_the_example_fails(self):
+        self.add_deprecated_mail_gate(
+            "Legacy compatibility gate for send_message.", "Ignored. Use the `mail.*` permissions."
+        )
+        self.assertFails("ICLOUD_MCP_ENABLE_MAIL_SEND must say")
+
     def test_stated_count_mismatch_fails(self):
         text = README.replace("exactly **6 product", "exactly **7 product")
         (self.root / "README.md").write_text(text, encoding="utf-8")
@@ -303,6 +390,52 @@ class CheckDocsTest(unittest.TestCase):
             README + "\nSee [outside](../outside.md).\n", encoding="utf-8"
         )
         self.assertFails("links outside the repository")
+
+    def test_link_to_a_missing_anchor_fails(self):
+        (self.root / "README.md").write_text(
+            README + "\nSee [gone](docs/agent-hosts.md#no-such-heading).\n", encoding="utf-8"
+        )
+        self.assertFails("links to a missing anchor: docs/agent-hosts.md#no-such-heading")
+
+    def test_same_page_link_to_a_missing_anchor_fails(self):
+        (self.root / "README.md").write_text(
+            README + "\nSee [gone](#no-such-heading).\n", encoding="utf-8"
+        )
+        self.assertFails("links to a missing anchor: #no-such-heading")
+
+    def test_links_to_headings_and_explicit_ids_pass(self):
+        (self.root / "docs" / "page.md").write_text(
+            "# Page\n\n## The `make check` target, step 2!\n\n## Notes\n\n## Notes\n\n"
+            "```\n## Not a heading\n```\n\n<a id=\"kept-id\"></a>\n",
+            encoding="utf-8",
+        )
+        (self.root / "README.md").write_text(
+            README
+            + "\n[a](docs/page.md#the-make-check-target-step-2) [b](docs/page.md#notes-1)"
+            " [c](docs/page.md#kept-id) [d](#configuration) [e](docs/page.md#page)\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
+    def test_link_to_a_fenced_heading_fails(self):
+        (self.root / "docs" / "page.md").write_text(
+            "# Page\n\n```\n## Hidden\n```\n", encoding="utf-8"
+        )
+        (self.root / "README.md").write_text(
+            README + "\n[a](docs/page.md#hidden)\n", encoding="utf-8"
+        )
+        self.assertFails("links to a missing anchor: docs/page.md#hidden")
+
+    def test_readme_without_a_published_anchor_fails(self):
+        (self.root / "README.md").write_text(
+            README.replace('<a id="security-summary"></a>', ""), encoding="utf-8"
+        )
+        self.assertFails("README.md has no anchor security-summary")
+
+    def test_server_website_anchor_missing_from_readme_fails(self):
+        server = dict(SERVER, websiteUrl="https://github.com/example/fixture#install")
+        (self.root / "server.json").write_text(json.dumps(server), encoding="utf-8")
+        self.assertFails("server.json websiteUrl names the README anchor install")
 
     def test_generated_site_files_are_skipped(self):
         for relative in ("site/node_modules/pkg", "site/src/content/docs", "site/.astro"):
@@ -430,6 +563,23 @@ class CheckDocsTest(unittest.TestCase):
             "lists the fuzz targets FuzzMailboxName of ./internal/mail, which the package does not define"
         )
 
+    def test_fuzz_package_missing_from_the_ci_fuzz_smoke_fails(self):
+        (self.root / ".github" / "workflows" / "ci.yml").write_text(
+            FUZZ_CI.replace("          run_fuzz_targets ./internal/mail/\n", ""),
+            encoding="utf-8",
+        )
+        self.assertFails(
+            ".github/workflows/ci.yml does not run the fuzz targets of ./internal/mail"
+        )
+
+    def test_fuzz_package_missing_from_the_weekly_fuzz_workflow_fails(self):
+        (self.root / ".github" / "workflows" / "fuzz.yml").write_text(
+            FUZZ_WEEKLY.replace(" ./internal/mail/", ""), encoding="utf-8"
+        )
+        self.assertFails(
+            ".github/workflows/fuzz.yml does not run the fuzz targets of ./internal/mail"
+        )
+
     def test_fuzz_target_in_the_code_without_a_table_row_fails(self):
         (self.root / "internal" / "mail" / "attachments_fuzz_test.go").write_text(
             "package mail\n\nfunc FuzzDocxText(f *testing.F) {}\n", encoding="utf-8"
@@ -474,6 +624,44 @@ class CheckDocsTest(unittest.TestCase):
     def test_dockerignore_that_drops_the_example_fails(self):
         self.write_dockerignore(DOCKERIGNORE.replace("!.env.example\n", ""))
         self.assertFails("must keep .env.example in the build context")
+
+    def write_architecture(self, text):
+        (self.root / "docs" / "architecture.md").write_text(text, encoding="utf-8")
+
+    def test_dependency_version_that_differs_from_go_mod_fails(self):
+        self.write_architecture(ARCHITECTURE.replace("`v1.9.0`", "`v1.7.0`"))
+        self.assertFails(
+            "docs/architecture.md lists github.com/mark3labs/mcp-go v1.7.0, go.mod requires v1.9.0"
+        )
+
+    def test_dependency_missing_from_the_table_fails(self):
+        self.write_architecture(
+            ARCHITECTURE.replace("| `golang.org/x/sys` | `v0.51.0` | Peer credentials |\n", "")
+        )
+        self.assertFails("docs/architecture.md omits the direct dependency golang.org/x/sys")
+
+    def test_indirect_dependency_in_the_table_fails(self):
+        self.write_architecture(
+            ARCHITECTURE.replace(
+                "| `golang.org/x/sys`",
+                "| `github.com/google/uuid` | `v1.6.0` | Not direct |\n| `golang.org/x/sys`",
+            )
+        )
+        self.assertFails(
+            "docs/architecture.md lists github.com/google/uuid, which go.mod does not require directly"
+        )
+
+    def test_single_line_require_counts(self):
+        (self.root / "go.mod").write_text(
+            GO_MOD.replace("\tgolang.org/x/sys v0.51.0\n", "")
+            + "require golang.org/x/sys v0.52.0\n",
+            encoding="utf-8",
+        )
+        self.assertFails("docs/architecture.md lists golang.org/x/sys v0.51.0, go.mod requires v0.52.0")
+
+    def test_stated_dependency_count_mismatch_fails(self):
+        self.write_architecture(ARCHITECTURE.replace("exactly **2**", "exactly **3**"))
+        self.assertFails("docs/architecture.md states 3 direct requirements, go.mod has 2")
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")

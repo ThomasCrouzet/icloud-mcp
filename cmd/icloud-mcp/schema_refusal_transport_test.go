@@ -18,7 +18,7 @@ func TestSchemaRefusalTransports(t *testing.T) {
 	for _, mode := range []string{"inprocess", "bounded-stdio"} {
 		t.Run(mode, func(t *testing.T) {
 			red := security.NewRedactor("synthetic-schema-secret")
-			s := newMCPServer(red, mcptools.NewCapabilityPlan(false, false, true, true, false))
+			s := newMCPServer(red, testCapabilityPlan(false, false, true, true, false))
 			backend := &contractNumericMail{}
 			mcptools.RegisterMail(s, mcptools.MailDeps{Service: backend, Redactor: red, Audit: security.NewAuditLogger(io.Discard)}, true, true, false, false, false)
 			request := contractNumericTransport(t, s, mode)
@@ -78,7 +78,7 @@ func TestSchemaRefusalTransports(t *testing.T) {
 // registers an observer that can see a raw SDK refusal: an OnSuccess hook, or
 // an OnAfterCallTool hook before the rewrite.
 func TestNewMCPServerSchemaRefusalHookOrder(t *testing.T) {
-	s := newMCPServer(security.NewRedactor("synthetic-schema-secret"), mcptools.NewCapabilityPlan(false, false, true, true, false))
+	s := newMCPServer(security.NewRedactor("synthetic-schema-secret"), testCapabilityPlan(false, false, true, true, false))
 	hooks := s.GetHooks()
 	if hooks == nil || len(hooks.OnAfterCallTool) == 0 {
 		t.Fatal("production server has no schema refusal hook")

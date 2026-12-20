@@ -122,28 +122,6 @@ type CapabilityPlan struct {
 	photosWrite bool
 }
 
-// NewCapabilityPlan applies the global read-only and domain enable gates to
-// the legacy configured booleans.
-func NewCapabilityPlan(readOnly, contactsEnabled, mailEnabled, mailMutations, mailSend bool) CapabilityPlan {
-	return CapabilityPlan{
-		readOnly:       readOnly,
-		calendarRead:   true,
-		calendarWrite:  !readOnly,
-		calendarDelete: !readOnly,
-		contactsRead:   contactsEnabled,
-		contactsWrite:  contactsEnabled && !readOnly,
-		contactsDelete: contactsEnabled && !readOnly,
-		mailRead:       mailEnabled,
-		mailMutate:     mailEnabled && mailMutations && !readOnly,
-		mailTrash:      mailEnabled && mailMutations && !readOnly,
-		mailSend:       mailEnabled && mailSend && !readOnly,
-		mailReply:      mailEnabled && mailSend && !readOnly,
-		// mail.archive is an explicit permission token. No legacy switch grants
-		// it, so the legacy plan never enables it.
-		mailArchive: false,
-	}
-}
-
 // NewCapabilityPlanFromConfig builds the plan from an effective capability
 // set. The set already includes the global read-only switch.
 func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) CapabilityPlan {
@@ -151,7 +129,7 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		set.CalendarWrite, set.CalendarDelete = false, false
 		set.CalendarCollections, set.CalendarCollectionsDelete = false, false
 		set.ContactsWrite, set.ContactsDelete = false, false
-		set.MailMutate, set.MailTrash, set.MailSend = false, false, false
+		set.MailMutate, set.MailTrash, set.MailSend, set.MailArchive = false, false, false, false
 		set.MailAttachmentsSend, set.MailDrafts = false, false
 		set.MailMailboxesWrite, set.MailMailboxesDelete = false, false
 		set.RemindersWrite, set.RemindersDelete = false, false
@@ -518,13 +496,6 @@ func defaultLocationName(loc *time.Location) string {
 		return "UTC"
 	}
 	return loc.String()
-}
-
-// Register preserves the original Calendar registration entry point. Optional
-// domains remain disabled, while icloud_capabilities is always added as part of
-// the unified default surface.
-func Register(s *server.MCPServer, deps Deps, readOnly bool) {
-	RegisterUnified(s, deps, NewCapabilityPlan(readOnly, false, false, false, false))
 }
 
 // RegisterUnified composes all enabled domain registrations from one finalized

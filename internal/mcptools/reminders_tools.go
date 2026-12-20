@@ -213,7 +213,7 @@ func remindersRecurrenceSchema() map[string]any {
 }
 
 func remindersTool(name, description string, readOnly, destructive, idempotent bool, schema json.RawMessage) mcp.Tool {
-	return mcp.NewTool(name,
+	return newTool(name,
 		mcp.WithDescription(description),
 		mcp.WithReadOnlyHintAnnotation(readOnly),
 		mcp.WithDestructiveHintAnnotation(destructive),

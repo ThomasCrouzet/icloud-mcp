@@ -432,60 +432,240 @@ class VersionBindingTests(unittest.TestCase):
         self.assertEqual(self.run_guard(broken), 1)
 
 
-class BuilderImageTests(unittest.TestCase):
-    """The Makefile and the Dockerfile must pin the same Go builder image.
+class CiTimeoutTests(unittest.TestCase):
+    """The required ci job has room for a slow tag run, and a hang fails fast.
 
-    Dependabot updates the Dockerfile only, so an unguarded Makefile digest
-    drifts at the next bump and make release stops reproducing the same bytes.
+    The go test and fuzz smoke steps each carry a step limit. The job limit
+    holds both step limits plus the measured time of the other steps.
     """
+
+    def run_guard(self, workflow):
+        with mutated_tree(workflow, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr, contextlib.redirect_stdout(io.StringIO()):
+                status = guard.main([root])
+        return status, stderr.getvalue()
+
+    def step_limit(self, name):
+        job = load_real()["jobs"][guard.CI_JOB]
+        step = guard.step_by_name(job, "ci.yml", name)
+        self.assertIsNotNone(step, name)
+        return step.get("timeout-minutes")
+
+    def test_real_workflow_passes(self):
+        self.assertEqual(self.run_guard(ci_text())[0], 0)
+
+    def test_the_job_limit_holds_both_step_limits(self):
+        job = load_real()["jobs"][guard.CI_JOB]
+        total = sum(int(self.step_limit(name)) for name in guard.CI_TIMED_STEPS)
+        self.assertGreaterEqual(
+            int(job["timeout-minutes"]), total + guard.CI_OTHER_STEPS_MINUTES
+        )
+
+    def test_a_step_without_a_limit_is_rejected(self):
+        text = ci_text()
+        for name in guard.CI_TIMED_STEPS:
+            with self.subTest(step=name):
+                limit = self.step_limit(name)
+                line = f"      - name: {name}\n        timeout-minutes: {limit}\n"
+                self.assertIn(line, text)
+                broken = text.replace(line, f"      - name: {name}\n", 1)
+                status, message = self.run_guard(broken)
+                self.assertEqual(status, 1)
+                self.assertIn("timeout-minutes", message)
+
+    def test_the_old_fifteen_minute_job_limit_is_rejected(self):
+        text = ci_text()
+        job = load_real()["jobs"][guard.CI_JOB]
+        start = text.index(f"\n  {guard.CI_JOB}:\n")
+        line = f"\n    timeout-minutes: {job['timeout-minutes']}\n"
+        position = text.index(line, start)
+        self.assertLess(position, text.index("\n    steps:\n", start))
+        broken = text[:position] + "\n    timeout-minutes: 15\n" + text[position + len(line):]
+        status, message = self.run_guard(broken)
+        self.assertEqual(status, 1)
+        self.assertIn("job 'ci' timeout-minutes", message)
+
+    def test_a_non_numeric_limit_is_rejected(self):
+        name = guard.CI_TIMED_STEPS[0]
+        limit = self.step_limit(name)
+        line = f"      - name: {name}\n        timeout-minutes: {limit}\n"
+        broken = ci_text().replace(line, f"      - name: {name}\n        timeout-minutes: soon\n", 1)
+        self.assertEqual(self.run_guard(broken)[0], 1)
+
+
+class PathFilterTests(unittest.TestCase):
+    """A documentation-only pull request skips the heavy steps of ci only.
+
+    The required ci job classifies the paths in its own first step and never
+    skips as a job. Only the heavy steps read the classification. The macOS
+    helper job reads the output of the changes job.
+    """
+
+    def run_guard(self, workflow):
+        with mutated_tree(workflow, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr, contextlib.redirect_stdout(io.StringIO()):
+                status = guard.main([root])
+        return status, stderr.getvalue()
+
+    def assert_rejected(self, old, new, fragment, count=1):
+        text = ci_text()
+        self.assertEqual(text.count(old), count, old)
+        status, message = self.run_guard(text.replace(old, new, 1))
+        self.assertEqual(status, 1, f"the guard accepted: {new!r}")
+        self.assertIn(fragment, message)
+
+    def test_real_workflow_passes(self):
+        self.assertEqual(self.run_guard(ci_text())[0], 0)
+
+    def test_the_classification_step_cannot_be_removed(self):
+        self.assert_rejected("        id: changes\n", "        id: paths\n", "Classify the changed paths", count=2)
+
+    def test_the_classification_step_cannot_be_skipped(self):
+        self.assert_rejected(
+            "        id: changes\n",
+            "        id: changes\n        if: github.event_name == 'push'\n",
+            "Classify the changed paths",
+            count=2,
+        )
+
+    def test_the_event_cannot_be_fixed(self):
+        self.assert_rejected(
+            "          EVENT_NAME: ${{ github.event_name }}\n          BASE_SHA:",
+            "          EVENT_NAME: pull_request\n          BASE_SHA:",
+            "EVENT_NAME",
+            count=2,
+        )
+
+    def test_an_always_step_cannot_read_the_classification(self):
+        for name in guard.CI_ALWAYS_STEPS:
+            with self.subTest(step=name):
+                self.assert_rejected(
+                    f"      - name: {name}\n",
+                    f"      - name: {name}\n        if: {guard.HEAVY_CONDITION}\n",
+                    name,
+                )
+
+    def test_a_heavy_step_takes_only_the_exact_condition(self):
+        self.assert_rejected(
+            f"      - name: golangci-lint\n        if: {guard.HEAVY_CONDITION}\n",
+            "      - name: golangci-lint\n        if: steps.changes.outputs.heavy != 'false' && github.event_name == 'push'\n",
+            "golangci-lint",
+        )
+
+    def test_the_ci_job_cannot_need_or_skip_as_a_job(self):
+        line = "    name: gofmt / vet / lint / test / build\n"
+        for extra in ("    needs: [changes]\n", "    if: github.event_name != 'pull_request'\n"):
+            with self.subTest(extra=extra):
+                self.assert_rejected(line, line + extra, "job 'ci'")
+
+    def test_the_helper_job_condition_is_exact(self):
+        self.assert_rejected(
+            f"    if: {guard.HELPER_CONDITION}\n",
+            "    if: needs.changes.outputs.helper == 'true' && github.event_name == 'pull_request'\n",
+            "reminders-helper",
+        )
+
+    def test_the_helper_job_needs_the_changes_job(self):
+        self.assert_rejected(
+            f"    needs: [changes]\n    if: {guard.HELPER_CONDITION}\n",
+            f"    if: {guard.HELPER_CONDITION}\n",
+            "reminders-helper",
+        )
+
+    def test_the_changes_job_exports_its_step_output(self):
+        self.assert_rejected(
+            "      helper: ${{ steps.changes.outputs.helper }}\n",
+            "      helper: 'true'\n",
+            "changes",
+        )
+
+
+class BuilderImageTests(unittest.TestCase):
+    """make release reads the Go builder image from the Dockerfile only.
+
+    Dependabot updates the Dockerfile digest and nothing else, so a second
+    copy in the Makefile drifts at each bump. The tests run make in a
+    temporary copy of the Makefile and the Dockerfile. They never run Docker.
+    """
+
+    BUILD_STAGE = re.compile(r"^FROM (\S+) AS build$", re.MULTILINE)
 
     @classmethod
     def setUpClass(cls):
         cls.makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         cls.dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        match = cls.BUILD_STAGE.search(cls.dockerfile)
+        if match is None:
+            raise AssertionError("the Dockerfile has no 'FROM <image> AS build' line")
+        cls.image = match.group(1)
 
-    def run_guard(self, makefile=None, dockerfile=None):
-        with mutated_tree(None, None, makefile=makefile, dockerfile=dockerfile) as root:
+    def run_guard(self, dockerfile=None):
+        with mutated_tree(None, None, dockerfile=dockerfile) as root:
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 return guard.main([root])
 
-    def test_real_files_pass(self):
-        digest = guard.builder_image_digest(self.makefile)
-        self.assertIn(digest, self.dockerfile)
-        self.assertEqual(self.run_guard(), 0)
+    def run_make(self, dockerfile, *arguments):
+        with tempfile.TemporaryDirectory() as temporary:
+            (Path(temporary) / "Makefile").write_text(self.makefile, encoding="utf-8")
+            (Path(temporary) / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+            environment = {"PATH": "/usr/bin:/bin:/usr/local/bin", "LC_ALL": "C"}
+            return subprocess.run(
+                ["make", "--no-print-directory", *arguments],
+                cwd=temporary,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
 
-    def test_a_makefile_digest_bump_alone_is_rejected(self):
-        digest = guard.builder_image_digest(self.makefile)
-        bumped = self.makefile.replace(digest, "sha256:" + "0" * 64, 1)
-        self.assertNotEqual(bumped, self.makefile)
-        self.assertEqual(self.run_guard(makefile=bumped), 1)
-
-    def test_a_dockerfile_digest_bump_alone_is_rejected(self):
-        digest = guard.builder_image_digest(self.makefile)
-        bumped = self.dockerfile.replace(digest, "sha256:" + "1" * 64, 1)
-        self.assertNotEqual(bumped, self.dockerfile)
-        self.assertEqual(self.run_guard(dockerfile=bumped), 1)
-
-    def test_a_dockerfile_version_bump_alone_is_rejected(self):
-        # Dependabot moves the tag and the digest together, in the Dockerfile
-        # only, so the guard must compare the whole image and not the digest.
-        pinned = guard.builder_image_digest(self.makefile)
-        self.assertIn(pinned, self.dockerfile)
-        repository, rest = pinned.split(":", 1)
+    def bumped(self):
+        repository, rest = self.image.split(":", 1)
         tag = rest.split("@", 1)[0]
-        bumped_image = f"{repository}:{tag}-next@sha256:{'2' * 64}"
-        bumped = self.dockerfile.replace(pinned, bumped_image, 1)
-        self.assertNotEqual(bumped, self.dockerfile)
-        self.assertEqual(self.run_guard(dockerfile=bumped), 1)
+        image = f"{repository}:{tag}-next@sha256:{'2' * 64}"
+        dockerfile = self.dockerfile.replace(self.image, image, 1)
+        self.assertNotEqual(dockerfile, self.dockerfile)
+        return image, dockerfile
+
+    def test_real_builder_image_is_pinned(self):
+        result = self.run_make(self.dockerfile, "check-builder-image")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_dockerfile_bump_alone_passes_the_guard(self):
+        # Dependabot moves the tag and the digest together, in the Dockerfile
+        # only. Such a pull request must pass make check-workflows.
+        self.assertEqual(self.run_guard(dockerfile=self.bumped()[1]), 0)
+
+    def test_make_release_builds_in_the_dockerfile_image(self):
+        image, dockerfile = self.bumped()
+        result = self.run_make(dockerfile, "-n", "release", "VERSION=v0.0.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("docker run"), 1, result.stdout)
+        self.assertRegex(result.stdout, rf"(?m)^\s+{re.escape(image)} \\$")
+        self.assertNotIn(self.image, result.stdout)
 
     def test_an_unpinned_builder_image_is_rejected(self):
-        line = [text for text in self.makefile.splitlines() if text.startswith("GOLANG_IMAGE ?=")]
-        self.assertEqual(len(line), 1)
-        unpinned = self.makefile.replace(
-            line[0], "GOLANG_IMAGE ?= golang:1.27.5", 1
-        )
-        self.assertNotEqual(unpinned, self.makefile)
-        self.assertEqual(self.run_guard(makefile=unpinned), 1)
+        repository, rest = self.image.split(":", 1)
+        tag = rest.split("@", 1)[0]
+        for image in (f"{repository}:{tag}", f"{repository}@sha256:{'3' * 63}"):
+            with self.subTest(image=image):
+                result = self.run_make(
+                    self.dockerfile.replace(self.image, image, 1), "check-builder-image"
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("GOLANG_IMAGE", result.stderr)
+
+    def test_a_dockerfile_without_a_build_stage_is_rejected(self):
+        dockerfile = self.dockerfile.replace(" AS build\n", "\n", 1)
+        self.assertNotEqual(dockerfile, self.dockerfile)
+        result = self.run_make(dockerfile, "check-builder-image")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("GOLANG_IMAGE", result.stderr)
+
+    def test_release_checks_the_builder_image(self):
+        release = [line for line in self.makefile.splitlines() if line.startswith("release:")]
+        self.assertEqual(len(release), 1)
+        self.assertIn("check-builder-image", release[0].split("##", 1)[0])
 
 
 class SecretTests(unittest.TestCase):
@@ -800,6 +980,24 @@ class MutationTests(unittest.TestCase):
         with mutated_tree(mutated, workflow_name, makefile=makefile) as temporary:
             return guard.main([temporary])
 
+    def test_a_makefile_without_the_hygiene_test_is_rejected(self):
+        # scripts/test_scripts_hygiene.py holds the recipe checks. Without its
+        # line, the deletion of a guard command would pass the required check.
+        line = "\t" + guard.MAKEFILE_HYGIENE_COMMAND + "\n"
+        self.assertEqual(self.run_mutation("Makefile", line, ""), 1)
+
+    def test_the_hygiene_test_in_another_target_does_not_count(self):
+        line = "\t" + guard.MAKEFILE_HYGIENE_COMMAND + "\n"
+        self.assertIn(line, self.makefile)
+        moved = self.makefile.replace(line, "", 1) + "\nother-target:\n" + line
+        with mutated_tree(None, None, makefile=moved) as temporary:
+            self.assertEqual(guard.main([temporary]), 1)
+
+    def test_the_hygiene_test_as_a_comment_does_not_count(self):
+        line = "\t" + guard.MAKEFILE_HYGIENE_COMMAND + "\n"
+        commented = "\t# " + guard.MAKEFILE_HYGIENE_COMMAND + "\n"
+        self.assertEqual(self.run_mutation("Makefile", line, commented), 1)
+
     def test_m1_continue_on_error_is_rejected(self):
         self.assertEqual(
             self.run_mutation(
@@ -930,16 +1128,6 @@ class MutationTests(unittest.TestCase):
                 "ci.yml",
                 "&& inputs.native && github.ref == 'refs/heads/main')",
                 "&& inputs.native && !(github.ref == 'refs/heads/main') || github.ref == 'refs/heads/main')",
-            ),
-            1,
-        )
-
-    def test_n4b_makefile_registry_check_without_the_signed_rule_is_rejected(self):
-        self.assertEqual(
-            self.run_mutation(
-                "Makefile",
-                "\tpython3 scripts/check_release.py registry --signed-platform darwin/arm64 \\\n",
-                "\tpython3 scripts/check_release.py registry \\\n",
             ),
             1,
         )
