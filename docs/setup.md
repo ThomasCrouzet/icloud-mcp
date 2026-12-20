@@ -21,11 +21,19 @@ The flow is:
 ```text
 Apple ID, then the app-specific password without echo
   -> read-only Calendar credential check (a failed check saves nothing)
-  -> capability preset, then the iCloud Mail address
+  -> capability preset, then the iCloud Mail address, then the time zone
   -> password storage
   -> read-only diagnostic of the selected domains
   -> host configuration, with a write offer for a JSON host file
 ```
+
+Setup offers the time zone of the host as the default answer, such as
+`Time zone [Europe/Paris]`. It reads `TZ` first, then the target of
+`/etc/localtime`, then the local zone name. Press Enter to accept the default,
+or type another IANA zone name. Setup asks again after an answer that is not an
+IANA zone name. The block then contains `ICLOUD_MCP_DEFAULT_TZ`. When the host
+names no zone, setup asks no question and the block has no time zone.
+`--default-tz` replaces the question. Non-interactive setup uses only the flag.
 
 The exit status is 0 on success, 1 when the credential check or the diagnostic
 fails, and 2 for a usage error. Ctrl-C at the password prompt restores the

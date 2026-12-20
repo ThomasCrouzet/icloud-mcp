@@ -103,10 +103,12 @@ var remindersFilesystemCalls = map[string]map[string]bool{
 // onboardFilesystemCalls lists the only filesystem calls of the setup and host
 // configuration commands. They run outside the server process: one writes the
 // mode 0600 fallback secret, the other merges a host configuration file and
-// keeps a timestamped backup. The server itself still writes nothing.
+// keeps a timestamped backup, and the interactive setup reads the target of
+// /etc/localtime to offer a time zone. The server itself still writes nothing.
 var onboardFilesystemCalls = map[string]map[string]bool{
   "internal/onboard/store_file.go": {"MkdirAll": true, "OpenFile": true, "Rename": true, "Remove": true, "Stat": true},
   "internal/onboard/hostfile.go":   {"Chmod": true, "MkdirAll": true, "ReadFile": true, "OpenFile": true, "Rename": true, "Remove": true, "Stat": true},
+  "internal/onboard/timezone.go":   {"Readlink": true},
 }
 
 // credentialFileReaders lists the only functions that may resolve a credential

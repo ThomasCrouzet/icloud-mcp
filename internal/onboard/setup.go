@@ -85,6 +85,10 @@ type SetupOptions struct {
 	Doctor Doctor
 	Store  SecretStore
 	Now    func() time.Time
+	// SystemZone returns the IANA zone of the host, or an empty string. The
+	// interactive setup offers it as the default time zone. Nil reads the
+	// host sources.
+	SystemZone func() string
 }
 
 // Result reports what setup did.
@@ -214,6 +218,12 @@ func Run(options SetupOptions) (Result, error) {
 			return Result{}, errors.New("mail.send needs exact allowed recipients")
 		}
 	}
+
+	timezone, err := chooseTimezone(options, prompt)
+	if err != nil {
+		return Result{}, err
+	}
+	options.DefaultTimezone = timezone
 
 	// 3. Select the store and check the configuration shape before saving.
 	store, err := resolveStore(options)
@@ -394,6 +404,35 @@ func chooseMailAddress(options SetupOptions, preset Preset, prompt *Prompter, em
 		return "", nil
 	}
 	return strings.TrimSpace(answer), nil
+}
+
+// chooseTimezone returns the ICLOUD_MCP_DEFAULT_TZ value. The flag wins. In
+// interactive mode, setup offers the zone of the host as the default answer
+// and asks again after an answer that is not an IANA zone name. A host
+// without a readable zone, and the non-interactive mode, ask nothing.
+func chooseTimezone(options SetupOptions, prompt *Prompter) (string, error) {
+	timezone := strings.TrimSpace(options.DefaultTimezone)
+	if timezone != "" || options.NonInteractive {
+		return timezone, nil
+	}
+	systemZone := options.SystemZone
+	if systemZone == nil {
+		systemZone = func() string { return DetectZone(SystemZoneSources()) }
+	}
+	detected := systemZone()
+	if detected == "" {
+		return "", nil
+	}
+	for {
+		answer, err := prompt.Default("Time zone", detected)
+		if err != nil {
+			return "", err
+		}
+		if answer = strings.TrimSpace(answer); validZone(answer) {
+			return answer, nil
+		}
+		say(options.Out, "Use an IANA time zone name, such as Europe/Paris.\n")
+	}
 }
 
 // resolveStore returns the store of the request.

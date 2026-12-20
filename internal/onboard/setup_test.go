@@ -62,6 +62,8 @@ func setupOptions(t *testing.T, in *os.File, out *bytes.Buffer) SetupOptions {
 		Doctor:   func([]Variable, string) int { return 0 },
 		Store:    &fakeStore{kind: CredentialStoreKeychain, source: "keychain"},
 		Now:      fixedClock,
+		// No test reads the zone of the host.
+		SystemZone: func() string { return "" },
 	}
 }
 
