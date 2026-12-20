@@ -364,7 +364,7 @@ within 256 KiB. Metadata that cannot fit returns `payload_too_large`.
 
 ## IMAP decode limits
 
-`internal/mail/imapadapter` isolates the beta go-imap client. Before the library
+`internal/mail/imapadapter` isolates the beta go-imap client. [Decision 0015](decisions/0015-go-imap-stable-migration.md) lists the migration triggers and the re-check list for each update. Before the library
 creates recursive BODYSTRUCTURE values, `guardedConn` applies these limits:
 
 | Resource | Limit |

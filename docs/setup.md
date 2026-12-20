@@ -239,6 +239,55 @@ The diagnostic makes bounded read-only account requests. See
 [authenticated diagnostics](agent-hosts.md#authenticated-diagnostics) for the exit status
 and the limits.
 
+### Scheduled diagnostic with systemd
+
+The MCP host starts the server and talks to it on stdin and stdout. The server
+stops when stdin closes, so do not run it as a long-running service. On Linux,
+a `systemd --user` timer can run the read-only diagnostic instead. A failed
+probe makes the unit fail, and `systemctl --user --failed` shows it.
+
+Save this unit as `~/.config/systemd/user/icloud-mcp-doctor.service`. Replace
+the Apple ID, and keep the binary path of your installation:
+
+```ini
+[Unit]
+Description=icloud-mcp read-only diagnostic
+Documentation=https://thomascrouzet.github.io/icloud-mcp/setup/#diagnostics
+
+[Service]
+Type=oneshot
+Environment=ICLOUD_EMAIL=owner@example.com
+Environment=ICLOUD_MCP_CREDENTIAL_SOURCE=secret-service
+ExecStart=/usr/local/bin/icloud-mcp -doctor
+```
+
+Save this timer as `~/.config/systemd/user/icloud-mcp-doctor.timer`:
+
+```ini
+[Unit]
+Description=Daily icloud-mcp read-only diagnostic
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Start the timer and read the last result:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now icloud-mcp-doctor.timer
+journalctl --user -u icloud-mcp-doctor.service -n 20
+```
+
+The Secret Service item must be readable in your user session. Do not put the
+password in the unit. [Decision 0017](decisions/0017-linux-packaging.md)
+records why the project has no deb or rpm package.
+
 ## What setup does not do
 
 - It does not write a secret to the host configuration.
