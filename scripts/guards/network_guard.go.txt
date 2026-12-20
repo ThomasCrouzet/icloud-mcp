@@ -183,6 +183,83 @@ func remindersUnixDial(path string, call *ast.CallExpr, constants map[string]str
   return ok && network == "unix"
 }
 
+// egressFiles lists the only production files that may reference an egress
+// primitive, and the primitives each file may reference. Every other
+// non-test file fails on a reference, called or not, so a method value, a
+// default client, or a new dial helper cannot pass by accident.
+var egressFiles = map[string]map[string]bool{
+  // DAV transport constructor: the Calendar and Contacts allowlist clients.
+  "internal/security/allowlist.go": {"http.Client": true, "http.Transport": true},
+  // IMAP and SMTP dialers: fixed destinations, checked before the dial.
+  "internal/security/mail_dial.go": {"net.Dialer": true},
+  // macOS helper socket: a local Unix socket, no network egress.
+  "internal/machelper/socket.go": {"net.Dialer": true},
+  // Health server: the loopback listener that the operator enables.
+  "internal/health/health.go": {"net.Listen": true},
+  // Fake helper for tests: a local Unix listener in a test support package.
+  "internal/reminders/reminderstest/helper.go": {"net.Listen": true},
+}
+
+// egressPackages names the standard packages that hold egress primitives.
+var egressPackages = map[string]string{
+  "net":        "net",
+  "crypto/tls": "tls",
+  "net/http":   "http",
+}
+
+// egressMember reports a package-level egress primitive: a dial, listen, or
+// lookup function, a resolver or dialer type or value, the default HTTP client
+// and transport, or a net/http request or server helper.
+func egressMember(packagePath, name string) bool {
+  switch packagePath {
+  case "net":
+    switch name {
+    case "Listener", "DialError":
+      return false
+    case "Resolver", "DefaultResolver", "ResolveIPAddr", "ResolveTCPAddr", "ResolveUDPAddr":
+      return true
+    }
+    return strings.HasPrefix(name, "Dial") || strings.HasPrefix(name, "Listen") ||
+      strings.HasPrefix(name, "Lookup")
+  case "crypto/tls":
+    return strings.HasPrefix(name, "Dial") || name == "Listen" || name == "NewListener"
+  case "net/http":
+    switch name {
+    case "DefaultClient", "DefaultTransport", "Get", "Head", "Post", "PostForm",
+      "ListenAndServe", "ListenAndServeTLS", "Serve", "ServeTLS":
+      return true
+    }
+  }
+  return false
+}
+
+// egressLiteral reports an http.Client or http.Transport built by a composite
+// literal or by new: either value sends requests without the allowlist.
+func egressLiteral(node ast.Node, packages map[string]string) (*ast.SelectorExpr, bool) {
+  var typeExpr ast.Expr
+  switch value := node.(type) {
+  case *ast.CompositeLit:
+    typeExpr = value.Type
+  case *ast.CallExpr:
+    if name, ok := value.Fun.(*ast.Ident); ok && name.Name == "new" && len(value.Args) == 1 {
+      typeExpr = value.Args[0]
+    }
+  }
+  selector, ok := typeExpr.(*ast.SelectorExpr)
+  if !ok {
+    return nil, false
+  }
+  packageName, ok := selector.X.(*ast.Ident)
+  if !ok || packages[packageName.Name] != "net/http" {
+    return nil, false
+  }
+  return selector, selector.Sel.Name == "Client" || selector.Sel.Name == "Transport"
+}
+
+func egressAllowed(path, primitive string) bool {
+  return egressFiles[filepath.ToSlash(path)][primitive]
+}
+
 func directNetworkCall(path string, call *ast.CallExpr, constants, packages map[string]string) (string, bool) {
   selector, ok := call.Fun.(*ast.SelectorExpr)
   if !ok || len(call.Args) == 0 {
@@ -277,7 +354,33 @@ func main() {
       }
       return true
     })
+    for _, spec := range source.Imports {
+      imported, unquoteErr := strconv.Unquote(spec.Path.Value)
+      if _, egress := egressPackages[imported]; unquoteErr == nil && egress && spec.Name != nil && spec.Name.Name == "." {
+        fmt.Printf("%s: dot import of egress package %s is forbidden\n", files.Position(spec.Pos()), imported)
+        violations++
+      }
+    }
     ast.Inspect(source, func(node ast.Node) bool {
+      if selector, ok := node.(*ast.SelectorExpr); ok {
+        if packageName, ok := selector.X.(*ast.Ident); ok {
+          packagePath := packages[packageName.Name]
+          if egressMember(packagePath, selector.Sel.Name) {
+            primitive := egressPackages[packagePath] + "." + selector.Sel.Name
+            if !egressAllowed(path, primitive) {
+              fmt.Printf("%s: egress primitive %s outside the egress file list\n", files.Position(selector.Pos()), primitive)
+              violations++
+            }
+          }
+        }
+      }
+      if selector, ok := egressLiteral(node, packages); ok {
+        primitive := "http." + selector.Sel.Name
+        if !egressAllowed(path, primitive) {
+          fmt.Printf("%s: egress primitive %s value outside the egress file list\n", files.Position(selector.Pos()), primitive)
+          violations++
+        }
+      }
       if call, ok := node.(*ast.CallExpr); ok {
         if message, violation := directNetworkCall(path, call, constants, packages); violation {
           fmt.Printf("%s: %s\n", files.Position(call.Pos()), message)

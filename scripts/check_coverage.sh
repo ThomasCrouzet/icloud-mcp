@@ -39,13 +39,50 @@ check_package_coverage() {
   awk -v p="$pct" -v t="$floor" 'BEGIN { if (p + 0 < t) exit 1 }'
 }
 
-check_package_coverage ./internal/contacts 65
-check_package_coverage ./internal/mail 65
-check_package_coverage ./internal/mail/imapadapter 60
-check_package_coverage ./internal/mcptools 75
-check_package_coverage ./internal/security 80
-check_package_coverage ./internal/icloud 78
-check_package_coverage ./internal/config 85
-check_package_coverage ./internal/health 90
-check_package_coverage ./internal/reminders 85
-check_package_coverage ./cmd/icloud-mcp 55
+# Each package under cmd/ and internal/ has a floor here or a reason below. A
+# floor is a percentage of the statements in the package itself.
+floors="
+./internal/contacts 65
+./internal/mail 65
+./internal/mail/imapadapter 60
+./internal/mcptools 75
+./internal/security 80
+./internal/icloud 78
+./internal/config 85
+./internal/health 90
+./internal/reminders 85
+./cmd/icloud-mcp 55
+./internal/watch 91
+./internal/synctoken 87
+./internal/machelper 82
+./internal/helperclient 79
+./internal/photos 79
+./internal/onboard 72
+./internal/drive 66
+"
+
+# Packages without a floor, one reason each.
+exempt="
+./internal/reminders/reminderstest test support only: its code runs inside the tests of other packages
+"
+
+status=0
+listed="$(printf '%s\n%s\n' "$floors" "$exempt" | awk 'NF { print $1 }' | sort)"
+module="$(go list -m)"
+for package in $(go list ./cmd/... ./internal/...); do
+  package="./${package#"$module"/}"
+  if ! printf '%s\n' "$listed" | grep -qxF -- "$package"; then
+    echo "$package has no coverage floor and no reason in scripts/check_coverage.sh" >&2
+    status=1
+  fi
+done
+
+while read -r package floor; do
+  [ -n "$package" ] || continue
+  if ! check_package_coverage "$package" "$floor"; then
+    status=1
+  fi
+done <<EOF_FLOORS
+$floors
+EOF_FLOORS
+exit "$status"

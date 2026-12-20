@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"frequenCY\":\"monthly\",\"intervAl\":0,\"dAYs_of_week\":[]}")

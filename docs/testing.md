@@ -43,16 +43,19 @@ Each parser and security package must have native fuzz targets:
 
 | Package | Targets |
 |---------|---------|
-| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref`, `FuzzParseCalendarObject` |
+| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref`, `FuzzParseCalendarObject`, `FuzzDecodeReportMultiStatus` |
 | `./internal/security` | `FuzzRedactor`, `FuzzRedactingWriter`, `FuzzIsICloudHost` |
 | `./internal/contacts` | `FuzzContactsDAVXML`, `FuzzStrictVCardDecode` |
 | `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody`, `FuzzParsePartID`, `FuzzDecodeTransferEncoding`, `FuzzDocxText`, `FuzzOutboundFilename`, `FuzzHTMLToText` |
 | `./internal/mail/imapadapter` | `FuzzIMAPInboundGuard`, `FuzzCompactUIDSetExpansion`, `FuzzStoreObservation` |
+| `./internal/watch` | `FuzzWatchParseURI` |
+| `./internal/reminders` | `FuzzReminderAlarmsJSON`, `FuzzReminderRecurrenceJSON` |
 
 Use the CI discovery loop to run every target of these packages:
 
 ```bash
-for package in ./internal/icloud ./internal/security ./internal/contacts ./internal/mail ./internal/mail/imapadapter; do
+for package in ./internal/icloud ./internal/security ./internal/contacts ./internal/mail ./internal/mail/imapadapter \
+  ./internal/watch ./internal/reminders; do
   for target in $(go test "$package" -list '^Fuzz' | awk '/^Fuzz[[:alnum:]_]+$/ { print }'); do
     go test "$package" -run=^$ -fuzz="^${target}$" -fuzztime=10s
   done
@@ -523,9 +526,10 @@ gate target (`check-docs`, `check-platforms`, `check-workflows`,
 `check-release-candidates`, and `check-release-metadata`). A local pass
 therefore runs every script suite that the CI jobs run. The guard sources live
 in `scripts/guards/`. The runner keeps a negative network fixture: unresolved
-direct dial and HTTP destinations must fail with both diagnostics. CI-only
-checks remain golangci-lint, govulncheck, multi-architecture builds, fuzz smoke,
-gitleaks, and release publication.
+direct dial and HTTP destinations must fail with both diagnostics. A second
+fixture holds one egress primitive on each marked line, and each line must
+fail. CI-only checks remain golangci-lint, govulncheck, multi-architecture
+builds, fuzz smoke, gitleaks, and release publication.
 
 A pull request that changes documentation only skips the heavy steps of the
 required job: golangci-lint, the race tests, the protocol evidence, the
@@ -556,16 +560,29 @@ Package coverage floors are:
 
 | Package | Floor |
 |---------|-------|
-| `internal/config` | 85% |
+| `internal/watch` | 91% |
 | `internal/health` | 90% |
+| `internal/synctoken` | 87% |
+| `internal/config` | 85% |
 | `internal/reminders` | 85% |
+| `internal/machelper` | 82% |
 | `internal/security` | 80% |
+| `internal/helperclient` | 79% |
+| `internal/photos` | 79% |
 | `internal/icloud` | 78% |
 | `internal/mcptools` | 75% |
+| `internal/onboard` | 72% |
+| `internal/drive` | 66% |
 | `internal/contacts` | 65% |
 | `internal/mail` | 65% |
 | `internal/mail/imapadapter` | 60% |
 | `cmd/icloud-mcp` | 55% |
+
+`internal/reminders/reminderstest` has no floor: it holds the fake helper, and
+its code runs only inside the tests of other packages.
+`scripts/check_coverage.sh` fails when a package under `cmd/` or `internal/`
+has no floor and no reason. A floor counts the statements of the package
+itself, not of its subpackages.
 
 Tag releases build the candidate bytes once, then sign, package, and publish
 them in separate jobs. `release-build` compiles the three binaries with Go

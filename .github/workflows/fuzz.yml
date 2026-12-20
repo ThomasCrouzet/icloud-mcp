@@ -42,7 +42,7 @@ jobs:
 
       - name: Fuzz every target
         env:
-          # Twenty seconds per target, split over the targets of the five
+          # Twenty seconds per target, split over the targets of the seven
           # parser packages, is a few minutes of fuzzing. Compilation and the
           # runner handshake stay inside the job timeout.
           FUZZTIME: 20s
@@ -50,7 +50,7 @@ jobs:
           set -uo pipefail
           status=0
           total=0
-          packages="./internal/icloud/ ./internal/security/ ./internal/contacts/ ./internal/mail/ ./internal/mail/imapadapter/"
+          packages="./internal/icloud/ ./internal/security/ ./internal/contacts/ ./internal/mail/ ./internal/mail/imapadapter/ ./internal/watch/ ./internal/reminders/"
           for package in $packages; do
             targets="$(go test "$package" -list '^Fuzz' | grep -E '^Fuzz[[:alnum:]_]+$')"
             if [ -z "$targets" ]; then
