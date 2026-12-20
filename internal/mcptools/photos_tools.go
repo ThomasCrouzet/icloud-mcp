@@ -81,7 +81,7 @@ func photosMomentProperty(description string) map[string]any {
 	return map[string]any{"type": "string", "maxLength": 40, "description": description}
 }
 
-func photosTool(name, description string, readOnly, destructive, idempotent bool, schema json.RawMessage) mcp.Tool {
+func photosTool(name, description string, readOnly, destructive, idempotent bool, schema json.RawMessage, outputSchema mcp.ToolOption) mcp.Tool {
 	return newTool(name,
 		mcp.WithDescription(description),
 		mcp.WithReadOnlyHintAnnotation(readOnly),
@@ -89,6 +89,7 @@ func photosTool(name, description string, readOnly, destructive, idempotent bool
 		mcp.WithIdempotentHintAnnotation(idempotent),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithRawInputSchema(schema),
+		outputSchema,
 	)
 }
 
@@ -97,7 +98,7 @@ func newListPhotoAlbumsTool() mcp.Tool {
 		"Lists the albums and smart albums of the local Photos library through the signed helper, with identifier, title, and estimated count."+photosUntrusted,
 		true, false, true, photosSchema(nil, map[string]any{
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": photos.MaxAlbums, "default": photos.MaxAlbums, "description": "Maximum albums; maximum 500"},
-		}))
+		}), mcp.WithOutputSchema[photosAlbumsResponse]())
 }
 
 func newSearchPhotosTool() mcp.Tool {
@@ -112,7 +113,7 @@ func newSearchPhotosTool() mcp.Tool {
 			"limit":            map[string]any{"type": "integer", "minimum": 1, "maximum": photos.MaxSearchLimit, "default": photos.DefaultSearchLimit, "description": "Maximum assets; default 50, maximum 200"},
 			"offset":           map[string]any{"type": "integer", "minimum": 0, "maximum": photos.MaxOffset, "default": 0, "description": "Cursor from next_offset"},
 			"include_location": map[string]any{"type": "boolean", "default": false, "description": "Include latitude and longitude; off by default because it is sensitive"},
-		}))
+		}), mcp.WithOutputSchema[photosSearchResponse]())
 }
 
 func newGetPhotoMetadataTool() mcp.Tool {
@@ -121,7 +122,7 @@ func newGetPhotoMetadataTool() mcp.Tool {
 		true, false, true, photosSchema([]string{"id"}, map[string]any{
 			"id":               photosIdentifierProperty("Asset identifier from search_photos"),
 			"include_location": map[string]any{"type": "boolean", "default": false, "description": "Include latitude and longitude; off by default because it is sensitive"},
-		}))
+		}), mcp.WithOutputSchema[photoAssetResponse]())
 }
 
 func newExportPhotoJPEGTool() mcp.Tool {
@@ -130,7 +131,7 @@ func newExportPhotoJPEGTool() mcp.Tool {
 		true, false, true, photosSchema([]string{"id"}, map[string]any{
 			"id":         photosIdentifierProperty("Asset identifier from search_photos"),
 			"max_pixels": map[string]any{"type": "integer", "minimum": photos.MinMaxPixels, "maximum": photos.MaxMaxPixels, "default": photos.DefaultMaxPixels, "description": "Longest side of the JPEG; default 512, maximum 1024"},
-		}))
+		}), mcp.WithOutputSchema[photoExportMetadata]())
 }
 
 func newUpdatePhotoTool() mcp.Tool {
@@ -140,7 +141,7 @@ func newUpdatePhotoTool() mcp.Tool {
 			"id":       photosIdentifierProperty("Asset identifier from search_photos"),
 			"favorite": map[string]any{"type": "boolean", "description": "New favorite state"},
 			"hidden":   map[string]any{"type": "boolean", "description": "New hidden state"},
-		}))
+		}), mcp.WithOutputSchema[photoAssetResponse]())
 }
 
 func newCreatePhotoAlbumTool() mcp.Tool {
@@ -148,7 +149,7 @@ func newCreatePhotoAlbumTool() mcp.Tool {
 		"Creates one album in the local Photos library. It needs full Photos access and the photos.write token. A repeat creates a second album with the same title.",
 		false, false, false, photosSchema([]string{"title"}, map[string]any{
 			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": photos.MaxTitleBytes, "description": "Album title; at most 255 bytes"},
-		}))
+		}), mcp.WithOutputSchema[photoAlbumResponse]())
 }
 
 func newAddPhotosToAlbumTool() mcp.Tool {
@@ -157,7 +158,7 @@ func newAddPhotosToAlbumTool() mcp.Tool {
 		false, false, true, photosSchema([]string{"id", "album_id"}, map[string]any{
 			"id":       photosIdentifierProperty("Asset identifier from search_photos"),
 			"album_id": photosIdentifierProperty("Album identifier from list_photo_albums"),
-		}))
+		}), mcp.WithOutputSchema[photoAlbumResponse]())
 }
 
 // --- results and errors ---
@@ -464,7 +465,12 @@ func exportPhotoJPEGHandler(deps Deps) server.ToolHandlerFunc {
 		text := redact(deps.Redactor, string(metadata))
 		// The base64 image is binary content that the redactor must not scan
 		// as text: the helper produced it and the client decoded its size.
-		return mcp.NewToolResultImage(text, export.ImageBase64, export.MIMEType), nil
+		result := mcp.NewToolResultImage(text, export.ImageBase64, export.MIMEType)
+		var structured any
+		if err := json.Unmarshal([]byte(text), &structured); err == nil && structured != nil {
+			result.StructuredContent = structured
+		}
+		return result, nil
 	}
 }
 

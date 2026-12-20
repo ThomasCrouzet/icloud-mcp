@@ -498,10 +498,10 @@ form always fits. A result that cannot fit returns the
 `payload_too_large` tool error with the arguments that narrow it. The caller
 never receives a transport error for an ordinary result.
 
-Every Calendar, Contacts, and Mail tool declares an `outputSchema`. A write
+Every Calendar, Contacts, Mail, and Photos tool declares an `outputSchema`. A write
 tool returns its result in `structuredContent`, for example the new UID, the
-ETag, or the moved UID that the next call needs. The Reminders, iCloud Drive,
-and Photos tools declare no output schema.
+ETag, or the moved UID that the next call needs. The Reminders and iCloud Drive
+tools declare no output schema.
 
 mcp-go checks the input schema before any middleware or handler. Its refusal
 text can repeat caller values. `mcptools.ConfigureSchemaRefusals` adds an
@@ -598,18 +598,3 @@ Production startup and the fixture-only executable use shared MCP registration
 and bounded stdio startup code. The fixture executable is compiled from
 `cmd/icloud-mcp` tests with synthetic services. It checks initialization,
 capability registration, denied writes, frame limits, cancellation, domain
-failure isolation, and shutdown. These fixtures do not change production
-destination policies.
-
-The external `scripts/protocol_evidence.py` runner also selects `^TestProtocol`
-scenarios in `internal/mcptools`. Idempotency scenarios use stateful service
-fixtures. Recurrence scenarios use a local TLS DAV fixture and the Calendar
-client. These checks do not establish live iCloud compatibility.
-
-The runner saves transcripts, commands, environment metadata, source revision,
-working diff, fixture SHA-256 values, and results outside the repository.
-See [Testing](testing.md) for commands and artifact details.
-
-See [CalDAV compatibility](caldav-compatibility.md),
-[CardDAV compatibility](carddav-compatibility.md),
-[Mail compatibility](mail-compatibility.md), and [security](security.md).
