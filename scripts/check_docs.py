@@ -21,7 +21,8 @@ Checks:
     method, the ICLOUD_MCP_PERMISSIONS list with the domain switches, and the
     -doctor output, and it names no environment key that .env.example lacks.
     Fuzz targets: the table in docs/testing.md lists every native fuzz target
-    of the tree, and no target that the tree lacks.
+    of the tree, and no target that the tree lacks. The fuzz smoke step of
+    ci.yml and the weekly fuzz workflow run each package that holds a target.
     Security policy: SECURITY.md states which domains global read-only removes
     and which versions receive a security fix.
     Docker context: .dockerignore keeps local .env files out of the build
@@ -88,6 +89,9 @@ FUZZ_PAGE = Path("docs/testing.md")
 FUZZ_FUNCTION = re.compile(r"^func (Fuzz[A-Za-z0-9_]*)\(.*\*testing\.F\)", re.MULTILINE)
 FUZZ_ROW = re.compile(r"^\| `(\./[^`]+)` \| (.+) \|$", re.MULTILINE)
 FUZZ_NAME = re.compile(r"`(Fuzz[A-Za-z0-9_]+)`")
+FUZZ_CI = Path(".github/workflows/ci.yml")
+FUZZ_WEEKLY = Path(".github/workflows/fuzz.yml")
+FUZZ_WEEKLY_PACKAGES = re.compile(r'^\s*packages="([^"]*)"\s*$', re.MULTILINE)
 DOCKERIGNORE = Path(".dockerignore")
 SECURITY_PAGE = Path("SECURITY.md")
 READ_ONLY_BULLET = "**Global read-only:**"
@@ -481,6 +485,17 @@ def check_fuzz_targets(root):
                 f"{relative} lists the fuzz targets {', '.join(extra)} of {package}, "
                 "which the package does not define"
             )
+    ci_text = read_text(root, str(FUZZ_CI))
+    ci_calls = set(re.findall(r"^\s*run_fuzz_targets (\S+)\s*$", ci_text, re.MULTILINE))
+    weekly = FUZZ_WEEKLY_PACKAGES.findall(read_text(root, str(FUZZ_WEEKLY)))
+    weekly_packages = {package for line in weekly for package in line.split()}
+    for package in sorted(targets):
+        if f"{package}/" not in ci_calls:
+            raise DocsError(
+                f"{FUZZ_CI} does not run the fuzz targets of {package} in the fuzz smoke step"
+            )
+        if f"{package}/" not in weekly_packages:
+            raise DocsError(f"{FUZZ_WEEKLY} does not run the fuzz targets of {package}")
     return sum(len(names) for names in targets.values())
 
 

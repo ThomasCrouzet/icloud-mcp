@@ -237,6 +237,8 @@ jobs:
           run_fuzz_targets ./internal/contacts/
           run_fuzz_targets ./internal/mail/
           run_fuzz_targets ./internal/mail/imapadapter/
+          run_fuzz_targets ./internal/watch/
+          run_fuzz_targets ./internal/reminders/
 
       - name: security guardrails
         run: python3 scripts/security_guards.py .

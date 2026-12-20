@@ -239,7 +239,7 @@ These voluntary maintainer targets are not a paid SLA:
 - CI must pass all checks. These checks include gofmt, vet, golangci-lint, race
   tests, the coverage gate, and govulncheck. They also include security AST
   guards, multi-architecture builds, gitleaks, and the public-text policy.
-  Release-tag CI runs fuzz smoke tests for all five parser packages. A manual
+  Release-tag CI runs fuzz smoke tests for all seven parser packages. A manual
   workflow option can run the same tests. The build check includes a
   windows/amd64 smoke build. The public-text policy checks the tracked tree.
   It also checks new commit messages in the PR or push range. Coverage must meet

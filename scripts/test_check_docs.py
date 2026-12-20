@@ -128,6 +128,21 @@ MAIL_FUZZ = """package mail
 
 func FuzzParsePartID(f *testing.F) {}
 """
+FUZZ_CI = """jobs:
+  ci:
+    steps:
+      - name: fuzz smoke
+        run: |
+          run_fuzz_targets ./internal/icloud/
+          run_fuzz_targets ./internal/mail/
+"""
+FUZZ_WEEKLY = """jobs:
+  fuzz:
+    steps:
+      - name: Fuzz every target
+        run: |
+          packages="./internal/icloud/ ./internal/mail/"
+"""
 DOCKERIGNORE = """.github
 docs
 .env*
@@ -237,6 +252,9 @@ def make_repo(root):
     (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
         PULL_REQUEST_TEMPLATE, encoding="utf-8"
     )
+    (root / ".github" / "workflows").mkdir()
+    (root / ".github" / "workflows" / "ci.yml").write_text(FUZZ_CI, encoding="utf-8")
+    (root / ".github" / "workflows" / "fuzz.yml").write_text(FUZZ_WEEKLY, encoding="utf-8")
     (root / ".github" / "ISSUE_TEMPLATE").mkdir()
     (root / ".github" / "ISSUE_TEMPLATE" / "bug.yml").write_text(
         BUG_REPORT_FORM, encoding="utf-8"
@@ -543,6 +561,23 @@ class CheckDocsTest(unittest.TestCase):
         )
         self.assertFails(
             "lists the fuzz targets FuzzMailboxName of ./internal/mail, which the package does not define"
+        )
+
+    def test_fuzz_package_missing_from_the_ci_fuzz_smoke_fails(self):
+        (self.root / ".github" / "workflows" / "ci.yml").write_text(
+            FUZZ_CI.replace("          run_fuzz_targets ./internal/mail/\n", ""),
+            encoding="utf-8",
+        )
+        self.assertFails(
+            ".github/workflows/ci.yml does not run the fuzz targets of ./internal/mail"
+        )
+
+    def test_fuzz_package_missing_from_the_weekly_fuzz_workflow_fails(self):
+        (self.root / ".github" / "workflows" / "fuzz.yml").write_text(
+            FUZZ_WEEKLY.replace(" ./internal/mail/", ""), encoding="utf-8"
+        )
+        self.assertFails(
+            ".github/workflows/fuzz.yml does not run the fuzz targets of ./internal/mail"
         )
 
     def test_fuzz_target_in_the_code_without_a_table_row_fails(self):
