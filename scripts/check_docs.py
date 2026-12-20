@@ -137,6 +137,13 @@ def check_env_inventory(root):
             f"{relative} environment table disagrees with source "
             f"(missing: {missing}; extra: {extra})"
         )
+    # The README has no environment table. If one comes back, it must be exact.
+    in_readme = set(TABLE_KEY.findall(read_text(root, "README.md")))
+    if in_readme and in_readme != keys:
+        raise DocsError(
+            "README.md environment table disagrees with source "
+            f"(missing: {sorted(keys - in_readme)}; extra: {sorted(in_readme - keys)})"
+        )
     for relative, pattern in COUNT_PATTERNS:
         text = read_text(root, relative)
         matches = pattern.findall(text)

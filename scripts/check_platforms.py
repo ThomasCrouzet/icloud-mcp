@@ -20,12 +20,19 @@ README_LABEL = {
     "Linux amd64": "linux/amd64",
     "Linux arm64": "linux/arm64",
     "macOS arm64": "darwin/arm64",
-    "Windows amd64": "windows/amd64",
 }
-# The README names the published archives in one sentence. The sentence ends at
-# the first full stop, so a later sentence about Windows is not a claim.
+# The README names the published archives in one sentence. That sentence is a
+# plain list of labels, and it ends at the first full stop.
 README_ARCHIVES = re.compile(r"^\*\*Release archives:\*\*([^.\n]*)\.", re.MULTILINE)
+README_LIST_SEPARATOR = re.compile(r",\s*and\s+|,\s*|\s+and\s+")
 README_WINDOWS = "There is no Windows archive and no support claim for Windows."
+# Each operating system and architecture pair in the README, in any spelling
+# (`linux-amd64`, `Linux amd64`, `linux/amd64`), must be a published target.
+README_PAIR = re.compile(
+    r"\b(linux|macos|darwin|windows)[ /_-](amd64|arm64|x86_64|x64|386)\b", re.IGNORECASE
+)
+README_OS = {"macos": "darwin"}
+README_ARCH = {"x86_64": "amd64", "x64": "amd64"}
 
 
 class PlatformError(Exception):
@@ -72,9 +79,13 @@ def check_readme(root, targets):
         raise PlatformError(
             f"README must have one '**Release archives:**' line, found {len(lines)}"
         )
-    found = {target for label, target in README_LABEL.items() if label in lines[0]}
-    if "Windows" in lines[0]:
+    items = [item.strip() for item in README_LIST_SEPARATOR.split(lines[0].strip())]
+    if any("windows" in item.lower() for item in items):
         raise PlatformError("README claims a Windows archive without native support")
+    unknown = sorted(item for item in items if item not in README_LABEL)
+    if unknown:
+        raise PlatformError(f"README release archive line has unknown entries: {unknown}")
+    found = {README_LABEL[item] for item in items}
     missing = sorted(targets - found)
     if missing:
         raise PlatformError(f"README release archive line omits published targets: {missing}")
@@ -83,6 +94,15 @@ def check_readme(root, targets):
         raise PlatformError(f"README release archive line names unpublished targets: {extra}")
     if README_WINDOWS not in text:
         raise PlatformError("README does not state that Windows has no archive")
+    if "windows" in text.replace(README_WINDOWS, "").lower():
+        raise PlatformError("README names Windows outside the statement that it has no archive")
+    named = set()
+    for system, arch in README_PAIR.findall(text):
+        system, arch = system.lower(), arch.lower()
+        named.add(f"{README_OS.get(system, system)}/{README_ARCH.get(arch, arch)}")
+    unpublished = sorted(named - targets)
+    if unpublished:
+        raise PlatformError(f"README names unpublished targets: {unpublished}")
     return found
 
 

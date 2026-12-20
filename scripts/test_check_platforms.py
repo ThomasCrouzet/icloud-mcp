@@ -102,6 +102,31 @@ class CheckPlatformsTest(unittest.TestCase):
         (self.root / "README.md").write_text(text, encoding="utf-8")
         self.assertFails("Windows archive")
 
+    def test_readme_negated_archive_line_fails(self):
+        text = README.replace("and macOS arm64.", "and macOS arm64 are not published.")
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README release archive line has unknown entries")
+
+    def test_readme_second_sentence_names_unpublished_target_fails(self):
+        text = README.replace("and macOS arm64.", "and macOS arm64. macOS amd64 is also published.")
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README names unpublished targets: ['darwin/amd64']")
+
+    def test_readme_lowercase_windows_target_fails(self):
+        text = README.replace("and macOS arm64.", "macOS arm64, and windows/amd64.")
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("Windows archive")
+
+    def test_readme_windows_table_row_fails(self):
+        text = README + "\n| Windows amd64 | Yes | Runner | Supported |\n"
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README names Windows outside the statement")
+
+    def test_readme_archive_file_names_pass(self):
+        text = README + "\nDownload `linux-amd64`, `linux-arm64`, or `darwin-arm64`.\n"
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertEqual(check_platforms.main([str(self.root)]), 0)
+
     def test_readme_without_windows_statement_fails(self):
         text = README.replace(" There is no Windows archive and no support claim for Windows.", "")
         (self.root / "README.md").write_text(text, encoding="utf-8")

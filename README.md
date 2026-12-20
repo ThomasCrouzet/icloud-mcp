@@ -30,7 +30,7 @@ brew install --cask thomascrouzet/tap/icloud-mcp
 
 All methods, upgrade, and removal are in [Install methods](docs/quickstart.md#install-methods).
 
-**2. Connect your host.** Run the setup command with the name of your host:
+**2. Connect your host.** Run one setup command, with the name of your host:
 
 ```sh
 # Hermes Agent: print the block for ~/.hermes/config.yaml
@@ -40,7 +40,9 @@ icloud-mcp setup --host hermes
 icloud-mcp setup --host claude-code --write
 ```
 
-Setup asks for your Apple Account email and the app-specific password, and checks them with iCloud. It stores the password in the macOS Keychain, in the Linux Secret Service, or in a file with mode `0600`. The host configuration never holds the password. The other host names are `codex`, `claude-desktop`, `vscode`, `zed`, `cursor`, and `generic`. See the [setup guide](docs/setup.md).
+Setup asks for your Apple Account email and the app-specific password, and checks them with iCloud. It stores the password in the macOS Keychain, in the Linux Secret Service, or in a file with mode `0600`. The host configuration never holds the password. See the [setup guide](docs/setup.md).
+
+Each host has a guide from install to first call: [Hermes Agent](docs/quickstart/hermes.md), [Claude Code](docs/quickstart/claude-code.md), [Codex CLI](docs/quickstart/codex.md), [Claude Desktop](docs/quickstart/claude-desktop.md), [VS Code](docs/quickstart/vscode.md), [Zed](docs/quickstart/zed.md), [Grok Build (formerly Cursor)](docs/quickstart/cursor.md), and [any other stdio host](docs/quickstart/generic.md).
 
 **3. Make the first call.** Restart your host, then ask: "Call `icloud_capabilities`, then `list_calendars`." The first call must show `readOnly` as true and 14 tools, or 19 tools if you confirmed an iCloud Mail address during setup.
 
@@ -51,7 +53,7 @@ icloud-mcp helper authorize    # or one domain: helper authorize reminders|photo
 icloud-mcp helper status       # prints each grant and asks for nothing
 ```
 
-See the [macOS helper guide](docs/macos-helper.md). Each host has a guide from install to first call: [Hermes Agent](docs/quickstart/hermes.md), [Claude Code](docs/quickstart/claude-code.md), [Codex CLI](docs/quickstart/codex.md), [Claude Desktop](docs/quickstart/claude-desktop.md), [VS Code](docs/quickstart/vscode.md), [Zed](docs/quickstart/zed.md), [Grok Build (formerly Cursor)](docs/quickstart/cursor.md), and [any other stdio host](docs/quickstart/generic.md).
+See the [macOS helper guide](docs/macos-helper.md).
 
 ## Why icloud-mcp
 
