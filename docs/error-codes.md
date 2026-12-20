@@ -173,7 +173,7 @@ surface.
 | `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
 | `internal_error` | `photokit_error` | A PhotoKit call failed, or an album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
 
-## Mail doctor diagnostics (unreleased)
+## Mail doctor diagnostics
 
 Mail doctor adds optional `stage` and `reason` fields without changing public
 error codes. These fields are not added to MCP tool errors or health output.
@@ -184,7 +184,7 @@ Stages are `connect`, `tls`, or `authentication`. Reasons are fixed and validate
 per stage. No raw network or protocol details are exposed. Unclassified causes
 at observed connection or TLS boundaries use `unknown`; unobserved stages are omitted.
 The fields describe the final failed attempt. They do not change retry policy.
-See [the diagnostic pair table](mail-network-troubleshooting.md#unreleased-mail-failure-fields)
+See [the diagnostic pair table](mail-network-troubleshooting.md#mail-failure-fields)
 for supported values and safe next actions. Mail doctor remains authenticated,
 read-only IMAP. It does not probe SMTP or provide a credential-free mode.
 
