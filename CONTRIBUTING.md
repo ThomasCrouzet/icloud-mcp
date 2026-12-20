@@ -2,6 +2,10 @@
 
 ## Development
 
+New here? Read [Architecture in five minutes](docs/architecture-tour.md),
+then pick an open
+[good first issue](https://github.com/ThomasCrouzet/icloud-mcp/labels/good%20first%20issue).
+
 ```bash
 make check   # gofmt, vet, guards, script gates, race tests, protocol evidence, coverage floors
 make test    # go test ./... -race -cover
