@@ -48,7 +48,8 @@ jobs:
 
       - name: Classify the changed paths
         # A pull request that changes documentation only skips lint, race
-        # tests, protocol evidence, the vulnerability check, and the builds.
+        # tests, protocol evidence, the coverage gates, the vulnerability
+        # check, the builds, and the binary size budget.
         # The job still reports success, so the required check passes. A push,
         # a tag, and a dispatch run every step. The other steps always run.
         id: changes

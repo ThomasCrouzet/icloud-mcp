@@ -440,16 +440,15 @@ deprecated `ICLOUD_MCP_ENABLE_MAIL_WRITE` and `ICLOUD_MCP_ENABLE_MAIL_SEND`.
 
 Configuration and registration tests cover these combinations. They include Mail
 permissions without the Mail gate and a missing SMTP recipient policy. They also include global
-read-only suppression and exact tool inventories. The important expected counts
-are:
+read-only suppression and exact tool inventories.
 
-| Scenario | Count |
-|----------|-------|
-| Default Calendar read/write plus global capability | 10 |
-| Calendar global read-only | 7 |
-| Calendar plus Contacts read/write | 16 |
-| Calendar plus Mail read | 13 |
-| All domains and all mutation/send capabilities | 24 |
+This page states no tool count, so that no count here can go stale.
+`TestCapabilityPlanAllCombinationsAndRegistrationFormula` in
+`internal/mcptools/register_test.go` holds the expected count of each of the
+32 combinations of read-only, Contacts, Mail, Mail mutations, and Mail send,
+and compares it with the tools that the server registers. [`setup.md`](setup.md) states the
+count of each setup preset, and `TestSetupPageStatesThePresetToolCounts` fails
+when a count there differs from the registered tools.
 
 `icloud_capabilities.tools` and `toolCount` must match the server inventory.
 Disabled tools must be absent. Do not install handlers that return
@@ -532,15 +531,16 @@ builds, fuzz smoke, gitleaks, and release publication.
 
 A pull request that changes documentation only skips the heavy steps of the
 required job: golangci-lint, the race tests, the protocol evidence, the
-coverage gates, govulncheck, and the builds. The job still reports success.
+coverage gates, govulncheck, the builds, and the binary size budget. The job
+still reports success.
 The first step runs `scripts/ci_paths.py` to classify the changed paths. A path
 is documentation only under `docs/` or `site/`, or as a Markdown file at the
 repository root. A Go, Python, or shell file is never documentation. A page
 that a Go string literal names, such as `docs/setup.md`, runs every step,
 because a Go test reads it. A push, a tag, and a manual dispatch run every
 step. If the command cannot list the changed paths, every step runs. The
-formatting, public-text, security guard, documentation, platform, and workflow
-checks always run. `make check-workflows` runs `scripts/test_ci_paths.py`, and
+formatting, public-text, module (`go mod verify` and `go mod tidy -diff`),
+security guard, documentation, platform, and workflow checks always run. `make check-workflows` runs `scripts/test_ci_paths.py`, and
 `scripts/check_release_workflow.py` refuses a step condition other than the
 heavy condition.
 
