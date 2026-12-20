@@ -538,16 +538,29 @@ Package coverage floors are:
 
 | Package | Floor |
 |---------|-------|
-| `internal/config` | 85% |
+| `internal/watch` | 91% |
 | `internal/health` | 90% |
+| `internal/synctoken` | 87% |
+| `internal/config` | 85% |
 | `internal/reminders` | 85% |
+| `internal/machelper` | 82% |
 | `internal/security` | 80% |
+| `internal/helperclient` | 79% |
+| `internal/photos` | 79% |
 | `internal/icloud` | 78% |
 | `internal/mcptools` | 75% |
+| `internal/onboard` | 72% |
+| `internal/drive` | 66% |
 | `internal/contacts` | 65% |
 | `internal/mail` | 65% |
 | `internal/mail/imapadapter` | 60% |
 | `cmd/icloud-mcp` | 55% |
+
+`internal/reminders/reminderstest` has no floor: it holds the fake helper, and
+its code runs only inside the tests of other packages.
+`scripts/check_coverage.sh` fails when a package under `cmd/` or `internal/`
+has no floor and no reason. A floor counts the statements of the package
+itself, not of its subpackages.
 
 Tag releases build the candidate bytes once, then sign, package, and publish
 them in separate jobs. `release-build` compiles the three binaries with Go
