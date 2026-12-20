@@ -215,3 +215,44 @@ func TestConfigCommandRejectsAnUnknownPreset(t *testing.T) {
 		t.Fatalf("stderr = %s", stderr.String())
 	}
 }
+
+// TestConfigCommandNotesTheMailAddressCopy covers #389: the full preset without
+// --mail-address copies the Apple Account email into the Mail address. One
+// note on stderr says so without the address, and the block does not change.
+func TestConfigCommandNotesTheMailAddressCopy(t *testing.T) {
+	run := func(extra ...string) (string, string) {
+		t.Helper()
+		args := append([]string{
+			"--host", "generic", "--preset", "full", "--email", "owner@example.invalid",
+			"--smtp-allowed-recipients", "recipient@example.invalid",
+			"--credential-source", "keychain", "--command", "/usr/local/bin/icloud-mcp",
+		}, extra...)
+		var stdout, stderr bytes.Buffer
+		if code := runConfigCommand(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("exit = %d, stderr = %s", code, stderr.String())
+		}
+		return stdout.String(), stderr.String()
+	}
+	copied, note := run()
+	explicit, quiet := run("--mail-address", "owner@example.invalid")
+	const want = "Mail address set to the Apple Account email. Use --mail-address if your iCloud Mail address differs.\n"
+	if note != want {
+		t.Fatalf("stderr = %q, want the one note %q", note, want)
+	}
+	if strings.Contains(note, "owner") || strings.Contains(note, "@example") {
+		t.Fatalf("the note prints the address: %q", note)
+	}
+	if quiet != "" {
+		t.Fatalf("an explicit --mail-address printed a note: %q", quiet)
+	}
+	if copied != explicit {
+		t.Fatalf("the note changed the printed block:\n%s\n---\n%s", copied, explicit)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runConfigCommand([]string{
+		"--host", "generic", "--preset", "read-only", "--email", "owner@example.invalid",
+		"--credential-source", "keychain", "--command", "/usr/local/bin/icloud-mcp",
+	}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("the read-only preset without Mail printed a note: code=%d %q", code, stderr.String())
+	}
+}

@@ -72,7 +72,9 @@ and answer `none` for no Mail. Without a confirmed address the block carries no
 Mail token and no `ICLOUD_MAIL_ADDRESS`, and `ICLOUD_MCP_ENABLE_MAIL` is false.
 `--mail-address` does the same in non-interactive use and in the generator.
 `full` and `custom` name their Mail tokens, so they use the Apple ID as the Mail
-address unless `--mail-address` names another one.
+address unless `--mail-address` names another one. In that case, setup and
+config print one note on standard error. The note names no address, and the
+printed block does not change.
 
 `full` grants every effect. The server keeps the global read-only switch off for
 that preset, so a mistake in a host file can change an account. Select it only

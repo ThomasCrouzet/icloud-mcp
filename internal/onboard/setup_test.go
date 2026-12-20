@@ -437,3 +437,33 @@ func TestSetupStillAsksToWriteAJsonHost(t *testing.T) {
 		t.Fatalf("setup did not ask to write a JSON host file: %s", out.String())
 	}
 }
+
+// TestSetupNotesTheMailAddressCopyOnStderr covers #389 for setup: the full
+// preset copies the Apple Account email into the Mail address, and one note
+// on the error stream says so without the address.
+func TestSetupNotesTheMailAddressCopyOnStderr(t *testing.T) {
+	var out, errOut bytes.Buffer
+	input := inputPipe(t, "app-specific-password\n")
+	options := setupOptions(t, input, &out)
+	options.Err = &errOut
+	options.NonInteractive = true
+	options.Email = "owner@example.invalid"
+	options.PresetName = "full"
+	options.AllowedRecipients = "recipient@example.invalid"
+	options.HostName = "generic"
+
+	result, err := Run(options)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	const note = "Mail address set to the Apple Account email. Use --mail-address if your iCloud Mail address differs.\n"
+	if errOut.String() != note {
+		t.Fatalf("stderr = %q, want the one note", errOut.String())
+	}
+	if strings.Contains(out.String(), "Mail address set to") {
+		t.Fatal("the note went to standard output")
+	}
+	if !strings.Contains(result.Block, `"ICLOUD_MAIL_ADDRESS": "owner@example.invalid"`) {
+		t.Fatalf("the block changed: %s", result.Block)
+	}
+}

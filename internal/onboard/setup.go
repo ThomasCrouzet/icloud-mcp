@@ -235,6 +235,9 @@ func Run(options SetupOptions) (Result, error) {
 	if err := ValidateEnvironment(env); err != nil {
 		return Result{}, fmt.Errorf("the configuration cannot boot: %w", err)
 	}
+	if preset.CopiesAppleIDToMail(mailAddress) {
+		say(options.Err, "%s\n", MailAddressCopyNote)
+	}
 	if err := ValidateSecret(env, password); err != nil {
 		return Result{}, fmt.Errorf("the app-specific password is not usable: %w", err)
 	}

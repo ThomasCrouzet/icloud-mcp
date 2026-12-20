@@ -155,7 +155,12 @@ func runSubcommand(args []string, stdin *os.File, stdout, stderr io.Writer) (int
 	case "config":
 		return runConfigCommand(args[1:], stdout, stderr), true
 	default:
-		_, _ = fmt.Fprintf(stderr, "icloud-mcp: %q is not a subcommand\n%s\n", args[0], subcommandUsage)
+		_, _ = fmt.Fprintf(stderr, "icloud-mcp: %q is not a subcommand\n", args[0])
+		if args[0] == "doctor" || args[0] == "version" {
+			// Both exist as flags only. Name the flag before the usage line.
+			_, _ = fmt.Fprintf(stderr, "Use icloud-mcp -%s\n", args[0])
+		}
+		_, _ = fmt.Fprintf(stderr, "%s\n", subcommandUsage)
 		return 2, true
 	}
 }

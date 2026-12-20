@@ -62,6 +62,17 @@ type EnvironmentOptions struct {
 	Goos string
 }
 
+// MailAddressCopyNote tells the operator that a preset copied the Apple
+// Account email into ICLOUD_MAIL_ADDRESS. It names no address.
+const MailAddressCopyNote = "Mail address set to the Apple Account email. Use --mail-address if your iCloud Mail address differs."
+
+// CopiesAppleIDToMail reports whether Environment copies the Apple Account
+// email into the Mail address: the preset grants Mail without the address
+// confirmation, and the operator named no Mail address.
+func (p Preset) CopiesAppleIDToMail(mailAddress string) bool {
+	return p.Mail && !p.MailConfirm && strings.TrimSpace(mailAddress) == ""
+}
+
 // Environment renders the product variables of one preset. The result is
 // sorted by name and contains no secret.
 func (p Preset) Environment(options EnvironmentOptions) ([]Variable, error) {
@@ -72,7 +83,7 @@ func (p Preset) Environment(options EnvironmentOptions) ([]Variable, error) {
 	mailAddress := ""
 	if p.Mail {
 		mailAddress = strings.TrimSpace(options.MailAddress)
-		if mailAddress == "" && !p.MailConfirm {
+		if p.CopiesAppleIDToMail(mailAddress) {
 			mailAddress = strings.TrimSpace(options.AppleID)
 		}
 	}
