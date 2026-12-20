@@ -47,7 +47,7 @@ func datetimeParamDescription(label string, defaultLoc *time.Location) string {
 	tz := defaultLocationName(defaultLoc)
 	return fmt.Sprintf(
 		"%s. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as %s with DST. "+
-			"Append Z or an offset only when the user means another timezone.",
+			"Use Z or an offset only if the user means another timezone.",
 		label, tz,
 	)
 }

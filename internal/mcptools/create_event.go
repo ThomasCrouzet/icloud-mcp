@@ -25,7 +25,7 @@ func hasExplicitDateTimeOffset(value string) bool {
 }
 
 func newCreateEventTool(defaultLoc *time.Location) mcp.Tool {
-	return mcp.NewTool("create_event",
+	return newTool("create_event",
 		mcp.WithDescription("Creates a timed or all-day event with recurrence, up to 5 alarms, and an optional idempotency_key that becomes the resource UID. An existing UID conflicts; attendees are unsupported."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(false),

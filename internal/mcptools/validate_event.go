@@ -11,7 +11,7 @@ import (
 )
 
 func newValidateEventTool(defaultLoc *time.Location) mcp.Tool {
-	return mcp.NewTool("validate_event",
+	return newTool("validate_event",
 		mcp.WithDescription("Validates event fields locally without network access. Returns normalized data, structured errors, and warnings."),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),

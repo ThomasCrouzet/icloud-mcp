@@ -68,7 +68,8 @@
             "tools"
           ],
           "type": "object"
-        }
+        },
+        "title": "Calendar capabilities"
       },
       {
         "annotations": {
@@ -457,7 +458,8 @@
           ],
           "type": "object"
         },
-        "name": "create_contact"
+        "name": "create_contact",
+        "title": "Create contact"
       },
       {
         "annotations": {
@@ -529,7 +531,8 @@
             "uid"
           ],
           "type": "object"
-        }
+        },
+        "title": "Create contact group"
       },
       {
         "annotations": {
@@ -581,7 +584,7 @@
               "type": "string"
             },
             "end": {
-              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. Must be after start. For all_day, exclusive end date (day after the last day of the event).",
+              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone. Must be after start. For all_day, exclusive end date (day after the last day of the event).",
               "type": "string"
             },
             "idempotency_key": {
@@ -640,7 +643,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. For all_day, a date (YYYY-MM-DD) or any datetime (date component used) is accepted.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone. For all_day, a date (YYYY-MM-DD) or any datetime (date component used) is accepted.",
               "type": "string"
             },
             "status": {
@@ -724,7 +727,8 @@
           ],
           "type": "object"
         },
-        "name": "create_event"
+        "name": "create_event",
+        "title": "Create event"
       },
       {
         "annotations": {
@@ -765,7 +769,8 @@
           ],
           "type": "object"
         },
-        "name": "delete_contact"
+        "name": "delete_contact",
+        "title": "Delete contact"
       },
       {
         "annotations": {
@@ -828,7 +833,8 @@
             "uid"
           ],
           "type": "object"
-        }
+        },
+        "title": "Delete contact group"
       },
       {
         "annotations": {
@@ -859,7 +865,7 @@
               "type": "string"
             },
             "recurrence_id": {
-              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
+              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "scope": {
@@ -882,7 +888,8 @@
           ],
           "type": "object"
         },
-        "name": "delete_event"
+        "name": "delete_event",
+        "title": "Delete event"
       },
       {
         "annotations": {
@@ -925,7 +932,7 @@
               "type": "integer"
             },
             "end": {
-              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. At most 366 days after start.",
+              "description": "Search range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone. At most 366 days after start.",
               "type": "string"
             },
             "include_all_day_busy": {
@@ -940,7 +947,7 @@
               "type": "integer"
             },
             "start": {
-              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
+              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "timezone": {
@@ -1001,7 +1008,8 @@
             "slots"
           ],
           "type": "object"
-        }
+        },
+        "title": "Find free slots"
       },
       {
         "annotations": {
@@ -1010,7 +1018,7 @@
           "idempotentHint": true,
           "openWorldHint": true
         },
-        "description": "Lists the events that changed in one calendar since sync_token, with deleted UIDs. Omit sync_token to take a baseline token: the first read returns no items. A page holds at most 200 items. When changes remain, the page carries continuation instead of syncToken: send it back with the same calendar to read the next page, and repeat until a page returns syncToken.",
+        "description": "Lists events changed in one calendar since sync_token, with deleted UIDs. Without sync_token, it returns a baseline token and no items. A page holds at most 200 items. A page with continuation instead of syncToken has more: send continuation back with the same calendar until a page returns syncToken.",
         "inputSchema": {
           "properties": {
             "calendar": {
@@ -1123,7 +1131,8 @@
             "changes"
           ],
           "type": "object"
-        }
+        },
+        "title": "Get calendar changes"
       },
       {
         "annotations": {
@@ -1502,7 +1511,8 @@
             "version"
           ],
           "type": "object"
-        }
+        },
+        "title": "Get contact"
       },
       {
         "annotations": {
@@ -1605,7 +1615,8 @@
             "changes"
           ],
           "type": "object"
-        }
+        },
+        "title": "Get contact changes"
       },
       {
         "annotations": {
@@ -1692,7 +1703,8 @@
             "members"
           ],
           "type": "object"
-        }
+        },
+        "title": "Get contact group"
       },
       {
         "annotations": {
@@ -1880,7 +1892,8 @@
             "end"
           ],
           "type": "object"
-        }
+        },
+        "title": "Get event"
       },
       {
         "annotations": {
@@ -1912,7 +1925,8 @@
             "limitBytes"
           ],
           "type": "object"
-        }
+        },
+        "title": "Get mail quota"
       },
       {
         "annotations": {
@@ -2194,7 +2208,8 @@
             "internalDate"
           ],
           "type": "object"
-        }
+        },
+        "title": "Get message"
       },
       {
         "annotations": {
@@ -2411,7 +2426,8 @@
             "messages"
           ],
           "type": "object"
-        }
+        },
+        "title": "Get thread"
       },
       {
         "annotations": {
@@ -2570,7 +2586,8 @@
             "toolCount"
           ],
           "type": "object"
-        }
+        },
+        "title": "iCloud capabilities"
       },
       {
         "annotations": {
@@ -2639,7 +2656,8 @@
             "addressBooks"
           ],
           "type": "object"
-        }
+        },
+        "title": "List address books"
       },
       {
         "annotations": {
@@ -2713,7 +2731,8 @@
             "calendars"
           ],
           "type": "object"
-        }
+        },
+        "title": "List calendars"
       },
       {
         "annotations": {
@@ -2785,7 +2804,8 @@
             "groups"
           ],
           "type": "object"
-        }
+        },
+        "title": "List contact groups"
       },
       {
         "annotations": {
@@ -2852,7 +2872,8 @@
             "mailboxes"
           ],
           "type": "object"
-        }
+        },
+        "title": "List mailboxes"
       },
       {
         "annotations": {
@@ -2898,7 +2919,8 @@
           ],
           "type": "object"
         },
-        "name": "move_message"
+        "name": "move_message",
+        "title": "Move message"
       },
       {
         "annotations": {
@@ -2961,7 +2983,8 @@
           ],
           "type": "object"
         },
-        "name": "reply_message"
+        "name": "reply_message",
+        "title": "Reply to message"
       },
       {
         "annotations": {
@@ -3144,7 +3167,8 @@
             "contacts"
           ],
           "type": "object"
-        }
+        },
+        "title": "Search contacts"
       },
       {
         "annotations": {
@@ -3184,7 +3208,7 @@
               "type": "string"
             },
             "end": {
-              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. At most 366 days after start.",
+              "description": "Range end. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone. At most 366 days after start.",
               "type": "string"
             },
             "expand_recurrence": {
@@ -3216,7 +3240,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
+              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "status": {
@@ -3366,7 +3390,8 @@
             "events"
           ],
           "type": "object"
-        }
+        },
+        "title": "Search events"
       },
       {
         "annotations": {
@@ -3609,7 +3634,8 @@
             "uidValidity"
           ],
           "type": "object"
-        }
+        },
+        "title": "Search messages"
       },
       {
         "annotations": {
@@ -3716,7 +3742,8 @@
           ],
           "type": "object"
         },
-        "name": "send_message"
+        "name": "send_message",
+        "title": "Send message"
       },
       {
         "annotations": {
@@ -3813,7 +3840,8 @@
           ],
           "type": "object"
         },
-        "name": "set_message_flags"
+        "name": "set_message_flags",
+        "title": "Set message flags"
       },
       {
         "annotations": {
@@ -3852,7 +3880,8 @@
           ],
           "type": "object"
         },
-        "name": "trash_message"
+        "name": "trash_message",
+        "title": "Trash message"
       },
       {
         "annotations": {
@@ -4250,7 +4279,8 @@
           ],
           "type": "object"
         },
-        "name": "update_contact"
+        "name": "update_contact",
+        "title": "Update contact"
       },
       {
         "annotations": {
@@ -4341,7 +4371,8 @@
             "memberCount"
           ],
           "type": "object"
-        }
+        },
+        "title": "Update contact group"
       },
       {
         "annotations": {
@@ -4396,7 +4427,7 @@
               "type": "boolean"
             },
             "end": {
-              "description": "New end time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write.",
+              "description": "New end time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone. Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write.",
               "type": "string"
             },
             "etag": {
@@ -4419,7 +4450,7 @@
               "type": "string"
             },
             "recurrence_id": {
-              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
+              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "scope": {
@@ -4431,7 +4462,7 @@
               "type": "string"
             },
             "start": {
-              "description": "New start time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone. Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write.",
+              "description": "New start time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone. Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write.",
               "type": "string"
             },
             "status": {
@@ -4503,7 +4534,8 @@
           ],
           "type": "object"
         },
-        "name": "update_event"
+        "name": "update_event",
+        "title": "Update event"
       },
       {
         "annotations": {
@@ -4536,7 +4568,7 @@
               "type": "string"
             },
             "end": {
-              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
+              "description": "End time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "idempotency_key": {
@@ -4595,7 +4627,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Append Z or an offset only when the user means another timezone.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "status": {
@@ -4639,7 +4671,8 @@
           ],
           "type": "object"
         },
-        "name": "validate_event"
+        "name": "validate_event",
+        "title": "Validate event"
       }
     ]
   }

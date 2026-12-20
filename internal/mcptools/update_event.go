@@ -27,7 +27,7 @@ func parseUpdateDateTime(name, value string, loc *time.Location) (time.Time, boo
 }
 
 func newUpdateEventTool(defaultLoc *time.Location) mcp.Tool {
-	return mcp.NewTool("update_event",
+	return newTool("update_event",
 		mcp.WithDescription("Updates an event series or one occurrence. Omitted fields stay unchanged; empty text clears. The value form must match the event: an all-day event needs YYYY-MM-DD. Use recurrence_id for an occurrence, etag for concurrency safety, and idempotency_key to retrieve prior outcomes."),
 		mcp.WithReadOnlyHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),

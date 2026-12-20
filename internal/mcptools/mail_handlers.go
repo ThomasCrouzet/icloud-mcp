@@ -1105,7 +1105,7 @@ func newReplyMessageTool(withAttachments bool) mcp.Tool {
 	if withAttachments {
 		options = append(options, mailAttachmentRefsProperty("Optional parts already on the mail server, attached by reference, such as the source attachments"))
 	}
-	return mcp.NewTool("reply_message", options...)
+	return newTool("reply_message", options...)
 }
 
 func replyMessageHandler(deps MailDeps, withAttachments bool) server.ToolHandlerFunc {
