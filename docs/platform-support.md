@@ -35,7 +35,7 @@ Definitions:
 - **Support claim** requires native execution plus the documented secret-file
   rules on that platform. Compilation alone is never enough.
 
-`make check-platforms` verifies that this table, the README status table, the
+`make check-platforms` verifies that this table, the README release archive line, the
 Makefile `TARGETS`, and the CI native matrix agree. It uses no network.
 
 ## Native smoke scope

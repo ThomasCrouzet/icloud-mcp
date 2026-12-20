@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Documentation
+- The README is shorter and starts with the quick start. The table of the 23
+  environment variables and the list of the 29 permissions are now in
+  `docs/agent-hosts.md` only. `make check-docs` checks the table on that page
+  and the two counts in the README. `make check-platforms` checks one release
+  archive line in the README in place of the status table. (#399)
+- The chat demo in the README has an 18 second loop in place of a 29.5 second
+  loop, and it is 500 units high in place of 660. The image now states that
+  the chat is a simulation with fictional data.
+
 ## [1.13.0] - 2026-12-17
 
 This release fixes nine bugs in Calendar, Contacts, Drive, Photos, the macOS
