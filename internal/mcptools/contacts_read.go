@@ -255,7 +255,7 @@ func errInvalidContactsAddressBook() error {
 }
 
 func jsonMarshalContactsResult(result contacts.SearchResult, deps ContactsDeps) ([]byte, error) {
-	encoded, err := json.MarshalIndent(result, "", "  ")
+	encoded, err := json.Marshal(result)
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +332,7 @@ func contactsPhotoResult(deps ContactsDeps, contact *contacts.Contact, image *co
 	if redactor == nil {
 		redactor = security.NewRedactor()
 	}
-	encoded, err := json.MarshalIndent(contact, "", "  ")
+	encoded, err := json.Marshal(contact)
 	if err != nil {
 		return contactsErrorResult(redactor, "formatting response", nil)
 	}

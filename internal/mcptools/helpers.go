@@ -153,12 +153,12 @@ func calendarMutationErrorStatus(err error) string {
 	return "error"
 }
 
-// writeJSON formats payload as indented JSON and returns a success
+// writeJSON formats payload as compact JSON and returns a success
 // CallToolResult. It sends the body through the Redactor to protect the MCP
 // success channel, including secrets in Calendar text or echoed server data.
 // It sends serialization failures through errResult.
 func writeJSON(red *security.Redactor, payload any) *mcp.CallToolResult {
-	b, err := json.MarshalIndent(payload, "", "  ")
+	b, err := json.Marshal(payload)
 	if err != nil {
 		return errResult(red, "formatting response", err)
 	}
@@ -232,7 +232,7 @@ func resultSizeRefusal() *mcp.CallToolResult {
 // writeCalendarJSON applies the Calendar-specific serialized result budget.
 // Local capability/validation tools continue to use writeJSON directly.
 func writeCalendarJSON(red *security.Redactor, payload any) *mcp.CallToolResult {
-	b, err := json.MarshalIndent(payload, "", "  ")
+	b, err := json.Marshal(payload)
 	if err != nil {
 		return errResult(red, "formatting response", err)
 	}

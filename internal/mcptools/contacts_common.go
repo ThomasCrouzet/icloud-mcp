@@ -414,7 +414,7 @@ func contactsWriteJSON(deps ContactsDeps, payload any) *mcp.CallToolResult {
 	if redactor == nil {
 		redactor = security.NewRedactor()
 	}
-	encoded, err := json.MarshalIndent(payload, "", "  ")
+	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return contactsErrorResult(redactor, "formatting response", nil)
 	}

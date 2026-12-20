@@ -454,10 +454,10 @@ func exportPhotoJPEGHandler(deps Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return photosErrorResult(deps.Redactor, "exporting a photo", err), nil
 		}
-		metadata, marshalErr := json.MarshalIndent(photoExportMetadata{
+		metadata, marshalErr := json.Marshal(photoExportMetadata{
 			Asset: export.Asset, MIMEType: export.MIMEType, Bytes: export.Bytes,
 			Width: export.Width, Height: export.Height, Downscaled: export.Downscaled,
-		}, "", "  ")
+		})
 		if marshalErr != nil {
 			return photosErrorResult(deps.Redactor, "exporting a photo", &photos.Error{Code: photos.CodeInternal, Message: "the export metadata could not be encoded"}), nil
 		}

@@ -486,8 +486,10 @@ most 960 KiB, which stays below the 1 MiB frame. A JSON payload is sent as
 structured content and as the text copy that hosts without structured-content
 support read. When both copies together exceed 960 KiB, the result keeps the
 text copy alone, because it carries the same JSON and every host reads it. The
-text form of one result, and of one page that a cursor assembles, is at most
-256 KiB, so the reduced form always fits. A result that cannot fit returns the
+text copy is compact JSON without indentation, with the same fields in the same
+order as the structured content. The text form of one result, and of one page
+that a cursor assembles, is at most 256 KiB in this compact form, so the reduced
+form always fits. A result that cannot fit returns the
 `payload_too_large` tool error with the arguments that narrow it. The caller
 never receives a transport error for an ordinary result.
 
