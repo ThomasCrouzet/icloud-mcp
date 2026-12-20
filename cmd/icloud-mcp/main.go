@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -36,6 +37,10 @@ import (
 
 // version prefers the release ldflags override, then Go module build metadata.
 var version = "dev"
+
+// startupGOOS is the platform that the start warnings compare with. Tests
+// replace it to cover another platform.
+var startupGOOS = runtime.GOOS
 
 func init() {
 	if version != "" && version != "dev" {
@@ -302,6 +307,24 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 	if cfg.DefaultLocation == nil || cfg.DefaultLocation == time.UTC {
 		slog.Warn("ICLOUD_MCP_DEFAULT_TZ is unset or UTC: bare local start/end times are interpreted as UTC; set ICLOUD_MCP_DEFAULT_TZ to the calendar owner's IANA timezone (e.g. Europe/Paris) to avoid offset mistakes by the calling agent")
 	}
+	// The Mac-only domains stay in tools/list on another platform, so the tool
+	// list of a profile does not depend on the host. Each call then fails with
+	// the reason not_darwin. One warning names the granted domains only.
+	if startupGOOS != "darwin" {
+		var macOnly []string
+		if plan.RemindersEnabled() {
+			macOnly = append(macOnly, "reminders")
+		}
+		if plan.DriveEnabled() {
+			macOnly = append(macOnly, "drive")
+		}
+		if plan.PhotosEnabled() {
+			macOnly = append(macOnly, "photos")
+		}
+		if len(macOnly) > 0 {
+			slog.Warn("granted domains work on macOS only: their tools stay listed and each call returns unavailable with reason not_darwin", "domains", macOnly, "platform", startupGOOS)
+		}
+	}
 	slog.Info("server started",
 		"readOnly", cfg.ReadOnly,
 		"confirmEffects", string(cfg.ConfirmEffects),
@@ -310,6 +333,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		"mailEnabled", plan.MailEnabled(),
 		"mailMutationsEnabled", plan.MailMutationsEnabled() || plan.MailTrashEnabled(),
 		"mailSendEnabled", plan.MailSendEnabled(),
+		"remindersEnabled", plan.RemindersEnabled(),
 		"driveEnabled", plan.DriveEnabled(),
 		"photosEnabled", plan.PhotosEnabled(),
 		"healthcheckActive", healthEnabled,

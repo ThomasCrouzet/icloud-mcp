@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -170,4 +171,107 @@ func TestStartupMailSendGateWithoutPermissionsStarts(t *testing.T) {
 			t.Fatalf("%s registered without a mail.send permission:\n%s", tool, body)
 		}
 	}
+}
+
+// withStartupGOOS runs the server start as if the process ran on goos.
+func withStartupGOOS(t *testing.T, goos string) {
+	t.Helper()
+	original := startupGOOS
+	startupGOOS = goos
+	t.Cleanup(func() { startupGOOS = original })
+}
+
+// TestStartupWarnsOnceForMacOnlyGrantsOffMacOS covers #387: a grant of a
+// Mac-only domain on another platform logs one warning that names the domains
+// and no identity, path, or secret. The tools stay in tools/list.
+func TestStartupWarnsOnceForMacOnlyGrantsOffMacOS(t *testing.T) {
+	cases := []struct {
+		name        string
+		env         map[string]string
+		domains     []string
+		tool        string
+		reminders   bool
+		notGranted  []string
+		mailAccount bool
+	}{
+		{
+			name:    "reminders",
+			env:     map[string]string{"ICLOUD_MCP_ENABLE_REMINDERS": "true", "ICLOUD_MCP_PERMISSIONS": "reminders.read"},
+			domains: []string{"reminders"}, tool: "list_reminder_lists", reminders: true,
+			notGranted: []string{"drive", "photos"},
+		},
+		{
+			name:    "drive",
+			env:     map[string]string{"ICLOUD_MCP_ENABLE_DRIVE": "true", "ICLOUD_MCP_PERMISSIONS": "drive.read"},
+			domains: []string{"drive"}, notGranted: []string{"reminders", "photos"},
+		},
+		{
+			name: "all three with mail",
+			env: map[string]string{
+				"ICLOUD_MCP_ENABLE_REMINDERS": "true", "ICLOUD_MCP_ENABLE_DRIVE": "true", "ICLOUD_MCP_ENABLE_PHOTOS": "true",
+				"ICLOUD_MCP_ENABLE_MAIL": "true", "ICLOUD_MAIL_ADDRESS": "mailbox@example.com", "ICLOUD_MAIL_PASSWORD": "mail-app-password",
+				"ICLOUD_MCP_PERMISSIONS": "mail.read,reminders.read,drive.read,photos.read",
+				"ICLOUD_MCP_HELPER":      "/Applications/Private Path/IcloudMcpHelper.app",
+			},
+			domains: []string{"reminders", "drive", "photos"}, reminders: true, mailAccount: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withStartupGOOS(t, "linux")
+			tc.env["ICLOUD_MCP_DEFAULT_TZ"] = "Europe/Paris"
+			body, lines := startWithEnvironment(t, tc.env)
+			warnings := linesContaining(lines, "macOS only")
+			if len(warnings) != 1 {
+				t.Fatalf("Mac-only warnings = %d, want 1:\n%s", len(warnings), strings.Join(lines, "\n"))
+			}
+			warning := warnings[0]
+			for _, domain := range tc.domains {
+				if !strings.Contains(warning, `"`+domain+`"`) {
+					t.Errorf("warning does not name %s: %s", domain, warning)
+				}
+			}
+			for _, domain := range tc.notGranted {
+				if strings.Contains(warning, `"`+domain+`"`) {
+					t.Errorf("warning names the ungranted domain %s: %s", domain, warning)
+				}
+			}
+			for _, private := range []string{"mailbox", "mail-app-password", "Private Path", "/Applications", "@"} {
+				if strings.Contains(warning, private) {
+					t.Errorf("warning contains an identity, path, or secret: %s", warning)
+				}
+			}
+			if tc.tool != "" && !strings.Contains(body, `"`+tc.tool+`"`) {
+				t.Errorf("%s left tools/list; the tools stay off macOS", tc.tool)
+			}
+			started := linesContaining(lines, `"server started"`)
+			if len(started) != 1 || !strings.Contains(started[0], fmt.Sprintf(`"remindersEnabled":%t`, tc.reminders)) {
+				t.Errorf("server started line lacks remindersEnabled=%t: %v", tc.reminders, started)
+			}
+		})
+	}
+}
+
+// TestStartupWithoutMacOnlyGrantLogsNoPlatformWarning covers #387: no grant of
+// a Mac-only domain, or a start on macOS, logs no platform warning.
+func TestStartupWithoutMacOnlyGrantLogsNoPlatformWarning(t *testing.T) {
+	t.Run("linux without grant", func(t *testing.T) {
+		withStartupGOOS(t, "linux")
+		_, lines := startWithEnvironment(t, mailOnlyEnvironment())
+		if warnings := linesContaining(lines, "macOS only"); len(warnings) != 0 {
+			t.Fatalf("unexpected platform warning:\n%s", strings.Join(warnings, "\n"))
+		}
+		if len(lines) != 1 || !strings.Contains(lines[0], `"server started"`) {
+			t.Fatalf("a start without a Mac-only grant logged a new line:\n%s", strings.Join(lines, "\n"))
+		}
+	})
+	t.Run("darwin with grant", func(t *testing.T) {
+		withStartupGOOS(t, "darwin")
+		_, lines := startWithEnvironment(t, map[string]string{
+			"ICLOUD_MCP_ENABLE_REMINDERS": "true", "ICLOUD_MCP_PERMISSIONS": "reminders.read", "ICLOUD_MCP_DEFAULT_TZ": "Europe/Paris",
+		})
+		if warnings := linesContaining(lines, "macOS only"); len(warnings) != 0 {
+			t.Fatalf("unexpected platform warning on macOS:\n%s", strings.Join(warnings, "\n"))
+		}
+	})
 }
