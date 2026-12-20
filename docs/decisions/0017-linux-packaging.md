@@ -1,6 +1,6 @@
 # 0017 Linux packaging
 
-- Status: no-go, accepted 2026-12-20.
+- Status: no-go for deb and rpm, go for Homebrew on Linux, accepted 2026-12-20.
 - Issue: #403.
 - Scope: Linux install paths for the `linux/amd64` and `linux/arm64` release
   archives. No tool, no variable, and no product dependency.

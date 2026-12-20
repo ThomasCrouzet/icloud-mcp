@@ -1,6 +1,6 @@
 # 0015 go-imap v2 stable migration
 
-- Status: no-go, accepted 2026-12-20.
+- Status: no-go for a migration now, go for a tracked plan, accepted 2026-12-20.
 - Issue: #401.
 - Scope: the `github.com/emersion/go-imap/v2` dependency and
   `internal/mail/imapadapter`. No tool, no variable, and no new dependency.
