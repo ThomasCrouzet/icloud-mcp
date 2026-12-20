@@ -12,8 +12,9 @@ telemetry. It reads only its own environment, and it never reads a file in the
 working directory.
 
 The Drive, Photos, and Reminders domains work only on macOS on Apple silicon.
-They use the local signed helper, never the Apple ID credentials. Every other
-target registers none of their tools, even when a permission list names one.
+They use the local signed helper, never the Apple ID credentials. On every other
+target, a permission list that names one of them keeps their tools in the tool
+list, and each call returns `unavailable` with the reason `not_darwin`.
 
 ## Call icloud_capabilities first
 
