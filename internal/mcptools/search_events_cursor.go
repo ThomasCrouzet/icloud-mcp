@@ -2,13 +2,10 @@ package mcptools
 
 import (
 	"bytes"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +32,12 @@ const (
 	searchCursorReasonSelectionRequired = "selection_required"
 	searchCursorReasonOffsetNotAllowed  = "offset_not_allowed"
 )
+
+var searchCursorFormat = cursorSealFormat{
+	version:    searchCursorVersion,
+	maxPayload: maxSearchCursorPayloadBytes,
+	maxToken:   maxSearchCursorTokenLen,
+}
 
 type searchCursorDigest [sha256.Size]byte
 
@@ -64,10 +67,10 @@ type searchCursorCodec struct {
 }
 
 func (c *searchCursorCodec) lifetime() time.Duration {
-	if c != nil && c.ttl > 0 {
-		return c.ttl
+	if c == nil {
+		return searchCursorTTL
 	}
-	return searchCursorTTL
+	return cursorLifetime(c.ttl, searchCursorTTL)
 }
 
 // maxSearchScanSnapshots bounds process-local continuation snapshots. Each
@@ -173,9 +176,7 @@ func searchScanSnapshotBytes(snapshot searchScanSnapshot) int {
 
 func newSearchCursorCodec() *searchCursorCodec {
 	codec := &searchCursorCodec{now: time.Now}
-	if _, err := rand.Read(codec.key[:]); err != nil {
-		codec.err = err
-	}
+	codec.key, codec.err = newCursorKey()
 	return codec
 }
 
@@ -184,10 +185,10 @@ func (c *searchCursorCodec) available() bool {
 }
 
 func (c *searchCursorCodec) currentTime() time.Time {
-	if c != nil && c.now != nil {
-		return c.now()
+	if c == nil {
+		return time.Now()
 	}
-	return time.Now()
+	return cursorClock(c.now)
 }
 
 func searchCursorUnavailableError() error {
@@ -269,20 +270,9 @@ func (c *searchCursorCodec) mint(query, position searchCursorDigest, generation 
 		Position:   hex.EncodeToString(position[:]),
 		Generation: generation,
 	}
-	raw, err := json.Marshal(payload)
+	token, err := searchCursorFormat.seal(&c.key, payload)
 	if err != nil {
-		return "", searchCursorInternalError("cursor payload could not be encoded")
-	}
-	if len(raw) > maxSearchCursorPayloadBytes {
-		return "", searchCursorInternalError("cursor payload exceeded its bound")
-	}
-	encoded := base64.RawURLEncoding.EncodeToString(raw)
-	signed := searchCursorVersion + "." + encoded
-	mac := hmac.New(sha256.New, c.key[:])
-	_, _ = mac.Write([]byte(signed))
-	token := signed + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	if len(token) > maxSearchCursorTokenLen {
-		return "", searchCursorInternalError("cursor token exceeded its bound")
+		return "", searchCursorInternalError(err.Error())
 	}
 	return token, nil
 }
@@ -291,40 +281,18 @@ func (c *searchCursorCodec) verify(token string, wantQuery searchCursorDigest) (
 	if !c.available() {
 		return position, "", "", searchCursorUnavailableError()
 	}
-	if token == "" || len(token) > maxSearchCursorTokenLen {
-		return position, "", searchCursorReasonMalformed, nil
-	}
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 || parts[0] != searchCursorVersion || parts[1] == "" || parts[2] == "" {
-		return position, "", searchCursorReasonMalformed, nil
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || len(raw) == 0 || len(raw) > maxSearchCursorPayloadBytes {
-		return position, "", searchCursorReasonMalformed, nil
-	}
-	mac, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || len(mac) != sha256.Size {
-		return position, "", searchCursorReasonSignature, nil
-	}
-	expected := hmac.New(sha256.New, c.key[:])
-	_, _ = expected.Write([]byte(parts[0] + "." + parts[1]))
-	if !hmac.Equal(expected.Sum(nil), mac) {
-		return position, "", searchCursorReasonSignature, nil
-	}
-
 	var payload searchCursorPayload
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&payload); err != nil {
-		return position, "", searchCursorReasonMalformed, nil
-	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+	switch searchCursorFormat.open(&c.key, token, &payload) {
+	case cursorOpened:
+	case cursorBadSignature:
+		return position, "", searchCursorReasonSignature, nil
+	default:
 		return position, "", searchCursorReasonMalformed, nil
 	}
 	if payload.Exp <= 0 || !isSearchCursorHex(payload.Query) || !isSearchCursorHex(payload.Position) {
 		return position, "", searchCursorReasonMalformed, nil
 	}
-	if c.currentTime().Unix() >= payload.Exp {
+	if cursorExpired(payload.Exp, c.currentTime()) {
 		return position, "", searchCursorReasonExpired, nil
 	}
 	if payload.Query != hex.EncodeToString(wantQuery[:]) {
