@@ -507,7 +507,13 @@ runs race tests with a 78% total coverage threshold. It also runs
 `govulncheck`, module verification, and tidy checks.
 
 Release-tag CI runs a fuzz smoke test for each target of the parser packages. A
-manual workflow dispatch can run the same tests. CI builds for multiple
+manual workflow dispatch can run the same tests. The required job has a
+30-minute limit. The race test step has a 12-minute limit, and the fuzz smoke
+step has an 8-minute limit, so a hang fails fast. On the tags v1.10.0 to
+v1.13.0, the race test step took 306 s to 499 s and the fuzz smoke step took
+183 s to 192 s. The other steps took 316 s or less in total.
+`scripts/check_release_workflow.py` requires the job limit to hold both step
+limits plus 6 minutes. CI builds for multiple
 architectures and applies a 20 MiB binary limit. It also runs gitleaks and
 versioned security AST guards.
 
@@ -521,9 +527,25 @@ direct dial and HTTP destinations must fail with both diagnostics. CI-only
 checks remain golangci-lint, govulncheck, multi-architecture builds, fuzz smoke,
 gitleaks, and release publication.
 
+A pull request that changes documentation only skips the heavy steps of the
+required job: golangci-lint, the race tests, the protocol evidence, the
+coverage gates, govulncheck, and the builds. The job still reports success.
+The first step runs `scripts/ci_paths.py` to classify the changed paths. A path
+is documentation only under `docs/` or `site/`, or as a Markdown file at the
+repository root. A Go, Python, or shell file is never documentation. A page
+that a Go string literal names, such as `docs/setup.md`, runs every step,
+because a Go test reads it. A push, a tag, and a manual dispatch run every
+step. If the command cannot list the changed paths, every step runs. The
+formatting, public-text, security guard, documentation, platform, and workflow
+checks always run. `make check-workflows` runs `scripts/test_ci_paths.py`, and
+`scripts/check_release_workflow.py` refuses a step condition other than the
+heavy condition.
+
 The `reminders-helper` job runs `swift test` for `helper/macos` and builds
 an ad hoc signed helper bundle with `scripts/build-macos-helper.sh` on
-`macos-15`. On a tag, `build-helper` builds the release helper, `sign-macos`
+`macos-15`. On a pull request, it runs only when a path under `helper/`,
+`internal/reminders/`, `internal/machelper/`, `internal/helperclient/`, or
+`.github/`, or a helper script under `scripts/`, changed. On a tag, `build-helper` builds the release helper, `sign-macos`
 signs, notarizes, and staples it, and `native-release-smoke` runs
 `scripts/native_helper_smoke.py` on the extracted archive and bundle. That
 script never starts the helper. Go tests of `internal/reminders` use a fake helper on a real Unix
