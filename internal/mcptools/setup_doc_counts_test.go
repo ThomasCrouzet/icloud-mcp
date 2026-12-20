@@ -161,7 +161,7 @@ func TestSetupPageStatesThePresetToolCounts(t *testing.T) {
 	}
 
 	readme := readDocFile(t, "../../README.md")
-	files, err := filepath.Glob("../../docs/quickstart/*.md")
+	files, err := filepath.Glob(filepath.Join("..", "..", "docs", "quickstart", "*.md"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no quickstart page: %v", err)
 	}
