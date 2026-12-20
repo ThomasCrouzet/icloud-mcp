@@ -627,7 +627,7 @@ tag-only.
 Windows remains compile-only and has no published archive or runtime support
 claim. See [platform support](platform-support.md) for the compiled, published,
 archive-verified, and native-executed matrix and the Windows decision record.
-`make check-platforms` fails when that page, the README status table, the
+`make check-platforms` fails when that page, the README release archive line, the
 Makefile targets, and the CI matrix disagree.
 
 Live iCloud credentials and the `integration` build tag are never used in CI.

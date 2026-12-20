@@ -3,8 +3,9 @@
 
 The output is one self-contained SVG. It uses CSS keyframes only: no script,
 no external font, no image. It follows the light or dark color scheme of the
-viewer. The conversation is fictional. Every tool name in SCRIPT is a real
-tool of the server (see docs/architecture.md, "Tool inventory").
+viewer. The conversation is fictional, and the composer line of the image says
+so. Every tool name in SCRIPT is a real tool of the server (see
+docs/architecture.md, "Tool inventory"), and mail.send is a real permission.
 
 Usage:
   python3 scripts/demo/make_chat_demo.py        # docs/assets/demo/icloud-mcp-chat-demo.svg
@@ -22,35 +23,33 @@ ASSET = ROOT / "docs" / "assets" / "demo" / "icloud-mcp-chat-demo.svg"
 # ---------------------------------------------------------------- scenario
 # (time in seconds, kind, payload). Edit the text here, then run the script.
 SCRIPT = [
-    (0.6, "user", ["This week is chaos. Find me a free evening for",
+    (0.5, "user", ["This week is chaos. Find me a free evening for",
                    "dinner with Maya at Luigi's, and book it."]),
-    (2.3, "chips", [("search_events", 0.0, 0.7), ("find_free_slots", 0.6, 0.7)]),
-    (3.9, "agent", ["Chaos confirmed: 23 events. Exactly one",
+    (1.9, "chips", [("search_events", 0.0, 0.6), ("find_free_slots", 0.5, 0.6)]),
+    (3.3, "agent", ["Chaos confirmed: 23 events. Exactly one",
                     "evening survived. Thursday, 7:30 PM."]),
-    (5.7, "chips", [("create_event", 0.0, 0.7)]),
-    (6.6, "event", None),
-    (8.9, "user", ["Remind me to buy flowers before."]),
-    (9.9, "chips", [("create_reminder", 0.0, 0.7)]),
-    (10.8, "reminder", None),
-    (11.6, "agent", ["Thursday, 6 PM. No gas station bouquets."]),
-    (14.0, "user", ["Email Maya the plan."]),
-    (15.0, "chips", [("search_contacts", 0.0, 0.7), ("create_draft", 0.6, 0.7)]),
-    (16.5, "draft", None),
-    (17.4, "agent", ["Drafted, not sent. Sending needs mail.send,",
+    (4.9, "chips", [("create_event", 0.0, 0.6)]),
+    (5.7, "event", None),
+    (7.4, "user", ["Email Maya the plan."]),
+    (8.3, "chips", [("search_contacts", 0.0, 0.6), ("create_draft", 0.5, 0.6)]),
+    (9.6, "draft", None),
+    (10.3, "agent", ["Drafted, not sent. Sending needs mail.send,",
                      "and you never granted it. Your call."]),
-    (21.2, "user", ["Sent it myself. And I got the flowers."]),
-    (22.2, "chips", [("update_reminder", 0.0, 0.7)]),
-    (23.1, "done", None),
-    (24.6, "agent", ["Look at you. Thursday doesn't stand a chance."]),
+    (13.0, "user", ["Remind me to buy flowers before."]),
+    (13.8, "chips", [("create_reminder", 0.0, 0.6)]),
+    (14.6, "reminder", None),
+    (15.2, "agent", ["Thursday, 6 PM. No gas station bouquets."]),
 ]
-TICK_DELAY = 0.55      # the checkbox ticks this long after the card arrives
-FADE_AT = 28.2         # the conversation fades out
-DURATION = 29.5        # loop length in seconds
+FADE_AT = 17.2         # the conversation fades out
+DURATION = 18.0        # loop length in seconds
 TYPING_AFTER = 0.55    # the typing dots start this long after a user message
+# The composer line. It stays in view for the whole loop, so a reader sees it
+# at any frame.
+DISCLAIMER = "Simulated chat. Fictional data. Real tool names."
 
 # ---------------------------------------------------------------- geometry
-W, H = 840, 660
-WIN_X, WIN_Y, WIN_W, WIN_H, WIN_R = 40, 20, 760, 580, 14
+W, H = 840, 500
+WIN_X, WIN_Y, WIN_W, WIN_H, WIN_R = 40, 16, 760, 430, 14
 BAR_H, COMPOSER_H = 52, 60
 LEFT, RIGHT = WIN_X + 22, WIN_X + WIN_W - 22
 VIEW_TOP = WIN_Y + BAR_H
@@ -231,32 +230,9 @@ class Builder:
                 '<text class="m s" x="97" y="68" data-w="190">Personal &#183; Luigi\'s</text>')
         self.card(time, 300, 84, tile + text)
 
-    def reminder(self, time, done=False):
-        title_id = strike = ""
+    def reminder(self, time):
         ring = '<circle cx="27" cy="31" r="10" fill="none" stroke="var(--ring)" stroke-width="1.6"/>'
-        if done:
-            fill, mark, title = self.new_id("f"), self.new_id("m"), self.new_id("n")
-            tick = time + TICK_DELAY
-            self.css.append(
-                f"@keyframes {fill}{{0%,{pct(tick)}{{opacity:0;transform:scale(.2);"
-                f"animation-timing-function:{SPRING}}}{pct(tick + 0.4)},100%{{opacity:1;transform:none}}}}"
-                f"#{fill}{{animation-name:{fill}}}"
-                f"@keyframes {mark}{{0%,{pct(tick + 0.15)}{{stroke-dashoffset:16}}"
-                f"{pct(tick + 0.5)},100%{{stroke-dashoffset:0}}}}#{mark}{{animation-name:{mark}}}"
-                f"@keyframes {title}{{0%,{pct(tick + 0.1)}{{fill:var(--text)}}"
-                f"{pct(tick + 0.6)},100%{{fill:var(--muted)}}}}#{title}{{animation-name:{title}}}")
-            ring += (f'<circle id="{fill}" class="a c" cx="27" cy="31" r="10.8" fill="var(--user)"/>'
-                     f'<path id="{mark}" class="a tick" d="M22,31.3l3.6,3.6l6.6,-7.4"/>')
-            title_id = f' id="{title}" style="fill:var(--muted)"'
-            strike_id = self.new_id("z")
-            self.css.append(
-                f"@keyframes {strike_id}{{0%,{pct(tick + 0.15)}{{transform:scaleX(0);"
-                f"animation-timing-function:{EASE}}}{pct(tick + 0.55)},100%{{transform:none}}}}"
-                f"#{strike_id}{{animation-name:{strike_id}}}")
-            length = text_width("Buy flowers", FONT) + 2
-            strike = (f'<path id="{strike_id}" class="a st" d="M49,23.5h{length:.1f}" '
-                      'stroke="var(--muted)" stroke-width="1.2"/>')
-        text = (f'<text class="t{" a" if done else ""}"{title_id} x="50" y="28" data-w="230">Buy flowers</text>{strike}'
+        text = ('<text class="t" x="50" y="28" data-w="230">Buy flowers</text>'
                 '<text class="m s" x="50" y="46" data-w="230">Thursday, 6:00 PM &#183; Reminders</text>')
         self.card(time, 300, 62, ring + text)
 
@@ -288,8 +264,6 @@ class Builder:
                 self.event(time)
             elif kind == "reminder":
                 self.reminder(time)
-            elif kind == "done":
-                self.reminder(time, done=True)
             elif kind == "draft":
                 self.draft(time)
         frames = ["0%{transform:translateY(0)}"]
@@ -329,11 +303,9 @@ def render(scheme):
         ".spin{fill:none;stroke:var(--muted);stroke-width:1.8;stroke-linecap:round;stroke-dasharray:20 12;"
         "transform-box:fill-box;transform-origin:center;animation:spin .8s linear infinite}"
         ".ck path{fill:none;stroke:var(--user);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}"
-        ".tick{fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;"
-        "stroke-dasharray:16;stroke-dashoffset:0}"
         f".a{{animation-duration:{DURATION}s;animation-iteration-count:infinite;animation-timing-function:linear;"
         "transform-box:fill-box}"
-        ".st{transform-origin:0% 50%}.l{transform-origin:0% 100%}.r{transform-origin:100% 100%}.c,.ck{transform-origin:center}"
+        ".l{transform-origin:0% 100%}.r{transform-origin:100% 100%}.ck{transform-origin:center}"
         ".ty,.sp{opacity:0}"
         f"#chat{{transform:translateY(-{final_scroll}px);animation-name:scroll}}"
         "#stage{animation-name:fade}"
@@ -365,10 +337,10 @@ def render(scheme):
         'aria-labelledby="t d">',
         '<title id="t">icloud-mcp chat demo</title>',
         '<desc id="d">A simulated chat. The user asks for a free evening for a dinner. The agent calls '
-        'search_events and find_free_slots, then create_event. It adds a reminder with create_reminder, '
-        'finds a contact with search_contacts and saves a mail draft with create_draft. It does not send the '
-        'mail, because the mail.send permission is not granted. Last, update_reminder completes the reminder. '
-        'All names and data are fictional.</desc>',
+        'search_events and find_free_slots, then create_event. It finds a contact with search_contacts and '
+        'saves a mail draft with create_draft. It does not send the mail, because the mail.send permission '
+        'is not granted. Last, it adds a reminder with create_reminder. All names and data are fictional. '
+        'The tool names and the mail.send permission are real.</desc>',
         f"<style>{style}</style>",
         '<defs>'
         '<filter id="ws" x="-10%" y="-10%" width="120%" height="125%" color-interpolation-filters="sRGB">'
@@ -396,7 +368,7 @@ def render(scheme):
         'data-w="110">assistant preset</text>',
         f'<rect x="{x + 22}" y="{VIEW_BOTTOM + 12}.5" width="{w - 44 - 40}" height="35" rx="17.5" fill="none" '
         'stroke="var(--line)"/>',
-        f'<text class="m" x="{x + 38}" y="{VIEW_BOTTOM + 35}" data-w="100">Message</text>',
+        f'<text class="m" x="{x + 38}" y="{VIEW_BOTTOM + 35}" data-w="{w - 44 - 40 - 32}">{DISCLAIMER}</text>',
         f'<circle cx="{send_x}" cy="{VIEW_BOTTOM + 30}" r="15" fill="var(--user)"/>',
         f'<path d="M{send_x},{VIEW_BOTTOM + 37}v-13m-5.5,5.5l5.5,-5.5l5.5,5.5" fill="none" stroke="#fff" '
         'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',

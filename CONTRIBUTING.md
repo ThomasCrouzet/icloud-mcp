@@ -114,7 +114,7 @@ fail when the public documents drift.
 | Capability and scope tokens | `internal/config` parsers | `scripts/check_docs.py` |
 | Tool manifest and counts | `internal/mcptools/register.go` | `TestDocumentedToolManifest` |
 | Version | `server.json` and `CHANGELOG.md` | `make check-release-metadata` |
-| Supported platforms | `Makefile` targets and the README status table | `scripts/check_platforms.py` |
+| Supported platforms | `Makefile` targets and the README release archive line | `scripts/check_platforms.py` |
 | Registry packages | `server.json` and the release assets | `make check-registry` |
 
 Keep historical observations dated. Do not rewrite a dated snapshot to look
@@ -127,7 +127,8 @@ current. Add a new checked date and keep the old record.
 - **No em dash** (U+2014). Use commas, colons, or different wording.
 - Do not add automated `Co-Authored-By` trailers to commits or tags.
 - Keep the **13 direct requirements** in `go.mod`. All are runtime
-  dependencies. If you add one, add a written justification to the README.
+  dependencies. If you add one, add a written justification to
+  [Architecture](docs/architecture.md#direct-dependencies).
 - Do not add `os/exec`, telemetry, private or reverse-engineered Apple APIs,
   browser automation, or UI automation. Do not add network destinations
   outside the Calendar, Contacts, IMAP, and SMTP allowlists. Do not write to

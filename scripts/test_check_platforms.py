@@ -19,12 +19,7 @@ import check_platforms  # noqa: E402
 MAKEFILE = "TARGETS  := linux/amd64 linux/arm64 darwin/arm64\n"
 README = """# fixture
 
-| Target | Published archive | Native release smoke | Status |
-|--------|-------------------|----------------------|--------|
-| Linux amd64 | Yes | Ubuntu runner | Supported |
-| Linux arm64 | Yes | Ubuntu arm64 runner | Supported |
-| macOS arm64 | Yes | macOS runner | Supported |
-| Windows amd64 | No | None | Compile-only, explicit scope decision |
+**Release archives:** Linux amd64, Linux arm64, and macOS arm64. There is no Windows archive and no support claim for Windows.
 """
 PLATFORMS = """# Platforms
 
@@ -87,16 +82,30 @@ class CheckPlatformsTest(unittest.TestCase):
         self.assertFails("CI native matrix disagrees")
 
     def test_readme_missing_published_target_fails(self):
-        text = README.replace("| Linux arm64 | Yes | Ubuntu arm64 runner | Supported |\n", "")
+        text = README.replace(" Linux arm64,", "")
         (self.root / "README.md").write_text(text, encoding="utf-8")
-        self.assertFails("README status table omits published targets")
+        self.assertFails("README release archive line omits published targets: ['linux/arm64']")
+
+    def test_readme_without_archive_line_fails(self):
+        text = README.replace("**Release archives:**", "Release archives:")
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README must have one '**Release archives:**' line, found 0")
+
+    def test_readme_names_unpublished_target_fails(self):
+        (self.root / "Makefile").write_text("TARGETS  := linux/amd64 darwin/arm64\n", encoding="utf-8")
+        text = CI.replace("            asset_os: linux\n            asset_arch: arm64\n", "")
+        (self.root / ".github" / "workflows" / "ci.yml").write_text(text, encoding="utf-8")
+        self.assertFails("README release archive line names unpublished targets: ['linux/arm64']")
 
     def test_readme_claims_windows_archive_fails(self):
-        text = README.replace(
-            "| Windows amd64 | No | None |", "| Windows amd64 | Yes | None |"
-        )
+        text = README.replace("and macOS arm64.", "macOS arm64, and Windows amd64.")
         (self.root / "README.md").write_text(text, encoding="utf-8")
         self.assertFails("Windows archive")
+
+    def test_readme_without_windows_statement_fails(self):
+        text = README.replace(" There is no Windows archive and no support claim for Windows.", "")
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README does not state that Windows has no archive")
 
     def test_platform_page_missing_native_claim_fails(self):
         text = PLATFORMS.replace(

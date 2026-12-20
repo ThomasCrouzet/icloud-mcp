@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check platform support claims against the build and CI configuration.
 
-The Makefile TARGETS list, the README status table, the platform support page,
+The Makefile TARGETS list, the README release archive line, the platform support page,
 and the CI native matrix must agree. Windows stays compile-only unless the
 documentation and the CI matrix both change. The command uses no network.
 
@@ -22,6 +22,10 @@ README_LABEL = {
     "macOS arm64": "darwin/arm64",
     "Windows amd64": "windows/amd64",
 }
+# The README names the published archives in one sentence. The sentence ends at
+# the first full stop, so a later sentence about Windows is not a claim.
+README_ARCHIVES = re.compile(r"^\*\*Release archives:\*\*([^.\n]*)\.", re.MULTILINE)
+README_WINDOWS = "There is no Windows archive and no support claim for Windows."
 
 
 class PlatformError(Exception):
@@ -62,30 +66,23 @@ def table_rows(text):
 
 
 def check_readme(root, targets):
-    rows = table_rows(read(root, "README.md"))
-    found = {}
-    for cells in rows:
-        if len(cells) < 4 or cells[0] not in README_LABEL:
-            continue
-        found[README_LABEL[cells[0]]] = cells
-    missing = sorted(targets - set(found))
-    if missing:
-        raise PlatformError(f"README status table omits published targets: {missing}")
-    for target in sorted(targets):
-        cells = found[target]
-        if cells[1].lower() != "yes":
-            raise PlatformError(f"README says {target} has no published archive")
-        if "none" in cells[2].lower() or "compile and archive only" in cells[2].lower():
-            raise PlatformError(f"README says {target} has no native release smoke")
-        if "supported" not in cells[3].lower():
-            raise PlatformError(f"README does not claim {target} as supported")
-    windows = found.get("windows/amd64")
-    if not windows:
-        raise PlatformError("README status table omits windows/amd64")
-    if windows[1].lower() != "no":
+    text = read(root, "README.md")
+    lines = README_ARCHIVES.findall(text)
+    if len(lines) != 1:
+        raise PlatformError(
+            f"README must have one '**Release archives:**' line, found {len(lines)}"
+        )
+    found = {target for label, target in README_LABEL.items() if label in lines[0]}
+    if "Windows" in lines[0]:
         raise PlatformError("README claims a Windows archive without native support")
-    if "none" not in windows[2].lower():
-        raise PlatformError("README claims a Windows native smoke without evidence")
+    missing = sorted(targets - found)
+    if missing:
+        raise PlatformError(f"README release archive line omits published targets: {missing}")
+    extra = sorted(found - targets)
+    if extra:
+        raise PlatformError(f"README release archive line names unpublished targets: {extra}")
+    if README_WINDOWS not in text:
+        raise PlatformError("README does not state that Windows has no archive")
     return found
 
 

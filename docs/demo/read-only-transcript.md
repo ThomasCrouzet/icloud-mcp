@@ -107,3 +107,9 @@ No create, update, delete, mutate, trash, or send tool appears.
 The live matrix stays `UNVERIFIED` until a recorded run. See
 [compatibility](../compatibility-matrix.md) and the
 [MCPB status](../distribution/mcpb.md#status).
+
+## The chat animation in the README
+
+The animated chat at the top of the README is a simulation, and its data is
+fictional. The tool names and the `mail.send` permission are real. The reminder
+tool in the chat needs a Mac. `scripts/demo/make_chat_demo.py` writes the image.

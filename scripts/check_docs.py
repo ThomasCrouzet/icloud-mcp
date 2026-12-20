@@ -2,10 +2,12 @@
 """Check public documentation against the implementation and itself.
 
 Checks:
-    Environment keys: .env.example, internal/config source, README, and
-    docs/agent-hosts.md agree on the exact key set and the stated count.
+    Environment keys: .env.example, internal/config source, and the table in
+    docs/agent-hosts.md agree on the exact key set. The README, that page, and
+    docs/architecture.md state the same count.
     Capability tokens: every accepted ICLOUD_MCP_PERMISSIONS token and every
-    resource-scope action is documented in README and docs/agent-hosts.md.
+    resource-scope action is documented in docs/agent-hosts.md. The README
+    states the permission count.
     Relative links: every local Markdown link target exists.
     Pull request template: the contributor checklist names local make targets
     that the Makefile defines, and the registry check only for a release pull
@@ -86,6 +88,7 @@ COUNT_PATTERNS = (
     (Path("docs/agent-hosts.md"), re.compile(r"for all (\d+) product variables")),
     (Path("docs/architecture.md"), re.compile(r"reads and validates the (\d+) environment variables")),
 )
+README_PERMISSION_COUNT = re.compile(r"\*\*(\d+) permissions\*\*")
 
 
 class DocsError(Exception):
@@ -125,16 +128,15 @@ def env_source_keys(root):
 
 def check_env_inventory(root):
     keys = env_source_keys(root)
-    for relative in ("README.md", "docs/agent-hosts.md"):
-        text = read_text(root, relative)
-        documented = set(TABLE_KEY.findall(text))
-        missing = sorted(keys - documented)
-        extra = sorted(documented - keys)
-        if missing or extra:
-            raise DocsError(
-                f"{relative} environment table disagrees with source "
-                f"(missing: {missing}; extra: {extra})"
-            )
+    relative = "docs/agent-hosts.md"
+    documented = set(TABLE_KEY.findall(read_text(root, relative)))
+    missing = sorted(keys - documented)
+    extra = sorted(documented - keys)
+    if missing or extra:
+        raise DocsError(
+            f"{relative} environment table disagrees with source "
+            f"(missing: {missing}; extra: {extra})"
+        )
     for relative, pattern in COUNT_PATTERNS:
         text = read_text(root, relative)
         matches = pattern.findall(text)
@@ -168,16 +170,22 @@ def scope_actions(root):
 def check_capability_docs(root):
     permissions = permission_tokens(root)
     actions = scope_actions(root)
-    for relative in ("README.md", "docs/agent-hosts.md"):
-        text = read_text(root, relative)
-        missing_permissions = sorted(
-            token for token in permissions if f"`{token}`" not in text
+    relative = "docs/agent-hosts.md"
+    text = read_text(root, relative)
+    missing_permissions = sorted(token for token in permissions if f"`{token}`" not in text)
+    missing_actions = sorted(action for action in actions if f"`{action}`" not in text)
+    if missing_permissions or missing_actions:
+        raise DocsError(
+            f"{relative} omits capability tokens "
+            f"(permissions: {missing_permissions}; scopes: {missing_actions})"
         )
-        missing_actions = sorted(action for action in actions if f"`{action}`" not in text)
-        if missing_permissions or missing_actions:
+    stated = README_PERMISSION_COUNT.findall(read_text(root, "README.md"))
+    if not stated:
+        raise DocsError("README.md does not state the permission count")
+    for value in stated:
+        if int(value) != len(permissions):
             raise DocsError(
-                f"{relative} omits capability tokens "
-                f"(permissions: {missing_permissions}; scopes: {missing_actions})"
+                f"README.md states {value} permissions, source has {len(permissions)}"
             )
     return len(permissions), len(actions)
 

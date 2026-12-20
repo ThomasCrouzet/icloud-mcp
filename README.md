@@ -1,19 +1,16 @@
 # icloud-mcp
 
-**iCloud for AI agents.** Calendar, Contacts, Mail, Reminders, iCloud Drive, and Photos in one local Go binary, read-only by default. Works with Hermes Agent, Claude Code, and any MCP client.
+**iCloud MCP server for AI agents.** Calendar, Contacts, Mail, Reminders, iCloud Drive, and Photos in one local Go binary, read-only by default. For Hermes Agent, Claude Code, and any MCP client.
 
 [![CI status](https://github.com/ThomasCrouzet/icloud-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ThomasCrouzet/icloud-mcp/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/ThomasCrouzet/icloud-mcp)](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest)
 [![MIT license](https://img.shields.io/github/license/ThomasCrouzet/icloud-mcp)](LICENSE)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ThomasCrouzet/icloud-mcp)](https://securityscorecards.dev/viewer/?uri=github.com/ThomasCrouzet/icloud-mcp)
+[![Glama score](https://glama.ai/mcp/servers/ThomasCrouzet/icloud-mcp/badges/score.svg)](https://glama.ai/mcp/servers/ThomasCrouzet/icloud-mcp)
 
-`icloud-mcp` runs as a local stdio process that your MCP host starts. It calls iCloud with an app-specific password. Calendar, Contacts, and Mail work on macOS and Linux; Reminders, iCloud Drive, and Photos need a Mac with macOS 14 or later.
+`icloud-mcp` is a local program. Your MCP host starts it and talks to it over stdin and stdout (stdio). The program calls iCloud with an app-specific password. Calendar, Contacts, and Mail work on macOS and Linux. Reminders, iCloud Drive, and Photos need a Mac with macOS 14 or later.
 
-![Simulated chat with an agent that uses icloud-mcp. The agent finds a free evening with search_events and find_free_slots, books a dinner with create_event, adds a reminder with create_reminder, and saves a mail draft with create_draft. It does not send the mail, because the mail.send permission is not granted. Then update_reminder completes the reminder.](docs/assets/demo/icloud-mcp-chat-demo.svg)
-
-*The demo chat is a simulation with fictional data. The tool names and the `mail.send` permission are real; the reminder tools need a Mac.*
-
-**Full documentation: <https://thomascrouzet.github.io/icloud-mcp/>**
+![Simulated chat with an agent that uses icloud-mcp. The data is fictional. The tool names and the mail.send permission are real. The agent finds a free evening with search_events and find_free_slots, and books a dinner with create_event. It finds a contact with search_contacts and saves a mail draft with create_draft. It does not send the mail, because the mail.send permission is not granted. Then it adds a reminder with create_reminder, a tool that needs a Mac.](docs/assets/demo/icloud-mcp-chat-demo.svg)
 
 ## Quick start
 
@@ -21,19 +18,33 @@
 
 You need an Apple Account with two-factor authentication and an [app-specific password](https://support.apple.com/en-us/102654). Never use your main Apple Account password.
 
-```sh
-# macOS: install the server and the signed helper app
-brew install --cask thomascrouzet/tap/icloud-mcp
+**1. Install.** On a Mac, use Homebrew. The command installs `icloud-mcp` and the signed helper app.
 
-# Connect your host (valid names: hermes, claude-code, codex, claude-desktop, vscode, zed, cursor)
+```sh
+brew install --cask thomascrouzet/tap/icloud-mcp
+```
+
+- **Linux, or a Mac without Homebrew.** Download the archive for `linux-amd64`, `linux-arm64`, or `darwin-arm64` from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest), then [verify and extract it](docs/quickstart.md#release-archive-linux-or-macos).
+- **From source.** `go install github.com/ThomasCrouzet/icloud-mcp/cmd/icloud-mcp@latest` builds Calendar, Contacts, and Mail. [A binary that you build cannot use the helper app](docs/quickstart.md#from-source-with-go-install).
+- **Claude Desktop.** Download the `darwin-arm64` `.mcpb` file from the latest release and open it in Claude Desktop. See the [MCPB guide](docs/distribution/mcpb.md).
+
+All methods, upgrade, and removal are in [Install methods](docs/quickstart.md#install-methods).
+
+**2. Connect your host.** Run the setup command with the name of your host:
+
+```sh
+# Hermes Agent: print the block for ~/.hermes/config.yaml
+icloud-mcp setup --host hermes
+
+# Claude Code: write .mcp.json in the current folder
 icloud-mcp setup --host claude-code --write
 ```
 
-Restart your host, then ask: "Call `icloud_capabilities`, then `list_calendars`." The first call must show `readOnly` as true and 14 tools, or 19 if you confirmed an iCloud Mail address during setup.
+Setup asks for your Apple Account email and the app-specific password, and checks them with iCloud. It stores the password in the macOS Keychain, in the Linux Secret Service, or in a file with mode `0600`. The host configuration never holds the password. The other host names are `codex`, `claude-desktop`, `vscode`, `zed`, `cursor`, and `generic`. See the [setup guide](docs/setup.md).
 
-Setup stores the password in the macOS Keychain, the Linux Secret Service, or a file with mode `0600`. The host configuration never holds the password. Other install methods (Linux release archives, `go install`, Claude Desktop MCPB, Windows): see [Install methods](docs/quickstart.md#install-methods) and the [setup guide](docs/setup.md).
+**3. Make the first call.** Restart your host, then ask: "Call `icloud_capabilities`, then `list_calendars`." The first call must show `readOnly` as true and 14 tools, or 19 tools if you confirmed an iCloud Mail address during setup.
 
-**Reminders, iCloud Drive, and Photos on a Mac.** Enable them with the `assistant` or `full` preset, then grant access once, in your logged-in session:
+**Reminders, iCloud Drive, and Photos on a Mac.** Enable them with the `assistant` or `full` preset, then grant access once, at the Mac, in your logged-in session:
 
 ```sh
 icloud-mcp helper authorize    # or one domain: helper authorize reminders|photos|drive
@@ -48,7 +59,7 @@ See the [macOS helper guide](docs/macos-helper.md). Each host has a guide from i
 - **Linux works without a Mac.** Calendar, Contacts, and Mail use CalDAV, CardDAV, IMAP, and SMTP. They work the same on macOS and Linux.
 - **A signed helper app, not UI scripting.** Reminders, iCloud Drive, and Photos go through `IcloudMcpHelper.app`, signed with a Developer ID certificate and notarized by Apple. No browser automation, no private Apple API.
 - **Read-only by default.** The default preset reads Calendar and Contacts and changes nothing. Each kind of change needs its own permission.
-- **Releases that you can verify.** Each archive and each MCPB bundle has a SHA-256 checksum, a cosign signature, and a GitHub build provenance attestation, plus a signed CycloneDX SBOM. See [verify a release](docs/quickstart.md#release-archive-linux-or-macos).
+- **Releases that you can verify.** Each archive and each MCPB bundle of a current release has a SHA-256 checksum, a cosign signature from the release workflow, and a GitHub build provenance attestation. The release also carries a signed CycloneDX SBOM of the Go module. Releases before 1.10.0 have no attestation, and releases before 1.12.1 have no SBOM. See [verify a release](docs/quickstart.md#release-archive-linux-or-macos).
 - **Recorded evidence.** The [decision records](docs/decisions/0001-recurrence-and-invitations.md) state what a live iCloud account accepted in each probe. The [compatibility matrix](docs/compatibility-matrix.md) marks each behavior that is not verified.
 
 ## What it does
@@ -64,13 +75,15 @@ See the [macOS helper guide](docs/macos-helper.md). Each host has a guide from i
 | [Change notifications](docs/change-notifications.md) | None | macOS, Linux | The host learns that a calendar or a mailbox changed. |
 | [Prompts](docs/prompts.md) | None | macOS, Linux | Five MCP prompts, listed as commands by hosts that show prompts. |
 
-Calendar uses CalDAV, Contacts CardDAV, and Mail IMAP and SMTP. The Mac-only domains go through the signed helper app. Calendar is on by default; every other domain is optional and off by default, and every change needs an explicit permission. A host lists a prompt only when each tool that the prompt needs is enabled. The repository also has an [Agent Skill file](docs/agent-skill.md) for hosts that load Agent Skills.
+Calendar uses CalDAV, Contacts uses CardDAV, and Mail uses IMAP and SMTP. The Mac-only domains go through the signed helper app. Calendar is on by default. Every other domain is optional and off by default, and every change needs an explicit permission. A host lists a prompt only when each tool that the prompt needs is enabled. The repository also has an [Agent Skill file](docs/agent-skill.md) for hosts that load Agent Skills.
+
+**Release archives:** Linux amd64, Linux arm64, and macOS arm64. There is no Windows archive and no support claim for Windows. macOS on Intel is not a release target. Apple Notes, Find My, Messages, Home, and Apple TV are out of scope. See the [platform support matrix](docs/platform-support.md).
 
 ## Permissions
 
 <a id="configuration"></a><a id="mcp-tools"></a>
 
-Reads are the default. No switch, flag, or missing setting grants an effect. With no permission set, the server registers **8 read-only tools**, including `icloud_capabilities`. Explicit permissions and domain gates enable up to **67 tools**. A disabled tool does not exist for the host, and a wrong setting stops the server at start, before any network access.
+Reads are the default. No switch, flag, or missing setting grants an effect. The server registers **8 tools with the default read-only profile**, and **67 when explicit permissions and domain gates enable every capability**. A disabled tool does not exist for the host. A wrong setting stops the server at start, before any network access.
 
 | Preset | What it enables | Tools on macOS | Tools elsewhere |
 |---|---|---|---|
@@ -79,9 +92,9 @@ Reads are the default. No switch, flag, or missing setting grants an effect. Wit
 | `full` | Every effect, including each delete and Mail send. Select it only with an explicit decision | 67 | 42 |
 | `custom` | The exact permissions you name in `--permissions` | depends | depends |
 
-`ICLOUD_MCP_PERMISSIONS` holds the list of 29 permissions. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.
+`ICLOUD_MCP_PERMISSIONS` holds a list from the **29 permissions**. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.
 
-Full references: [presets](docs/setup.md#presets), the [tools of each permission](docs/agent-hosts.md#permissions-and-tools), the [configuration reference and the 23 environment variables](docs/agent-hosts.md#configuration-reference), and [`.env.example`](.env.example).
+The server reads exactly **23 product environment variables**. The [configuration reference](docs/agent-hosts.md#configuration-reference) describes each one, and [`.env.example`](.env.example) lists them. See also the [presets](docs/setup.md#presets) and the [tools of each permission](docs/agent-hosts.md#permissions-and-tools).
 
 ## Privacy and security
 
@@ -96,32 +109,22 @@ Full references: [presets](docs/setup.md#presets), the [tools of each permission
 
 Read the [threat model and reporting policy](SECURITY.md) and the [security implementation](docs/security.md).
 
-## Platform support
-
-| Target | Published archive | Status |
-|---|---|---|
-| Linux amd64 | Yes | Supported |
-| Linux arm64 | Yes | Supported |
-| macOS arm64 | Yes | Supported |
-| Windows amd64 | No | Compile-only, explicit scope decision |
-
-Reminders, iCloud Drive, and Photos exist on macOS only. macOS on Intel is not a release target. Apple Notes, Find My, Messages, Home, and Apple TV are out of scope. See the [platform support matrix](docs/platform-support.md).
-
 ## Troubleshooting
 
 Run `icloud-mcp -doctor` to check your connection. It only reads. It never creates, changes, or sends anything.
 
-Then see [troubleshooting by what you see](docs/quickstart.md#troubleshooting-by-what-you-see), the [error codes](docs/error-codes.md), [Mail network troubleshooting](docs/mail-network-troubleshooting.md), and [macOS helper troubleshooting](docs/macos-helper.md#troubleshooting), including the [one-time Reminders re-authorization when upgrading from 1.5.0 or earlier](docs/macos-helper.md#upgrade-from-icloudmcpremindersapp).
+Then see [troubleshooting by what you see](docs/quickstart.md#troubleshooting-by-what-you-see), the [error codes](docs/error-codes.md), [Mail network troubleshooting](docs/mail-network-troubleshooting.md), and [macOS helper troubleshooting](docs/macos-helper.md#troubleshooting).
 
 To report a bug, use [GitHub Issues](https://github.com/ThomasCrouzet/icloud-mcp/issues). Include the version and redacted errors. Never post credentials.
 
 ## Documentation
 
-The [documentation site](https://thomascrouzet.github.io/icloud-mcp/) is built from the `docs/` folder.
+The [documentation site](https://thomascrouzet.github.io/icloud-mcp/) has every page, built from the `docs/` folder. Start with one of these:
 
-- **Start:** [Quickstarts](docs/quickstart.md), [Setup](docs/setup.md), [Host integration](docs/agent-hosts.md), [FAQ](docs/faq.md), [En français](docs/fr.md)
-- **Domains:** [Calendar](docs/caldav-compatibility.md), [Contacts](docs/carddav-compatibility.md), [Mail](docs/mail-compatibility.md), [Reminders](docs/reminders.md), [iCloud Drive](docs/drive.md), [Photos](docs/photos.md), [macOS helper](docs/macos-helper.md), [Change notifications](docs/change-notifications.md), [Prompts](docs/prompts.md), [Agent skill](docs/agent-skill.md)
-- **Reference:** [Error codes](docs/error-codes.md), [Platform support](docs/platform-support.md), [Compatibility matrix](docs/compatibility-matrix.md), [MCPB bundles](docs/distribution/mcpb.md), [Architecture](docs/architecture.md), [Security implementation](docs/security.md), [Decision records](docs/decisions/0001-recurrence-and-invitations.md), [Testing](docs/testing.md), [Changelog](CHANGELOG.md)
+- [Quickstarts](docs/quickstart.md) and the [setup guide](docs/setup.md)
+- [Host integration](docs/agent-hosts.md): configuration, permissions, and tools
+- [Security implementation](docs/security.md) and [architecture](docs/architecture.md)
+- [FAQ](docs/faq.md), [French page](docs/fr.md), and [changelog](CHANGELOG.md)
 
 ## Contributing and security policy
 

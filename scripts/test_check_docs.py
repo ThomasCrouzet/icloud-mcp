@@ -56,18 +56,7 @@ README = """# fixture
 
 The binary reads exactly **6 product environment variables**.
 
-| Variable | Purpose |
-|---|---|
-| `ICLOUD_EMAIL` | identity |
-| `ICLOUD_MCP_READ_ONLY` | switch |
-| `ICLOUD_MCP_PERMISSIONS` | capability list |
-| `ICLOUD_MCP_ENABLE_REMINDERS` | Reminders gate |
-| `ICLOUD_MCP_ENABLE_DRIVE` | Drive gate |
-| `ICLOUD_MCP_ENABLE_PHOTOS` | Photos gate |
-
-`ICLOUD_MCP_PERMISSIONS` accepts `calendar.read` and `mail.archive`.
-
-`ICLOUD_MCP_RESOURCE_SCOPES` accepts `calendar.read` and `mail.archive`.
+`ICLOUD_MCP_PERMISSIONS` holds a list from the **2 permissions**.
 
 See [host guide](docs/agent-hosts.md).
 """
@@ -257,10 +246,14 @@ class CheckDocsTest(unittest.TestCase):
         (self.root / ".env.example").write_text("ICLOUD_EMAIL=\n", encoding="utf-8")
         self.assertFails("disagree on environment keys")
 
-    def test_readme_table_missing_key_fails(self):
-        text = README.replace("| `ICLOUD_MCP_READ_ONLY` | switch |\n", "")
-        (self.root / "README.md").write_text(text, encoding="utf-8")
-        self.assertFails("README.md environment table disagrees")
+    def test_host_page_table_missing_key_fails(self):
+        text = AGENT_HOSTS.replace("| `ICLOUD_MCP_READ_ONLY` | false |\n", "")
+        (self.root / "docs" / "agent-hosts.md").write_text(text, encoding="utf-8")
+        self.assertFails("docs/agent-hosts.md environment table disagrees")
+
+    def test_readme_without_the_key_table_passes(self):
+        self.assertNotIn("| `ICLOUD_EMAIL` |", README)
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
 
     def test_stated_count_mismatch_fails(self):
         text = README.replace("exactly **6 product", "exactly **7 product")
@@ -273,9 +266,21 @@ class CheckDocsTest(unittest.TestCase):
         self.assertFails("omits capability tokens")
 
     def test_missing_scope_action_fails(self):
-        text = README.replace("accepts `calendar.read` and `mail.archive`", "accepts `calendar.read`")
-        (self.root / "README.md").write_text(text, encoding="utf-8")
+        text = AGENT_HOSTS.replace(
+            "accepts `calendar.read` and `mail.archive`", "accepts `calendar.read`"
+        )
+        (self.root / "docs" / "agent-hosts.md").write_text(text, encoding="utf-8")
         self.assertFails("scopes: ['mail.archive']")
+
+    def test_readme_permission_count_mismatch_fails(self):
+        text = README.replace("the **2 permissions**", "the **3 permissions**")
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README.md states 3 permissions, source has 2")
+
+    def test_readme_without_permission_count_fails(self):
+        text = README.replace("the **2 permissions**", "the permissions")
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README.md does not state the permission count")
 
     def test_broken_relative_link_fails(self):
         (self.root / "README.md").write_text(
