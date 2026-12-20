@@ -83,7 +83,32 @@ It applies for all 6 product variables.
 
 `ICLOUD_MCP_RESOURCE_SCOPES` accepts `calendar.read` and `mail.archive`.
 """
-ARCHITECTURE = "# Architecture\n\n`config.Load` reads and validates the 6 environment variables.\n"
+ARCHITECTURE = """# Architecture
+
+`config.Load` reads and validates the 6 environment variables.
+
+## Direct dependencies
+
+The project has one module and exactly **2** direct requirements.
+
+| Dependency | Exact version | Justification |
+|------------|---------------|---------------|
+| `github.com/mark3labs/mcp-go` | `v1.9.0` | MCP stdio |
+| `golang.org/x/sys` | `v0.51.0` | Peer credentials |
+
+## Next section
+"""
+GO_MOD = """module github.com/example/fixture
+
+go 1.26.0
+
+require (
+\tgithub.com/mark3labs/mcp-go v1.9.0
+\tgolang.org/x/sys v0.51.0
+)
+
+require github.com/google/uuid v1.6.0 // indirect
+"""
 FUZZ_PAGE = """# Testing
 
 Each parser package must have native fuzz targets:
@@ -206,6 +231,7 @@ def make_repo(root):
     (root / "docs" / "agent-hosts.md").write_text(AGENT_HOSTS, encoding="utf-8")
     (root / "docs" / "architecture.md").write_text(ARCHITECTURE, encoding="utf-8")
     (root / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
+    (root / "go.mod").write_text(GO_MOD, encoding="utf-8")
     (root / "Makefile").write_text(MAKEFILE, encoding="utf-8")
     (root / ".github").mkdir()
     (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
@@ -525,6 +551,44 @@ class CheckDocsTest(unittest.TestCase):
     def test_dockerignore_that_drops_the_example_fails(self):
         self.write_dockerignore(DOCKERIGNORE.replace("!.env.example\n", ""))
         self.assertFails("must keep .env.example in the build context")
+
+    def write_architecture(self, text):
+        (self.root / "docs" / "architecture.md").write_text(text, encoding="utf-8")
+
+    def test_dependency_version_that_differs_from_go_mod_fails(self):
+        self.write_architecture(ARCHITECTURE.replace("`v1.9.0`", "`v1.7.0`"))
+        self.assertFails(
+            "docs/architecture.md lists github.com/mark3labs/mcp-go v1.7.0, go.mod requires v1.9.0"
+        )
+
+    def test_dependency_missing_from_the_table_fails(self):
+        self.write_architecture(
+            ARCHITECTURE.replace("| `golang.org/x/sys` | `v0.51.0` | Peer credentials |\n", "")
+        )
+        self.assertFails("docs/architecture.md omits the direct dependency golang.org/x/sys")
+
+    def test_indirect_dependency_in_the_table_fails(self):
+        self.write_architecture(
+            ARCHITECTURE.replace(
+                "| `golang.org/x/sys`",
+                "| `github.com/google/uuid` | `v1.6.0` | Not direct |\n| `golang.org/x/sys`",
+            )
+        )
+        self.assertFails(
+            "docs/architecture.md lists github.com/google/uuid, which go.mod does not require directly"
+        )
+
+    def test_single_line_require_counts(self):
+        (self.root / "go.mod").write_text(
+            GO_MOD.replace("\tgolang.org/x/sys v0.51.0\n", "")
+            + "require golang.org/x/sys v0.52.0\n",
+            encoding="utf-8",
+        )
+        self.assertFails("docs/architecture.md lists golang.org/x/sys v0.51.0, go.mod requires v0.52.0")
+
+    def test_stated_dependency_count_mismatch_fails(self):
+        self.write_architecture(ARCHITECTURE.replace("exactly **2**", "exactly **3**"))
+        self.assertFails("docs/architecture.md states 3 direct requirements, go.mod has 2")
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")

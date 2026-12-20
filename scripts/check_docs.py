@@ -27,6 +27,8 @@ Checks:
     Docker context: .dockerignore keeps local .env files out of the build
     context and keeps .env.example in it.
     Release metadata: server.json and CHANGELOG.md share one version.
+    Direct dependencies: the table of docs/architecture.md names each direct
+    requirement of go.mod with its exact version, and states their count.
 
 Tool counts and tool names are checked from Go by
 internal/mcptools/docs_consistency_test.go.
@@ -103,6 +105,11 @@ COUNT_PATTERNS = (
     (Path("docs/architecture.md"), re.compile(r"reads and validates the (\d+) environment variables")),
 )
 README_PERMISSION_COUNT = re.compile(r"\*\*(\d+) permissions\*\*")
+DEPENDENCY_PAGE = Path("docs/architecture.md")
+DEPENDENCY_SECTION = "## Direct dependencies"
+DEPENDENCY_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|", re.MULTILINE)
+DEPENDENCY_COUNT = re.compile(r"exactly \*\*(\d+)\*\* direct\s+requirements")
+GO_REQUIRE = re.compile(r"^(?:require\s+)?(\S+)\s+(v\S+)(\s*//.*)?$")
 
 
 class DocsError(Exception):
@@ -523,6 +530,69 @@ def check_release_version(root):
     return version
 
 
+def go_mod_direct_requirements(root):
+    """Return the direct requirements of go.mod, module to version."""
+    requirements = {}
+    in_block = False
+    for raw in read_text(root, "go.mod").splitlines():
+        line = raw.strip()
+        if line.startswith("require ("):
+            in_block = True
+            continue
+        if in_block and line == ")":
+            in_block = False
+            continue
+        if not (in_block or line.startswith("require ")):
+            continue
+        match = GO_REQUIRE.match(line)
+        if match and "indirect" not in (match.group(3) or ""):
+            requirements[match.group(1)] = match.group(2)
+    if not requirements:
+        raise DocsError("go.mod has no direct requirement")
+    return requirements
+
+
+def check_direct_dependencies(root):
+    """Keep the dependency table of docs/architecture.md equal to go.mod.
+
+    A reader uses the table to audit what the binary links. A version that
+    differs from go.mod makes the table untrustworthy.
+    """
+    relative = str(DEPENDENCY_PAGE)
+    text = read_text(root, relative)
+    if DEPENDENCY_SECTION not in text:
+        raise DocsError(f"{relative} has no '{DEPENDENCY_SECTION}' section")
+    section = text.partition(DEPENDENCY_SECTION)[2]
+    following = re.search(r"^## ", section, re.MULTILINE)
+    if following:
+        section = section[: following.start()]
+    listed = {}
+    for module, version in DEPENDENCY_ROW.findall(section):
+        listed[module] = version
+    required = go_mod_direct_requirements(root)
+    for module in sorted(set(listed) - set(required)):
+        raise DocsError(
+            f"{relative} lists {module}, which go.mod does not require directly"
+        )
+    for module in sorted(set(required) - set(listed)):
+        raise DocsError(f"{relative} omits the direct dependency {module}")
+    for module in sorted(required):
+        if listed[module] != required[module]:
+            raise DocsError(
+                f"{relative} lists {module} {listed[module]}, "
+                f"go.mod requires {required[module]}"
+            )
+    stated = DEPENDENCY_COUNT.findall(section)
+    if not stated:
+        raise DocsError(f"{relative} does not state the direct requirement count")
+    for value in stated:
+        if int(value) != len(required):
+            raise DocsError(
+                f"{relative} states {value} direct requirements, go.mod has {len(required)}"
+            )
+    return len(required)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     root = Path(argv[0]).resolve() if argv else Path.cwd().resolve()
@@ -538,6 +608,7 @@ def main(argv=None):
         read_only_domains = check_security_policy(root)
         docker_patterns = check_docker_context(root)
         version = check_release_version(root)
+        dependencies = check_direct_dependencies(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
         return 1
@@ -548,7 +619,8 @@ def main(argv=None):
         f"{readme_anchors} README anchors, "
         f"{make_targets} pull request make targets, {bug_fields} bug form "
         f"fields, {fuzz} fuzz targets, {read_only_domains} read-only domains, "
-        f"{docker_patterns} docker ignore patterns, version {version}"
+        f"{docker_patterns} docker ignore patterns, version {version}, "
+        f"{dependencies} direct dependencies"
     )
     return 0
 
