@@ -70,6 +70,12 @@ Checks:
     Timeouts: the go test and fuzz smoke steps of the required ci job carry a
     step limit, and the job limit holds both step limits plus the measured
     time of the other steps, so a slow tag run does not stop a release.
+    Path filter: the required ci job classifies the changed paths with
+    scripts/ci_paths.py in a step that always runs. The job has no needs and
+    no condition. Each step condition is the exact heavy condition, except the
+    fuzz smoke condition, and the documentation, guard, and text checks always
+    run. The macOS helper job runs under the exact helper condition of the
+    changes job.
 
 The parser reads the workflow subset that these files use: mappings, block
 scalars, and sequences of mappings. Run from the repository root:
@@ -317,6 +323,40 @@ MAKEFILE_CHECK_WORKFLOWS = (
 CI_JOB = "ci"
 CI_TIMED_STEPS = ("go test (race + coverprofile)", "fuzz smoke")
 CI_OTHER_STEPS_MINUTES = 6
+# A pull request that changes documentation only skips the heavy steps of the
+# required ci job. The job classifies the paths in its own first step and never
+# skips as a job, because a skipped job reports success to a required check.
+# Each other step of the job either always runs or reads the classification
+# with the exact condition below. scripts/ci_paths.py runs everything for an
+# event other than pull_request.
+CHANGES_JOB = "changes"
+CHANGES_STEP = "Classify the changed paths"
+CHANGES_ID = "changes"
+CHANGES_ENV = {
+    "EVENT_NAME": "${{ github.event_name }}",
+    "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+    "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+}
+CHANGES_COMMAND = (
+    'python3 scripts/ci_paths.py --event "$EVENT_NAME" '
+    '--base "$BASE_SHA" --head "$HEAD_SHA" --output "$GITHUB_OUTPUT"'
+)
+HEAVY_CONDITION = "steps.changes.outputs.heavy == 'true'"
+HELPER_CONDITION = "needs.changes.outputs.helper == 'true'"
+HELPER_OUTPUT = "${{ steps.changes.outputs.helper }}"
+FUZZ_STEP = "fuzz smoke"
+FUZZ_CONDITION = (
+    "startsWith(github.ref, 'refs/tags/v') || "
+    "(github.event_name == 'workflow_dispatch' && inputs.fuzz)"
+)
+CI_ALWAYS_STEPS = (
+    "gofmt",
+    "public text policy",
+    "security guardrails",
+    "documentation consistency",
+    "platform claim consistency",
+    "release workflow guard",
+)
 EXPECTED_SIGN_SECRETS = [
     "APPLE_API_ISSUER",
     "APPLE_API_KEY",
@@ -1991,6 +2031,87 @@ def check_ci_timeouts(label, workflow, errors):
         )
 
 
+def check_changes_step(label, job_name, job, errors):
+    """Return the index of the classification step, or None."""
+    for index, step in enumerate(steps(job, label)):
+        if step.get("name") != CHANGES_STEP:
+            continue
+        if step.get("id") != CHANGES_ID:
+            errors.append(f"{label}: job {job_name!r} step {CHANGES_STEP!r} must have id {CHANGES_ID!r}")
+        if "if" in step or "continue-on-error" in step:
+            errors.append(f"{label}: job {job_name!r} step {CHANGES_STEP!r} must always run")
+        if step.get("env") != CHANGES_ENV:
+            errors.append(
+                f"{label}: job {job_name!r} step {CHANGES_STEP!r} must bind exactly "
+                f"{CHANGES_ENV!r}, so EVENT_NAME and the commits come from the event"
+            )
+        if " ".join(logical_lines(step.get("run") or "")) != CHANGES_COMMAND:
+            errors.append(
+                f"{label}: job {job_name!r} step {CHANGES_STEP!r} must run exactly "
+                f"{CHANGES_COMMAND!r}"
+            )
+        return index
+    errors.append(f"{label}: job {job_name!r} has no step {CHANGES_STEP!r}")
+    return None
+
+
+def check_path_filter(label, workflow, errors):
+    all_jobs = jobs(workflow, label)
+    job = all_jobs.get(CI_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {CI_JOB!r} is absent")
+        return
+    if "needs" in job or "if" in job:
+        errors.append(
+            f"{label}: job {CI_JOB!r} must have no needs and no condition, "
+            "because a skipped job passes a required check"
+        )
+    classify = check_changes_step(label, CI_JOB, job, errors)
+    names = set()
+    for index, step in enumerate(steps(job, label)):
+        name = step.get("name", "")
+        names.add(name)
+        condition = step.get("if")
+        if condition is None:
+            continue
+        if name == FUZZ_STEP and condition == FUZZ_CONDITION:
+            continue
+        if condition != HEAVY_CONDITION:
+            errors.append(
+                f"{label}: job {CI_JOB!r} step {name!r} condition must be "
+                f"{HEAVY_CONDITION!r}, not {condition!r}"
+            )
+        elif classify is None or index < classify:
+            errors.append(
+                f"{label}: job {CI_JOB!r} step {name!r} runs before {CHANGES_STEP!r}"
+            )
+        if name in CI_ALWAYS_STEPS:
+            errors.append(f"{label}: job {CI_JOB!r} step {name!r} must always run")
+    for name in CI_ALWAYS_STEPS:
+        if name not in names:
+            errors.append(f"{label}: job {CI_JOB!r} has no step {name!r}")
+
+    changes = all_jobs.get(CHANGES_JOB)
+    if not isinstance(changes, dict):
+        errors.append(f"{label}: job {CHANGES_JOB!r} is absent")
+    else:
+        if "if" in changes or "needs" in changes:
+            errors.append(f"{label}: job {CHANGES_JOB!r} must have no needs and no condition")
+        if (changes.get("outputs") or {}).get("helper") != HELPER_OUTPUT:
+            errors.append(
+                f"{label}: job {CHANGES_JOB!r} output helper must be {HELPER_OUTPUT!r}"
+            )
+        check_changes_step(label, CHANGES_JOB, changes, errors)
+    ad_hoc = all_jobs.get(AD_HOC_JOB)
+    if isinstance(ad_hoc, dict):
+        if ad_hoc.get("if") != HELPER_CONDITION:
+            errors.append(
+                f"{label}: job {AD_HOC_JOB!r} condition must be exactly {HELPER_CONDITION!r}"
+            )
+        if CHANGES_JOB not in need_names(ad_hoc):
+            errors.append(f"{label}: job {AD_HOC_JOB!r} must need {CHANGES_JOB!r}")
+
+
 def makefile_recipes(text):
     recipes = {}
     current = None
@@ -2048,6 +2169,7 @@ def main(argv=None):
             raise WorkflowError("ci.yml is absent")
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
         check_ci_timeouts("ci.yml", loaded["ci.yml"], errors)
+        check_path_filter("ci.yml", loaded["ci.yml"], errors)
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
         check_helper_job("ci.yml", loaded["ci.yml"], errors)
         check_sbom_job("ci.yml", loaded["ci.yml"], errors)

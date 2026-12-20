@@ -493,6 +493,93 @@ class CiTimeoutTests(unittest.TestCase):
         self.assertEqual(self.run_guard(broken)[0], 1)
 
 
+class PathFilterTests(unittest.TestCase):
+    """A documentation-only pull request skips the heavy steps of ci only.
+
+    The required ci job classifies the paths in its own first step and never
+    skips as a job. Only the heavy steps read the classification. The macOS
+    helper job reads the output of the changes job.
+    """
+
+    def run_guard(self, workflow):
+        with mutated_tree(workflow, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr, contextlib.redirect_stdout(io.StringIO()):
+                status = guard.main([root])
+        return status, stderr.getvalue()
+
+    def assert_rejected(self, old, new, fragment, count=1):
+        text = ci_text()
+        self.assertEqual(text.count(old), count, old)
+        status, message = self.run_guard(text.replace(old, new, 1))
+        self.assertEqual(status, 1, f"the guard accepted: {new!r}")
+        self.assertIn(fragment, message)
+
+    def test_real_workflow_passes(self):
+        self.assertEqual(self.run_guard(ci_text())[0], 0)
+
+    def test_the_classification_step_cannot_be_removed(self):
+        self.assert_rejected("        id: changes\n", "        id: paths\n", "Classify the changed paths", count=2)
+
+    def test_the_classification_step_cannot_be_skipped(self):
+        self.assert_rejected(
+            "        id: changes\n",
+            "        id: changes\n        if: github.event_name == 'push'\n",
+            "Classify the changed paths",
+            count=2,
+        )
+
+    def test_the_event_cannot_be_fixed(self):
+        self.assert_rejected(
+            "          EVENT_NAME: ${{ github.event_name }}\n          BASE_SHA:",
+            "          EVENT_NAME: pull_request\n          BASE_SHA:",
+            "EVENT_NAME",
+            count=2,
+        )
+
+    def test_an_always_step_cannot_read_the_classification(self):
+        for name in guard.CI_ALWAYS_STEPS:
+            with self.subTest(step=name):
+                self.assert_rejected(
+                    f"      - name: {name}\n",
+                    f"      - name: {name}\n        if: {guard.HEAVY_CONDITION}\n",
+                    name,
+                )
+
+    def test_a_heavy_step_takes_only_the_exact_condition(self):
+        self.assert_rejected(
+            f"      - name: golangci-lint\n        if: {guard.HEAVY_CONDITION}\n",
+            "      - name: golangci-lint\n        if: steps.changes.outputs.heavy != 'false' && github.event_name == 'push'\n",
+            "golangci-lint",
+        )
+
+    def test_the_ci_job_cannot_need_or_skip_as_a_job(self):
+        line = "    name: gofmt / vet / lint / test / build\n"
+        for extra in ("    needs: [changes]\n", "    if: github.event_name != 'pull_request'\n"):
+            with self.subTest(extra=extra):
+                self.assert_rejected(line, line + extra, "job 'ci'")
+
+    def test_the_helper_job_condition_is_exact(self):
+        self.assert_rejected(
+            f"    if: {guard.HELPER_CONDITION}\n",
+            "    if: needs.changes.outputs.helper == 'true' && github.event_name == 'pull_request'\n",
+            "reminders-helper",
+        )
+
+    def test_the_helper_job_needs_the_changes_job(self):
+        self.assert_rejected(
+            f"    needs: [changes]\n    if: {guard.HELPER_CONDITION}\n",
+            f"    if: {guard.HELPER_CONDITION}\n",
+            "reminders-helper",
+        )
+
+    def test_the_changes_job_exports_its_step_output(self):
+        self.assert_rejected(
+            "      helper: ${{ steps.changes.outputs.helper }}\n",
+            "      helper: 'true'\n",
+            "changes",
+        )
+
+
 class BuilderImageTests(unittest.TestCase):
     """make release reads the Go builder image from the Dockerfile only.
 

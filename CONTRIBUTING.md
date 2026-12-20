@@ -238,6 +238,9 @@ These voluntary maintainer targets are not a paid SLA:
   windows/amd64 smoke build. The public-text policy checks the tracked tree.
   It also checks new commit messages in the PR or push range. Coverage must meet
   the package floors and the 78% aggregate threshold.
+- A PR that changes documentation only skips the lint, race test, coverage,
+  vulnerability, and build steps. See the CI gates section of
+  [docs/testing.md](docs/testing.md#ci-gates) for the path rules.
 - Tag releases require green CI.
 - Do not commit secrets, `.env` files, or local agent notes.
 - Do not create or store audit or review reports in this repository.
