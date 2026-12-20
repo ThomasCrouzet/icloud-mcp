@@ -30,7 +30,8 @@ Checks:
     A job that passes --require-cosign installs cosign in an earlier step, with
     a commit-pinned installer and the release version that the tests use.
     scripts/test_scripts_hygiene.py checks that the Makefile check-registry and
-    check-workflows targets keep their commands.
+    check-workflows targets keep their commands, and this guard checks that the
+    check-workflows target keeps that test, so neither can leave unseen.
     SBOM: the sbom job holds no environment and no secret, runs only for a tag
     or an explicit native dispatch, and installs one tool pinned by version and
     module checksum through the Go module proxy. Its step builds the SBOM with
@@ -342,9 +343,14 @@ FUZZ_CONDITION = (
     "startsWith(github.ref, 'refs/tags/v') || "
     "(github.event_name == 'workflow_dispatch' && inputs.fuzz)"
 )
+# The Makefile command that runs the recipe checks. The hygiene test requires
+# the guard command in the same target, so each one keeps the other.
+MAKEFILE_HYGIENE_TARGET = "check-workflows"
+MAKEFILE_HYGIENE_COMMAND = "python3 -m unittest scripts/test_scripts_hygiene.py"
 CI_ALWAYS_STEPS = (
     "gofmt",
     "public text policy",
+    "mod verify and tidy",
     "security guardrails",
     "documentation consistency",
     "platform claim consistency",
@@ -1182,6 +1188,36 @@ def check_tap_job(label, workflow, errors):
     ):
         if required not in cleanup:
             errors.append(f"{label}: the {TAP_JOB} cleanup lacks {required!r}")
+
+
+def check_hygiene_command(root, errors):
+    """The check-workflows target must run the script hygiene test.
+
+    That test holds the recipe checks of the Makefile. Without this rule, the
+    deletion of one recipe line would remove them from the required check.
+    """
+    path = root / "Makefile"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"Makefile: cannot read {path}: {exc}")
+        return
+    recipe = []
+    current = None
+    for raw in text.splitlines():
+        if raw.startswith("\t"):
+            if current == MAKEFILE_HYGIENE_TARGET:
+                recipe.append(raw.strip())
+            continue
+        if raw and not raw.startswith((" ", "#")):
+            current = raw.split(":", 1)[0].strip() if ":" in raw else None
+        elif raw:
+            current = None
+    if MAKEFILE_HYGIENE_COMMAND not in recipe:
+        errors.append(
+            f"Makefile: the {MAKEFILE_HYGIENE_TARGET} target must run "
+            f"{MAKEFILE_HYGIENE_COMMAND!r}"
+        )
 
 
 def check_cask_template(root, errors):
@@ -2135,6 +2171,7 @@ def main(argv=None):
         check_action_pinning("ci.yml", loaded["ci.yml"], errors)
         check_helper_entitlements("ci.yml", loaded["ci.yml"], root, errors)
         check_cask_template(root, errors)
+        check_hygiene_command(root, errors)
         if "publish-registry.yml" in loaded:
             check_registry_workflow("publish-registry.yml", loaded["publish-registry.yml"], errors)
             check_release_path_suppression(

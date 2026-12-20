@@ -980,6 +980,24 @@ class MutationTests(unittest.TestCase):
         with mutated_tree(mutated, workflow_name, makefile=makefile) as temporary:
             return guard.main([temporary])
 
+    def test_a_makefile_without_the_hygiene_test_is_rejected(self):
+        # scripts/test_scripts_hygiene.py holds the recipe checks. Without its
+        # line, the deletion of a guard command would pass the required check.
+        line = "\t" + guard.MAKEFILE_HYGIENE_COMMAND + "\n"
+        self.assertEqual(self.run_mutation("Makefile", line, ""), 1)
+
+    def test_the_hygiene_test_in_another_target_does_not_count(self):
+        line = "\t" + guard.MAKEFILE_HYGIENE_COMMAND + "\n"
+        self.assertIn(line, self.makefile)
+        moved = self.makefile.replace(line, "", 1) + "\nother-target:\n" + line
+        with mutated_tree(None, None, makefile=moved) as temporary:
+            self.assertEqual(guard.main([temporary]), 1)
+
+    def test_the_hygiene_test_as_a_comment_does_not_count(self):
+        line = "\t" + guard.MAKEFILE_HYGIENE_COMMAND + "\n"
+        commented = "\t# " + guard.MAKEFILE_HYGIENE_COMMAND + "\n"
+        self.assertEqual(self.run_mutation("Makefile", line, commented), 1)
+
     def test_m1_continue_on_error_is_rejected(self):
         self.assertEqual(
             self.run_mutation(
