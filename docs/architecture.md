@@ -103,6 +103,7 @@ not change a successful discovery cache.
 | Package | Role |
 |---------|------|
 | `cmd/icloud-mcp` | Configuration wiring, independent domain construction, capability plan, timeouts, stdio |
+| `internal/onboard` | Guided `setup` and the `config` generator: terminal prompts, presets, credential check, password store, and host configuration blocks and file writes. The MCP server never imports it |
 | `internal/config` | Strict booleans, environment validation, `file://` secrets (0600+, 4 KiB), Mail recipient policy |
 | `internal/security` | DAV and socket allowlists, TLS policy, redaction, process-local audit tokens |
 | `internal/icloud` | Calendar CalDAV, iCalendar, recurrence, free slots, and validation.<br>Calendar retry/rate policy; per-calendar materialization 2,500; multi-calendar materialization 10,000; imported-UID REPORT +/-50y. |
@@ -110,8 +111,11 @@ not change a successful discovery cache.
 | `internal/mail` | Mail service, MIME handling, IMAP mutation policy, SMTP submission |
 | `internal/mail/imapadapter` | Narrow beta go-imap boundary and decode-time protocol guard |
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
+| `internal/watch` | Change notifications for one watched collection per subscription: bounded subscription engine, Calendar sync token polling, restart with backoff; a report carries the resource URI only |
+| `internal/synctoken` | Seals a WebDAV sync token with its collection identity and a message authentication code into one opaque value for Calendar and Contacts |
 | `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
 | `internal/reminders` | Reminders domain of the helper: operations, arguments, bounds, and result checks |
+| `internal/reminders/reminderstest` | Test support only: a fake Reminders helper on a real Unix socket, a fake launcher, and a fake peer verifier |
 | `internal/helperclient` | Shared helper wire client for the Reminders, Drive, and Photos domains: request line, response decoder, retry and outcome rules |
 | `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
 | `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |

@@ -1,7 +1,9 @@
 package mcptools
 
 import (
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -152,6 +154,58 @@ func TestSetupPageStatesTheToolListSizes(t *testing.T) {
 	}
 	if stated, _ := strconv.Atoi(strings.ReplaceAll(ceiling[1], ",", "")); stated != fullProfileCeilingBytes {
 		t.Errorf("docs/setup.md states a %d byte ceiling, the test pins %d", stated, fullProfileCeilingBytes)
+	}
+}
+
+// TestArchitecturePackagesTableNamesEveryGoPackage keeps the Packages table
+// of docs/architecture.md equal to the Go packages under cmd and internal:
+// each directory with a non-test Go file needs one row.
+func TestArchitecturePackagesTableNamesEveryGoPackage(t *testing.T) {
+	page := readDocFile(t, "../../docs/architecture.md")
+	start := strings.Index(page, "\n## Packages\n")
+	if start < 0 {
+		t.Fatal("docs/architecture.md has no Packages section")
+	}
+	section := page[start+1:]
+	if end := strings.Index(section[1:], "\n## "); end >= 0 {
+		section = section[:end+1]
+	}
+	rows := map[string]bool{}
+	for _, match := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\|").FindAllStringSubmatch(section, -1) {
+		rows[match[1]] = true
+	}
+	packages := map[string]bool{}
+	for _, top := range []string{"cmd", "internal"} {
+		root := filepath.Join("..", "..", top)
+		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			name := entry.Name()
+			if entry.IsDir() && (name == "testdata" || strings.HasPrefix(name, ".")) {
+				return filepath.SkipDir
+			}
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				return nil
+			}
+			relative, err := filepath.Rel(filepath.Join("..", ".."), filepath.Dir(path))
+			if err != nil {
+				return err
+			}
+			packages[filepath.ToSlash(relative)] = true
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(packages) < 10 {
+		t.Fatalf("found only %d Go packages, so the check proves little", len(packages))
+	}
+	for name := range packages {
+		if !rows[name] {
+			t.Errorf("docs/architecture.md Packages table has no row for %s", name)
+		}
 	}
 }
 
