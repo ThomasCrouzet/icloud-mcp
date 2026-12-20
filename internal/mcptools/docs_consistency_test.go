@@ -101,7 +101,7 @@ func TestSetupPageStatesTheToolListSizes(t *testing.T) {
 		env := profile.env
 		label := map[string]string{
 			"default": "Default profile, without any optional domain",
-			"all-on":  "Every domain through the legacy permission switch",
+			"all-on":  "Calendar, Contacts, and Mail through explicit permissions",
 		}[profile.name]
 		if label == "" {
 			continue
