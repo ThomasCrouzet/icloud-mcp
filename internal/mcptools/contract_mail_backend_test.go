@@ -84,6 +84,8 @@ type contractMailBackend struct {
 	condstore, malformedStore, modifiedStore                bool
 	modseq                                                  uint64
 	errors                                                  []string
+	// drafts lists a SPECIAL-USE Drafts mailbox, which create_draft needs.
+	drafts bool
 }
 
 func (b *contractMailBackend) snapshot() map[string]any {
@@ -291,6 +293,9 @@ func (b *contractMailBackend) serveIMAP(conn net.Conn) error {
 				destination = "Archive"
 			}
 			response = "* LIST () \"/\" \"" + source + "\"\r\n* LIST () \"/\" \"" + destination + "\"\r\n* LIST () \"/\" \"Projects\"\r\n* LIST (\\Trash) \"/\" \"Trash\"\r\n* LIST (\\Sent) \"/\" \"Sent\"\r\n" + response
+			if b.drafts {
+				response = "* LIST (\\Drafts) \"/\" \"Drafts\"\r\n" + response
+			}
 		case f[1] == "SELECT" || f[1] == "EXAMINE":
 			validity := b.validity
 			if validity == 0 {

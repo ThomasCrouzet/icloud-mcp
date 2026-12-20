@@ -393,7 +393,7 @@ func TestDriveReadReportsTextAndTruncation(t *testing.T) {
 		t.Fatalf("read failed: %+v", call.result)
 	}
 	text := resultText(t, call.result)
-	for _, want := range []string{`"content": "hello"`, `"truncated": true`, `"download_state": "current"`} {
+	for _, want := range []string{`"content":"hello"`, `"truncated":true`, `"download_state":"current"`} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("read response omits %s: %s", want, text)
 		}
@@ -527,7 +527,7 @@ func TestDriveDeleteNeedsTheExactName(t *testing.T) {
 	if deleted.result == nil || deleted.result.IsError {
 		t.Fatalf("delete failed: %+v", deleted.result)
 	}
-	if !strings.Contains(resultText(t, deleted.result), `"deleted": true`) {
+	if !strings.Contains(resultText(t, deleted.result), `"deleted":true`) {
 		t.Fatalf("delete response = %s", resultText(t, deleted.result))
 	}
 }
@@ -693,7 +693,7 @@ func TestPhotosExportReturnsImageContent(t *testing.T) {
 	if images != 1 {
 		t.Fatalf("image content count = %d, want 1", images)
 	}
-	if !strings.Contains(resultText(t, call.result), `"bytes": 4`) {
+	if !strings.Contains(resultText(t, call.result), `"bytes":4`) {
 		t.Fatalf("metadata = %s", resultText(t, call.result))
 	}
 }
@@ -776,7 +776,7 @@ func TestCapabilitiesReportsDriveAndPhotos(t *testing.T) {
 		t.Fatalf("capabilities failed: %+v", call.result)
 	}
 	text := resultText(t, call.result)
-	for _, want := range []string{`"drive": true`, `"photos": true`, `"driveWrite": true`, `"photosRead": true`} {
+	for _, want := range []string{`"drive":true`, `"photos":true`, `"driveWrite":true`, `"photosRead":true`} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("capabilities omit %s: %s", want, text)
 		}

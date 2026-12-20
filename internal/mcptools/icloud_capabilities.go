@@ -14,7 +14,7 @@ func newICloudCapabilitiesTool(plan CapabilityPlan) mcp.Tool {
 	if plan.RemindersEnabled() {
 		// Only a Reminders configuration gets the extended shape, so the
 		// tools/list bytes of every other configuration stay unchanged.
-		return mcp.NewTool("icloud_capabilities",
+		return newTool("icloud_capabilities",
 			mcp.WithOutputSchema[icloudCapabilitiesRemindersResponse](),
 			mcp.WithDescription("Returns enabled local iCloud domains and tools without network access or account data. With Reminders enabled, it asks the local macOS helper for its status with a short timeout."),
 			mcp.WithReadOnlyHintAnnotation(true),
@@ -22,7 +22,7 @@ func newICloudCapabilitiesTool(plan CapabilityPlan) mcp.Tool {
 			mcp.WithDestructiveHintAnnotation(false),
 		)
 	}
-	return mcp.NewTool("icloud_capabilities",
+	return newTool("icloud_capabilities",
 		mcp.WithOutputSchema[icloudCapabilitiesResponse](),
 		mcp.WithDescription("Returns enabled local iCloud domains and tools without network access or account data."),
 		mcp.WithReadOnlyHintAnnotation(true),

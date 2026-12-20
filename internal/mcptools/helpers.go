@@ -47,7 +47,7 @@ func datetimeParamDescription(label string, defaultLoc *time.Location) string {
 	tz := defaultLocationName(defaultLoc)
 	return fmt.Sprintf(
 		"%s. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as %s with DST. "+
-			"Append Z or an offset only when the user means another timezone.",
+			"Use Z or an offset only if the user means another timezone.",
 		label, tz,
 	)
 }
@@ -153,12 +153,12 @@ func calendarMutationErrorStatus(err error) string {
 	return "error"
 }
 
-// writeJSON formats payload as indented JSON and returns a success
+// writeJSON formats payload as compact JSON and returns a success
 // CallToolResult. It sends the body through the Redactor to protect the MCP
 // success channel, including secrets in Calendar text or echoed server data.
 // It sends serialization failures through errResult.
 func writeJSON(red *security.Redactor, payload any) *mcp.CallToolResult {
-	b, err := json.MarshalIndent(payload, "", "  ")
+	b, err := json.Marshal(payload)
 	if err != nil {
 		return errResult(red, "formatting response", err)
 	}
@@ -232,7 +232,7 @@ func resultSizeRefusal() *mcp.CallToolResult {
 // writeCalendarJSON applies the Calendar-specific serialized result budget.
 // Local capability/validation tools continue to use writeJSON directly.
 func writeCalendarJSON(red *security.Redactor, payload any) *mcp.CallToolResult {
-	b, err := json.MarshalIndent(payload, "", "  ")
+	b, err := json.Marshal(payload)
 	if err != nil {
 		return errResult(red, "formatting response", err)
 	}

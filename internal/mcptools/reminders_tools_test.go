@@ -497,12 +497,12 @@ func TestRemindersSuccessResults(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"list_reminder_lists", map[string]any{}, `"count": 2`},
+		{"list_reminder_lists", map[string]any{}, `"count":2`},
 		{"search_reminders", map[string]any{"list_ids": []any{"L1", "L1"}, "completed": false, "text": "milk", "due_from": "2026-01-01T00:00:00Z", "due_to": "2026-12-31T00:00:00Z", "limit": 5}, `"R1"`},
-		{"get_reminder", map[string]any{"id": "R1"}, `"last_modified": "` + reminderStamp + `"`},
+		{"get_reminder", map[string]any{"id": "R1"}, `"last_modified":"` + reminderStamp + `"`},
 		{"create_reminder", map[string]any{"list_id": "L1", "title": "Buy milk", "notes": "two\nbottles", "url": "https://example.invalid/milk", "priority": 5, "due": "2026-12-05T09:00:00+01:00", "due_time_zone": "Europe/Paris", "start": "2026-12-04", "completed": false}, `"RNEW"`},
 		{"update_reminder", map[string]any{"id": "R1", "if_last_modified": reminderStamp, "title": "Buy oat milk"}, `"R1"`},
-		{"delete_reminder", map[string]any{"id": "R1", "if_last_modified": reminderStamp}, `"deleted": true`},
+		{"delete_reminder", map[string]any{"id": "R1", "if_last_modified": reminderStamp}, `"deleted":true`},
 	}
 	for _, check := range checks {
 		result := fixture.call(t, check.tool, check.args)
@@ -842,13 +842,13 @@ func TestRemindersListToolsReachTheHelper(t *testing.T) {
 	if created.isError {
 		t.Fatalf("create failed: %+v", created)
 	}
-	for _, want := range []string{`"success": true`, `"id": "L9"`, `"color": "#1F6FEB"`, `"color_applied": true`} {
+	for _, want := range []string{`"success":true`, `"id":"L9"`, `"color":"#1F6FEB"`, `"color_applied":true`} {
 		if !strings.Contains(created.text, want) {
 			t.Fatalf("create result %s omits %s", created.text, want)
 		}
 	}
 	updated := fixture.call(t, "update_reminder_list", map[string]any{"id": "L9", "title": "Courses"})
-	if updated.isError || !strings.Contains(updated.text, `"success": true`) {
+	if updated.isError || !strings.Contains(updated.text, `"success":true`) {
 		t.Fatalf("update failed: %+v", updated)
 	}
 	deleted := fixture.call(t, "delete_reminder_list", map[string]any{
@@ -857,7 +857,7 @@ func TestRemindersListToolsReachTheHelper(t *testing.T) {
 	if deleted.isError {
 		t.Fatalf("delete failed: %+v", deleted)
 	}
-	for _, want := range []string{`"success": true`, `"deleted": true`, `"deleted_reminders": 2`, `"title": "Errands"`} {
+	for _, want := range []string{`"success":true`, `"deleted":true`, `"deleted_reminders":2`, `"title":"Errands"`} {
 		if !strings.Contains(deleted.text, want) {
 			t.Fatalf("delete result %s omits %s", deleted.text, want)
 		}

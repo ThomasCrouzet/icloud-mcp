@@ -1,14 +1,11 @@
 package mcptools
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"sort"
 	"strings"
 	"sync"
@@ -34,6 +31,12 @@ const (
 	maxContactsSnapshots     = 4
 	maxContactsSnapshotBytes = 32 << 20
 )
+
+var contactsCursorFormat = cursorSealFormat{
+	version:    contactsCursorVersion,
+	maxPayload: contactsCursorMaxPayload,
+	maxToken:   contactsCursorMaxTokenLength,
+}
 
 type contactsCursorPayload struct {
 	Exp   int64  `json:"e"`
@@ -81,9 +84,7 @@ func newContactsCursorCodec() *contactsCursorCodec {
 		entries:   make(map[string]contactsCursorEntry),
 		snapshots: make(map[string]*contactsSnapshot),
 	}
-	if _, err := rand.Read(codec.key[:]); err != nil {
-		codec.err = err
-	}
+	codec.key, codec.err = newCursorKey()
 	return codec
 }
 
@@ -94,17 +95,17 @@ func (c *contactsCursorCodec) available() bool {
 }
 
 func (c *contactsCursorCodec) lifetime() time.Duration {
-	if c != nil && c.ttl > 0 {
-		return c.ttl
+	if c == nil {
+		return contactsCursorTTL
 	}
-	return contactsCursorTTL
+	return cursorLifetime(c.ttl, contactsCursorTTL)
 }
 
 func (c *contactsCursorCodec) currentTime() time.Time {
-	if c != nil && c.now != nil {
-		return c.now()
+	if c == nil {
+		return time.Now()
 	}
-	return time.Now()
+	return cursorClock(c.now)
 }
 
 // storeSnapshot retains one immutable result set and returns its identifier and
@@ -184,17 +185,12 @@ func (c *contactsCursorCodec) mint(query, snapshot string, position int, deadlin
 	}
 	id := hex.EncodeToString(nonce[:])
 	payload := contactsCursorPayload{Exp: deadline.Unix(), Query: query, ID: id}
-	raw, err := json.Marshal(payload)
-	if err != nil || len(raw) > contactsCursorMaxPayload {
+	token, err := contactsCursorFormat.seal(&c.key, payload)
+	if err != nil {
+		if err == errCursorTokenBound {
+			return "", fmt.Errorf("contact cursor token exceeded its bound")
+		}
 		return "", fmt.Errorf("contact cursor payload exceeded its bound")
-	}
-	encoded := base64.RawURLEncoding.EncodeToString(raw)
-	signed := contactsCursorVersion + "." + encoded
-	mac := hmac.New(sha256.New, c.key[:])
-	_, _ = mac.Write([]byte(signed))
-	token := signed + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	if len(token) > contactsCursorMaxTokenLength {
-		return "", fmt.Errorf("contact cursor token exceeded its bound")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -214,36 +210,14 @@ func (c *contactsCursorCodec) mint(query, snapshot string, position int, deadlin
 // verify returns the cursor position for a token bound to the current filters
 // and read scope. Every rejection happens before any backend call.
 func (c *contactsCursorCodec) verify(token, wantQuery string) (contactsCursorPage, bool) {
-	if !c.available() || token == "" || len(token) > contactsCursorMaxTokenLength {
-		return contactsCursorPage{}, false
-	}
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 || parts[0] != contactsCursorVersion {
-		return contactsCursorPage{}, false
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || len(raw) == 0 || len(raw) > contactsCursorMaxPayload {
-		return contactsCursorPage{}, false
-	}
-	mac, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || len(mac) != sha256.Size {
-		return contactsCursorPage{}, false
-	}
-	expected := hmac.New(sha256.New, c.key[:])
-	_, _ = expected.Write([]byte(parts[0] + "." + parts[1]))
-	if !hmac.Equal(expected.Sum(nil), mac) {
+	if !c.available() {
 		return contactsCursorPage{}, false
 	}
 	var payload contactsCursorPayload
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&payload); err != nil {
+	if contactsCursorFormat.open(&c.key, token, &payload) != cursorOpened {
 		return contactsCursorPage{}, false
 	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		return contactsCursorPage{}, false
-	}
-	if payload.Exp <= 0 || c.currentTime().Unix() >= payload.Exp || payload.Query != wantQuery {
+	if cursorExpired(payload.Exp, c.currentTime()) || payload.Query != wantQuery {
 		return contactsCursorPage{}, false
 	}
 	c.mu.Lock()

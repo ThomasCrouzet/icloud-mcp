@@ -82,7 +82,7 @@ func photosMomentProperty(description string) map[string]any {
 }
 
 func photosTool(name, description string, readOnly, destructive, idempotent bool, schema json.RawMessage) mcp.Tool {
-	return mcp.NewTool(name,
+	return newTool(name,
 		mcp.WithDescription(description),
 		mcp.WithReadOnlyHintAnnotation(readOnly),
 		mcp.WithDestructiveHintAnnotation(destructive),
@@ -454,10 +454,10 @@ func exportPhotoJPEGHandler(deps Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return photosErrorResult(deps.Redactor, "exporting a photo", err), nil
 		}
-		metadata, marshalErr := json.MarshalIndent(photoExportMetadata{
+		metadata, marshalErr := json.Marshal(photoExportMetadata{
 			Asset: export.Asset, MIMEType: export.MIMEType, Bytes: export.Bytes,
 			Width: export.Width, Height: export.Height, Downscaled: export.Downscaled,
-		}, "", "  ")
+		})
 		if marshalErr != nil {
 			return photosErrorResult(deps.Redactor, "exporting a photo", &photos.Error{Code: photos.CodeInternal, Message: "the export metadata could not be encoded"}), nil
 		}

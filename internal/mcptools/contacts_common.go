@@ -414,7 +414,7 @@ func contactsWriteJSON(deps ContactsDeps, payload any) *mcp.CallToolResult {
 	if redactor == nil {
 		redactor = security.NewRedactor()
 	}
-	encoded, err := json.MarshalIndent(payload, "", "  ")
+	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return contactsErrorResult(redactor, "formatting response", nil)
 	}
@@ -481,6 +481,35 @@ func contactsStringProperty(description string, maxLength int) map[string]any {
 		property["maxLength"] = maxLength
 	}
 	return property
+}
+
+// contactsSharedFields returns a copy of an object schema without the
+// descriptions of its members. update_contact uses it: create_contact is always
+// listed beside it and describes the same members, so the tool list carries
+// each member description one time only.
+func contactsSharedFields(schema map[string]any) map[string]any {
+	properties, _ := schema["properties"].(map[string]any)
+	stripped := make(map[string]any, len(properties))
+	for name, property := range properties {
+		member, ok := property.(map[string]any)
+		if !ok {
+			stripped[name] = property
+			continue
+		}
+		copied := make(map[string]any, len(member))
+		for key, value := range member {
+			if key != "description" {
+				copied[key] = value
+			}
+		}
+		stripped[name] = copied
+	}
+	copied := make(map[string]any, len(schema))
+	for key, value := range schema {
+		copied[key] = value
+	}
+	copied["properties"] = stripped
+	return copied
 }
 
 func contactsNameSchema() map[string]any {

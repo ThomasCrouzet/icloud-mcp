@@ -18,14 +18,14 @@ import (
 const maxExplicitSearchCalendars = 10
 
 func newSearchEventsTool(defaultLoc *time.Location) mcp.Tool {
-	return mcp.NewTool("search_events",
+	return newTool("search_events",
 		mcp.WithOutputSchema[searchEventsResponse](),
 		mcp.WithDescription("Searches events over a range. Recurrence expands by default; occurrences carry recurrenceId and calendar for follow-up calls. Results are sorted, capped at 400 and 256 KiB, and may report truncation or partial calendar failures."),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithString("start", mcp.Required(), mcp.Description(datetimeParamDescription("Range start", defaultLoc))),
-		mcp.WithString("end", mcp.Required(), mcp.Description(datetimeParamDescription("Range end", defaultLoc)+" At most 366 days after start.")),
+		mcp.WithString("end", mcp.Required(), mcp.Description("Range end, in the form of start. At most 366 days after start.")),
 		mcp.WithString("calendar", mcp.Description("One calendar path; all calendars when omitted")),
 		mcp.WithString("calendars", mcp.Description("Up to 10 comma-separated paths; merged with calendar")),
 		mcp.WithString("query", mcp.MaxLength(icloud.MaxQueryLen), mcp.Description("Case-insensitive title/location/notes filter; max 200 UTF-8 bytes")),

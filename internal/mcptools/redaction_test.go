@@ -242,7 +242,7 @@ func TestNoPasswordLeak_HostileServerEchoesCredentials(t *testing.T) {
 	successCombined := callAllTools(t, s2, []toolCall{
 		{"create_event", map[string]any{"title": "x", "start": "2026-07-01T00:00:00Z", "end": "2026-07-01T01:00:00Z", "calendar": redactionCalendarPath}},
 	}, false)
-	if !strings.Contains(successCombined, `"success": true`) {
+	if !strings.Contains(successCombined, `"success":true`) {
 		t.Errorf("the control create_event should have succeeded: %s", successCombined)
 	}
 	assertNoLeak(t, email, password, successCombined, stderrBuf.String())

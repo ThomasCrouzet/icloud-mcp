@@ -16,7 +16,7 @@ func TestRemindersResultShowsAbsentNotesAndURLAsNull(t *testing.T) {
 		return reminderstest.Reply{Result: map[string]any{"reminder": reminder}}
 	})
 	result := fixture.call(t, "get_reminder", map[string]any{"id": "R1"})
-	for _, want := range []string{`"notes": null`, `"url": null`, `"due": "2026-12-11"`, `"start": "2026-12-09"`} {
+	for _, want := range []string{`"notes":null`, `"url":null`, `"due":"2026-12-11"`, `"start":"2026-12-09"`} {
 		if result.isError || !strings.Contains(result.text, want) {
 			t.Fatalf("get_reminder = %+v, want %s", result, want)
 		}

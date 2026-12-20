@@ -486,10 +486,17 @@ most 960 KiB, which stays below the 1 MiB frame. A JSON payload is sent as
 structured content and as the text copy that hosts without structured-content
 support read. When both copies together exceed 960 KiB, the result keeps the
 text copy alone, because it carries the same JSON and every host reads it. The
-text form of one result, and of one page that a cursor assembles, is at most
-256 KiB, so the reduced form always fits. A result that cannot fit returns the
+text copy is compact JSON without indentation, with the same fields in the same
+order as the structured content. The text form of one result, and of one page
+that a cursor assembles, is at most 256 KiB in this compact form, so the reduced
+form always fits. A result that cannot fit returns the
 `payload_too_large` tool error with the arguments that narrow it. The caller
 never receives a transport error for an ordinary result.
+
+Every Calendar, Contacts, and Mail tool declares an `outputSchema`. A write
+tool returns its result in `structuredContent`, for example the new UID, the
+ETag, or the moved UID that the next call needs. The Reminders, iCloud Drive,
+and Photos tools declare no output schema.
 
 mcp-go checks the input schema before any middleware or handler. Its refusal
 text can repeat caller values. `mcptools.ConfigureSchemaRefusals` adds an
