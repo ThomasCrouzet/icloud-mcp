@@ -130,9 +130,13 @@ host-verified. See the [MCPB guide](distribution/mcpb.md).
 icloud-mcp setup --host claude-code --preset read-only --default-tz Europe/Paris
 ```
 
-It asks for the Apple Account email and an app-specific password, checks the
-credential with one read-only Calendar request, stores the password, runs the
-diagnostic, and offers the host block. Add `--write` to merge the block into the
+It asks for the Apple Account email and an app-specific password, and checks
+the credential with one read-only Calendar request. The `read-only` preset then
+asks for the iCloud Mail address. Press Enter to keep the Apple Account email,
+or answer `none` for no Mail. The `assistant`, `full`, and `custom` presets ask
+the same question when they grant Mail. Without `--default-tz`, setup offers
+the time zone of the host. Press Enter to accept it. Setup then stores the
+password, runs the diagnostic, and offers the host block. Add `--write` to merge the block into the
 documented JSON file. Setup asks the write question only for a JSON file: a
 YAML or TOML host keeps the block as a paste.
 
