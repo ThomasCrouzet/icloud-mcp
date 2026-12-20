@@ -72,17 +72,23 @@ same table. Each preset also sets the domain gates its tokens need.
 | `full` | every token, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, `mail.mailboxes.write`, `mail.mailboxes.delete`, `calendar.collections`, `calendar.collections.delete`, and on macOS `reminders.delete`, `reminders.lists`, `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`, `photos.read`, and `photos.write` | false | 67 / 42 |
 | `custom` | the exact tokens you name | true when no token grants an effect | depends |
 
-Many Apple IDs have no iCloud Mail address. `read-only` and `assistant`
-therefore keep every Mail token out until you confirm the address. Setup asks
-`iCloud Mail address` with the Apple ID as the default answer. Press Enter when
-the Apple ID is the iCloud Mail address, name another address when it differs,
-and answer `none` for no Mail. Without a confirmed address the block carries no
-Mail token and no `ICLOUD_MAIL_ADDRESS`, and `ICLOUD_MCP_ENABLE_MAIL` is false.
-`--mail-address` does the same in non-interactive use and in the generator.
-`full` and `custom` name their Mail tokens, so they use the Apple ID as the Mail
-address unless `--mail-address` names another one. In that case, setup and
-config print one note on standard error. The note names no address, and the
-printed block does not change.
+Many Apple IDs have no iCloud Mail address. In interactive setup, every preset
+that grants Mail asks `iCloud Mail address, or none for no Mail`. This applies
+to `read-only`, `assistant`, `full`, and `custom` when its tokens name Mail. The
+Apple ID is the default answer. Press Enter when the Apple ID is the iCloud Mail
+address. Name another address when it differs. Answer `none` for no Mail.
+After the answer `none`, the block carries no Mail token, no
+`ICLOUD_MAIL_ADDRESS`, and no recipient list, and `ICLOUD_MCP_ENABLE_MAIL` is
+false. Setup asks no recipient question. After the answer `none`, `full`
+registers 51 tools on macOS and 26 on other platforms. A `custom` list of Mail
+tokens only has no capability after the answer `none`, so setup refuses it.
+`--mail-address` skips the question.
+
+Without `--mail-address`, non-interactive setup and the generator act per
+preset. `read-only` and `assistant` keep every Mail token out. `full` and
+`custom` name their Mail tokens, so they use the Apple ID as the Mail address.
+In that case, setup and config print one note on standard error. The note names
+no address, and the printed block does not change.
 
 `full` grants every effect. The server keeps the global read-only switch off for
 that preset, so a mistake in a host file can change an account. Select it only

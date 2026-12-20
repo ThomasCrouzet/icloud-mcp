@@ -56,9 +56,10 @@ type SetupOptions struct {
 	PresetName string
 	// CustomTokens is the permission list of the custom preset.
 	CustomTokens string
-	// MailAddress is the confirmed iCloud Mail address. It enables the Mail
-	// tokens of the read-only and assistant presets. An empty value asks in
-	// interactive mode and keeps Mail off in non-interactive mode.
+	// MailAddress is the confirmed iCloud Mail address. An empty value asks
+	// in interactive mode for every preset that grants Mail. In
+	// non-interactive mode, an empty value keeps Mail off for the read-only
+	// and assistant presets, and the full and custom presets use the Apple ID.
 	MailAddress string
 	// AllowedRecipients is required when the token list contains mail.send.
 	AllowedRecipients string
@@ -197,11 +198,12 @@ func Run(options SetupOptions) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	mailAddress, err := chooseMailAddress(options, preset, prompt, email)
+	grantsMail := preset.Mail
+	preset, mailAddress, err := chooseMailAddress(options, preset, prompt, email)
 	if err != nil {
 		return Result{}, err
 	}
-	if mailAddress == "" && preset.MailConfirm {
+	if grantsMail && mailAddress == "" && !preset.CopiesAppleIDToMail(mailAddress) {
 		say(options.Out, "No iCloud Mail address: the configuration has no Mail capability.\n")
 	}
 	recipients := strings.TrimSpace(options.AllowedRecipients)
@@ -293,10 +295,9 @@ func Run(options SetupOptions) (Result, error) {
 		say(options.Out, "\nRun icloud-mcp config --host <name> to print a host configuration.\n")
 		return result, nil
 	}
-	generated, err := Generate(GenerateOptions{
+	// The preset goes in as resolved: the answer none changed it.
+	generated, err := generatePreset(GenerateOptions{
 		HostName:          options.HostName,
-		PresetName:        preset.Name,
-		CustomTokens:      strings.Join(preset.Tokens(options.Goos, false), ","),
 		AppleID:           email,
 		MailAddress:       mailAddress,
 		CredentialSource:  store.CredentialSource(),
@@ -304,7 +305,7 @@ func Run(options SetupOptions) (Result, error) {
 		DefaultTimezone:   options.DefaultTimezone,
 		Command:           options.Command,
 		Goos:              options.Goos,
-	})
+	}, preset)
 	if err != nil {
 		return Result{}, err
 	}
@@ -388,22 +389,25 @@ func choosePreset(options SetupOptions, prompt *Prompter) (Preset, error) {
 // Mail address.
 const noMailAnswer = "none"
 
-// chooseMailAddress returns the confirmed iCloud Mail address. A preset that
-// asks for the confirmation gets the Apple ID as the default answer, and the
-// answer "none" keeps Mail off. A preset without Mail returns nothing.
-func chooseMailAddress(options SetupOptions, preset Preset, prompt *Prompter, email string) (string, error) {
+// chooseMailAddress returns the preset and the confirmed iCloud Mail address.
+// In interactive mode, every preset that grants Mail asks the question, with
+// the Apple ID as the default answer. The answer "none" removes the Mail
+// tokens and the Mail gate from the preset. A flag value, the non-interactive
+// mode, and a preset without Mail ask nothing and keep the preset.
+func chooseMailAddress(options SetupOptions, preset Preset, prompt *Prompter, email string) (Preset, string, error) {
 	address := strings.TrimSpace(options.MailAddress)
-	if !preset.MailConfirm || address != "" || options.NonInteractive {
-		return address, nil
+	if !preset.Mail || address != "" || options.NonInteractive {
+		return preset, address, nil
 	}
 	answer, err := prompt.Default("iCloud Mail address, or "+noMailAnswer+" for no Mail", email)
 	if err != nil {
-		return "", err
+		return Preset{}, "", err
 	}
 	if strings.EqualFold(strings.TrimSpace(answer), noMailAnswer) {
-		return "", nil
+		withoutMail, err := preset.WithoutMail()
+		return withoutMail, "", err
 	}
-	return strings.TrimSpace(answer), nil
+	return preset, strings.TrimSpace(answer), nil
 }
 
 // chooseTimezone returns the ICLOUD_MCP_DEFAULT_TZ value. The flag wins. In

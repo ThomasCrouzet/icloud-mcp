@@ -4,7 +4,10 @@
 // this package.
 package onboard
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 // DefaultPresetName is the preset that setup offers first and that the
 // documentation calls the default.
@@ -174,4 +177,43 @@ func (p Preset) gate(prefix string, granted bool, goos string) bool {
 		}
 	}
 	return false
+}
+
+// errOnlyMailTokens refuses the answer none for a custom list that grants
+// Mail tokens only, because no capability would remain.
+var errOnlyMailTokens = errors.New("the custom token list has only Mail tokens, so the answer none leaves no capability; name another token or a Mail address")
+
+// WithoutMail returns the preset without its Mail tokens and its Mail gate.
+// Setup uses it when the operator answers none to the Mail address question.
+// A custom preset is built again from its other tokens, so the domain gates
+// and the read-only switch follow them. A custom list of Mail tokens only is
+// refused.
+func (p Preset) WithoutMail() (Preset, error) {
+	if !p.Mail {
+		return p, nil
+	}
+	withoutMail := p
+	withoutMail.Permissions = nonMailTokens(p.Permissions)
+	withoutMail.DarwinPermissions = nonMailTokens(p.DarwinPermissions)
+	withoutMail.MailPermissions = nil
+	withoutMail.Mail = false
+	withoutMail.MailConfirm = false
+	if p.Name != CustomPresetName {
+		return withoutMail, nil
+	}
+	if len(withoutMail.Permissions) == 0 {
+		return Preset{}, errOnlyMailTokens
+	}
+	return CustomPreset(withoutMail.Permissions)
+}
+
+// nonMailTokens returns the tokens outside the Mail domain.
+func nonMailTokens(tokens []string) []string {
+	var kept []string
+	for _, token := range tokens {
+		if !strings.HasPrefix(token, "mail.") {
+			kept = append(kept, token)
+		}
+	}
+	return kept
 }

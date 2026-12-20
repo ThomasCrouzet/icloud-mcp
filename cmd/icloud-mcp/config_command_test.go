@@ -256,3 +256,72 @@ func TestConfigCommandNotesTheMailAddressCopy(t *testing.T) {
 		t.Fatalf("the read-only preset without Mail printed a note: code=%d %q", code, stderr.String())
 	}
 }
+
+// TestConfigCommandFullOutputStaysPinned pins the exact output of config
+// --preset full without --mail-address at 9282f53. The interactive Mail
+// question of setup does not reach config: it still copies the Apple Account
+// email and prints the one note on stderr. The config command reads the
+// platform of the build, so the test accepts the two pinned forms and checks
+// both forms against the generator with an injected platform.
+func TestConfigCommandFullOutputStaysPinned(t *testing.T) {
+	const head = `{
+  "mcpServers": {
+    "icloud": {
+      "command": "/usr/local/bin/icloud-mcp",
+      "args": [],
+      "env": {
+        "ICLOUD_EMAIL": "owner@example.invalid",
+        "ICLOUD_MAIL_ADDRESS": "owner@example.invalid",
+        "ICLOUD_MCP_CREDENTIAL_SOURCE": "keychain",
+        "ICLOUD_MCP_DRAFTS_MAILBOX": "Drafts",
+        "ICLOUD_MCP_ENABLE_CONTACTS": "true",
+`
+	const tokens = "calendar.read,calendar.write,calendar.delete,calendar.schedule,calendar.collections,calendar.collections.delete,contacts.read,contacts.write,contacts.delete,mail.read,mail.mutate,mail.trash,mail.send,mail.archive,mail.attachments.read,mail.attachments.send,mail.drafts,mail.mailboxes.write,mail.mailboxes.delete"
+	const tail = `        "ICLOUD_MCP_READ_ONLY": "false",
+        "ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS": "recipient@example.invalid"
+      }
+    }
+  }
+}
+`
+	other := head +
+		`        "ICLOUD_MCP_ENABLE_MAIL": "true",` + "\n" +
+		`        "ICLOUD_MCP_PERMISSIONS": "` + tokens + `",` + "\n" + tail
+	darwin := head +
+		`        "ICLOUD_MCP_ENABLE_DRIVE": "true",` + "\n" +
+		`        "ICLOUD_MCP_ENABLE_MAIL": "true",` + "\n" +
+		`        "ICLOUD_MCP_ENABLE_PHOTOS": "true",` + "\n" +
+		`        "ICLOUD_MCP_ENABLE_REMINDERS": "true",` + "\n" +
+		`        "ICLOUD_MCP_PERMISSIONS": "` + tokens +
+		`,reminders.read,reminders.write,reminders.delete,reminders.lists,reminders.lists.delete,drive.read,drive.write,drive.delete,photos.read,photos.write",` + "\n" + tail
+	for goos, want := range map[string]string{"linux": other, "darwin": darwin} {
+		generated, err := onboard.Generate(onboard.GenerateOptions{
+			HostName: "generic", PresetName: "full", AppleID: "owner@example.invalid",
+			CredentialSource: "keychain", AllowedRecipients: "recipient@example.invalid",
+			Command: "/usr/local/bin/icloud-mcp", Goos: goos,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", goos, err)
+		}
+		if generated.Block != want {
+			t.Fatalf("%s: the block changed:\n%s\n--- want\n%s", goos, generated.Block, want)
+		}
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := runConfigCommand([]string{
+		"--host", "generic", "--preset", "full", "--email", "owner@example.invalid",
+		"--smtp-allowed-recipients", "recipient@example.invalid",
+		"--credential-source", "keychain", "--command", "/usr/local/bin/icloud-mcp",
+	}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, stderr.String())
+	}
+	const after = "\nPortable mcpServers object for a host without a documented file location.\n" +
+		"\nNo documented file location for Any stdio host. Paste the block.\n"
+	if got := stdout.String(); got != other+after && got != darwin+after {
+		t.Fatalf("stdout changed:\n%s", got)
+	}
+	if stderr.String() != onboard.MailAddressCopyNote+"\n" {
+		t.Fatalf("stderr = %q, want the copy note only", stderr.String())
+	}
+}
