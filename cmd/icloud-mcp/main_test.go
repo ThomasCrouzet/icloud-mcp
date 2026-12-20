@@ -327,7 +327,7 @@ func TestOptionalServiceConstructionIsLazyAndGated(t *testing.T) {
 
 func TestProductionServerEnforcesStrictInputSchemas(t *testing.T) {
 	redactor := security.NewRedactor("unused-secret")
-	plan := mcptools.NewCapabilityPlan(true, false, false, false, false)
+	plan := testCapabilityPlan(true, false, false, false, false)
 	mcpServer := newMCPServer(redactor, plan)
 	svc := &icloud.MockService{}
 	mcptools.RegisterUnified(mcpServer, mcptools.Deps{

@@ -100,7 +100,7 @@ context on every turn. These are the serialized `tools/list` sizes, measured by
 | Surface | Tools | Bytes |
 |---|---|---|
 | Default profile, without any optional domain | 8 | 16,097 |
-| Every domain through the legacy permission switch | 33 | 79,042 |
+| Calendar, Contacts, and Mail through explicit permissions | 33 | 79,042 |
 | Preset `read-only` on macOS, Mail address confirmed | 19 | 40,556 |
 | Preset `assistant` on macOS, Mail address confirmed | 36 | 71,857 |
 | Preset `full` on macOS | 67 | 120,425 |

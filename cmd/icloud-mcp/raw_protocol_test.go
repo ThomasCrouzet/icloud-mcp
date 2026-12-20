@@ -27,7 +27,7 @@ type rawProtocolPeer struct {
 func newRawProtocolPeer(t *testing.T) *rawProtocolPeer {
 	t.Helper()
 	red := security.NewRedactor("synthetic-raw-protocol-secret")
-	plan := mcptools.NewCapabilityPlan(true, false, false, false, false)
+	plan := testCapabilityPlan(true, false, false, false, false)
 	s := newMCPServer(red, plan)
 	mcptools.RegisterUnified(s, mcptools.Deps{
 		Service:         &icloud.MockService{},
