@@ -43,16 +43,19 @@ Each parser and security package must have native fuzz targets:
 
 | Package | Targets |
 |---------|---------|
-| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref`, `FuzzParseCalendarObject` |
+| `./internal/icloud` | `FuzzValidateCalendarPath`, `FuzzValidateUID`, `FuzzParseDateTime`, `FuzzValidateRRULE`, `FuzzRedactLikeEventRoundTrip`, `FuzzExpandOccurrences`, `FuzzResolveDAVHref`, `FuzzParseCalendarObject`, `FuzzDecodeReportMultiStatus` |
 | `./internal/security` | `FuzzRedactor`, `FuzzRedactingWriter`, `FuzzIsICloudHost` |
 | `./internal/contacts` | `FuzzContactsDAVXML`, `FuzzStrictVCardDecode` |
 | `./internal/mail` | `FuzzParseRecipientPolicy`, `FuzzDecodePlainBody`, `FuzzParsePartID`, `FuzzDecodeTransferEncoding`, `FuzzDocxText`, `FuzzOutboundFilename`, `FuzzHTMLToText` |
 | `./internal/mail/imapadapter` | `FuzzIMAPInboundGuard`, `FuzzCompactUIDSetExpansion`, `FuzzStoreObservation` |
+| `./internal/watch` | `FuzzWatchParseURI` |
+| `./internal/reminders` | `FuzzReminderAlarmsJSON`, `FuzzReminderRecurrenceJSON` |
 
 Use the CI discovery loop to run every target of these packages:
 
 ```bash
-for package in ./internal/icloud ./internal/security ./internal/contacts ./internal/mail ./internal/mail/imapadapter; do
+for package in ./internal/icloud ./internal/security ./internal/contacts ./internal/mail ./internal/mail/imapadapter \
+  ./internal/watch ./internal/reminders; do
   for target in $(go test "$package" -list '^Fuzz' | awk '/^Fuzz[[:alnum:]_]+$/ { print }'); do
     go test "$package" -run=^$ -fuzz="^${target}$" -fuzztime=10s
   done

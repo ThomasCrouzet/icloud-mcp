@@ -36,7 +36,9 @@ Any spelling of one collection names the same watch: the readable form
 `icloud://calendar/1234/calendars/home/`, the encoded form that the template
 produces `icloud://calendar/%2F1234%2Fcalendars%2Fhome%2F`, and the form with a
 second slash `icloud://calendar//1234/calendars/home/` share one watch, one
-subscription slot, and one unsubscribe.
+subscription slot, and one unsubscribe. The server refuses a third leading slash
+and an encoded `://` with `invalid_uri`, because their canonical URI does not
+parse back.
 
 `resources/read` of a change feed returns a pointer, not content:
 

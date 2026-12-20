@@ -184,7 +184,13 @@ func ParseRecurrence(raw json.RawMessage) (*Recurrence, error) {
 	if err := helperclient.DecodeStrict(raw, &rule); err != nil {
 		return nil, fmt.Errorf("recurrence must be an object with known fields")
 	}
-	if _, present := fields["interval"]; present {
+	// The decoder matches a key without regard to case, so the presence check
+	// does too: an interval of 0 under any spelling is refused.
+	present := false
+	for key := range fields {
+		present = present || strings.EqualFold(key, "interval")
+	}
+	if present {
 		if rule.Interval == 0 {
 			return nil, fmt.Errorf("recurrence.interval must be from 1 to %d", MaxRecurrenceInterval)
 		}
