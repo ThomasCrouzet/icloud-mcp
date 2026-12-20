@@ -587,8 +587,8 @@ type Config struct {
 	ResourceScopes        ResourceScopes  // ICLOUD_MCP_RESOURCE_SCOPES resource allowlists
 	EnableContacts        bool            // ICLOUD_MCP_ENABLE_CONTACTS
 	EnableMail            bool            // ICLOUD_MCP_ENABLE_MAIL
-	EnableMailWrite       bool            // ICLOUD_MCP_ENABLE_MAIL_WRITE, configured value
-	EnableMailSend        bool            // ICLOUD_MCP_ENABLE_MAIL_SEND, configured value
+	EnableMailWrite       bool            // ICLOUD_MCP_ENABLE_MAIL_WRITE, configured value, deprecated and ignored
+	EnableMailSend        bool            // ICLOUD_MCP_ENABLE_MAIL_SEND, configured value, deprecated and ignored
 	MailAddress           string          // ICLOUD_MAIL_ADDRESS (file:// supported)
 	MailFrom              string          // ICLOUD_MAIL_FROM: optional sender (From and MAIL FROM), e.g. a custom-domain alias; ASCII only; empty means MailAddress
 	MailPassword          string          // ICLOUD_MAIL_PASSWORD (file:// supported), NEVER log it
@@ -626,6 +626,11 @@ type Config struct {
 	// EnablePhotos is ICLOUD_MCP_ENABLE_PHOTOS. Photos uses the local macOS
 	// session through the same helper.
 	EnablePhotos bool
+
+	// DeprecatedVariables names each deprecated variable that the
+	// environment sets, in a fixed order. It never holds a value, so the
+	// startup warning can name the variables without an account value.
+	DeprecatedVariables []string
 
 	// EnableWatcher is ICLOUD_MCP_ENABLE_WATCHER. It adds the MCP resource
 	// subscriptions that report a change without a content read, and it starts
@@ -777,6 +782,13 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		}
 	}
 
+	var deprecated []string
+	for _, name := range []string{enableMailWriteEnvVar, enableMailSendEnvVar} {
+		if strings.TrimSpace(lookup(name)) != "" {
+			deprecated = append(deprecated, name)
+		}
+	}
+
 	cfg := &Config{
 		Email:                 email,
 		Password:              password,
@@ -802,6 +814,7 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		EnableDrive:           enableDrive,
 		EnablePhotos:          enablePhotos,
 		EnableWatcher:         enableWatcher,
+		DeprecatedVariables:   deprecated,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -867,12 +880,8 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("ICLOUD_PASSWORD must be at least 8 characters: use an app-specific password generated on appleid.apple.com")
 		}
 	}
-	if c.EnableMailWrite && !c.EnableMail {
-		return fmt.Errorf("%s requires %s=true", enableMailWriteEnvVar, enableMailEnvVar)
-	}
-	if c.EnableMailSend && !c.EnableMail {
-		return fmt.Errorf("%s requires %s=true", enableMailSendEnvVar, enableMailEnvVar)
-	}
+	// ICLOUD_MCP_ENABLE_MAIL_WRITE and ICLOUD_MCP_ENABLE_MAIL_SEND are
+	// deprecated and grant nothing, so their value adds no boot requirement.
 	if c.Permissions.Configured() {
 		if c.Permissions.ExplicitCalendarSchedule() && !c.Permissions.ExplicitCalendarWrite() && !c.Permissions.ExplicitCalendarDelete() {
 			return fmt.Errorf("%s: calendar.schedule requires calendar.write or calendar.delete", permissionsEnvVar)
@@ -968,11 +977,7 @@ func (c *Config) Validate() error {
 	}
 	c.SMTPRecipientPolicy = policy
 	c.SMTPAllowedRecipients = policy.Recipients()
-	requestedSend := c.EnableMailSend
-	if c.Permissions.Configured() {
-		requestedSend = c.Permissions.RequestedMailSend()
-	}
-	if requestedSend && !policy.Configured() {
+	if c.Permissions.Configured() && c.Permissions.RequestedMailSend() && !policy.Configured() {
 		return fmt.Errorf("%s is required when mail send is requested", smtpAllowedRecipientsEnvVar)
 	}
 	if c.EnableWatcher {

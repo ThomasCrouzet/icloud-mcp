@@ -178,6 +178,10 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		slog.Warn("SMTP recipient policy is allow-all (*); any syntactically valid address may receive mail after AUTH")
 	}
 
+	if len(cfg.DeprecatedVariables) > 0 {
+		slog.Warn("deprecated variables are set and ignored: the mail.* permissions grant Mail effects; the next major release removes these variables", "variables", cfg.DeprecatedVariables)
+	}
+
 	plan := mcptools.NewCapabilityPlanFromConfig(cfg.ReadOnly, cfg.Capabilities())
 	if !cfg.Permissions.Configured() && (!cfg.ReadOnly || cfg.EnableMailWrite || cfg.EnableMailSend) {
 		slog.Warn("v1 defaults are read-only: no switch grants a Calendar, Contacts, or Mail effect; add the exact ICLOUD_MCP_PERMISSIONS tokens to opt in")

@@ -265,6 +265,44 @@ class CheckDocsTest(unittest.TestCase):
         self.assertNotIn("| `ICLOUD_EMAIL` |", README)
         self.assertEqual(check_docs.main([str(self.root)]), 0)
 
+    def add_deprecated_mail_gate(self, env_comment, table_text):
+        # The fixture gains one deprecated key in every source of the inventory.
+        key = "ICLOUD_MCP_ENABLE_MAIL_SEND"
+        (self.root / ".env.example").write_text(
+            ENV_EXAMPLE + f"# {env_comment}\n{key}=\n", encoding="utf-8"
+        )
+        go = self.root / "internal" / "config" / "config.go"
+        go.write_text(
+            CONFIG_GO.replace(")\n", f'\tmailSendEnvVar  = "{key}"\n)\n', 1), encoding="utf-8"
+        )
+        hosts = AGENT_HOSTS.replace("**6**", "**7**").replace("all 6", "all 7").replace(
+            "| `ICLOUD_MCP_ENABLE_PHOTOS` | false |\n",
+            f"| `ICLOUD_MCP_ENABLE_PHOTOS` | false |\n| `{key}` | false | {table_text} |\n",
+        )
+        (self.root / "docs" / "agent-hosts.md").write_text(hosts, encoding="utf-8")
+        (self.root / "README.md").write_text(README.replace("**6 product", "**7 product"), encoding="utf-8")
+        (self.root / "docs" / "architecture.md").write_text(
+            ARCHITECTURE.replace("the 6 environment", "the 7 environment"), encoding="utf-8"
+        )
+
+    def test_deprecated_mail_gate_with_the_ignored_wording_passes(self):
+        self.add_deprecated_mail_gate(
+            "Ignored. Use the mail.* permissions.", "Ignored. Use the `mail.*` permissions."
+        )
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
+    def test_deprecated_mail_gate_described_as_a_gate_in_the_table_fails(self):
+        self.add_deprecated_mail_gate(
+            "Ignored. Use the mail.* permissions.", "Compatibility gate. Send tools require `mail.send`."
+        )
+        self.assertFails("ICLOUD_MCP_ENABLE_MAIL_SEND must say")
+
+    def test_deprecated_mail_gate_described_as_a_gate_in_the_example_fails(self):
+        self.add_deprecated_mail_gate(
+            "Legacy compatibility gate for send_message.", "Ignored. Use the `mail.*` permissions."
+        )
+        self.assertFails("ICLOUD_MCP_ENABLE_MAIL_SEND must say")
+
     def test_stated_count_mismatch_fails(self):
         text = README.replace("exactly **6 product", "exactly **7 product")
         (self.root / "README.md").write_text(text, encoding="utf-8")
