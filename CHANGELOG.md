@@ -6,6 +6,21 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-20
+
+This release gives every tool a title, declares an output schema for the write
+tools of Calendar, Contacts, and Mail and for `validate_event`, and improves
+interactive setup. No tool is added or removed in any preset. A caller that
+depends on the earlier behavior must check these changes: tool results return
+compact JSON text, the tool list has new titles, schemas, and shorter
+descriptions, a watch URI with an extra leading slash or an encoded `://` and a
+reminder recurrence interval of 0 are now refused, and interactive `setup` asks
+new questions for the time zone and, with `full` or `custom`, the Mail address.
+`ICLOUD_MCP_ENABLE_MAIL_WRITE` and `ICLOUD_MCP_ENABLE_MAIL_SEND` have granted
+nothing since 1.0.0. They are now deprecated, a start that sets one of them logs
+a warning, and neither adds a boot requirement. The `mail.*` permissions still
+grant the Mail changes. The Go dependencies do not change.
+
 ### Added
 - Every tool now has a short title. A host can show it in place of the raw
   tool name, for example when it asks the user to approve a call. (#379)
@@ -127,6 +142,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   example that runs the read-only diagnostic. (#403)
 - The new "Architecture in five minutes" page helps new contributors, and
   CONTRIBUTING.md links to it. (#404)
+- The Mail doctor `stage` and `reason` fields are no longer labeled
+  unreleased. They shipped in 0.5.2.
 
 ## [1.13.0] - 2026-12-17
 

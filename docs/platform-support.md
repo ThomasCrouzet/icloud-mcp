@@ -1,6 +1,6 @@
 # Platform support and evidence
 
-Checked on 2026-12-20 for release 1.13.0. The first check was on 2026-11-08.
+Checked on 2026-12-20 for release 1.14.0. The first check was on 2026-11-08.
 This page separates what is compiled, what is published, what is verified from
 an extracted release archive, and what is executed natively. A successful cross-compilation is not a runtime support claim.
 

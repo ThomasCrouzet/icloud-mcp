@@ -58,7 +58,7 @@ selection to inspect capabilities. It never sends or changes mail. It does not
 test SMTP, even when Mail send is enabled. A Mail `ready` result therefore does
 not establish SMTP reachability or permission to send.
 
-### Unreleased Mail failure fields
+### Mail failure fields
 
 Doctor JSON includes optional `stage` and `reason` fields on the Mail domain.
 Text output uses the same labels, for example:
