@@ -134,9 +134,11 @@ current. Add a new checked date and keep the old record.
   dependencies. If you add one, add a written justification to
   [Architecture](docs/architecture.md#direct-dependencies).
 - Do not add `os/exec`, telemetry, private or reverse-engineered Apple APIs,
-  browser automation, or UI automation. Do not add network destinations
-  outside the Calendar, Contacts, IMAP, and SMTP allowlists. Do not write to
-  disk. Read files only for boot-time `file://` secrets. These reads accept only
+  browser automation, or UI automation. The server binary adds no network
+  destination and no credential. A helper domain that contacts Apple through a
+  public framework names that effect in its decision record.
+  [Decision 0011](docs/decisions/0011-maps-domain.md) is an example. Do not
+  write to disk. Read files only for boot-time `file://` secrets. These reads accept only
   regular files with mode 0600 or stricter. These are the only exceptions:
   - The darwin-only macOS helper launcher and peer check in
     `internal/machelper` (`launcher_darwin.go`, `peer_darwin.go`). They run

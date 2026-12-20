@@ -538,13 +538,14 @@ Each Mail call uses a fresh IMAP or SMTP session.
 
 Use Go 1.26.0 or newer. The project has one module and exactly **13** direct
 requirements, and all are runtime dependencies. If you add a direct
-dependency, add its justification here.
+dependency, add its justification here. `scripts/check_docs.py` fails when a
+module or a version in this table differs from `go.mod`.
 
 | Dependency | Exact version | Justification |
 |------------|---------------|---------------|
-| `github.com/emersion/go-webdav` | `v0.8.0` | CalDAV primitives. Discovery and conditional operations remain hand-written. |
+| `github.com/emersion/go-webdav` | `v0.8.1` | CalDAV primitives. Discovery and conditional operations remain hand-written. |
 | `github.com/emersion/go-ical` | `v0.0.0-20261112170022-46c5b53a1723` | iCalendar parse/encode |
-| `github.com/mark3labs/mcp-go` | `v1.7.0` | MCP stdio, schemas, JSON-RPC |
+| `github.com/mark3labs/mcp-go` | `v1.9.0` | MCP stdio, schemas, JSON-RPC |
 | `github.com/teambition/rrule-go` | `v1.8.2` | Bounded recurrence with timezone preservation |
 | `golang.org/x/time` | `v0.16.0` | Per-domain rate limiters |
 | `github.com/emersion/go-vcard` | `v0.1.0` | vCard 3.0/4.0 read, 3.0 write |
@@ -552,8 +553,8 @@ dependency, add its justification here.
 | `github.com/emersion/go-message` | `v0.18.2` | MIME / plain-text bounds |
 | `github.com/emersion/go-smtp` | `v0.26.0` | SMTP + STARTTLS |
 | `github.com/emersion/go-sasl` | `v0.0.0-20241020182733-b788ff22d5a6` | SASL PLAIN after STARTTLS |
-| `golang.org/x/text` | `v0.44.0` | RFC 5051-compatible Unicode collation for local Contacts matching. It was already a transitive dependency. |
-| `golang.org/x/sys` | `v0.50.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the macOS helper check. New in the build, linked into the macOS binary only. |
+| `golang.org/x/text` | `v0.45.0` | RFC 5051-compatible Unicode collation for local Contacts matching. It was already a transitive dependency. |
+| `golang.org/x/sys` | `v0.51.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the macOS helper check. New in the build, linked into the macOS binary only. |
 | `github.com/santhosh-tekuri/jsonschema/v6` | `v6.0.3` | Names the failed arguments of an input schema refusal. Tests check published schemas and actual outputs. The MCP SDK already links it. |
 
 ## Hand-rolled DAV boundaries
