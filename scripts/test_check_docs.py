@@ -54,7 +54,11 @@ const (
 '''
 README = """# fixture
 
+<a id="quick-start"></a><a id="get-started"></a>
+
 The binary reads exactly **6 product environment variables**.
+
+<a id="configuration"></a><a id="mcp-tools"></a><a id="security-summary"></a>
 
 `ICLOUD_MCP_PERMISSIONS` holds a list from the **2 permissions**.
 
@@ -187,6 +191,7 @@ SERVER = {
     "title": "fixture",
     "description": "Fixture server.",
     "repository": {"url": "https://github.com/example/fixture", "source": "github"},
+    "websiteUrl": "https://github.com/example/fixture#quick-start",
     "version": "0.5.0",
 }
 
@@ -303,6 +308,52 @@ class CheckDocsTest(unittest.TestCase):
             README + "\nSee [outside](../outside.md).\n", encoding="utf-8"
         )
         self.assertFails("links outside the repository")
+
+    def test_link_to_a_missing_anchor_fails(self):
+        (self.root / "README.md").write_text(
+            README + "\nSee [gone](docs/agent-hosts.md#no-such-heading).\n", encoding="utf-8"
+        )
+        self.assertFails("links to a missing anchor: docs/agent-hosts.md#no-such-heading")
+
+    def test_same_page_link_to_a_missing_anchor_fails(self):
+        (self.root / "README.md").write_text(
+            README + "\nSee [gone](#no-such-heading).\n", encoding="utf-8"
+        )
+        self.assertFails("links to a missing anchor: #no-such-heading")
+
+    def test_links_to_headings_and_explicit_ids_pass(self):
+        (self.root / "docs" / "page.md").write_text(
+            "# Page\n\n## The `make check` target, step 2!\n\n## Notes\n\n## Notes\n\n"
+            "```\n## Not a heading\n```\n\n<a id=\"kept-id\"></a>\n",
+            encoding="utf-8",
+        )
+        (self.root / "README.md").write_text(
+            README
+            + "\n[a](docs/page.md#the-make-check-target-step-2) [b](docs/page.md#notes-1)"
+            " [c](docs/page.md#kept-id) [d](#configuration) [e](docs/page.md#page)\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
+    def test_link_to_a_fenced_heading_fails(self):
+        (self.root / "docs" / "page.md").write_text(
+            "# Page\n\n```\n## Hidden\n```\n", encoding="utf-8"
+        )
+        (self.root / "README.md").write_text(
+            README + "\n[a](docs/page.md#hidden)\n", encoding="utf-8"
+        )
+        self.assertFails("links to a missing anchor: docs/page.md#hidden")
+
+    def test_readme_without_a_published_anchor_fails(self):
+        (self.root / "README.md").write_text(
+            README.replace('<a id="security-summary"></a>', ""), encoding="utf-8"
+        )
+        self.assertFails("README.md has no anchor security-summary")
+
+    def test_server_website_anchor_missing_from_readme_fails(self):
+        server = dict(SERVER, websiteUrl="https://github.com/example/fixture#install")
+        (self.root / "server.json").write_text(json.dumps(server), encoding="utf-8")
+        self.assertFails("server.json websiteUrl names the README anchor install")
 
     def test_generated_site_files_are_skipped(self):
         for relative in ("site/node_modules/pkg", "site/src/content/docs", "site/.astro"):

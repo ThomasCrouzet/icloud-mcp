@@ -9,7 +9,11 @@ Checks:
     Capability tokens: every accepted ICLOUD_MCP_PERMISSIONS token and every
     resource-scope action is documented in docs/agent-hosts.md. The README
     states the permission count.
-    Relative links: every local Markdown link target exists.
+    Relative links: every local Markdown link target exists. A link with an
+    anchor to a Markdown file, or to the same page, names a heading or an
+    explicit id attribute of that file.
+    README anchors: the README keeps the anchors that server.json and other
+    published metadata link to.
     Pull request template: the contributor checklist names local make targets
     that the Makefile defines, and the registry check only for a release pull
     request after publication.
@@ -49,6 +53,11 @@ README_TABLE_KEY = re.compile(
 PERMISSION_CASE = re.compile(r'case "([a-z][a-z.]+)":')
 SCOPE_ACTION = re.compile(r'Resource\w+\s*=\s*"([a-z][a-z.]+)"')
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+EXPLICIT_ID = re.compile(r"""\bid=["']([^"']+)["']""")
+# Published links point to these README anchors: server.json websiteUrl and
+# the MCPB homepage use quick-start, and older listings use the others.
+README_ANCHORS = ("quick-start", "get-started", "configuration", "mcp-tools", "security-summary")
 NON_ASCII = re.compile(r"[^\t -~]")
 # The French landing page is the one Markdown file that may hold letters
 # outside ASCII. French without accents is incorrect French. The
@@ -202,8 +211,41 @@ def check_capability_docs(root):
     return len(permissions), len(actions)
 
 
+def github_slug(text):
+    """Return the anchor that GitHub and the docs site give a heading."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = text.replace("`", "").replace("**", "").replace("*", "")
+    text = re.sub(r"\s+", " ", text).strip().lower()
+    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+
+
+def markdown_anchors(path, cache):
+    """Return the heading anchors and the explicit ids of one Markdown file."""
+    if path in cache:
+        return cache[path]
+    anchors = set()
+    seen = {}
+    in_fence = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        anchors.update(EXPLICIT_ID.findall(line))
+        match = HEADING.match(line)
+        if match:
+            base = github_slug(match.group(2))
+            count = seen.get(base, 0)
+            seen[base] = count + 1
+            anchors.add(base if count == 0 else f"{base}-{count}")
+    cache[path] = anchors
+    return anchors
+
+
 def check_relative_links(root):
     checked = 0
+    anchor_cache = {}
     for path in sorted(root.rglob("*.md")):
         relative = path.relative_to(root)
         if any(part in SKIPPED_DIRS for part in relative.parts):
@@ -221,10 +263,14 @@ def check_relative_links(root):
                 continue
             for target in MARKDOWN_LINK.findall(line):
                 target = target.strip()
-                if target.startswith(("<", "http://", "https://", "mailto:", "#")):
+                if target.startswith(("<", "http://", "https://", "mailto:")):
                     continue
-                target = target.split("#", 1)[0].split("?", 1)[0]
+                link = target
+                target, _, anchor = target.partition("#")
+                target = target.split("?", 1)[0]
                 if not target:
+                    if anchor and anchor not in markdown_anchors(path, anchor_cache):
+                        raise DocsError(f"{relative} links to a missing anchor: {link}")
                     continue
                 candidate = (path.parent / target).resolve()
                 try:
@@ -234,9 +280,41 @@ def check_relative_links(root):
                 checked += 1
                 if not candidate.exists():
                     raise DocsError(f"{relative} links to a missing target: {target}")
+                if (
+                    anchor
+                    and candidate.suffix == ".md"
+                    and candidate.is_file()
+                    and anchor not in markdown_anchors(candidate, anchor_cache)
+                ):
+                    raise DocsError(f"{relative} links to a missing anchor: {link}")
     if checked == 0:
         raise DocsError("no relative Markdown links found")
     return checked
+
+
+def check_readme_anchors(root):
+    """The README keeps the anchors that published metadata links to.
+
+    A registry listing or an installed bundle cannot follow a renamed heading,
+    so each of these anchors must stay in README.md.
+    """
+    anchors = markdown_anchors(root / "README.md", {})
+    for anchor in README_ANCHORS:
+        if anchor not in anchors:
+            raise DocsError(f"README.md has no anchor {anchor}")
+    try:
+        server = json.loads(read_text(root, "server.json"))
+    except json.JSONDecodeError as exc:
+        raise DocsError(f"cannot parse server.json: {exc}") from exc
+    website = server.get("websiteUrl", "")
+    if isinstance(website, str) and "#" in website:
+        anchor = website.partition("#")[2]
+        if anchor not in anchors:
+            raise DocsError(
+                f"server.json websiteUrl names the README anchor {anchor}, "
+                "which README.md does not define"
+            )
+    return len(README_ANCHORS)
 
 
 def check_text_policy(root):
@@ -452,6 +530,7 @@ def main(argv=None):
         keys = check_env_inventory(root)
         permissions, actions = check_capability_docs(root)
         links = check_relative_links(root)
+        readme_anchors = check_readme_anchors(root)
         check_text_policy(root)
         make_targets = check_pull_request_template(root)
         bug_fields = check_bug_report_form(root)
@@ -466,6 +545,7 @@ def main(argv=None):
         "documentation checks passed: "
         f"{keys} environment keys, {permissions} capability tokens, "
         f"{actions} scope actions, {links} relative links, "
+        f"{readme_anchors} README anchors, "
         f"{make_targets} pull request make targets, {bug_fields} bug form "
         f"fields, {fuzz} fuzz targets, {read_only_domains} read-only domains, "
         f"{docker_patterns} docker ignore patterns, version {version}"
