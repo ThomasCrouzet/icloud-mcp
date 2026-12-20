@@ -89,7 +89,27 @@ class CheckPlatformsTest(unittest.TestCase):
     def test_readme_without_archive_line_fails(self):
         text = README.replace("**Release archives:**", "Release archives:")
         (self.root / "README.md").write_text(text, encoding="utf-8")
-        self.assertFails("README must have one '**Release archives:**' line, found 0")
+        self.assertFails("found 0 markers and 0 sentences")
+
+    def test_readme_second_archive_line_without_full_stop_fails(self):
+        text = README + "\n**Release archives:** Linux amd64, Linux arm64, macOS arm64, FreeBSD amd64\n"
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("found 2 markers and 1 sentences")
+
+    def test_readme_repeated_entry_fails(self):
+        text = README.replace("Linux amd64, Linux arm64,", "Linux amd64, Linux amd64, Linux arm64,")
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README release archive line repeats an entry")
+
+    def test_readme_win64_table_row_fails(self):
+        text = README + "\n| Win64 | Yes | Runner | Supported |\n"
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README names Windows outside the statement")
+
+    def test_readme_names_other_system_fails(self):
+        text = README + "\nFreeBSD amd64 is also published.\n"
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("README names unpublished targets: ['freebsd/amd64']")
 
     def test_readme_names_unpublished_target_fails(self):
         (self.root / "Makefile").write_text("TARGETS  := linux/amd64 darwin/arm64\n", encoding="utf-8")

@@ -256,6 +256,11 @@ class CheckDocsTest(unittest.TestCase):
         (self.root / "README.md").write_text(text, encoding="utf-8")
         self.assertFails("README.md environment table disagrees")
 
+    def test_readme_table_with_plain_lowercase_key_fails(self):
+        text = README + "\n| Variable | Default |\n|---|---|\n| icloud_mcp_bogus | no |\n"
+        (self.root / "README.md").write_text(text, encoding="utf-8")
+        self.assertFails("extra: ['ICLOUD_MCP_BOGUS']")
+
     def test_readme_without_the_key_table_passes(self):
         self.assertNotIn("| `ICLOUD_EMAIL` |", README)
         self.assertEqual(check_docs.main([str(self.root)]), 0)

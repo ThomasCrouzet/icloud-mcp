@@ -4,7 +4,8 @@
 Checks:
     Environment keys: .env.example, internal/config source, and the table in
     docs/agent-hosts.md agree on the exact key set. The README, that page, and
-    docs/architecture.md state the same count.
+    docs/architecture.md state the same count. The README has no such table.
+    If it gets one, that table must have the same key set.
     Capability tokens: every accepted ICLOUD_MCP_PERMISSIONS token and every
     resource-scope action is documented in docs/agent-hosts.md. The README
     states the permission count.
@@ -41,6 +42,10 @@ from pathlib import Path
 ENV_KEY = re.compile(r"^([A-Z][A-Z0-9_]*)=(.*)$")
 GO_ENV_KEY = re.compile(r'"(ICLOUD_[A-Z0-9_]+)"')
 TABLE_KEY = re.compile(r"^\|\s*`(ICLOUD_[A-Z0-9_]+)`\s*\|", re.MULTILINE)
+# The README check also reads a key without backticks or in lowercase.
+README_TABLE_KEY = re.compile(
+    r"^\|\s*`?(ICLOUD_[A-Z0-9_]+)`?\s*\|", re.MULTILINE | re.IGNORECASE
+)
 PERMISSION_CASE = re.compile(r'case "([a-z][a-z.]+)":')
 SCOPE_ACTION = re.compile(r'Resource\w+\s*=\s*"([a-z][a-z.]+)"')
 MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
@@ -138,7 +143,7 @@ def check_env_inventory(root):
             f"(missing: {missing}; extra: {extra})"
         )
     # The README has no environment table. If one comes back, it must be exact.
-    in_readme = set(TABLE_KEY.findall(read_text(root, "README.md")))
+    in_readme = {key.upper() for key in README_TABLE_KEY.findall(read_text(root, "README.md"))}
     if in_readme and in_readme != keys:
         raise DocsError(
             "README.md environment table disagrees with source "
