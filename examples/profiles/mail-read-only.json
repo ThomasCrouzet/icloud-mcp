@@ -9,9 +9,7 @@
         "ICLOUD_MCP_PERMISSIONS": "mail.read",
         "ICLOUD_MCP_RESOURCE_SCOPES": "mail.read=INBOX",
         "ICLOUD_MCP_ENABLE_CONTACTS": "false",
-        "ICLOUD_MCP_ENABLE_MAIL": "true",
-        "ICLOUD_MCP_ENABLE_MAIL_WRITE": "false",
-        "ICLOUD_MCP_ENABLE_MAIL_SEND": "false"
+        "ICLOUD_MCP_ENABLE_MAIL": "true"
       }
     }
   }

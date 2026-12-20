@@ -181,13 +181,20 @@ func TestSetupProfiles(t *testing.T) {
 			if env["ICLOUD_MCP_PERMISSIONS"] != p.permissions || env["ICLOUD_MCP_READ_ONLY"] != map[bool]string{true: "true", false: "false"}[p.readOnly] {
 				t.Fatal("profile changed its explicit intended permissions or read-only control")
 			}
+			// #376: the deprecated Mail variables grant nothing and log a
+			// warning at start, so an example profile does not set them.
+			for _, key := range []string{"ICLOUD_MCP_ENABLE_MAIL_WRITE", "ICLOUD_MCP_ENABLE_MAIL_SEND"} {
+				if _, ok := env[key]; ok {
+					t.Fatalf("profile sets the deprecated variable %s", key)
+				}
+			}
 			if strings.HasPrefix(p.name, "mail-") && (cfg.Email != "" || cfg.Password != "" || env["ICLOUD_EMAIL"] != "" || env["ICLOUD_PASSWORD"] != "") {
 				t.Fatal("Mail-only profile depends on Calendar credentials")
 			}
 			for _, variant := range []string{"exact", "unrelated-gates"} {
 				t.Run(variant, func(t *testing.T) {
 					if variant == "unrelated-gates" {
-						for _, gate := range []string{"ICLOUD_MCP_ENABLE_CONTACTS", "ICLOUD_MCP_ENABLE_MAIL", "ICLOUD_MCP_ENABLE_MAIL_WRITE", "ICLOUD_MCP_ENABLE_MAIL_SEND"} {
+						for _, gate := range []string{"ICLOUD_MCP_ENABLE_CONTACTS", "ICLOUD_MCP_ENABLE_MAIL"} {
 							t.Setenv(gate, "true")
 						}
 						var err error

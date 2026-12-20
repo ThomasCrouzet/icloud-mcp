@@ -433,14 +433,13 @@ the repository. Do not upload these reports.
 
 ## Capability matrix tests
 
-The five booleans are:
+The three Boolean gates are `ICLOUD_MCP_READ_ONLY`,
+`ICLOUD_MCP_ENABLE_CONTACTS`, and `ICLOUD_MCP_ENABLE_MAIL`.
+`ICLOUD_MCP_PERMISSIONS` names each capability. The server ignores the
+deprecated `ICLOUD_MCP_ENABLE_MAIL_WRITE` and `ICLOUD_MCP_ENABLE_MAIL_SEND`.
 
-`ICLOUD_MCP_READ_ONLY`, `ICLOUD_MCP_ENABLE_CONTACTS`,
-`ICLOUD_MCP_ENABLE_MAIL`, `ICLOUD_MCP_ENABLE_MAIL_WRITE`, and
-`ICLOUD_MCP_ENABLE_MAIL_SEND`.
-
-Configuration and registration tests cover these combinations. They include child
-flags without Mail and a missing SMTP recipient policy. They also include global
+Configuration and registration tests cover these combinations. They include Mail
+permissions without the Mail gate and a missing SMTP recipient policy. They also include global
 read-only suppression and exact tool inventories. The important expected counts
 are:
 
@@ -923,8 +922,7 @@ The Mail mutation/send gate test requires all of:
 
 ```bash
 export ICLOUD_MCP_ENABLE_MAIL='true'
-export ICLOUD_MCP_ENABLE_MAIL_WRITE='true'
-export ICLOUD_MCP_ENABLE_MAIL_SEND='true'
+export ICLOUD_MCP_PERMISSIONS='mail.read,mail.mutate,mail.trash,mail.send'
 export ICLOUD_MCP_READ_ONLY='false'
 export ICLOUD_MAIL_ADDRESS='mailbox@icloud.com'
 export ICLOUD_MAIL_PASSWORD='<ICLOUD_MAIL_PASSWORD>'
@@ -935,7 +933,8 @@ go test -tags=integration -run=TestIntegration_MailMutationAndSend \
   -count=1 -v -timeout=10m .
 ```
 
-Set all five Boolean values above explicitly to the shown values. The
+Set the three Boolean values and the permission list above explicitly to the
+shown values. The
 self-recipient must equal the normalized configured Mail address. An exact
 product SMTP policy must permit this address. The test rejects the literal `*`.
 The address and password must be the dedicated test mailbox from the Mail read

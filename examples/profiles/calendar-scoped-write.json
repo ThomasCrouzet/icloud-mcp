@@ -10,8 +10,6 @@
         "ICLOUD_MCP_RESOURCE_SCOPES": "calendar.read=/cal/allowed/;calendar.write=/cal/allowed/",
         "ICLOUD_MCP_ENABLE_CONTACTS": "false",
         "ICLOUD_MCP_ENABLE_MAIL": "false",
-        "ICLOUD_MCP_ENABLE_MAIL_WRITE": "false",
-        "ICLOUD_MCP_ENABLE_MAIL_SEND": "false",
         "ICLOUD_MCP_DEFAULT_TZ": "Europe/Paris"
       }
     }

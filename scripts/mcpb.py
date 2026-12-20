@@ -254,24 +254,26 @@ def manifest_for(target, version):
         },
         "enable_mail_write": {
             "type": "string",
-            "title": "Enable Mail mutation",
+            "title": "Deprecated: Enable Mail mutation",
             "description": (
-                "Compatibility gate. Mail mutation tools require mail.mutate or "
-                "mail.trash in permissions."
+                "Ignored. Leave it empty. A set value logs one warning at start. "
+                "Mail mutation tools require mail.mutate or mail.trash in "
+                "permissions. The next major release removes this setting."
             ),
             "required": False,
-            "default": "false",
+            "default": "",
             "sensitive": False,
         },
         "enable_mail_send": {
             "type": "string",
-            "title": "Enable Mail send",
+            "title": "Deprecated: Enable Mail send",
             "description": (
-                "Compatibility gate. Send tools require mail.send in permissions "
-                "and an exact recipient policy."
+                "Ignored. Leave it empty. A set value logs one warning at start. "
+                "Send tools require mail.send in permissions and an exact "
+                "recipient policy. The next major release removes this setting."
             ),
             "required": False,
-            "default": "false",
+            "default": "",
             "sensitive": False,
         },
         "smtp_allowed_recipients": {

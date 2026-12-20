@@ -109,7 +109,8 @@ Three tools change the mailbox list: `create_mailbox`, `rename_mailbox`, and
 
 Both tokens need `mail.read` and `ICLOUD_MCP_ENABLE_MAIL=true`. A global
 read-only process registers none of the three tools.
-`ICLOUD_MCP_ENABLE_MAIL_WRITE` neither grants them nor is it required. A mailbox
+The deprecated `ICLOUD_MCP_ENABLE_MAIL_WRITE` is ignored: it neither grants them
+nor is it required. A mailbox
 scope falls back to the mutate scope, then to the read scope, and the delete
 scope also falls back to the mailbox write scope. An existing Mail policy
 therefore keeps a working mailbox policy without a new scope entry.

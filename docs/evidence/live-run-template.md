@@ -50,8 +50,7 @@ secret.
 | `ICLOUD_MCP_READ_ONLY` | `<true or false>` |
 | `ICLOUD_MCP_ENABLE_CONTACTS` | `<true or false>` |
 | `ICLOUD_MCP_ENABLE_MAIL` | `<true or false>` |
-| `ICLOUD_MCP_ENABLE_MAIL_WRITE` | `<true or false>` |
-| `ICLOUD_MCP_ENABLE_MAIL_SEND` | `<true or false>` |
+| `ICLOUD_MCP_PERMISSIONS` Mail effect tokens | `<mail.mutate, mail.trash, mail.send, or none>` |
 | `ICLOUD_MCP_INTEGRATION_WRITES` | `<true or false>` |
 | `ICLOUD_MCP_INTEGRATION_CALENDAR` set | `<yes or no>` |
 | `ICLOUD_MCP_INTEGRATION_SELF_RECIPIENT` set | `<yes or no>` |
