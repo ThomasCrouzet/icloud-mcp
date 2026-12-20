@@ -256,10 +256,9 @@ submission. Never use `*`. The profile does not enable `reply_message`, Mail rea
 or Sent archival. Render real mail with the canonical template workflow described
 in [Mail compatibility](mail-compatibility.md) and authorize each submission.
 
-With explicit permissions, `mail.send` replaces the legacy send switch as the
-capability grant. This example also sets the send switch to show deliberate intent.
-Removing that switch alone does not revoke an explicit `mail.send` grant.
-Remove the permission or enable global read-only to revoke it, then restart.
+The `mail.send` permission is the only send grant. The deprecated
+`ICLOUD_MCP_ENABLE_MAIL_SEND` is ignored, so this example does not set it.
+Remove the permission or enable global read-only to revoke the grant, then restart.
 
 ## Offline profile validation
 

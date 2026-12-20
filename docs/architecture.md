@@ -151,9 +151,10 @@ The following table groups the complete surface:
 | Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 
 Default registration has eight tools: seven Calendar read tools and the global
-capability tool. An explicit operator profile enables all 67 tools. The legacy
-switches reach at most 33 tools, because no switch grants the attachment and
-draft tokens. Disabled
+capability tool. An explicit operator profile enables all 67 tools. Without a
+permission list, the domain switches grant read tools only. Calendar, Contacts,
+and Mail permissions without the attachment, draft, mailbox, and calendar
+collection tokens reach 33 tools. Disabled
 tools have no handler. Disabled optional domains have no client.
 
 The same immutable registration plan generates the local
