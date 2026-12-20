@@ -30,6 +30,19 @@ GATE_TARGETS = (
     "check-release-candidates",
     "check-release-metadata",
 )
+# Commands that a Makefile target must keep. check-registry keeps the signed
+# platform rule, so a registry check cannot pass on unsigned darwin bytes.
+# check-workflows runs the workflow guard on the tree itself, next to its tests.
+REQUIRED_RECIPE_COMMANDS = {
+    "check-registry": (
+        "python3 scripts/check_release.py registry --signed-platform darwin/arm64",
+    ),
+    "check-workflows": (
+        "python3 scripts/check_release_workflow.py .",
+        "python3 -m unittest scripts/test_check_release_workflow.py",
+        "python3 -m unittest scripts/test_check_release.py",
+    ),
+}
 SCRIPT_PATH = re.compile(r"scripts/[A-Za-z0-9_./-]+\.(?:py|sh)")
 MAKE_CALL = re.compile(r"\bmake\s+([^\n;&|()`]+)")
 MAKE_VAR_CALL = re.compile(r"\$\(MAKE\)[^\n;&|()`]*")
@@ -82,11 +95,16 @@ def tracked_suites():
     )
 
 
-def makefile_recipes():
-    """Return a mapping of target name to its recipe lines."""
+def makefile_recipes(text=None):
+    """Return a mapping of target name to its recipe lines.
+
+    ``text`` replaces the tracked Makefile, so a test can check a mutation.
+    """
+    if text is None:
+        text = MAKEFILE.read_text(encoding="utf-8")
     recipes = {}
     current = None
-    for raw in MAKEFILE.read_text(encoding="utf-8").splitlines():
+    for raw in text.splitlines():
         if raw.startswith("\t") and current:
             recipes.setdefault(current, []).append(raw.strip())
             continue
@@ -161,6 +179,56 @@ class GateCoverageTests(unittest.TestCase):
             "no gate target runs these suites, so continuous integration never "
             "sees their drift: add them to a target in GATE_TARGETS",
         )
+
+
+def recipe_command_errors(text=None):
+    """Return the required commands that the Makefile targets lack."""
+    recipes = makefile_recipes(text)
+    errors = []
+    for target, commands in REQUIRED_RECIPE_COMMANDS.items():
+        lines = "\n".join(recipes.get(target, []))
+        joined = re.sub(r"\s*\\\n\s*", " ", lines)
+        for command in commands:
+            if command not in joined:
+                errors.append(f"{target}: {command}")
+    return errors
+
+
+class RecipeCommandTests(unittest.TestCase):
+    """The Makefile targets keep the commands that the gates rely on."""
+
+    def test_real_makefile_keeps_the_commands(self):
+        self.assertEqual(recipe_command_errors(), [])
+
+    def test_a_registry_check_without_the_signed_rule_is_rejected(self):
+        text = MAKEFILE.read_text(encoding="utf-8")
+        old = "\tpython3 scripts/check_release.py registry --signed-platform darwin/arm64 \\\n"
+        self.assertEqual(text.count(old), 1)
+        mutated = text.replace(old, "\tpython3 scripts/check_release.py registry \\\n", 1)
+        self.assertEqual(
+            recipe_command_errors(mutated),
+            ["check-registry: " + REQUIRED_RECIPE_COMMANDS["check-registry"][0]],
+        )
+
+    def test_each_workflow_gate_command_is_required(self):
+        text = MAKEFILE.read_text(encoding="utf-8")
+        for command in REQUIRED_RECIPE_COMMANDS["check-workflows"]:
+            with self.subTest(command=command):
+                line = f"\t{command}\n"
+                self.assertEqual(text.count(line), 1)
+                self.assertEqual(
+                    recipe_command_errors(text.replace(line, "", 1)),
+                    [f"check-workflows: {command}"],
+                )
+
+    def test_a_command_in_another_target_does_not_count(self):
+        text = MAKEFILE.read_text(encoding="utf-8")
+        line = "\tpython3 scripts/check_release_workflow.py .\n"
+        mutated = text.replace(line, "", 1).replace(
+            "check-docs: ##", "check-docs-extra:\n" + line + "\ncheck-docs: ##", 1
+        )
+        self.assertNotEqual(mutated, text)
+        self.assertIn("check-workflows: python3 scripts/check_release_workflow.py .", recipe_command_errors(mutated))
 
 
 class LocalGateParityTests(unittest.TestCase):

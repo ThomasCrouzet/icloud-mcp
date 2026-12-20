@@ -28,8 +28,9 @@ Checks:
     the registry verification keeps the signed-platform rule. Each capability
     probe names exactly its own flag, so the rule cannot downgrade to a warning.
     A job that passes --require-cosign installs cosign in an earlier step, with
-    a commit-pinned installer and the release version that the tests use. The
-    Makefile check-registry and check-workflows targets keep their commands.
+    a commit-pinned installer and the release version that the tests use.
+    scripts/test_scripts_hygiene.py checks that the Makefile check-registry and
+    check-workflows targets keep their commands.
     SBOM: the sbom job holds no environment and no secret, runs only for a tag
     or an explicit native dispatch, and installs one tool pinned by version and
     module checksum through the Go module proxy. Its step builds the SBOM with
@@ -306,14 +307,6 @@ REGISTRY_PROBES = (
     "supports registry --require-cosign",
 )
 REGISTRY_CHECK_COMMAND = "make check-registry REQUIRE_COSIGN=1"
-MAKEFILE_CHECK_REGISTRY = (
-    "python3 scripts/check_release.py registry --signed-platform darwin/arm64"
-)
-MAKEFILE_CHECK_WORKFLOWS = (
-    "python3 scripts/check_release_workflow.py .",
-    "python3 -m unittest scripts/test_check_release_workflow.py",
-    "python3 -m unittest scripts/test_check_release.py",
-)
 # The required ci job runs go test on every event and fuzz smoke on a tag.
 # Measured on GitHub-hosted runners for the tags v1.10.0 to v1.13.0: go test
 # took 306 s to 499 s, fuzz smoke 183 s to 192 s, and the other steps together
@@ -2112,44 +2105,6 @@ def check_path_filter(label, workflow, errors):
             errors.append(f"{label}: job {AD_HOC_JOB!r} must need {CHANGES_JOB!r}")
 
 
-def makefile_recipes(text):
-    recipes = {}
-    current = None
-    for raw in text.splitlines():
-        if raw.startswith("\t") and current:
-            recipes.setdefault(current, []).append(raw.strip())
-            continue
-        if raw and not raw.startswith((" ", "\t", "#")):
-            current = raw.split(":", 1)[0].strip() if ":" in raw else None
-        elif raw and not raw.startswith("\t"):
-            current = None
-    return recipes
-
-
-def check_makefile(root, errors):
-    path = root / "Makefile"
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        errors.append(f"Makefile: cannot read {path}: {exc}")
-        return
-    recipes = makefile_recipes(text)
-    registry = "\n".join(
-        logical_lines("\n".join(recipes.get("check-registry", [])))
-    )
-    if MAKEFILE_CHECK_REGISTRY not in registry:
-        errors.append(
-            f"Makefile: the check-registry target must run "
-            f"{MAKEFILE_CHECK_REGISTRY!r}"
-        )
-    workflows = "\n".join(
-        logical_lines("\n".join(recipes.get("check-workflows", [])))
-    )
-    for required in MAKEFILE_CHECK_WORKFLOWS:
-        if required not in workflows:
-            errors.append(f"Makefile: the check-workflows target lacks {required!r}")
-
-
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     root = Path(argv[0]).resolve() if argv else Path.cwd().resolve()
@@ -2195,7 +2150,6 @@ def main(argv=None):
         check_release_path_suppression(
             "ci.yml", loaded["ci.yml"], RELEASE_PATH_JOBS, errors
         )
-        check_makefile(root, errors)
         if "dependabot-auto-merge.yml" in loaded:
             check_auto_merge_policy(
                 "dependabot-auto-merge.yml", loaded["dependabot-auto-merge.yml"], errors

@@ -663,8 +663,6 @@ class BuilderImageTests(unittest.TestCase):
         self.assertIn("GOLANG_IMAGE", result.stderr)
 
     def test_release_checks_the_builder_image(self):
-        recipes = guard.makefile_recipes(self.makefile)
-        self.assertIn("release", recipes)
         release = [line for line in self.makefile.splitlines() if line.startswith("release:")]
         self.assertEqual(len(release), 1)
         self.assertIn("check-builder-image", release[0].split("##", 1)[0])
@@ -1112,16 +1110,6 @@ class MutationTests(unittest.TestCase):
                 "ci.yml",
                 "&& inputs.native && github.ref == 'refs/heads/main')",
                 "&& inputs.native && !(github.ref == 'refs/heads/main') || github.ref == 'refs/heads/main')",
-            ),
-            1,
-        )
-
-    def test_n4b_makefile_registry_check_without_the_signed_rule_is_rejected(self):
-        self.assertEqual(
-            self.run_mutation(
-                "Makefile",
-                "\tpython3 scripts/check_release.py registry --signed-platform darwin/arm64 \\\n",
-                "\tpython3 scripts/check_release.py registry \\\n",
             ),
             1,
         )
