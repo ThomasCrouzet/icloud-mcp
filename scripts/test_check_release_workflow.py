@@ -494,59 +494,93 @@ class CiTimeoutTests(unittest.TestCase):
 
 
 class BuilderImageTests(unittest.TestCase):
-    """The Makefile and the Dockerfile must pin the same Go builder image.
+    """make release reads the Go builder image from the Dockerfile only.
 
-    Dependabot updates the Dockerfile only, so an unguarded Makefile digest
-    drifts at the next bump and make release stops reproducing the same bytes.
+    Dependabot updates the Dockerfile digest and nothing else, so a second
+    copy in the Makefile drifts at each bump. The tests run make in a
+    temporary copy of the Makefile and the Dockerfile. They never run Docker.
     """
+
+    BUILD_STAGE = re.compile(r"^FROM (\S+) AS build$", re.MULTILINE)
 
     @classmethod
     def setUpClass(cls):
         cls.makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         cls.dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        match = cls.BUILD_STAGE.search(cls.dockerfile)
+        if match is None:
+            raise AssertionError("the Dockerfile has no 'FROM <image> AS build' line")
+        cls.image = match.group(1)
 
-    def run_guard(self, makefile=None, dockerfile=None):
-        with mutated_tree(None, None, makefile=makefile, dockerfile=dockerfile) as root:
+    def run_guard(self, dockerfile=None):
+        with mutated_tree(None, None, dockerfile=dockerfile) as root:
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 return guard.main([root])
 
-    def test_real_files_pass(self):
-        digest = guard.builder_image_digest(self.makefile)
-        self.assertIn(digest, self.dockerfile)
-        self.assertEqual(self.run_guard(), 0)
+    def run_make(self, dockerfile, *arguments):
+        with tempfile.TemporaryDirectory() as temporary:
+            (Path(temporary) / "Makefile").write_text(self.makefile, encoding="utf-8")
+            (Path(temporary) / "Dockerfile").write_text(dockerfile, encoding="utf-8")
+            environment = {"PATH": "/usr/bin:/bin:/usr/local/bin", "LC_ALL": "C"}
+            return subprocess.run(
+                ["make", "--no-print-directory", *arguments],
+                cwd=temporary,
+                env=environment,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
 
-    def test_a_makefile_digest_bump_alone_is_rejected(self):
-        digest = guard.builder_image_digest(self.makefile)
-        bumped = self.makefile.replace(digest, "sha256:" + "0" * 64, 1)
-        self.assertNotEqual(bumped, self.makefile)
-        self.assertEqual(self.run_guard(makefile=bumped), 1)
-
-    def test_a_dockerfile_digest_bump_alone_is_rejected(self):
-        digest = guard.builder_image_digest(self.makefile)
-        bumped = self.dockerfile.replace(digest, "sha256:" + "1" * 64, 1)
-        self.assertNotEqual(bumped, self.dockerfile)
-        self.assertEqual(self.run_guard(dockerfile=bumped), 1)
-
-    def test_a_dockerfile_version_bump_alone_is_rejected(self):
-        # Dependabot moves the tag and the digest together, in the Dockerfile
-        # only, so the guard must compare the whole image and not the digest.
-        pinned = guard.builder_image_digest(self.makefile)
-        self.assertIn(pinned, self.dockerfile)
-        repository, rest = pinned.split(":", 1)
+    def bumped(self):
+        repository, rest = self.image.split(":", 1)
         tag = rest.split("@", 1)[0]
-        bumped_image = f"{repository}:{tag}-next@sha256:{'2' * 64}"
-        bumped = self.dockerfile.replace(pinned, bumped_image, 1)
-        self.assertNotEqual(bumped, self.dockerfile)
-        self.assertEqual(self.run_guard(dockerfile=bumped), 1)
+        image = f"{repository}:{tag}-next@sha256:{'2' * 64}"
+        dockerfile = self.dockerfile.replace(self.image, image, 1)
+        self.assertNotEqual(dockerfile, self.dockerfile)
+        return image, dockerfile
+
+    def test_real_builder_image_is_pinned(self):
+        result = self.run_make(self.dockerfile, "check-builder-image")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_dockerfile_bump_alone_passes_the_guard(self):
+        # Dependabot moves the tag and the digest together, in the Dockerfile
+        # only. Such a pull request must pass make check-workflows.
+        self.assertEqual(self.run_guard(dockerfile=self.bumped()[1]), 0)
+
+    def test_make_release_builds_in_the_dockerfile_image(self):
+        image, dockerfile = self.bumped()
+        result = self.run_make(dockerfile, "-n", "release", "VERSION=v0.0.1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("docker run"), 1, result.stdout)
+        self.assertRegex(result.stdout, rf"(?m)^\s+{re.escape(image)} \\$")
+        self.assertNotIn(self.image, result.stdout)
 
     def test_an_unpinned_builder_image_is_rejected(self):
-        line = [text for text in self.makefile.splitlines() if text.startswith("GOLANG_IMAGE ?=")]
-        self.assertEqual(len(line), 1)
-        unpinned = self.makefile.replace(
-            line[0], "GOLANG_IMAGE ?= golang:1.27.5", 1
-        )
-        self.assertNotEqual(unpinned, self.makefile)
-        self.assertEqual(self.run_guard(makefile=unpinned), 1)
+        repository, rest = self.image.split(":", 1)
+        tag = rest.split("@", 1)[0]
+        for image in (f"{repository}:{tag}", f"{repository}@sha256:{'3' * 63}"):
+            with self.subTest(image=image):
+                result = self.run_make(
+                    self.dockerfile.replace(self.image, image, 1), "check-builder-image"
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("GOLANG_IMAGE", result.stderr)
+
+    def test_a_dockerfile_without_a_build_stage_is_rejected(self):
+        dockerfile = self.dockerfile.replace(" AS build\n", "\n", 1)
+        self.assertNotEqual(dockerfile, self.dockerfile)
+        result = self.run_make(dockerfile, "check-builder-image")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("GOLANG_IMAGE", result.stderr)
+
+    def test_release_checks_the_builder_image(self):
+        recipes = guard.makefile_recipes(self.makefile)
+        self.assertIn("release", recipes)
+        release = [line for line in self.makefile.splitlines() if line.startswith("release:")]
+        self.assertEqual(len(release), 1)
+        self.assertIn("check-builder-image", release[0].split("##", 1)[0])
 
 
 class SecretTests(unittest.TestCase):

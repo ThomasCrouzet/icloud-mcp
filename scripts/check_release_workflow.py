@@ -317,10 +317,6 @@ MAKEFILE_CHECK_WORKFLOWS = (
 CI_JOB = "ci"
 CI_TIMED_STEPS = ("go test (race + coverprofile)", "fuzz smoke")
 CI_OTHER_STEPS_MINUTES = 6
-# The release builder image. Dependabot updates the Dockerfile only, so the
-# Makefile pin drifts at the next bump unless a check compares the two.
-GOLANG_IMAGE = re.compile(r"^GOLANG_IMAGE \?= (golang:\S+@sha256:[0-9a-f]{64})$", re.MULTILINE)
-DOCKERFILE_BUILD_STAGE = re.compile(r"^FROM (\S+) AS build$", re.MULTILINE)
 EXPECTED_SIGN_SECRETS = [
     "APPLE_API_ISSUER",
     "APPLE_API_KEY",
@@ -2009,53 +2005,6 @@ def makefile_recipes(text):
     return recipes
 
 
-def builder_image_digest(makefile):
-    """Return the builder image the Makefile pins, or an empty string.
-
-    The image carries a digest, so make release builds the same bytes on every
-    machine that holds it.
-    """
-    match = GOLANG_IMAGE.search(makefile)
-    return match.group(1) if match else ""
-
-
-def check_builder_image(root, errors):
-    """The Makefile and the Dockerfile must pin the same Go builder image.
-
-    Dependabot updates the Dockerfile digest only. Nothing compared the two
-    pins before, so the first bump would leave make release on an older image
-    and the two builds would stop matching.
-    """
-    try:
-        makefile = (root / "Makefile").read_text(encoding="utf-8")
-    except OSError as exc:
-        errors.append(f"Makefile: cannot read {root / 'Makefile'}: {exc}")
-        return
-    image = builder_image_digest(makefile)
-    if not image:
-        errors.append(
-            "Makefile: GOLANG_IMAGE must pin golang:<version>@sha256:<digest>, "
-            "so make release builds one known image"
-        )
-        return
-    try:
-        dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
-    except OSError as exc:
-        errors.append(f"Dockerfile: cannot read {root / 'Dockerfile'}: {exc}")
-        return
-    stage = DOCKERFILE_BUILD_STAGE.search(dockerfile)
-    if stage is None:
-        errors.append(
-            "Dockerfile: no 'FROM <image> AS build' line for the Go builder stage"
-        )
-        return
-    if stage.group(1) != image:
-        errors.append(
-            f"the builder image differs: the Makefile pins {image!r}, the "
-            f"Dockerfile builds on {stage.group(1)!r}"
-        )
-
-
 def check_makefile(root, errors):
     path = root / "Makefile"
     try:
@@ -2125,7 +2074,6 @@ def main(argv=None):
             "ci.yml", loaded["ci.yml"], RELEASE_PATH_JOBS, errors
         )
         check_makefile(root, errors)
-        check_builder_image(root, errors)
         if "dependabot-auto-merge.yml" in loaded:
             check_auto_merge_policy(
                 "dependabot-auto-merge.yml", loaded["dependabot-auto-merge.yml"], errors

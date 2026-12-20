@@ -60,10 +60,9 @@ updates:
           - "patch"
 
   # Container images: the pinned digests in the Dockerfile, which the registry
-  # builds for introspection. Dependabot reads a Dockerfile at the directory it
-  # is given and nothing else, so its pull request leaves the builder digest in
-  # the Makefile alone. Copy the digest by hand; check_release_workflow.py fails
-  # while the two differ.
+  # builds for introspection. The Makefile reads the Go builder image of make
+  # release from the "FROM ... AS build" line, so a pull request that changes
+  # the Dockerfile alone also updates make release. Do not copy the digest.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

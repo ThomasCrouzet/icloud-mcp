@@ -7,13 +7,11 @@ GO          ?= go
 EVIDENCE_DIR ?=
 BENCH_EVIDENCE_DIR ?=
 
-# Use a fixed digest for the release builder image to make builds reproducible.
-# The module minimum is Go 1.26.0; this digest tracks golang:1.27.5.
-# To update the digest, use: docker pull golang:1.27.5 &&
-# docker image inspect golang:1.27.5 --format '{{index .RepoDigests 0}}'.
-# The Dockerfile FROM line must carry the same digest.
-# scripts/check_release_workflow.py fails while the two differ.
-GOLANG_IMAGE ?= golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4
+# make release builds in the Go image of the Dockerfile build stage, pinned by
+# digest, to make builds reproducible. The Dockerfile is the one source:
+# Dependabot updates the digest there, and this line reads it.
+# check-builder-image refuses an image without a sha256 digest.
+GOLANG_IMAGE ?= $(shell awk '$$1 == "FROM" && $$3 == "AS" && $$4 == "build" { print $$2; exit }' Dockerfile)
 
 # Release archives: linux/amd64, linux/arm64, darwin/arm64.
 # All binaries are static (CGO_ENABLED=0), with build paths and debug data removed.
@@ -27,7 +25,7 @@ BUILDFLAGS := -trimpath -buildvcs=false -ldflags='$(LDFLAGS)'
 TARGETS  := linux/amd64 linux/arm64 darwin/arm64
 RELEASE_FILES := LICENSE THIRD_PARTY_NOTICES.md
 
-.PHONY: build check-release-version check-release-clean check-release-metadata check-release-candidates check-registry check-docs check-platforms check-workflows release release-binaries release-all release-package release-sbom install test protocol-evidence bench-smoke bench-full lint vet cover clean help
+.PHONY: build check-builder-image check-release-version check-release-clean check-release-metadata check-release-candidates check-registry check-docs check-platforms check-workflows release release-binaries release-all release-package release-sbom install test protocol-evidence bench-smoke bench-full lint vet cover clean help
 
 build: ## Build a local binary with the host toolchain. Include VERSION (default dev).
 	@mkdir -p $(BIN_DIR)
@@ -50,6 +48,13 @@ check-release-clean:
 	@git diff --quiet && git diff --cached --quiet && \
 		test -z "$$(git ls-files --others --exclude-standard)" || { \
 			echo "release requires a clean Git worktree" >&2; exit 1; \
+		}
+
+check-builder-image: ## Require a Go builder image pinned by digest in the Dockerfile build stage.
+	@printf '%s\n' "$(GOLANG_IMAGE)" | LC_ALL=C grep -Eq \
+		'^golang:[^@[:space:]]+@sha256:[0-9a-f]{64}$$' || { \
+			echo "GOLANG_IMAGE must be golang:<tag>@sha256:<digest>, from the 'FROM ... AS build' line of the Dockerfile" >&2; \
+			exit 1; \
 		}
 
 check-release-metadata: ## Validate server.json and the CHANGELOG.md section. No network.
@@ -90,7 +95,7 @@ check-workflows: ## Lint the workflows and guard the release checks: secrets, is
 	python3 -m unittest scripts/test_mcpb.py scripts/test_helper_bundle.py
 	python3 -m unittest scripts/test_package_release.py scripts/test_build_macos_helper.py
 
-release: check-release-version check-release-clean ## Static linux/arm64 archive with a fixed Go 1.27.5 container.
+release: check-release-version check-release-clean check-builder-image ## Static linux/arm64 archive in the pinned Go image of the Dockerfile.
 	@set -eu; \
 		mkdir -p "$(DIST_DIR)"; \
 		dist="$$(cd "$(DIST_DIR)" && pwd -P)"; \
