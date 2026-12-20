@@ -1,8 +1,8 @@
 # Platform support and evidence
 
-Checked on 2026-11-08. This page separates what is compiled, what is published,
-what is verified from an extracted release archive, and what is executed
-natively. A successful cross-compilation is not a runtime support claim.
+Checked on 2026-12-20 for release 1.13.0. The first check was on 2026-11-08.
+This page separates what is compiled, what is published, what is verified from
+an extracted release archive, and what is executed natively. A successful cross-compilation is not a runtime support claim.
 
 ## Support matrix
 
@@ -26,8 +26,9 @@ Definitions:
   certificate and notarized before packaging. The signed, notarized, and
   stapled `IcloudMcpHelper.app` helper ships in the same archive and bundle.
   The helper serves Reminders, iCloud Drive, and Photos, so those three domains
-  exist on `darwin/arm64` only. Every other target reports them unavailable and
-  registers none of their tools.
+  work on `darwin/arm64` only. On every other target, an explicit domain gate
+  and its tokens still register the tools, and each call returns `unavailable`
+  with reason `not_darwin`. Without the gate the tools are absent.
 - **Native executed** means the extracted binary reports the release version,
   fails closed on an empty configuration, completes a synthetic MCP
   initialize and `tools/list` over stdio, and exits cleanly on SIGTERM. The

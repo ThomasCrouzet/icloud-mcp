@@ -79,7 +79,7 @@ See the [macOS helper guide](docs/macos-helper.md).
 
 Calendar uses CalDAV, Contacts uses CardDAV, and Mail uses IMAP and SMTP. The Mac-only domains go through the signed helper app. Calendar is on by default. Every other domain is optional and off by default, and every change needs an explicit permission. A host lists a prompt only when each tool that the prompt needs is enabled. The repository also has an [Agent Skill file](docs/agent-skill.md) for hosts that load Agent Skills.
 
-**Release archives:** Linux amd64, Linux arm64, and macOS arm64. There is no Windows archive and no support claim for Windows. macOS on Intel is not a release target. Apple Notes, Find My, Messages, Home, and Apple TV are out of scope. See the [platform support matrix](docs/platform-support.md).
+**Release archives:** Linux amd64, Linux arm64, and macOS arm64. There is no Windows archive and no support claim for Windows. macOS on Intel is not a release target. The [out-of-scope list](docs/faq.md#which-apple-services-are-out-of-scope) names the Apple services that the server does not support, such as Notes and Find My. See the [platform support matrix](docs/platform-support.md).
 
 ## Permissions
 
