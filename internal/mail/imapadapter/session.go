@@ -50,10 +50,11 @@ type Session struct {
 	changes chan struct{}
 }
 
-// NewSession authenticates using the address local part first, then retries
-// with the full addr-spec after an authentication rejection. iCloud often
-// rejects the local part with an uncoded NO while accepting the full email
-// address with the same app-specific password.
+// NewSession authenticates with the LOGIN form that last succeeded for the
+// address, the local part by default. After an authentication rejection it
+// tries the other form once and remembers the form that succeeds. iCloud
+// often rejects the local part with an uncoded NO while accepting the full
+// email address with the same app-specific password.
 func NewSession(ctx context.Context, conn net.Conn, address, password string) (*Session, error) {
 	return newSession(ctx, conn, address, password, false)
 }
@@ -100,9 +101,24 @@ func newSession(ctx context.Context, conn net.Conn, address, password string, wa
 	if at := strings.LastIndexByte(address, '@'); at > 0 {
 		local = address[:at]
 	}
-	err := client.Login(local, password).Wait()
+	first, second := loginLocalPart, loginFullAddress
+	if rememberedLoginForm(address) == loginFullAddress {
+		first, second = second, first
+	}
+	user := func(form loginForm) string {
+		if form == loginFullAddress {
+			return address
+		}
+		return local
+	}
+	used := first
+	err := client.Login(user(first), password).Wait()
 	if err != nil && loginRejection(err) && local != address {
-		err = client.Login(address, password).Wait()
+		used = second
+		err = client.Login(user(second), password).Wait()
+	}
+	if err == nil && local != address {
+		rememberLoginForm(address, used)
 	}
 	if err != nil {
 		_ = s.Close()
@@ -182,6 +198,41 @@ func greetingRefusal(line []byte) *imap.Error {
 		refusal.Code = imap.ResponseCode(code[:strings.IndexAny(code, " ]")])
 	}
 	return refusal
+}
+
+// loginForm is the user name form of one IMAP LOGIN.
+type loginForm uint8
+
+const (
+	loginLocalPart loginForm = iota
+	loginFullAddress
+)
+
+// maxRememberedLogins bounds the login memory. A process has one Mail
+// address, so the bound only stops growth from an unexpected caller.
+const maxRememberedLogins = 16
+
+// loginForms remembers, for the life of the process, the LOGIN form that last
+// succeeded for each address. It holds no password. Each Mail call still opens
+// its own connection.
+var loginForms = struct {
+	sync.Mutex
+	byAddress map[string]loginForm
+}{byAddress: make(map[string]loginForm)}
+
+func rememberedLoginForm(address string) loginForm {
+	loginForms.Lock()
+	defer loginForms.Unlock()
+	return loginForms.byAddress[address]
+}
+
+func rememberLoginForm(address string, form loginForm) {
+	loginForms.Lock()
+	defer loginForms.Unlock()
+	if _, known := loginForms.byAddress[address]; !known && len(loginForms.byAddress) >= maxRememberedLogins {
+		return
+	}
+	loginForms.byAddress[address] = form
 }
 
 type loginRejectedError struct{ cause error }
