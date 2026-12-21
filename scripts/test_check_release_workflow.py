@@ -19,6 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_release_workflow as guard  # noqa: E402
+import test_verify_release_candidates as fixtures  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -2144,6 +2145,284 @@ class ReleasePathGuardTests(unittest.TestCase):
         )
 
 
+class ReleaseRerunTests(unittest.TestCase):
+    """A second run of the release job reads the release before it creates one.
+
+    The guard tests mutate the real workflow and require a named message. The
+    run tests execute the real step text with bash, a fake gh, and a fake dist
+    directory, so the logic is proved by its effect and not by its text.
+    """
+
+    TAG = fixtures.TAG
+    STATE_CALL = (
+        "          state=$(python3 scripts/verify_release_candidates.py release-state \\\n"
+        '            --repo "$GITHUB_REPOSITORY" --tag "$tag" "${assets[@]}")\n'
+    )
+    SKIP_BRANCH = (
+        '          if [ "$state" = skip ]; then\n'
+        '            echo "Release $tag holds the candidate assets. The job skips the create."\n'
+        "            exit 0\n"
+        "          fi\n"
+    )
+    GATE = '          test "$state" = create\n'
+    CREATE = '          gh release create "$GITHUB_REF_NAME" \\\n'
+    TAIL_MESSAGE = "must end with the asset signature loop"
+
+    def run_guard_with_message(self, mutated, fragment):
+        self.assertNotEqual(mutated, ci_text(), "the mutation target is gone")
+        with mutated_tree(mutated, "ci.yml") as root:
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                status = guard.main([root])
+        self.assertEqual(status, 1, output.getvalue())
+        self.assertIn(fragment, output.getvalue())
+
+    def cut(self, piece):
+        text = ci_text()
+        self.assertIn(piece, text)
+        return text.replace(piece, "", 1)
+
+    # guard: the state read and its three branches
+    def test_the_unmutated_tree_passes(self):
+        with mutated_tree(ci_text(), "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([root]), 0)
+
+    def test_a_release_without_the_state_read_is_rejected(self):
+        self.run_guard_with_message(self.cut(self.STATE_CALL), self.TAIL_MESSAGE)
+
+    def test_a_state_read_that_turns_an_error_into_a_create_is_rejected(self):
+        mutated = ci_text().replace(
+            '"${assets[@]}")\n          if [ "$state" = skip ]',
+            '"${assets[@]}" || echo create)\n          if [ "$state" = skip ]',
+            1,
+        )
+        self.run_guard_with_message(mutated, self.TAIL_MESSAGE)
+
+    def test_a_state_read_of_a_partial_asset_list_is_rejected(self):
+        self.run_guard_with_message(
+            ci_text().replace('--tag "$tag" "${assets[@]}")', '--tag "$tag" "${assets[0]}")', 1),
+            self.TAIL_MESSAGE,
+        )
+
+    def test_a_release_that_never_skips_is_rejected(self):
+        self.run_guard_with_message(self.cut(self.SKIP_BRANCH), self.TAIL_MESSAGE)
+
+    def test_a_skip_branch_that_does_not_leave_the_step_is_rejected(self):
+        self.run_guard_with_message(
+            ci_text().replace("            exit 0\n          fi\n", "            true\n          fi\n", 1),
+            self.TAIL_MESSAGE,
+        )
+
+    def test_a_create_without_the_create_gate_is_rejected(self):
+        self.run_guard_with_message(self.cut(self.GATE), self.TAIL_MESSAGE)
+
+    def test_a_state_read_after_the_create_is_rejected(self):
+        block = self.STATE_CALL + self.SKIP_BRANCH + self.GATE
+        moved = self.cut(block)
+        end = moved.index("\n\n      - name: Dispatch Registry publication")
+        self.run_guard_with_message(
+            moved[:end] + "\n" + block.rstrip("\n") + moved[end:], self.TAIL_MESSAGE
+        )
+
+    # guard: no Go cache in the release jobs
+    def drop_cache(self, job_marker):
+        text = ci_text()
+        start = text.index(job_marker)
+        line = "          cache: false\n"
+        index = text.index(line, start)
+        comment = (
+            "          # A release job restores no module or build cache that an earlier\n"
+            "          # run wrote. Go verifies each module, and the build starts clean.\n"
+        )
+        self.assertTrue(text[:index].endswith(comment))
+        return text[: index - len(comment)] + text[index + len(line) :]
+
+    def test_the_release_build_with_a_go_cache_is_rejected(self):
+        self.run_guard_with_message(
+            self.drop_cache("\n  release-build:\n"),
+            "job 'release-build' step 'Setup Go' must set cache: false",
+        )
+
+    def test_the_sbom_job_with_a_go_cache_is_rejected(self):
+        self.run_guard_with_message(
+            self.drop_cache("\n  sbom:\n"),
+            "job 'sbom' step 'Setup Go' must set cache: false",
+        )
+
+    def test_the_release_job_with_a_go_cache_is_rejected(self):
+        self.run_guard_with_message(
+            self.drop_cache("\n  release:\n"),
+            "job 'release' step 'Setup Go for pinned cosign' must set cache: false",
+        )
+
+    def test_a_cache_set_to_true_is_rejected(self):
+        text = ci_text()
+        start = text.index("\n  release:\n")
+        line = "          cache: false\n"
+        index = text.index(line, start)
+        mutated = text[:index] + "          cache: true\n" + text[index + len(line) :]
+        self.run_guard_with_message(mutated, "must set cache: false")
+
+    def test_a_new_setup_go_step_without_the_setting_is_rejected(self):
+        workflow = load_real()
+        workflow["jobs"]["sbom"]["steps"].append(
+            {
+                "name": "Second Go",
+                "uses": "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                "with": {"go-version": "1.27.5"},
+            }
+        )
+        errors = []
+        guard.check_release_go_cache("ci.yml", workflow, errors)
+        self.assertTrue(any("step 'Second Go' must set cache: false" in e for e in errors), errors)
+
+    def test_a_release_job_without_any_setup_go_step_is_rejected(self):
+        workflow = load_real()
+        job = workflow["jobs"]["sbom"]
+        job["steps"] = [
+            s for s in job["steps"] if not str(s.get("uses", "")).startswith("actions/setup-go")
+        ]
+        errors = []
+        guard.check_release_go_cache("ci.yml", workflow, errors)
+        self.assertTrue(any("job 'sbom' has no actions/setup-go step" in e for e in errors), errors)
+
+    def test_the_real_workflow_sets_no_cache_in_the_three_jobs(self):
+        errors = []
+        guard.check_release_go_cache("ci.yml", load_real(), errors)
+        self.assertEqual(errors, [])
+
+    # run: the real step text against a fake gh
+    def step_text(self, name):
+        step = guard.step_by_name(load_real()["jobs"]["release"], "ci.yml", name)
+        return step["run"]
+
+    def run_job(self, fake, create_text=None, mutate_dist=None):
+        """Run the create step, then the dispatch step if the create step passes."""
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            (work / "scripts").symlink_to(ROOT / "scripts")
+            paths = fixtures.write_dist(work / "dist", self.TAG)
+            if mutate_dist:
+                mutate_dist(paths)
+            runner = work / "runner"
+            runner.mkdir()
+            (runner / "release-notes.md").write_text(
+                "[Documentation for this release]"
+                f"(https://github.com/ThomasCrouzet/icloud-mcp/tree/{self.TAG}/docs)\n",
+                encoding="utf-8",
+            )
+            env = fake.env(
+                GITHUB_REF_NAME=self.TAG, RUNNER_TEMP=str(runner), GH_TOKEN="fake",
+                GITHUB_SHA="0" * 40,
+            )
+            create = create_text or self.step_text(guard.RELEASE_CREATE_STEP)
+            first = subprocess.run(
+                ["bash", "-e", "-c", create], cwd=work, env=env,
+                capture_output=True, text=True, timeout=120,
+            )
+            second = None
+            if first.returncode == 0:
+                second = subprocess.run(
+                    ["bash", "-e", "-c", self.step_text("Dispatch Registry publication")],
+                    cwd=work, env=env, capture_output=True, text=True, timeout=120,
+                )
+            return first, second
+
+    def fake(self, **kwargs):
+        fake = fixtures.FakeGh(**kwargs)
+        self.addCleanup(fake.cleanup)
+        return fake
+
+    def creates(self, fake):
+        return [call for call in fake.calls() if call[:2] == ["release", "create"]]
+
+    def dispatches(self, fake):
+        return [call for call in fake.calls() if call[:2] == ["workflow", "run"]]
+
+    def existing(self, mutate=None, draft=False):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = fixtures.write_dist(Path(temporary), self.TAG)
+            release = fixtures.release_for(paths, self.TAG, draft=draft)
+        if mutate:
+            mutate(release)
+        return release
+
+    def test_a_first_run_creates_the_release_and_dispatches(self):
+        fake = self.fake(releases=[])
+        first, second = self.run_job(fake)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        creates = self.creates(fake)
+        self.assertEqual(len(creates), 1)
+        self.assertEqual(len([a for a in creates[0] if a.startswith("dist/")]), 24)
+        self.assertEqual(len(self.dispatches(fake)), 1)
+
+    def test_a_second_run_with_equal_assets_skips_the_create_and_dispatches(self):
+        fake = self.fake(releases=[self.existing()])
+        first, second = self.run_job(fake)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("skips the create", first.stdout)
+        self.assertEqual(self.creates(fake), [])
+        self.assertIsNotNone(second)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(len(self.dispatches(fake)), 1)
+
+    def test_a_second_run_with_one_different_asset_stops_before_any_upload(self):
+        def change(release):
+            for asset in release["assets"]:
+                if asset["name"].endswith("-linux-arm64.mcpb"):
+                    asset["digest"] = "sha256:" + "f" * 64
+
+        fake = self.fake(releases=[self.existing(change)])
+        first, second = self.run_job(fake)
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("linux-arm64.mcpb", first.stderr)
+        self.assertIn("before any upload", first.stderr)
+        self.assertEqual(self.creates(fake), [])
+        self.assertIsNone(second)
+        self.assertEqual(self.dispatches(fake), [])
+
+    def test_a_draft_left_by_a_failed_upload_stops_the_job(self):
+        fake = self.fake(releases=[self.existing(draft=True)])
+        first, second = self.run_job(fake)
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("draft", first.stderr)
+        self.assertEqual(self.creates(fake), [])
+        self.assertIsNone(second)
+
+    def test_an_api_error_stops_the_job_and_never_creates(self):
+        fake = self.fake(mode="error")
+        first, second = self.run_job(fake)
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("could not read the releases", first.stderr)
+        self.assertEqual(self.creates(fake), [])
+        self.assertIsNone(second)
+
+    def test_a_changed_candidate_file_stops_the_job(self):
+        def change(paths):
+            target = [p for p in paths if p.name.endswith("-sbom.cdx.json")][0]
+            target.write_bytes(b"another SBOM")
+
+        fake = self.fake(releases=[self.existing()])
+        first, _ = self.run_job(fake, mutate_dist=change)
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("sbom.cdx.json", first.stderr)
+        self.assertEqual(self.creates(fake), [])
+
+    def test_a_step_that_swallows_the_error_would_create_on_an_api_error(self):
+        # The guard rejects this text. The run shows what the rejected text
+        # does: the job creates a release after a failed read.
+        text = self.step_text(guard.RELEASE_CREATE_STEP)
+        swallowed = text.replace(
+            '"${assets[@]}")\nif [ "$state" = skip ]', '"${assets[@]}" || echo create)\nif [ "$state" = skip ]', 1
+        )
+        self.assertNotEqual(swallowed, text)
+        fake = self.fake(mode="error")
+        first, _ = self.run_job(fake, create_text=swallowed)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(len(self.creates(fake)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
-

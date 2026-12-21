@@ -400,6 +400,9 @@ jobs:
         with:
           go-version: '1.27.5'
           check-latest: false
+          # A release job restores no module or build cache that an earlier
+          # run wrote. Go verifies each module, and the build starts clean.
+          cache: false
 
       - name: Download Go modules
         run: bash scripts/download_go_modules.sh
@@ -472,6 +475,9 @@ jobs:
         with:
           go-version: '1.27.5'
           check-latest: false
+          # A release job restores no module or build cache that an earlier
+          # run wrote. Go verifies each module, and the build starts clean.
+          cache: false
 
       - name: Download Go modules
         # The product modules and the SBOM tool come through the module proxy.
@@ -1282,6 +1288,9 @@ jobs:
         with:
           go-version: '1.27.5'
           check-latest: false
+          # A release job restores no module or build cache that an earlier
+          # run wrote. Go verifies each module, and the build starts clean.
+          cache: false
 
       - name: Download the tested candidate bytes
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1391,6 +1400,19 @@ jobs:
           assets+=("${signatures[@]}" "${certificates[@]}")
           grep -Fxq "[Documentation for this release](https://github.com/ThomasCrouzet/icloud-mcp/tree/${tag}/docs)" \
             "${RUNNER_TEMP}/release-notes.md"
+          # A second run of this job meets the release of the first run. Read
+          # it before the create. The command prints `create` for an absent
+          # release and `skip` when the release holds these candidate assets.
+          # Any other state, and any API error, ends the job with a message
+          # and no upload. The signatures and certificates change on every
+          # run, so only their names are compared.
+          state=$(python3 scripts/verify_release_candidates.py release-state \
+            --repo "$GITHUB_REPOSITORY" --tag "$tag" "${assets[@]}")
+          if [ "$state" = skip ]; then
+            echo "Release $tag holds the candidate assets. The job skips the create."
+            exit 0
+          fi
+          test "$state" = create
           gh release create "$GITHUB_REF_NAME" \
             --verify-tag \
             --notes-file "${RUNNER_TEMP}/release-notes.md" \

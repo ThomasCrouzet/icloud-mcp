@@ -60,6 +60,11 @@ Checks:
     identifier and the app name that helper/macos/Info.plist declares. The
     helper build, sign, and packaging jobs hold no earlier identifier or app
     name, because one stale line fails the ad hoc CI job or a release job.
+    Rerun: the release step reads the release of the tag before it creates one.
+    It creates only for an absent release, skips for a release that holds the
+    candidate assets, and stops before any upload for every other state and for
+    every API error. release-build, sbom, and release set cache: false on
+    actions/setup-go.
     Cask: update-homebrew-tap runs after release, in the release environment,
     reads only HOMEBREW_TAP_DEPLOY_KEY in one step env, pins the GitHub host key,
     checks the archive checksum, refuses an unresolved placeholder, and removes
@@ -1509,6 +1514,15 @@ RELEASE_CREATE_STEP = "Create GitHub Release with checksums and signatures"
 # must run before the signatures join the asset list: after that, it asks for
 # "x.sig.sig" and every tag release fails. Each missing file must stop the
 # step. Check the documentation link before publishing only the listed files.
+# A second run reads the release of the tag after that. The state command
+# prints `create` for an absent release and `skip` for a release that holds
+# these assets, and it exits with an error in every other case, an API error
+# included. The assignment runs under `set -e`, so an error stops the step
+# before the create. Only the exact state `create` reaches the create.
+RELEASE_STATE_READ = (
+    "state=$(python3 scripts/verify_release_candidates.py release-state "
+    '--repo "$GITHUB_REPOSITORY" --tag "$tag" "${assets[@]}")'
+)
 RELEASE_CREATE_TAIL = [
     SIGNED_ASSET_LOOP,
     'test -f "${asset}.sig" || { echo "::error::missing signature for $asset"; exit 1; }',
@@ -1518,6 +1532,12 @@ RELEASE_CREATE_TAIL = [
     'grep -Fxq "[Documentation for this release]'
     '(https://github.com/ThomasCrouzet/icloud-mcp/tree/${tag}/docs)" '
     '"${RUNNER_TEMP}/release-notes.md"',
+    RELEASE_STATE_READ,
+    'if [ "$state" = skip ]; then',
+    'echo "Release $tag holds the candidate assets. The job skips the create."',
+    "exit 0",
+    "fi",
+    'test "$state" = create',
     'gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file '
     '"${RUNNER_TEMP}/release-notes.md" --title "$GITHUB_REF_NAME" "${assets[@]}"',
 ]
@@ -1534,14 +1554,57 @@ def check_release_create_tail(label, publish, errors):
         for line in logical_lines(step.get("run") or "")
         if not line.startswith("#")
     ]
+    reads = [line for line in lines if line.startswith("state=")]
+    if not reads:
+        errors.append(
+            f"{label}: step {RELEASE_CREATE_STEP!r} must read the release of the "
+            "tag before the create"
+        )
+    elif reads != [RELEASE_STATE_READ]:
+        errors.append(
+            f"{label}: step {RELEASE_CREATE_STEP!r} must read the release state "
+            "with the exact command, over the full asset list, and must not "
+            f"hide an API error; found {reads!r}"
+        )
     tail = lines[-len(RELEASE_CREATE_TAIL) :]
     if tail != RELEASE_CREATE_TAIL:
         errors.append(
             f"{label}: step {RELEASE_CREATE_STEP!r} must end with the asset "
             "signature loop, then the signature append, then the documentation link check, "
-            "then gh release create "
-            f"with the asset list only; found {tail!r}"
+            "then the release state read with its skip and create gates, then "
+            f"gh release create with the asset list only; found {tail!r}"
         )
+
+
+RELEASE_GO_CACHE_JOBS = ("release-build", "sbom", "release")
+
+
+def check_release_go_cache(label, workflow, errors):
+    """The jobs that build, describe, and publish the release restore no Go cache.
+
+    A cache that an earlier run wrote could feed modules or build output into
+    the bytes of a release. Each actions/setup-go step in these jobs sets
+    cache: false. The setting is explicit, because the action default is on.
+    """
+    for name in RELEASE_GO_CACHE_JOBS:
+        job = jobs(workflow, label).get(name)
+        if not isinstance(job, dict):
+            errors.append(f"{label}: job {name!r} is absent")
+            continue
+        setups = [
+            step
+            for step in steps(job, label)
+            if str(step.get("uses", "")).startswith("actions/setup-go@")
+        ]
+        if not setups:
+            errors.append(f"{label}: job {name!r} has no actions/setup-go step")
+        for step in setups:
+            value = (step.get("with") or {}).get("cache")
+            if scalar(str(value)) != "false":
+                errors.append(
+                    f"{label}: job {name!r} step {step.get('name')!r} must set "
+                    f"cache: false, found {value!r}"
+                )
 
 
 def check_sbom_publication(label, publish, errors):
@@ -2172,6 +2235,7 @@ def main(argv=None):
         check_version_binding("ci.yml", loaded["ci.yml"], errors)
         check_helper_identity("ci.yml", loaded["ci.yml"], root, errors)
         check_tap_job("ci.yml", loaded["ci.yml"], errors)
+        check_release_go_cache("ci.yml", loaded["ci.yml"], errors)
         check_action_pinning("ci.yml", loaded["ci.yml"], errors)
         check_helper_entitlements("ci.yml", loaded["ci.yml"], root, errors)
         check_cask_template(root, errors)

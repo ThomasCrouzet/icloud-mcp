@@ -670,6 +670,68 @@ Makefile targets, and the CI matrix disagree.
 
 Live iCloud credentials and the `integration` build tag are never used in CI.
 
+### Recover a partial release
+
+The `release` job can fail after it uploads some assets. A second run of the
+same job must not create a second release or replace an asset. Before the
+create, the job reads the release of the tag with
+`python3 scripts/verify_release_candidates.py release-state`. The command only
+reads. It prints one of two states, or it stops with a message and exit code 1.
+
+| State of the tag | Result |
+| --- | --- |
+| No release exists | `create`: the job creates the release. |
+| A published release holds exactly the candidate assets | `skip`: the job skips the create and goes on to the Registry dispatch. |
+| A draft, a missing, extra, changed, or not fully uploaded asset, or two releases of the tag | Stop before any upload. |
+| The GitHub API fails, or answers with something that is not a list of releases | Stop before any upload. An error never means "absent". |
+
+What the command compares. A second run of the job downloads the candidate
+artifact of the same workflow run, so the archives, the MCPB bundles, the
+checksums file, and the SBOM keep their bytes. The notarized macOS archive is
+among them, because `sign-macos` ran once in the first run. The command compares
+the names and the SHA-256 digests of these 8 files with the digests that the
+release reports. A keyless cosign signature and its certificate change on every
+run, so for the 16 `.sig` and `.pem` files the command compares the names
+only. The attestations are not release assets, and the second run adds no new
+asset for them. The Registry workflow checks every signature again before it
+publishes.
+
+A new workflow run for the same tag builds and notarizes again, and its archives
+have other bytes. The command then stops. That is the intended result: the
+release of the first run stays as it is.
+
+Manual recovery. The owner runs these steps. No step belongs to the job.
+
+1. Read the state. Replace `vX.Y.Z`:
+
+   ```bash
+   gh release view vX.Y.Z --repo ThomasCrouzet/icloud-mcp --json isDraft,assets \
+     --jq '{draft: .isDraft, assets: [.assets[] | {name, state, digest}]}'
+   ```
+
+2. Compare the names and the digests with `dist/` of the failed run. The
+   checksums file of the run lists the digests of the archives and bundles.
+3. A draft that a failed upload left behind holds no published bytes. Delete the
+   draft without `--cleanup-tag`, then use "Re-run failed jobs" on the same
+   workflow run. The same run keeps the same candidate bytes:
+
+   ```bash
+   gh release delete vX.Y.Z --repo ThomasCrouzet/icloud-mcp --yes
+   ```
+
+4. A published release with a missing `.sig` or `.pem` file: the job stops, and
+   the release stays as it is. The owner decides whether to sign that file by
+   hand with the pinned cosign and add it with `gh release upload vX.Y.Z <file>`.
+   Never pass `--clobber`.
+5. A published release with one changed asset, or an extra asset: do not
+   overwrite and do not delete the tag. Treat the release as published. Fix the
+   problem in a new patch release.
+6. After the release is complete, run the Registry publication by hand if the
+   job did not dispatch it: `gh workflow run publish-registry.yml --ref main -f tag=vX.Y.Z`.
+
+Release jobs set `cache: false` on `actions/setup-go`. A cache that an earlier
+run wrote cannot feed modules or build output into a release.
+
 ## Release metadata and registry
 
 The release tag, `server.json`, `CHANGELOG.md`, and the public MCP Registry
