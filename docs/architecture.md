@@ -498,10 +498,10 @@ form always fits. A result that cannot fit returns the
 `payload_too_large` tool error with the arguments that narrow it. The caller
 never receives a transport error for an ordinary result.
 
-Every Calendar, Contacts, and Mail tool declares an `outputSchema`. A write
+Every Calendar, Contacts, Mail, and iCloud Drive tool declares an `outputSchema`. A write
 tool returns its result in `structuredContent`, for example the new UID, the
-ETag, or the moved UID that the next call needs. The Reminders, iCloud Drive,
-and Photos tools declare no output schema.
+ETag, or the moved UID that the next call needs. The Reminders and Photos tools
+declare no output schema.
 
 mcp-go checks the input schema before any middleware or handler. Its refusal
 text can repeat caller values. `mcptools.ConfigureSchemaRefusals` adds an
