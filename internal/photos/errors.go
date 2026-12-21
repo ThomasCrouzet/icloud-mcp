@@ -46,6 +46,11 @@ const (
 	ReasonAssetNotLocal         = "asset_not_local"
 	ReasonAssetMissing          = "asset_missing"
 	ReasonAlbumMissing          = "album_missing"
+	// ReasonSharedAlbumReadOnly marks a write to a shared album, with code
+	// validation. The helper refuses it before any change request.
+	ReasonSharedAlbumReadOnly = "shared_album_read_only"
+	// reasonUnknownField is the helper reason for an argument it does not know.
+	reasonUnknownField = "unknown_field"
 	// ReasonPhotoKitError marks a failed PhotoKit call, with code internal_error.
 	ReasonPhotoKitError = "photokit_error"
 )

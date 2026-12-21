@@ -54,6 +54,10 @@ public struct PhotoAlbum: Sendable, Equatable {
     public enum Kind: String, Sendable, Equatable {
         case album
         case smartAlbum = "smart_album"
+        /// An iCloud Shared Album (PhotoKit subtype albumCloudShared). It is
+        /// read only. PhotoKit names no owner, subscriber, or role for it, so
+        /// no field of this type holds one.
+        case sharedAlbum = "shared_album"
     }
 
     public var id: String
@@ -226,6 +230,8 @@ public enum PhotoStoreError: Error, Sendable, Equatable {
     case assetNotLocal
     case notAnImage
     case tooLarge
+    /// The target is an iCloud Shared Album, which the helper never changes.
+    case sharedAlbumReadOnly
     /// The library did not confirm a change in time, so the change can still
     /// land. The client reports outcome_unknown, not a failure.
     case unconfirmed
@@ -237,7 +243,9 @@ public enum PhotoStoreError: Error, Sendable, Equatable {
 public protocol PhotoLibrary: Sendable {
     func authorizationStatus() -> PhotoAuthorization
     func requestAccess(timeout: TimeInterval) -> PhotoAuthorization
-    func albums(limit: Int) throws -> [PhotoAlbum]
+    /// Lists albums, optionally only one kind. The filter applies before
+    /// the limit, so a filtered listing is not cut by rows of other kinds.
+    func albums(limit: Int, kind: PhotoAlbum.Kind?) throws -> [PhotoAlbum]
     func assets(_ query: PhotoQuery) throws -> PhotoSearchResult
     func asset(id: String, includeLocation: Bool) throws -> PhotoAsset
     func jpeg(id: String, maxPixels: Int) throws -> PhotoExport

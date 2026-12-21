@@ -166,12 +166,14 @@ surface.
 | `authorization` | `tcc_not_determined` | Run `icloud-mcp helper authorize photos` at the Mac. |
 | `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
 | `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
+| `validation` | `shared_album_read_only` | The album is an iCloud Shared Album (kind `shared_album`). It is read only, and the helper refuses before any change request. Retry cannot work. Use a personal album. |
+| `unavailable` | `helper_version_mismatch` | `list_photo_albums` got a `kind` filter, and the installed helper is older than the filter. Install the current `IcloudMcpHelper.app`, or list without `kind`. |
 | `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or the tool cannot prove the album of one asset. |
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
-| `internal_error` | `photokit_error` | A PhotoKit call failed, or an album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
+| `internal_error` | `photokit_error` | A PhotoKit call failed, or a personal album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
 
 ## Mail doctor diagnostics
 

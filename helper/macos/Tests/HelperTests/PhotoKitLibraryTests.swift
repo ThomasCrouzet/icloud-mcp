@@ -1,4 +1,5 @@
 import Foundation
+import Photos
 import XCTest
 @testable import HelperCore
 @testable import PhotosDomain
@@ -57,6 +58,63 @@ final class FakePhotoAddBackend: PhotoAddBackend, @unchecked Sendable {
 }
 
 final class PhotoKitLibraryTests: XCTestCase {
+    func testTheKindFollowsTheCollectionSubtype() {
+        let cases: [(PHAssetCollectionType, PHAssetCollectionSubtype, PhotoAlbum.Kind)] = [
+            (.album, .albumRegular, .album),
+            (.album, .albumCloudShared, .sharedAlbum),
+            (.album, .albumSyncedAlbum, .album),
+            (.album, .albumImported, .album),
+            (.smartAlbum, .smartAlbumFavorites, .smartAlbum),
+            (.smartAlbum, .smartAlbumUserLibrary, .smartAlbum),
+        ]
+        for (type, subtype, kind) in cases {
+            XCTAssertEqual(
+                PhotoKitLibrary.kind(type: type, subtype: subtype), kind,
+                "\(type.rawValue)/\(subtype.rawValue)"
+            )
+        }
+    }
+
+    func testTheSharedKindHasItsWireSpelling() {
+        XCTAssertEqual(PhotoAlbum.Kind.sharedAlbum.rawValue, "shared_album")
+        XCTAssertEqual(PhotoAlbum.Kind(rawValue: "shared_album"), .sharedAlbum)
+    }
+
+    func testAddToASharedAlbumIsRefusedBeforeAnyChangeRequest() {
+        let backend = FakePhotoAddBackend()
+        backend.albumState = (
+            PhotoAlbum(id: "SHARED/1", title: "icloud-mcp-test-1", kind: .sharedAlbum, count: 1),
+            false
+        )
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "SHARED/1")) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .sharedAlbumReadOnly)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 0)
+        XCTAssertEqual(backend.count("addInChangeBlock"), 0)
+        XCTAssertEqual(backend.count("isMember"), 0)
+    }
+
+    func testASharedAlbumStaysReadOnlyEvenWhenPhotoKitAllowsTheAdd() {
+        let backend = FakePhotoAddBackend()
+        backend.albumState = (
+            PhotoAlbum(id: "SHARED/1", title: "Family", kind: .sharedAlbum, count: 1),
+            true
+        )
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "SHARED/1")) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .sharedAlbumReadOnly)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 0)
+    }
+
+    func testAPersonalAlbumThatRefusesChangesKeepsItsOwnReason() {
+        let backend = FakePhotoAddBackend()
+        backend.albumState = (PhotoAlbum(id: "ALBUM/1", title: "Trips", kind: .album, count: 3), false)
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1")) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .failed("the album does not allow changes"))
+        }
+        XCTAssertEqual(backend.count("performChanges"), 0)
+    }
+
     private func makeLibrary(_ backend: FakePhotoAddBackend) -> PhotoKitLibrary {
         PhotoKitLibrary(requestTimeout: 1, addBackend: backend)
     }

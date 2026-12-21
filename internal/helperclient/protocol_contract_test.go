@@ -126,9 +126,10 @@ func swiftReasons(t *testing.T) map[string]bool {
 func TestTheFrameworkFailureReasonsMatchTheHelper(t *testing.T) {
 	reasons := swiftReasons(t)
 	for name, value := range map[string]string{
-		"reminders.ReasonEventKitError": reminders.ReasonEventKitError,
-		"photos.ReasonPhotoKitError":    photos.ReasonPhotoKitError,
-		"drive.ReasonFileError":         drive.ReasonFileError,
+		"reminders.ReasonEventKitError":    reminders.ReasonEventKitError,
+		"photos.ReasonPhotoKitError":       photos.ReasonPhotoKitError,
+		"photos.ReasonSharedAlbumReadOnly": photos.ReasonSharedAlbumReadOnly,
+		"drive.ReasonFileError":            drive.ReasonFileError,
 	} {
 		if !reasons[value] {
 			t.Errorf("%s is %q, but the helper declares no such reason; one side changed alone", name, value)
@@ -164,5 +165,40 @@ func TestPhotosAndDriveNeverReportTheEventKitReason(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestTheAlbumKindsMatchTheHelper keeps the album kinds of the Go client equal
+// to the cases of PhotoAlbum.Kind in the Swift helper. A kind that only one side
+// knows reaches the host as a result that the other side refuses.
+func TestTheAlbumKindsMatchTheHelper(t *testing.T) {
+	source, err := os.ReadFile("../../helper/macos/Sources/PhotosDomain/Models.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`(?s)public enum Kind: String[^{]*\{(.*?)\n    \}`).FindSubmatch(source)
+	if block == nil {
+		t.Fatal("Models.swift declares no PhotoAlbum.Kind enum; the Go pin needs it")
+	}
+	swift := map[string]bool{}
+	// A case without a raw value is spelled like its name.
+	for _, match := range regexp.MustCompile(`case ([A-Za-z]+)(?: = "([a-z_]+)")?`).FindAllSubmatch(block[1], -1) {
+		value := string(match[2])
+		if value == "" {
+			value = string(match[1])
+		}
+		swift[value] = true
+	}
+	if len(swift) == 0 {
+		t.Fatal("PhotoAlbum.Kind declares no case")
+	}
+	for _, kind := range photos.AlbumKinds {
+		if !swift[kind] {
+			t.Errorf("Go kind %q is not a PhotoAlbum.Kind case of the helper", kind)
+		}
+		delete(swift, kind)
+	}
+	for kind := range swift {
+		t.Errorf("the helper kind %q is missing from photos.AlbumKinds", kind)
 	}
 }

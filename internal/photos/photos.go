@@ -7,6 +7,7 @@ package photos
 import (
 	"context"
 	"encoding/base64"
+	"slices"
 	"time"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
@@ -70,7 +71,22 @@ const (
 // Status is the helper status of the Photos domain.
 type Status = helperclient.Status
 
-// Album is one album of the library.
+// Album kinds that list_albums reports and accepts as a filter.
+const (
+	KindAlbum       = "album"
+	KindSmartAlbum  = "smart_album"
+	KindSharedAlbum = "shared_album"
+)
+
+// AlbumKinds lists every album kind, in listing order.
+var AlbumKinds = []string{KindAlbum, KindSmartAlbum, KindSharedAlbum}
+
+// ValidAlbumKind reports whether kind names one album kind.
+func ValidAlbumKind(kind string) bool { return slices.Contains(AlbumKinds, kind) }
+
+// Album is one album of the library. A shared album has the kind
+// shared_album. PhotoKit names no owner, subscriber, or role, so the type has
+// no field for one.
 type Album struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
@@ -210,20 +226,38 @@ func (c *Client) RequestAccess(ctx context.Context) (Status, error) {
 	return status, err
 }
 
-// ListAlbums returns the albums of the library.
-func (c *Client) ListAlbums(ctx context.Context, limit int) (AlbumsResult, error) {
+// ListAlbums returns the albums of the library. An empty kind lists every
+// kind. A kind filter needs a helper that knows the field: an older helper
+// refuses it, and the client reports a helper version problem.
+func (c *Client) ListAlbums(ctx context.Context, limit int, kind string) (AlbumsResult, error) {
 	if limit == 0 {
 		limit = MaxAlbums
 	}
 	if limit < 1 || limit > MaxAlbums {
 		return AlbumsResult{}, validation("limit must be between 1 and 500")
 	}
+	if kind != "" && !ValidAlbumKind(kind) {
+		return AlbumsResult{}, validation("kind must be album, smart_album, or shared_album")
+	}
 	var result AlbumsResult
-	if err := c.helper.Call(ctx, OpListAlbums, limitArgs{Limit: limit}, false, &result); err != nil {
+	if err := c.helper.Call(ctx, OpListAlbums, listAlbumsArgs{Limit: limit, Kind: kind}, false, &result); err != nil {
+		if typed := AsError(err); kind != "" && typed != nil && typed.FromHelper &&
+			typed.Code == CodeValidation && typed.Reason == reasonUnknownField {
+			// A retry cannot succeed until the helper app is updated.
+			outdated := helperclient.Unavailable(ReasonHelperVersionMismatch,
+				"the installed macOS helper does not support the kind filter; install the current IcloudMcpHelper.app or list without a kind")
+			outdated.Retryable = false
+			return AlbumsResult{}, outdated
+		}
 		return AlbumsResult{}, err
 	}
 	if len(result.Albums) > limit {
 		return AlbumsResult{}, protocol("the Photos helper returned more albums than the limit")
+	}
+	for _, album := range result.Albums {
+		if kind != "" && album.Kind != kind {
+			return AlbumsResult{}, protocol("the Photos helper returned an album of another kind than the filter")
+		}
 	}
 	if result.Albums == nil {
 		result.Albums = []Album{}
@@ -382,8 +416,9 @@ func (c *Client) AddToAlbum(ctx context.Context, id, albumID string) (Album, err
 	return result.Album, nil
 }
 
-type limitArgs struct {
-	Limit int `json:"limit"`
+type listAlbumsArgs struct {
+	Limit int    `json:"limit"`
+	Kind  string `json:"kind,omitempty"`
 }
 
 type searchArgs struct {

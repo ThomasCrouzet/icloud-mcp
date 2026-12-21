@@ -31,7 +31,7 @@ access. The `authorization` value is `full_access`, `limited`, `denied`,
 
 | Tool | Token | Effect |
 |------|-------|--------|
-| `list_photo_albums` | `photos.read` | Albums and smart albums, with identifier, title, and estimated count |
+| `list_photo_albums` | `photos.read` | Albums, smart albums, and iCloud Shared Albums, with identifier, title, kind, and estimated count. The optional `kind` argument keeps one kind: `album`, `smart_album`, or `shared_album` |
 | `search_photos` | `photos.read` | Newest first, by date range, album, media type, and favorite flag |
 | `get_photo_metadata` | `photos.read` | Dates, media type, flags, pixel size, duration, and optional location |
 | `export_photo_jpeg` | `photos.read` | One downscaled JPEG as MCP image content, at most 128 KiB |
@@ -120,6 +120,7 @@ Photos uses the public codes and adds `details.reason`. See
 | `authorization` | `tcc_not_determined` | Run `icloud-mcp helper authorize photos` at the Mac. |
 | `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
 | `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
+| `validation` | `shared_album_read_only` | The album is an iCloud Shared Album. Add the photo to a personal album, or change the shared album in the Photos app. |
 | `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`. |
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List or search again. |
@@ -136,12 +137,15 @@ Photos uses the public codes and adds `details.reason`. See
 - The write surface is deliberately small. Caption, keyword, and rating edits
   need macOS 27 evidence, and import and delete need a proven confirmation
   flow. See [decision 0009](decisions/0009-photos-write-deferral.md).
-- Shared albums stay read only: PhotoKit reports no edit capability on them,
-  and the helper refuses an add with the message `the album does not allow
-  changes` (code `internal_error`, reason `photokit_error`).
-  A shared album comes back from `list_photo_albums` with kind `album`, so the
-  caller cannot tell it from a personal album until issue #346 maps it to
-  `shared_album`. Its assets read and export like any other asset.
+- Shared albums stay read only. `list_photo_albums` returns an iCloud Shared
+  Album (PhotoKit subtype `albumCloudShared`) with kind `shared_album`, and
+  `kind: "shared_album"` lists only those. `add_photos_to_album` refuses a
+  shared album with code `validation` and reason `shared_album_read_only`,
+  before any change request. Its assets read and export like any other asset.
+  The `kind` filter needs a helper of the same release: an older helper
+  refuses the field, and the tool answers `unavailable` with reason
+  `helper_version_mismatch`. A listing without `kind` works with an older
+  helper, which reports a shared album with kind `album`.
 - No public PhotoKit property names the owner or the subscriber of a shared
   album, so the tools cannot report either.
 - The helper does not re-read the album count after an add. The read-back

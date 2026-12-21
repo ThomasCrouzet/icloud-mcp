@@ -40,7 +40,7 @@ public struct PhotosRouter: Sendable {
             }
             return statusResult(library.requestAccess(timeout: Limits.requestAccessSeconds))
         case .listAlbums:
-            try request.args.rejectUnknown(allowed: ["limit"])
+            try request.args.rejectUnknown(allowed: ["limit", "kind"])
             try requireRead()
             return try listAlbums(request.args)
         case .searchAssets:
@@ -99,7 +99,17 @@ public struct PhotosRouter: Sendable {
                 "limit must be between 1 and \(PhotoLimits.maxAlbumsReturned)"
             )
         }
-        let rows = try map { try library.albums(limit: limit + 1) }
+        var kind: PhotoAlbum.Kind?
+        if let text = try args.optionalString("kind") {
+            guard let parsed = PhotoAlbum.Kind(rawValue: text) else {
+                throw HelperError.validation(
+                    ErrorReason.invalidField,
+                    "kind must be album, smart_album, or shared_album"
+                )
+            }
+            kind = parsed
+        }
+        let rows = try map { try library.albums(limit: limit + 1, kind: kind) }
         let truncated = rows.count > limit
         let visible = truncated ? Array(rows.prefix(limit)) : rows
         var object = JSONObject()
@@ -318,6 +328,11 @@ public struct PhotosRouter: Sendable {
             return .timeout(
                 ErrorReason.changeUnconfirmed,
                 "the Photos library did not confirm the change in time; read the album or photo again before a retry"
+            )
+        case .sharedAlbumReadOnly:
+            return .validation(
+                ErrorReason.sharedAlbumReadOnly,
+                "the album is an iCloud Shared Album, which is read only"
             )
         case .failed(let message):
             return .internalFailure(message, reason: ErrorReason.photoKitError)

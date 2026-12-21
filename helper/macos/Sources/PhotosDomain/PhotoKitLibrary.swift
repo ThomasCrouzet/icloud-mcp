@@ -46,20 +46,19 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
 
     // MARK: - Reads
 
-    public func albums(limit: Int) throws -> [PhotoAlbum] {
+    public func albums(limit: Int, kind: PhotoAlbum.Kind?) throws -> [PhotoAlbum] {
         var result: [PhotoAlbum] = []
-        let sources: [(PHAssetCollectionType, PhotoAlbum.Kind)] = [
-            (.album, .album),
-            (.smartAlbum, .smartAlbum),
-        ]
-        for (type, kind) in sources {
+        let types: [PHAssetCollectionType] = [.album, .smartAlbum]
+        for type in types {
             let fetch = PHAssetCollection.fetchAssetCollections(with: type, subtype: .any, options: nil)
             fetch.enumerateObjects { collection, _, stop in
                 guard result.count < limit else {
                     stop.pointee = true
                     return
                 }
-                result.append(Self.album(collection, kind: kind))
+                let row = Self.album(collection)
+                if let kind, row.kind != kind { return }
+                result.append(row)
             }
         }
         return result
@@ -221,13 +220,18 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             // the albums again instead of creating a second one.
             throw PhotoStoreError.unconfirmed
         }
-        return Self.album(collection, kind: .album)
+        return Self.album(collection)
     }
 
     public func addAsset(id: String, toAlbum albumID: String) throws -> PhotoAlbum {
         guard addBackend.assetExists(id) else { throw PhotoStoreError.assetMissing }
         guard let target = addBackend.albumState(albumID) else {
             throw PhotoStoreError.albumMissing
+        }
+        // A shared album refuses before any change request, and before the
+        // canPerform answer, so the caller gets a reason that names the case.
+        guard target.album.kind != .sharedAlbum else {
+            throw PhotoStoreError.sharedAlbumReadOnly
         }
         guard target.allowsChanges else {
             throw PhotoStoreError.failed("the album does not allow changes")
@@ -279,12 +283,19 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         ).firstObject
     }
 
-    private static func album(_ collection: PHAssetCollection, kind: PhotoAlbum.Kind) -> PhotoAlbum {
+    /// Maps a collection to its public kind. PhotoKit reports an iCloud Shared
+    /// Album as a user album with the subtype albumCloudShared.
+    static func kind(type: PHAssetCollectionType, subtype: PHAssetCollectionSubtype) -> PhotoAlbum.Kind {
+        if type == .smartAlbum { return .smartAlbum }
+        return subtype == .albumCloudShared ? .sharedAlbum : .album
+    }
+
+    fileprivate static func album(_ collection: PHAssetCollection) -> PhotoAlbum {
         let estimated = collection.estimatedAssetCount
         return PhotoAlbum(
             id: collection.localIdentifier,
             title: collection.localizedTitle ?? "",
-            kind: kind,
+            kind: kind(type: collection.assetCollectionType, subtype: collection.assetCollectionSubtype),
             count: estimated == NSNotFound ? nil : estimated
         )
     }
@@ -365,14 +376,7 @@ struct PhotoKitAddBackend: PhotoAddBackend {
 
     func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)? {
         guard let collection = Self.collection(id: id) else { return nil }
-        let estimated = collection.estimatedAssetCount
-        let album = PhotoAlbum(
-            id: collection.localIdentifier,
-            title: collection.localizedTitle ?? "",
-            kind: .album,
-            count: estimated == NSNotFound ? nil : estimated
-        )
-        return (album, collection.canPerform(.addContent))
+        return (PhotoKitLibrary.album(collection), collection.canPerform(.addContent))
     }
 
     func performChanges(_ changes: @escaping () -> Void) throws {

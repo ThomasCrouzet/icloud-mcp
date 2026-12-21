@@ -15,6 +15,8 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
     /// An error of another type, as a PhotoKit call can throw.
     var otherFailure: (any Error)?
     var lastQuery: PhotoQuery?
+    /// The kind filter of the last album listing. nil means no filter.
+    var lastAlbumKind: PhotoAlbum.Kind?
     private(set) var calls: [String] = []
     private let lock = NSLock()
 
@@ -24,11 +26,13 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
         authorization
     }
 
-    func albums(limit: Int) throws -> [PhotoAlbum] {
+    func albums(limit: Int, kind: PhotoAlbum.Kind?) throws -> [PhotoAlbum] {
         note("albums")
+        lastAlbumKind = kind
         if let failure { throw failure }
         if let otherFailure { throw otherFailure }
-        return Array(albumRows.prefix(limit))
+        let rows = kind.map { wanted in albumRows.filter { $0.kind == wanted } } ?? albumRows
+        return Array(rows.prefix(limit))
     }
 
     func assets(_ query: PhotoQuery) throws -> PhotoSearchResult {
@@ -188,6 +192,75 @@ final class PhotosRouterTests: XCTestCase {
         ))
         XCTAssertEqual(field(result, "albums")?.arrayValue?.count, 2)
         XCTAssertEqual(field(result, "truncated")?.boolValue, true)
+    }
+
+    private func sampleAlbums() -> [PhotoAlbum] {
+        [
+            PhotoAlbum(id: "A/1", title: "Trips", kind: .album, count: 2),
+            PhotoAlbum(id: "S/1", title: "Family", kind: .smartAlbum, count: 5),
+            PhotoAlbum(id: "SHARED/1", title: "icloud-mcp-test-1", kind: .sharedAlbum, count: 1),
+            PhotoAlbum(id: "SHARED/2", title: "icloud-mcp-test-2", kind: .sharedAlbum, count: nil),
+        ]
+    }
+
+    func testAlbumsReportTheSharedAlbumKind() throws {
+        let library = FakePhotoLibrary()
+        library.albumRows = sampleAlbums()
+        let result = try makeRouter(library).handle(Request(token: testToken, op: .listAlbums))
+        let kinds = field(result, "albums")?.arrayValue?.compactMap { field($0, "kind")?.stringValue }
+        XCTAssertEqual(kinds, ["album", "smart_album", "shared_album", "shared_album"])
+        XCTAssertNil(library.lastAlbumKind)
+    }
+
+    func testAlbumRowsNameNoOwnerSubscriberOrRole() throws {
+        let library = FakePhotoLibrary()
+        library.albumRows = sampleAlbums()
+        let result = try makeRouter(library).handle(Request(token: testToken, op: .listAlbums))
+        for row in field(result, "albums")?.arrayValue ?? [] {
+            XCTAssertEqual(
+                Set(row.objectValue?.keys.map { $0 } ?? []),
+                ["id", "title", "kind", "count"]
+            )
+        }
+    }
+
+    func testAlbumKindFilterReachesTheLibrary() throws {
+        let library = FakePhotoLibrary()
+        library.albumRows = sampleAlbums()
+        let cases: [(String, PhotoAlbum.Kind, [String])] = [
+            ("album", .album, ["A/1"]),
+            ("smart_album", .smartAlbum, ["S/1"]),
+            ("shared_album", .sharedAlbum, ["SHARED/1", "SHARED/2"]),
+        ]
+        for (text, kind, ids) in cases {
+            let result = try makeRouter(library).handle(Request(
+                token: testToken, op: .listAlbums, args: object([("kind", .string(text))])
+            ))
+            XCTAssertEqual(library.lastAlbumKind, kind, text)
+            let got = field(result, "albums")?.arrayValue?.compactMap { field($0, "id")?.stringValue }
+            XCTAssertEqual(got, ids, text)
+        }
+    }
+
+    func testAlbumKindFilterAppliesBeforeTheLimit() throws {
+        let library = FakePhotoLibrary()
+        library.albumRows = sampleAlbums()
+        let result = try makeRouter(library).handle(Request(
+            token: testToken, op: .listAlbums,
+            args: object([("kind", .string("shared_album")), ("limit", .number(1))])
+        ))
+        XCTAssertEqual(field(result, "albums")?.arrayValue?.count, 1)
+        XCTAssertEqual(field(result, "truncated")?.boolValue, true)
+    }
+
+    func testUnknownAlbumKindIsRefusedBeforeTheLibrary() {
+        let library = FakePhotoLibrary()
+        for value: JSONValue in [.string("shared"), .string(""), .string("Album"), .number(1), .bool(true)] {
+            let error = photoError(makeRouter(library), .listAlbums, object([("kind", value)]))
+            XCTAssertEqual(error?.code, .validation, "\(value)")
+            XCTAssertEqual(error?.reason, ErrorReason.invalidField, "\(value)")
+        }
+        XCTAssertEqual(library.count("albums"), 0)
     }
 
     func testAlbumLimitBounds() {
@@ -394,6 +467,19 @@ final class PhotosRouterTests: XCTestCase {
         XCTAssertEqual(unknown?.code, .internalError)
         XCTAssertEqual(unknown?.reason, "photokit_error")
         XCTAssertNotEqual(unknown?.reason, ErrorReason.eventKitError)
+    }
+
+    /// The Go client pins the same reason in photos.ReasonSharedAlbumReadOnly.
+    func testASharedAlbumWriteIsAValidationError() {
+        let library = FakePhotoLibrary()
+        library.failure = .sharedAlbumReadOnly
+        let error = photoError(makeRouter(library), .addToAlbum, object([
+            ("id", .string("ASSET/1")), ("album_id", .string("SHARED/1")),
+        ]))
+        XCTAssertEqual(error?.code, .validation)
+        XCTAssertEqual(error?.reason, "shared_album_read_only")
+        XCTAssertEqual(error?.reason, ErrorReason.sharedAlbumReadOnly)
+        XCTAssertFalse((error?.message ?? "").isEmpty)
     }
 
     func testDriveOperationIsRefused() {

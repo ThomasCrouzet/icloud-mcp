@@ -65,6 +65,9 @@ public enum ErrorReason {
     public static let assetMissing = "asset_missing"
     public static let assetNotLocal = "asset_not_local"
     public static let photosReadOnly = "photos_read_only"
+    /// An album write that targets an iCloud Shared Album. PhotoKit reports no
+    /// edit capability on it, so the helper refuses before any change request.
+    public static let sharedAlbumReadOnly = "shared_album_read_only"
     /// The library did not confirm a change in time. The change can still
     /// land, so the client answers outcome_unknown for a mutation.
     public static let changeUnconfirmed = "change_unconfirmed"
