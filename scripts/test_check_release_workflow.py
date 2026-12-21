@@ -1811,6 +1811,66 @@ class HelperMutationTests(unittest.TestCase):
             extra={
                 guard.CASK_TEMPLATE: self.template.replace(
                     "  on_linux do\n", '  on_linux do\n    app "IcloudMcpHelper.app"\n', 1
+    def swap(self, first, second):
+        """Return the template with two texts exchanged."""
+        self.assertIn(first, self.template)
+        self.assertIn(second, self.template)
+        marker = "\0swap\0"
+        return (
+            self.template.replace(first, marker).replace(second, first).replace(marker, second)
+        )
+
+    def assertPairingRejected(self, template, *messages):
+        status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+        self.assertEqual(status, 1, output)
+        for message in messages:
+            self.assertIn(f"{guard.CASK_TEMPLATE}: {message}", output)
+
+    def test_cask_template_baseline_passes_the_cpu_pairing(self):
+        status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: self.template})
+        self.assertEqual(status, 0, output)
+
+    def test_cask_template_with_swapped_linux_checksums(self):
+        # Each CPU block must hold its own checksum. A swap passes the render
+        # step and makes Homebrew refuse every Linux install.
+        self.assertPairingRejected(
+            self.swap("@SHA256_LINUX_ARM64@", "@SHA256_LINUX_AMD64@"),
+            'on_arm must hold exactly one \'sha256 "@SHA256_LINUX_ARM64@"\' for linux-arm64',
+            'on_intel must hold exactly one \'sha256 "@SHA256_LINUX_AMD64@"\' for linux-amd64',
+        )
+
+    def test_cask_template_with_swapped_linux_urls(self):
+        self.assertPairingRejected(
+            self.swap(guard.CASK_ARCHIVE_URL % "linux-arm64", guard.CASK_ARCHIVE_URL % "linux-amd64"),
+            "on_arm must hold the linux-arm64 archive URL",
+            "on_intel must hold the linux-amd64 archive URL",
+        )
+
+    def test_cask_template_with_swapped_linux_cpu_labels(self):
+        # Checksum and URL agree in each block, so Homebrew installs the
+        # archive of the other CPU. Only the label shows the defect.
+        self.assertPairingRejected(
+            self.swap("    on_arm do\n", "    on_intel do\n"),
+            'on_arm must hold exactly one \'sha256 "@SHA256_LINUX_ARM64@"\' for linux-arm64',
+            "on_arm must hold the linux-arm64 archive URL",
+            'on_intel must hold exactly one \'sha256 "@SHA256_LINUX_AMD64@"\' for linux-amd64',
+            "on_intel must hold the linux-amd64 archive URL",
+        )
+
+    def test_cask_template_with_both_linux_archives_in_one_cpu_block(self):
+        extra = (
+            '      url "https://github.com/ThomasCrouzet/icloud-mcp/'
+            + guard.CASK_ARCHIVE_URL % "linux-amd64"
+            + '"\n'
+        )
+        template = self.template.replace(
+            "    end\n    on_intel do\n", extra + "    end\n    on_intel do\n", 1
+        )
+        self.assertNotEqual(template, self.template)
+        self.assertPairingRejected(
+            template, "on_arm must not hold the linux-amd64 checksum or archive URL"
+        )
+
                 )
             },
         )

@@ -1271,6 +1271,45 @@ def check_cask_template(root, errors):
     for required in (
         'cask "icloud-mcp" do',
         'version "@VERSION@"',
+def cask_cpu_block(linux, opener):
+    """Return the body of one four-space-indented CPU block of on_linux.
+
+    Return None unless the block stands exactly once.
+    """
+    marker = f"\n    {opener} do\n"
+    text = "\n" + linux + "\n"
+    if text.count(marker) != 1:
+        return None
+    start = text.index(marker) + len(marker)
+    end = text.find("\n    end\n", start - 1)
+    return text[start:end] if end >= 0 else None
+
+
+# Each CPU block of on_linux holds the checksum and the archive of its own
+# CPU, and nothing of the other one.
+CASK_LINUX_CPUS = (("on_arm", "linux-arm64", "linux-amd64"), ("on_intel", "linux-amd64", "linux-arm64"))
+
+
+def check_cask_linux_pairing(linux, errors):
+    for opener, target, other in CASK_LINUX_CPUS:
+        block = cask_cpu_block(linux, opener)
+        if block is None:
+            errors.append(f"{CASK_TEMPLATE}: on_linux must hold exactly one {opener} block")
+            continue
+        placeholder = CASK_CHECKSUMS[target]
+        if block.count(f'sha256 "{placeholder}"') != 1:
+            errors.append(
+                f"{CASK_TEMPLATE}: {opener} must hold exactly one "
+                f"'sha256 \"{placeholder}\"' for {target}"
+            )
+        if CASK_ARCHIVE_URL % target not in block:
+            errors.append(f"{CASK_TEMPLATE}: {opener} must hold the {target} archive URL")
+        if CASK_CHECKSUMS[other] in block or CASK_ARCHIVE_URL % other in block:
+            errors.append(
+                f"{CASK_TEMPLATE}: {opener} must not hold the {other} checksum or archive URL"
+            )
+
+
         "depends_on macos: :sonoma",
         "depends_on arch: :arm64",
         'app "IcloudMcpHelper.app"',
@@ -1306,6 +1345,8 @@ def check_cask_template(root, errors):
         for stanza in ('app "IcloudMcpHelper.app"', "caveats <<~EOS"):
             if stanza not in macos:
                 errors.append(f"{CASK_TEMPLATE}: {stanza.strip()!r} must stay inside on_macos")
+        else:
+            check_cask_linux_pairing(linux, errors)
     if text.count('binary "icloud-mcp"') != 1 or (
         macos is not None and 'binary "icloud-mcp"' in macos
     ):
