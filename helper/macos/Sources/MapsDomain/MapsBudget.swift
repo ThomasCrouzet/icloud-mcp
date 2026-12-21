@@ -5,6 +5,11 @@ import Foundation
 /// After MapKit throttles, a cool-down refuses every call for `coolDown`
 /// seconds. The budget never sleeps: a refused caller gets the delay and
 /// retries on its own, so no call outlives the tool deadline.
+///
+/// The clock counts seconds on a monotonic scale that also runs while the Mac
+/// sleeps. A step of the wall clock, by a user or by a time sync, moves no
+/// call in or out of the window. The clock is injected so a test moves it by
+/// hand.
 public final class MapsBudget: @unchecked Sendable {
     public enum Decision: Equatable, Sendable {
         case granted
@@ -16,21 +21,30 @@ public final class MapsBudget: @unchecked Sendable {
     private let calls: Int
     private let window: TimeInterval
     private let coolDown: TimeInterval
-    private let now: @Sendable () -> Date
+    private let now: @Sendable () -> TimeInterval
     private let lock = NSLock()
-    private var starts: [Date] = []
-    private var coolDownUntil: Date?
+    private var starts: [TimeInterval] = []
+    private var coolDownUntil: TimeInterval?
 
     public init(
         calls: Int = MapsLimits.callsPerWindow,
         window: TimeInterval = TimeInterval(MapsLimits.windowSeconds),
         coolDown: TimeInterval = TimeInterval(MapsLimits.retryAfterSeconds),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> TimeInterval = MapsBudget.continuousSeconds
     ) {
         self.calls = calls
         self.window = window
         self.coolDown = coolDown
         self.now = now
+    }
+
+    private static let origin = ContinuousClock.now
+
+    /// Seconds since the first use of the budget clock. `ContinuousClock`
+    /// keeps counting while the Mac sleeps and ignores the wall clock.
+    @Sendable public static func continuousSeconds() -> TimeInterval {
+        let elapsed = origin.duration(to: ContinuousClock.now).components
+        return TimeInterval(elapsed.seconds) + TimeInterval(elapsed.attoseconds) / 1e18
     }
 
     /// Takes `count` calls from the budget, or refuses all of them.
@@ -40,13 +54,13 @@ public final class MapsBudget: @unchecked Sendable {
         let moment = now()
         prune(moment)
         if let until = coolDownUntil, until > moment {
-            return .refused(retryAfterSeconds: Self.wholeSeconds(until.timeIntervalSince(moment), cap: window))
+            return .refused(retryAfterSeconds: Self.wholeSeconds(until - moment, cap: window))
         }
         if starts.count + count > calls {
             // The wait ends when enough old calls leave the window.
             let index = min(max(starts.count + count - calls - 1, 0), starts.count - 1)
-            let free = starts.isEmpty ? moment : starts[index].addingTimeInterval(window)
-            return .refused(retryAfterSeconds: Self.wholeSeconds(free.timeIntervalSince(moment), cap: window))
+            let free = starts.isEmpty ? moment : starts[index] + window
+            return .refused(retryAfterSeconds: Self.wholeSeconds(free - moment, cap: window))
         }
         for _ in 0..<count { starts.append(moment) }
         return .granted
@@ -67,7 +81,7 @@ public final class MapsBudget: @unchecked Sendable {
     public func startCoolDown() {
         lock.lock()
         defer { lock.unlock() }
-        coolDownUntil = now().addingTimeInterval(coolDown)
+        coolDownUntil = now() + coolDown
     }
 
     /// The delay to report after MapKit throttled a call: the cool-down, and
@@ -79,13 +93,13 @@ public final class MapsBudget: @unchecked Sendable {
         prune(moment)
         var wait = coolDown
         if starts.count >= calls, let oldest = starts.first {
-            wait = max(wait, oldest.addingTimeInterval(window).timeIntervalSince(moment))
+            wait = max(wait, oldest + window - moment)
         }
         return Self.wholeSeconds(wait, cap: window)
     }
 
-    private func prune(_ moment: Date) {
-        starts.removeAll { moment.timeIntervalSince($0) >= window }
+    private func prune(_ moment: TimeInterval) {
+        starts.removeAll { moment - $0 >= window }
         if let until = coolDownUntil, until <= moment { coolDownUntil = nil }
     }
 

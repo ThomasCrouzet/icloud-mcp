@@ -1,6 +1,7 @@
 import DomainSupport
 import Foundation
 import HelperCore
+import MapKit
 
 /// Request router of the Maps domain. It validates every argument before it
 /// uses the call budget, runs each MapKit call under the call timeout, and
@@ -16,6 +17,7 @@ public struct MapsRouter: Sendable {
     private let callTimeout: TimeInterval
     private let requestCap: TimeInterval
     private let now: @Sendable () -> Date
+    private let monotonic: @Sendable () -> TimeInterval
 
     public init(
         service: any MapsService,
@@ -23,7 +25,8 @@ public struct MapsRouter: Sendable {
         budget: MapsBudget = MapsBudget(),
         callTimeout: TimeInterval = TimeInterval(MapsLimits.callTimeoutSeconds),
         requestCap: TimeInterval = TimeInterval(MapsLimits.requestCapSeconds),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        monotonic: @escaping @Sendable () -> TimeInterval = MapsBudget.continuousSeconds
     ) {
         self.service = service
         self.context = context
@@ -31,12 +34,13 @@ public struct MapsRouter: Sendable {
         self.callTimeout = callTimeout
         self.requestCap = requestCap
         self.now = now
+        self.monotonic = monotonic
     }
 
     public func handle(_ request: Request) throws -> JSONValue {
         // One request holds at most `requestCap` seconds of MapKit waiting in
         // total, whatever the number of calls: an address pair needs three.
-        let allowance = Allowance(until: Date().addingTimeInterval(requestCap))
+        let allowance = Allowance(until: monotonic() + requestCap, clock: monotonic)
         switch request.op {
         case .status:
             try request.args.rejectUnknownFieldNames(allowed: [])
@@ -316,6 +320,9 @@ public struct MapsRouter: Sendable {
     /// Runs one MapKit call and stops waiting after the call timeout. The
     /// call gets a cancellation at that time.
     private func perform<T: Sendable>(_ allowance: Allowance, _ work: @escaping @Sendable () async throws -> T) throws -> T {
+        // A request that spent its cap starts no further MapKit call.
+        let wait = min(callTimeout, allowance.remaining)
+        if wait <= 0 { throw CallTimedOut() }
         let box = OutcomeBox<T>()
         let done = DispatchSemaphore(value: 0)
         let task = Task {
@@ -326,8 +333,7 @@ public struct MapsRouter: Sendable {
             }
             done.signal()
         }
-        let wait = min(callTimeout, allowance.remaining)
-        if wait <= 0 || done.wait(timeout: .now() + wait) == .timedOut {
+        if done.wait(timeout: .now() + wait) == .timedOut {
             task.cancel()
             throw CallTimedOut()
         }
@@ -349,24 +355,40 @@ public struct MapsRouter: Sendable {
         let native = error as NSError
         let domain = native.domain
         let code = native.code
-        if domain == "MKErrorDomain" {
-            if code == 3 {
+        if domain == MKError.errorDomain {
+            switch UInt(exactly: code).flatMap(MKError.Code.init(rawValue:)) {
+            case .loadingThrottled:
                 budget.startCoolDown()
                 return rateLimit(budget.throttleDelaySeconds())
-            }
-            if code == 4 {
+            case .directionsNotFound:
+                // MapKit found no route. This is a real answer, never a
+                // throttle, so it holds with or without budget left and it
+                // starts no cool-down. A geocode or a search never gets it.
+                if emptyReason == .direction {
+                    return HelperError.unavailable(ErrorReason.noDirection, "Apple Maps has no direction for this request")
+                }
+            case .placemarkNotFound:
                 switch emptyReason {
                 case .place:
                     return noResult()
                 case .direction:
-                    // A throttle looks like code 4, and no local check proves
-                    // it. Only a spent budget turns it into a rate limit.
+                    // Probe 0008 saw MapKit throttle a burst as code 4, and
+                    // no local check proves a throttle. Only a spent budget
+                    // turns code 4 into a rate limit. The call that spends the
+                    // last free call counts as spent: its own call was inside
+                    // the budget, but it is the one that filled the window,
+                    // and a refused call never reaches MapKit, so a code 4 at
+                    // that point is more likely the throttle than a missing
+                    // route. A wrong guess costs one retry after the delay.
+                    // The eleventh call is still `no_direction`.
                     if budget.isSpent {
                         budget.startCoolDown()
                         return rateLimit(budget.throttleDelaySeconds())
                     }
                     return HelperError.unavailable(ErrorReason.noDirection, "Apple Maps has no direction for this request")
                 }
+            default:
+                break
             }
         }
         if domain == "kCLErrorDomain", code == 7, emptyReason == .place {
@@ -407,13 +429,19 @@ public struct MapsRouter: Sendable {
     }
 }
 
-/// The time that one request may still spend on MapKit calls.
+/// The time that one request may still spend on MapKit calls. It counts on
+/// the monotonic clock of the budget, so a step of the wall clock cannot
+/// shorten or stretch the cap.
 final class Allowance: @unchecked Sendable {
-    private let until: Date
+    private let until: TimeInterval
+    private let clock: @Sendable () -> TimeInterval
 
-    init(until: Date) { self.until = until }
+    init(until: TimeInterval, clock: @escaping @Sendable () -> TimeInterval) {
+        self.until = until
+        self.clock = clock
+    }
 
-    var remaining: TimeInterval { until.timeIntervalSinceNow }
+    var remaining: TimeInterval { until - clock() }
 }
 
 /// The call timeout, or the cap of the request, fired.

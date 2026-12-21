@@ -49,9 +49,9 @@ public struct MapKitService: MapsService {
         } onCancel: {
             local.value.cancel()
         }
-        return response.mapItems.map { item in
-            Self.place(placemark: item.placemark, name: item.name, category: item.pointOfInterestCategory?.rawValue)
-        }
+        return Self.mapPlaces(response.mapItems.map { item in
+            (placemark: item.placemark, name: item.name, category: item.pointOfInterestCategory?.rawValue)
+        })
     }
 
     public func geocode(address: String) async throws -> [MapsPlace] {
@@ -61,7 +61,7 @@ public struct MapKitService: MapsService {
         } onCancel: {
             geocoder.value.cancelGeocode()
         }
-        return marks.map { Self.place(placemark: $0, name: nil, category: nil) }
+        return Self.mapPlaces(marks.map { (placemark: $0, name: nil, category: nil) })
     }
 
     public func reverseGeocode(_ coordinate: MapsCoordinate) async throws -> [MapsPlace] {
@@ -72,7 +72,7 @@ public struct MapKitService: MapsService {
         } onCancel: {
             geocoder.value.cancelGeocode()
         }
-        return marks.map { Self.place(placemark: $0, name: $0.name, category: nil) }
+        return Self.mapPlaces(marks.map { (placemark: $0, name: $0.name, category: nil) })
     }
 
     // MARK: - Mapping
@@ -85,8 +85,20 @@ public struct MapKitService: MapsService {
         ))
     }
 
-    private static func place(placemark: CLPlacemark, name: String?, category: String?) -> MapsPlace {
-        let coordinate = placemark.location?.coordinate ?? CLLocationCoordinate2D(latitude: 0, longitude: 0)
+    typealias Mark = (placemark: CLPlacemark, name: String?, category: String?)
+
+    /// Maps the rows of one answer. A placemark without a valid location is
+    /// no place: it is dropped, never turned into the coordinate 0,0. When
+    /// every row is dropped the answer is empty, and the router reports
+    /// `no_result`.
+    static func mapPlaces(_ marks: [Mark]) -> [MapsPlace] {
+        marks.compactMap { place(placemark: $0.placemark, name: $0.name, category: $0.category) }
+    }
+
+    private static func place(placemark: CLPlacemark, name: String?, category: String?) -> MapsPlace? {
+        guard let coordinate = placemark.location?.coordinate, CLLocationCoordinate2DIsValid(coordinate) else {
+            return nil
+        }
         return MapsPlace(
             name: name,
             address: address(of: placemark),

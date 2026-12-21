@@ -19,6 +19,22 @@ final class FakeMapsService: MapsService, @unchecked Sendable {
     /// Errors to throw, one per call, in order. An empty list means success.
     var failures: [Error] = []
     var delay: TimeInterval = 0
+    /// Runs at the start of each call, before it answers.
+    var onCall: (@Sendable () -> Void)?
+    private var cancelledCount = 0
+
+    /// Calls that saw the cancellation of their task while they waited.
+    var cancelledCalls: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelledCount
+    }
+
+    private func noteCancellation() {
+        lock.lock()
+        defer { lock.unlock() }
+        cancelledCount += 1
+    }
 
     var calls: [String] {
         lock.lock()
@@ -36,7 +52,15 @@ final class FakeMapsService: MapsService, @unchecked Sendable {
 
     private func enter(_ name: String) async throws {
         let (failure, wait) = record(name)
-        if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+        onCall?()
+        if wait > 0 {
+            do {
+                try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            } catch {
+                noteCancellation()
+                throw error
+            }
+        }
         if let failure { throw failure }
     }
 
@@ -61,10 +85,13 @@ final class FakeMapsService: MapsService, @unchecked Sendable {
     }
 }
 
-/// A clock that a test moves by hand.
+/// Two clocks that a test moves by hand. `now()` is the wall clock, which a
+/// user or a time sync can step. `monotonic()` counts the seconds that really
+/// pass, including sleep. `advance` moves both, as real time does.
 final class TestClock: @unchecked Sendable {
     private let lock = NSLock()
     private var moment: Date
+    private var elapsed: TimeInterval = 0
 
     init(_ start: Date = Date(timeIntervalSince1970: 1_796_000_000)) { moment = start }
 
@@ -74,11 +101,30 @@ final class TestClock: @unchecked Sendable {
         return moment
     }
 
+    func monotonic() -> TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        return elapsed
+    }
+
     func advance(_ seconds: TimeInterval) {
         lock.lock()
         defer { lock.unlock() }
         moment = moment.addingTimeInterval(seconds)
+        elapsed += seconds
     }
+
+    /// A step of the wall clock that no time passes for.
+    func stepWallClock(by seconds: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        moment = moment.addingTimeInterval(seconds)
+    }
+}
+
+/// The budget of a test. It reads the monotonic clock of `clock`.
+private func makeBudget(_ clock: TestClock) -> MapsBudget {
+    MapsBudget(now: { clock.monotonic() })
 }
 
 private let secretAddress = "12 Rue du Secret Absolu, 69002 Lyon"
@@ -104,12 +150,20 @@ final class MapsRouterTests: XCTestCase {
         _ service: FakeMapsService = FakeMapsService(),
         clock: TestClock = TestClock(),
         timeout: TimeInterval = 5,
-        cap: TimeInterval = 30
+        cap: TimeInterval = 30,
+        realTime: Bool = false
     ) -> (MapsRouter, FakeMapsService, MapsBudget, TestClock) {
-        let budget = MapsBudget(now: { clock.now() })
+        let budget = makeBudget(clock)
+        let monotonic: @Sendable () -> TimeInterval
+        if realTime {
+            monotonic = { MapsBudget.continuousSeconds() }
+        } else {
+            monotonic = { clock.monotonic() }
+        }
         let router = MapsRouter(
             service: service, context: context, budget: budget,
-            callTimeout: timeout, requestCap: cap, now: { clock.now() }
+            callTimeout: timeout, requestCap: cap, now: { clock.now() },
+            monotonic: monotonic
         )
         return (router, service, budget, clock)
     }
@@ -453,6 +507,62 @@ final class MapsRouterTests: XCTestCase {
         clock.advance(1)
     }
 
+    /// MKErrorDirectionsNotFound is code 5 in MKTypes.h. It is a real answer
+    /// of MapKit, so it is `no_direction` and it never starts a cool-down.
+    func testCodeFiveIsNoDirectionInsideTheBudget() {
+        let service = FakeMapsService()
+        service.failures = [mapKitError(5, "No route")]
+        let (router, _, budget, _) = make(service)
+        let error = failure(router, travel())
+        XCTAssertEqual(error?.code, .unavailable)
+        XCTAssertEqual(error?.reason, ErrorReason.noDirection)
+        XCTAssertNil(error?.retryAfterSeconds)
+        XCTAssertEqual(budget.reserve(), .granted, "code 5 must not start a cool-down")
+    }
+
+    func testCodeFiveIsNoDirectionWithTheBudgetSpent() throws {
+        let service = FakeMapsService()
+        let (router, _, budget, clock) = make(service)
+        for _ in 0..<6 { _ = try router.handle(travel()) }
+        clock.advance(31)
+        for _ in 0..<5 { _ = try router.handle(travel()) }
+        // The twelfth call spends the budget, and MapKit answers with code 5.
+        service.failures = [mapKitError(5, "No route")]
+        let error = failure(router, travel())
+        XCTAssertEqual(budget.remaining, 0)
+        XCTAssertEqual(error?.code, .unavailable)
+        XCTAssertEqual(error?.reason, ErrorReason.noDirection)
+        XCTAssertNil(error?.retryAfterSeconds)
+        // The first six calls leave the window at 60 s, and a cool-down from
+        // the 31 s mark would still refuse until 61 s.
+        clock.advance(29)
+        XCTAssertEqual(budget.reserve(), .granted, "code 5 must not start a cool-down")
+    }
+
+    /// Decision of 2026-12-22: a throttle looks like code 4 and no local check
+    /// proves it. The twelfth call, which spends the budget, is refused as a
+    /// rate limit when it fails with code 4, even though its own call was inside
+    /// the budget. Probe 0008 saw the throttle as code 4, and a call that the
+    /// budget refuses never reaches MapKit. The eleventh call is still a
+    /// plain `no_direction`.
+    func testTheTwelfthCallWithCodeFourStaysARateLimit() throws {
+        let service = FakeMapsService()
+        let (router, _, budget, _) = make(service)
+        for _ in 0..<10 { _ = try router.handle(travel()) }
+        service.failures = [mapKitError(4)]
+        let eleventh = failure(router, travel())
+        XCTAssertEqual(budget.remaining, 1)
+        XCTAssertEqual(eleventh?.reason, ErrorReason.noDirection)
+        XCTAssertNil(eleventh?.retryAfterSeconds)
+        service.failures = [mapKitError(4)]
+        let twelfth = failure(router, travel())
+        XCTAssertEqual(budget.remaining, 0)
+        XCTAssertEqual(twelfth?.code, .rateLimited)
+        XCTAssertEqual(twelfth?.reason, ErrorReason.appleRateLimit)
+        XCTAssertNotNil(twelfth?.retryAfterSeconds)
+        XCTAssertEqual(service.calls.count, 12)
+    }
+
     func testCodeThreeIsARateLimitWithTheFixedDelay() {
         let service = FakeMapsService()
         service.failures = [mapKitError(3, "Loading throttled")]
@@ -522,7 +632,7 @@ final class MapsRouterTests: XCTestCase {
     func testOneRequestHoldsAtMostTheRequestCapOfWaiting() {
         let service = FakeMapsService()
         service.delay = 0.2
-        let (router, _, _, _) = make(service, timeout: 5, cap: 0.3)
+        let (router, _, _, _) = make(service, timeout: 5, cap: 0.3, realTime: true)
         let started = Date()
         let error = failure(router, request(.travelTime, [
             ("origin", addressValue("a")), ("destination", addressValue("b")),
@@ -558,7 +668,7 @@ final class MapsRouterTests: XCTestCase {
 
     func testTheWindowSlides() {
         let clock = TestClock()
-        let budget = MapsBudget(now: { clock.now() })
+        let budget = makeBudget(clock)
         for _ in 0..<6 { XCTAssertEqual(budget.reserve(), .granted) }
         clock.advance(30)
         for _ in 0..<6 { XCTAssertEqual(budget.reserve(), .granted) }
@@ -567,6 +677,83 @@ final class MapsRouterTests: XCTestCase {
         XCTAssertEqual(budget.remaining, 6)
         XCTAssertEqual(budget.reserve(6), .granted)
         XCTAssertEqual(budget.reserve(), .refused(retryAfterSeconds: 30))
+    }
+
+    /// The window counts real seconds. A step of the wall clock moves no call
+    /// in or out of the window.
+    func testAWallClockStepBackDoesNotKeepTheBudgetSpent() {
+        let clock = TestClock()
+        let budget = makeBudget(clock)
+        XCTAssertEqual(budget.reserve(12), .granted)
+        clock.stepWallClock(by: -3600)
+        clock.advance(61)
+        XCTAssertEqual(budget.remaining, 12, "61 real seconds passed")
+        XCTAssertEqual(budget.reserve(), .granted)
+    }
+
+    /// The default clock of the budget counts real seconds and never runs back.
+    func testTheDefaultBudgetClockCountsRealSeconds() {
+        let first = MapsBudget.continuousSeconds()
+        Thread.sleep(forTimeInterval: 0.2)
+        let second = MapsBudget.continuousSeconds()
+        XCTAssertGreaterThanOrEqual(second - first, 0.19)
+        XCTAssertLessThan(second - first, 5)
+        XCTAssertLessThan(first, 3600 * 24 * 365, "the clock counts from the first use, not from 1970")
+    }
+
+    /// The cap of one request counts real seconds. A request with two
+    /// addresses makes three calls, and the first call uses up the cap.
+    func testTheRequestCapCountsRealSecondsAcrossTheCalls() {
+        let service = FakeMapsService()
+        let (router, _, _, clock) = make(service, timeout: 5, cap: 10)
+        service.onCall = { clock.advance(11) }
+        let addresses = request(.travelTime, [("origin", addressValue("A")), ("destination", addressValue("B"))])
+        let error = failure(router, addresses)
+        XCTAssertEqual(error?.reason, ErrorReason.upstream)
+        XCTAssertEqual(service.calls.count, 1, "the cap was spent, so no second call starts")
+    }
+
+    func testAWallClockStepDoesNotMoveTheRequestCap() throws {
+        let service = FakeMapsService()
+        let (router, _, _, clock) = make(service, timeout: 5, cap: 10)
+        service.onCall = { clock.stepWallClock(by: -3600) }
+        let addresses = request(.travelTime, [("origin", addressValue("A")), ("destination", addressValue("B"))])
+        _ = try router.handle(addresses)
+        XCTAssertEqual(service.calls.count, 3)
+    }
+
+    func testAWallClockStepForwardDoesNotFreeTheBudget() {
+        let clock = TestClock()
+        let budget = makeBudget(clock)
+        XCTAssertEqual(budget.reserve(12), .granted)
+        clock.advance(10)
+        clock.stepWallClock(by: 3600)
+        XCTAssertEqual(budget.remaining, 0, "only 10 real seconds passed")
+        XCTAssertEqual(budget.reserve(), .refused(retryAfterSeconds: 50))
+    }
+
+    func testAWallClockStepDoesNotMoveACoolDown() {
+        let clock = TestClock()
+        let budget = makeBudget(clock)
+        budget.startCoolDown()
+        clock.stepWallClock(by: 3600)
+        XCTAssertEqual(budget.reserve(), .refused(retryAfterSeconds: MapsLimits.retryAfterSeconds))
+        clock.stepWallClock(by: -7200)
+        clock.advance(TimeInterval(MapsLimits.retryAfterSeconds))
+        XCTAssertEqual(budget.reserve(), .granted)
+    }
+
+    /// The router cancels the task of a call that it stopped waiting for. A
+    /// fake that waits sees the cancellation, and the test reads it.
+    func testTheCallTimeoutCancelsTheTaskOfTheCall() {
+        let service = FakeMapsService()
+        service.delay = 30
+        let (router, _, _, _) = make(service, timeout: 0.2)
+        let error = failure(router, request(.geocode, [("address", .string("x"))]))
+        XCTAssertEqual(error?.details["code"], "call_timeout")
+        let deadline = Date().addingTimeInterval(3)
+        while service.cancelledCalls == 0, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+        XCTAssertEqual(service.cancelledCalls, 1, "the call kept running after the timeout")
     }
 
     func testARetryUsesTheBudgetLikeAnyOtherCall() throws {
