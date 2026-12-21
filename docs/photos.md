@@ -103,7 +103,10 @@ no restriction, and `photos.write` falls back to `photos.read`.
 
 With a restricted scope:
 
-- `list_photo_albums` returns only the allowed albums.
+- `list_photo_albums` returns only the allowed albums. The server asks the
+  helper for up to 500 albums, keeps the allowed ones, and then applies
+  `limit`. `truncated` is true when an allowed album is missing from the reply
+  because of `limit`, or when the helper stopped at 500 albums.
 - `search_photos` needs an allowed `album_id`. A search without one is refused
   with `authorization` and reason `out_of_scope`.
 - `get_photo_metadata` and `export_photo_jpeg` are refused, because one asset

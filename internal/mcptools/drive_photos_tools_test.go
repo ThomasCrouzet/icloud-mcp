@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -169,7 +171,19 @@ func (f *fakePhotos) ListAlbums(_ context.Context, limit int, kind string) (phot
 	if f.fail != nil {
 		return photos.AlbumsResult{}, f.fail
 	}
-	return photos.AlbumsResult{Albums: f.albums}, nil
+	// Like the helper: the kind filter runs first, then the limit, and a cut
+	// row sets truncated.
+	rows := make([]photos.Album, 0, len(f.albums))
+	for _, album := range f.albums {
+		if kind == "" || album.Kind == kind {
+			rows = append(rows, album)
+		}
+	}
+	truncated := len(rows) > limit
+	if truncated {
+		rows = rows[:limit]
+	}
+	return photos.AlbumsResult{Albums: rows, Truncated: truncated}, nil
 }
 
 func (f *fakePhotos) Search(_ context.Context, args photos.SearchArgs) (photos.SearchResult, error) {
@@ -822,6 +836,135 @@ func TestPhotosListKeepsTheKindUnderAnAlbumScope(t *testing.T) {
 	text := resultText(t, listed.result)
 	if !strings.Contains(text, "SHARED/1") || strings.Contains(text, "ALBUM/1") {
 		t.Fatalf("result = %s", text)
+	}
+}
+
+// photosAlbumRows returns n album rows with the identifiers ALBUM/1 to ALBUM/n.
+func photosAlbumRows(n int) []photos.Album {
+	rows := make([]photos.Album, 0, n)
+	for i := 1; i <= n; i++ {
+		rows = append(rows, photos.Album{ID: fmt.Sprintf("ALBUM/%d", i), Title: fmt.Sprintf("Album %d", i), Kind: photos.KindAlbum})
+	}
+	return rows
+}
+
+type photosAlbumList struct {
+	Count     int            `json:"count"`
+	Albums    []photos.Album `json:"albums"`
+	Truncated bool           `json:"truncated"`
+}
+
+func listPhotoAlbumsFor(t *testing.T, fixture *drivePhotosFixture, args map[string]any) photosAlbumList {
+	t.Helper()
+	call := fixture.call(t, "list_photo_albums", args)
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("list failed: %+v", call.result)
+	}
+	var list photosAlbumList
+	if err := json.Unmarshal([]byte(resultText(t, call.result)), &list); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	return list
+}
+
+func albumIDs(list photosAlbumList) []string {
+	ids := make([]string, 0, len(list.Albums))
+	for _, album := range list.Albums {
+		ids = append(ids, album.ID)
+	}
+	return ids
+}
+
+// The reproduction of #426: the scope names B, the helper lists A then B, and
+// the call asks for one album.
+func TestPhotosListAppliesTheScopeBeforeTheLimit(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=B")
+	fixture.photos.albums = []photos.Album{
+		{ID: "A", Title: "A", Kind: photos.KindAlbum},
+		{ID: "B", Title: "B", Kind: photos.KindAlbum},
+	}
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": 1})
+	if got := albumIDs(list); !slices.Equal(got, []string{"B"}) || list.Count != 1 {
+		t.Fatalf("albums = %v, count = %d, want [B]", got, list.Count)
+	}
+	if list.Truncated {
+		t.Fatal("truncated is true, but the only allowed album is in the reply")
+	}
+	if fixture.photos.lastLimit != photos.MaxAlbums {
+		t.Fatalf("helper limit = %d, want the helper maximum %d", fixture.photos.lastLimit, photos.MaxAlbums)
+	}
+}
+
+func TestPhotosListScopeTruncationIsHonest(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=ALBUM/2,ALBUM/3,ALBUM/4")
+	fixture.photos.albums = photosAlbumRows(5)
+	cases := []struct {
+		limit     int
+		want      []string
+		truncated bool
+	}{
+		{limit: 1, want: []string{"ALBUM/2"}, truncated: true},
+		{limit: 2, want: []string{"ALBUM/2", "ALBUM/3"}, truncated: true},
+		{limit: 3, want: []string{"ALBUM/2", "ALBUM/3", "ALBUM/4"}, truncated: false},
+		{limit: 10, want: []string{"ALBUM/2", "ALBUM/3", "ALBUM/4"}, truncated: false},
+	}
+	for _, tc := range cases {
+		list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": tc.limit})
+		if got := albumIDs(list); !slices.Equal(got, tc.want) || list.Count != len(tc.want) || list.Truncated != tc.truncated {
+			t.Errorf("limit %d: albums = %v, count = %d, truncated = %v, want %v, %v",
+				tc.limit, got, list.Count, list.Truncated, tc.want, tc.truncated)
+		}
+	}
+}
+
+// With a scope, the helper maximum can still cut the library before an
+// allowed album. The reply says so.
+func TestPhotosListScopeReportsTheHelperMaximum(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=ALBUM/1")
+	fixture.photos.albums = photosAlbumRows(photos.MaxAlbums + 1)
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": 5})
+	if got := albumIDs(list); !slices.Equal(got, []string{"ALBUM/1"}) {
+		t.Fatalf("albums = %v", got)
+	}
+	if !list.Truncated {
+		t.Fatal("truncated is false, but the helper stopped at its maximum")
+	}
+}
+
+func TestPhotosListNeverShowsAnAlbumOutsideTheScope(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=B,GONE")
+	fixture.photos.albums = []photos.Album{
+		{ID: "A", Kind: photos.KindAlbum}, {ID: "B", Kind: photos.KindAlbum}, {ID: "C", Kind: photos.KindAlbum},
+	}
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{})
+	if got := albumIDs(list); !slices.Equal(got, []string{"B"}) {
+		t.Fatalf("albums = %v, want [B]", got)
+	}
+}
+
+func TestPhotosListWithoutAScopeKeepsTheRequest(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.albums = photosAlbumRows(3)
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": 2, "kind": "album"})
+	if fixture.photos.lastLimit != 2 || fixture.photos.lastKind != "album" {
+		t.Fatalf("helper request = limit %d, kind %q, want 2 and album", fixture.photos.lastLimit, fixture.photos.lastKind)
+	}
+	if got := albumIDs(list); !slices.Equal(got, []string{"ALBUM/1", "ALBUM/2"}) || !list.Truncated {
+		t.Fatalf("albums = %v, truncated = %v", got, list.Truncated)
+	}
+}
+
+func TestPhotosListScopeKeepsTheKindFilterAtTheHelper(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=SHARED/2")
+	fixture.photos.albums = []photos.Album{
+		{ID: "SHARED/1", Kind: photos.KindSharedAlbum}, {ID: "SHARED/2", Kind: photos.KindSharedAlbum},
+	}
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": 1, "kind": "shared_album"})
+	if got := albumIDs(list); !slices.Equal(got, []string{"SHARED/2"}) || list.Truncated {
+		t.Fatalf("albums = %v, truncated = %v", got, list.Truncated)
+	}
+	if fixture.photos.lastKind != "shared_album" || fixture.photos.lastLimit != photos.MaxAlbums {
+		t.Fatalf("helper request = limit %d, kind %q", fixture.photos.lastLimit, fixture.photos.lastKind)
 	}
 }
 

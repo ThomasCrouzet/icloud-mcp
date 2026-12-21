@@ -325,7 +325,15 @@ func listPhotoAlbumsHandler(deps Deps) server.ToolHandlerFunc {
 		if err := photosContextError(ctx); err != nil {
 			return photosErrorResult(deps.Redactor, "listing photo albums", err), nil
 		}
-		result, err := deps.PhotosService.ListAlbums(ctx, limit, kind)
+		// Under a scope the helper cannot know the allowed albums. Ask for the
+		// helper maximum, keep the allowed rows, and only then apply the limit,
+		// so the first rows of the library cannot hide an allowed album.
+		_, scoped := photosScoped(deps, config.ResourcePhotosRead)
+		requested := limit
+		if scoped {
+			requested = photos.MaxAlbums
+		}
+		result, err := deps.PhotosService.ListAlbums(ctx, requested, kind)
 		if err != nil {
 			return photosErrorResult(deps.Redactor, "listing photo albums", err), nil
 		}
@@ -335,8 +343,13 @@ func listPhotoAlbumsHandler(deps Deps) server.ToolHandlerFunc {
 				albums = append(albums, album)
 			}
 		}
+		truncated := result.Truncated
+		if scoped && len(albums) > limit {
+			albums = albums[:limit]
+			truncated = true
+		}
 		return writeJSON(deps.Redactor, photosAlbumsResponse{
-			Count: len(albums), Albums: albums, Truncated: result.Truncated,
+			Count: len(albums), Albums: albums, Truncated: truncated,
 		}), nil
 	}
 }
