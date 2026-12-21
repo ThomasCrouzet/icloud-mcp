@@ -25,6 +25,9 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case moveItem = "move_item"
     case downloadItem = "download_item"
     case evictItem = "evict_item"
+    case listVersions = "list_versions"
+    case readVersion = "read_version"
+    case restoreVersion = "restore_version"
 
     // Photos operations.
     case listAlbums = "list_albums"
@@ -41,11 +44,11 @@ public enum RequestOp: String, Sendable, CaseIterable {
         switch self {
         case .create, .update, .delete,
              .createList, .updateList, .deleteList,
-             .createFolder, .writeFile, .moveItem, .evictItem,
+             .createFolder, .writeFile, .moveItem, .evictItem, .restoreVersion,
              .updateAsset, .createAlbum, .addToAlbum:
             return true
         case .status, .requestAccess, .listLists, .search, .get,
-             .listItems, .readFile, .downloadItem,
+             .listItems, .readFile, .downloadItem, .listVersions, .readVersion,
              .listAlbums, .searchAssets, .getAsset, .exportAsset:
             return false
         }

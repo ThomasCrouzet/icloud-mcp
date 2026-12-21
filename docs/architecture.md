@@ -144,14 +144,14 @@ The following table groups the complete surface:
 | Mail drafts | none | `stage_attachment`, `create_draft` |
 | Mail mailboxes | none | `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
-| iCloud Drive read | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item` | none |
-| iCloud Drive write | none | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item` |
+| iCloud Drive read | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | none |
+| iCloud Drive write | none | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version` |
 | iCloud Drive delete | none | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | none |
 | Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 
 Default registration has eight tools: seven Calendar read tools and the global
-capability tool. An explicit operator profile enables all 67 tools. Without a
+capability tool. An explicit operator profile enables all 70 tools. Without a
 permission list, the domain switches grant read tools only. Calendar, Contacts,
 and Mail permissions without the attachment, draft, mailbox, and calendar
 collection tokens reach 33 tools. Disabled
@@ -167,7 +167,7 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **67** tools. Disabled tools are absent from
+The server exposes at most **70** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
@@ -191,14 +191,14 @@ The server exposes at most **67** tools. Disabled tools are absent from
 | Reminders delete | `delete_reminder` |
 | Reminders lists | `create_reminder_list`, `update_reminder_list` |
 | Reminders lists delete | `delete_reminder_list` |
-| iCloud Drive read | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item` |
-| iCloud Drive write | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item` |
+| iCloud Drive read | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` |
+| iCloud Drive write | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version` |
 | iCloud Drive delete | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` |
 | Photos write | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 
 The default surface has eight read-only tools. The complete surface has exactly
-67 tools with explicit permissions and domain gates.
+70 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 

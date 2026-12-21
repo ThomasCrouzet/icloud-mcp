@@ -12,7 +12,7 @@ public struct DriveDomain: DomainHandling {
     public static let operations: Set<RequestOp> = [
         .status, .requestAccess, .listItems, .get, .readFile,
         .createFolder, .writeFile, .moveItem, .delete,
-        .downloadItem, .evictItem,
+        .downloadItem, .evictItem, .listVersions, .readVersion, .restoreVersion,
     ]
 
     private let router: DriveRouter
@@ -27,7 +27,7 @@ public struct DriveDomain: DomainHandling {
     /// copy of it, so it runs alone.
     public func isMutation(_ op: RequestOp) -> Bool {
         switch op {
-        case .createFolder, .writeFile, .moveItem, .delete, .evictItem:
+        case .createFolder, .writeFile, .moveItem, .delete, .evictItem, .restoreVersion:
             return true
         default:
             return false
@@ -37,6 +37,9 @@ public struct DriveDomain: DomainHandling {
     /// The access request reads the root, and macOS holds that read until the
     /// person at the Mac answers the iCloud Drive prompt.
     public func isInteractive(_ op: RequestOp) -> Bool { op == .requestAccess }
+
+    /// A restore waits for the upload, so it runs under the long work budget.
+    public func isLongRunning(_ op: RequestOp) -> Bool { op == .restoreVersion }
 
     public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         guard DriveDomain.operations.contains(request.op) else {

@@ -399,6 +399,223 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         return try self.item(at: path)
     }
 
+    // MARK: - File versions
+
+    /// Longest wait for the download of a version body, in seconds. It stays
+    /// below the work budget of a read.
+    static let versionDownloadWaitSeconds: TimeInterval = 8
+    /// Pause between two polls of one iCloud state.
+    static let pollIntervalSeconds: TimeInterval = 0.5
+    /// Siblings that the store checks to tell "another file" from "no version".
+    private static let siblingCheckLimit = 64
+
+    /// The file behind a version call. The path rules of every Drive call
+    /// apply: a path that goes through or ends in a symbolic link is refused,
+    /// and the target has to be a regular file.
+    private func versionTarget(_ path: DrivePath) throws -> (url: URL, item: DriveItem) {
+        guard !path.isRoot else { throw DriveStoreError.notFile }
+        let target = try url(for: path, followLast: true)
+        let found = try item(at: path)
+        if found.kind == .symlink { throw DriveStoreError.symlinkRefused }
+        guard found.kind == .file else { throw DriveStoreError.notFile }
+        return (target, found)
+    }
+
+    /// The version_id of one version: standard base64 of the archived
+    /// persistent identifier. The archive is only written here, never read
+    /// back by an unsafe decoder.
+    private static func versionID(of version: NSFileVersion) -> String? {
+        guard let data = try? NSKeyedArchiver.archivedData(
+            withRootObject: version.persistentIdentifier, requiringSecureCoding: false
+        ) else { return nil }
+        return data.base64EncodedString()
+    }
+
+    private static func modified(of date: Date) -> DriveModified {
+        let interval = date.timeIntervalSince1970
+        let whole = interval.rounded(.down)
+        let nanos = Int(((interval - whole) * 1_000_000_000).rounded())
+        if nanos >= 1_000_000_000 {
+            return DriveModified(seconds: Int(whole) + 1, nanoseconds: 0)
+        }
+        return DriveModified(seconds: Int(whole), nanoseconds: max(0, nanos))
+    }
+
+    /// Every version of one file that the system keeps, the current one first.
+    private static func allVersions(at url: URL) -> [(version: NSFileVersion, current: Bool)] {
+        var rows: [(NSFileVersion, Bool)] = []
+        if let current = NSFileVersion.currentVersionOfItem(at: url) {
+            rows.append((current, true))
+        }
+        for other in NSFileVersion.otherVersionsOfItem(at: url) ?? [] {
+            rows.append((other, false))
+        }
+        return rows
+    }
+
+    public func versions(at path: DrivePath, limit: Int) throws -> DriveVersionList {
+        let target = try versionTarget(path)
+        var rows: [DriveVersion] = []
+        if let modified = target.item.modified,
+           let current = NSFileVersion.currentVersionOfItem(at: target.url),
+           let id = Self.versionID(of: current) {
+            // The current row carries the token of get_drive_item, so a
+            // caller can pass it to a restore as `modified`.
+            rows.append(DriveVersion(
+                versionID: id, modified: modified,
+                local: current.hasLocalContents, conflict: current.isConflict, current: true
+            ))
+        }
+        let others = (NSFileVersion.otherVersionsOfItem(at: target.url) ?? [])
+            .compactMap { version -> (Date, DriveVersion)? in
+                guard let date = version.modificationDate, let id = Self.versionID(of: version) else {
+                    return nil
+                }
+                return (date, DriveVersion(
+                    versionID: id, modified: Self.modified(of: date),
+                    local: version.hasLocalContents, conflict: version.isConflict, current: false
+                ))
+            }
+            .sorted { lhs, rhs in
+                lhs.0 != rhs.0 ? lhs.0 > rhs.0 : lhs.1.versionID < rhs.1.versionID
+            }
+        rows.append(contentsOf: others.map(\.1))
+        let truncated = rows.count > limit
+        return DriveVersionList(versions: Array(rows.prefix(limit)), truncated: truncated)
+    }
+
+    /// Finds the version that one version_id names for one file. It matches
+    /// the identifier against the versions of that file as text, so no
+    /// decoder runs on caller input. When nothing matches, it checks the
+    /// siblings to tell a version of another file from an unknown one.
+    private func resolve(
+        _ versionID: String, for target: URL
+    ) throws -> (version: NSFileVersion, current: Bool) {
+        for row in Self.allVersions(at: target) where Self.versionID(of: row.version) == versionID {
+            return row
+        }
+        let folder = target.deletingLastPathComponent()
+        let siblings = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        )) ?? []
+        for sibling in siblings.prefix(Self.siblingCheckLimit) where sibling != target {
+            let values = try? sibling.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values?.isRegularFile == true, values?.isSymbolicLink != true else { continue }
+            if Self.allVersions(at: sibling).contains(where: { Self.versionID(of: $0.version) == versionID }) {
+                throw DriveStoreError.versionNotForItem
+            }
+        }
+        throw DriveStoreError.versionNotFound
+    }
+
+    /// Waits until the body of a version is on this Mac, or the bound ends.
+    private func ensureLocal(_ version: NSFileVersion) throws {
+        guard !version.hasLocalContents else { return }
+        do {
+            try FileManager.default.startDownloadingUbiquitousItem(at: version.url)
+        } catch {
+            throw DriveStoreError.notDownloaded
+        }
+        let deadline = Date().addingTimeInterval(Self.versionDownloadWaitSeconds)
+        while Date() < deadline {
+            try Self.checkNotCancelled(WorkCancellation.current)
+            if version.hasLocalContents { return }
+            Thread.sleep(forTimeInterval: Self.pollIntervalSeconds)
+        }
+        throw DriveStoreError.notDownloaded
+    }
+
+    public func versionText(at path: DrivePath, versionID: String, maxBytes: Int) throws -> DriveText {
+        let target = try versionTarget(path)
+        let resolved = try resolve(versionID, for: target.url)
+        try ensureLocal(resolved.version)
+        let bodyURL = resolved.version.url
+        // A symbolic link in the version store never leaves the version.
+        if (try? bodyURL.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
+            throw DriveStoreError.symlinkRefused
+        }
+        let read = try coordinatedRead(bodyURL) { url in
+            let handle: FileHandle
+            do {
+                handle = try FileHandle(forReadingFrom: url)
+            } catch {
+                throw DriveStoreError.versionNotFound
+            }
+            defer { try? handle.close() }
+            do {
+                return try handle.read(upToCount: maxBytes + 1) ?? Data()
+            } catch {
+                throw DriveStoreError.failed("the version could not be read")
+            }
+        }
+        let truncated = read.count > maxBytes
+        let data = truncated ? Self.trimmedUTF8(Data(read.prefix(maxBytes))) : read
+        guard !data.contains(0) else { throw DriveStoreError.notText }
+        guard let content = String(data: data, encoding: .utf8) else {
+            throw DriveStoreError.notText
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: bodyURL.path)[.size] as? Int) ?? data.count
+        return DriveText(
+            path: path.absolute,
+            content: content,
+            size: size,
+            bytes: data.count,
+            truncated: truncated || size > data.count,
+            downloadState: target.item.downloadState
+        )
+    }
+
+    public func restoreVersion(
+        at path: DrivePath, versionID: String, ifModified: String, uploadWait: TimeInterval
+    ) throws -> DriveRestore {
+        let target = try versionTarget(path)
+        let resolved = try resolve(versionID, for: target.url)
+        if resolved.current { throw DriveStoreError.versionIsCurrent }
+        try ensureLocal(resolved.version)
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: resolved.version.url.path)[.size] as? Int) ?? 0
+        // The stale check runs inside the coordination, on the nanosecond
+        // token, so a change that lands after the caller read the file is a
+        // conflict and the version never replaces newer content.
+        try coordinatedWrite(target.url, options: .forReplacing) { url in
+            try self.writeCheckHook?()
+            guard let modified = DriveModified(path: url.path) else {
+                throw DriveStoreError.stale(current: nil)
+            }
+            guard modified.text == ifModified else {
+                throw DriveStoreError.stale(current: modified.text)
+            }
+            do {
+                _ = try resolved.version.replaceItem(at: url, options: [])
+            } catch {
+                throw DriveStoreError.failed("the version could not be restored")
+            }
+        }
+        // The file changed on this Mac. From here a failure is an unknown
+        // outcome, so the wait never repeats the write.
+        try waitForUpload(target.url, seconds: uploadWait)
+        return DriveRestore(item: try item(at: path), bytes: bytes)
+    }
+
+    /// Polls the upload state of one file until iCloud reports it uploaded.
+    /// A transient upload error keeps the wait going: the probe saw one before
+    /// the upload landed. A file that is not an iCloud item has no upload.
+    private func waitForUpload(_ url: URL, seconds: TimeInterval) throws {
+        let keys: Set<URLResourceKey> = [
+            .isUbiquitousItemKey, .ubiquitousItemIsUploadedKey,
+        ]
+        let deadline = Date().addingTimeInterval(seconds)
+        while true {
+            try Self.checkNotCancelled(WorkCancellation.current)
+            var fresh = url
+            fresh.removeAllCachedResourceValues()
+            let values = try? fresh.resourceValues(forKeys: keys)
+            if values?.isUbiquitousItem != true { return }
+            if values?.ubiquitousItemIsUploaded == true { return }
+            if Date() >= deadline { throw DriveStoreError.uploadUnconfirmed }
+            Thread.sleep(forTimeInterval: Self.pollIntervalSeconds)
+        }
+    }
+
     // MARK: - Records
 
     private static let resourceKeys: [URLResourceKey] = [

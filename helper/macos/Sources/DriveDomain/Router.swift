@@ -15,6 +15,10 @@ public enum DriveLimits {
     /// Room for the path, the sizes, and the fixed fields of one read reply.
     /// The text has to fit in the response frame beside them.
     public static let readReplyOverheadBytes = 4 * 1024
+    /// Rows of one version list. The helper cuts the list here.
+    public static let maxVersionRows = 50
+    /// Longest version_id. The helper refuses a longer value before any work.
+    public static let maxVersionIDBytes = 1024
 }
 
 /// Request router of the Drive domain. Pure logic over the store protocol, so
@@ -51,7 +55,8 @@ public struct DriveRouter: Sendable {
             _ = store.requestRootAccess()
             return statusResult()
         case .listItems, .get, .readFile, .createFolder, .writeFile,
-             .moveItem, .delete, .downloadItem, .evictItem:
+             .moveItem, .delete, .downloadItem, .evictItem,
+             .listVersions, .readVersion, .restoreVersion:
             break
         default:
             throw HelperError.validation(
@@ -96,6 +101,15 @@ public struct DriveRouter: Sendable {
             try request.args.rejectUnknown(allowed: ["path"])
             let path = try DrivePath.parse(try request.args.requiredString("path"))
             return itemResult(try map(abandoned) { try store.evict(at: path) })
+        case .listVersions:
+            try request.args.rejectUnknown(allowed: ["path"])
+            return try listVersions(request.args, abandoned)
+        case .readVersion:
+            try request.args.rejectUnknown(allowed: ["path", "version_id"])
+            return try readVersion(request.args, abandoned)
+        case .restoreVersion:
+            try request.args.rejectUnknown(allowed: ["path", "version_id", "modified"])
+            return try restoreVersion(request.args, abandoned)
         default:
             throw HelperError.validation(ErrorReason.unknownOp, "unreachable operation")
         }
@@ -244,6 +258,94 @@ public struct DriveRouter: Sendable {
         return .object(object)
     }
 
+    // MARK: - File versions
+
+    /// The path of a version tool: a file inside the root, never the root.
+    private func versionPath(_ args: JSONObject) throws -> DrivePath {
+        try requireWritable(try args.requiredString("path"))
+    }
+
+    /// The version_id stays opaque. The router checks its length and alphabet
+    /// and never decodes it; the store matches it.
+    private func versionID(_ args: JSONObject) throws -> String {
+        let value = try args.requiredString("version_id")
+        guard !value.isEmpty, value.utf8.count <= DriveLimits.maxVersionIDBytes,
+              value.utf8.allSatisfy(Self.isBase64Byte)
+        else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "version_id must come from list_drive_file_versions"
+            )
+        }
+        return value
+    }
+
+    private static func isBase64Byte(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"),
+             UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "+"), UInt8(ascii: "/"), UInt8(ascii: "="):
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func listVersions(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
+        let path = try versionPath(args)
+        let list = try map(abandoned) { try store.versions(at: path, limit: DriveLimits.maxVersionRows) }
+        let rows = Array(list.versions.prefix(DriveLimits.maxVersionRows))
+        var object = JSONObject()
+        object["path"] = .string(path.absolute)
+        object["versions"] = .array(rows.map(\.json))
+        object["truncated"] = .bool(list.truncated || list.versions.count > rows.count)
+        return .object(object)
+    }
+
+    private func readVersion(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
+        let path = try versionPath(args)
+        let id = try versionID(args)
+        let text = try map(abandoned) {
+            try store.versionText(at: path, versionID: id, maxBytes: DriveLimits.maxReadBytes)
+        }
+        let encoded = JSONWriter.quotedByteCount(text.content) + DriveLimits.readReplyOverheadBytes
+        guard encoded <= Limits.maxResponseBytes else {
+            throw HelperError.payloadTooLarge(
+                ErrorReason.fieldTooLarge,
+                "the text needs \(encoded) bytes in the helper reply, above the \(Limits.maxResponseBytes) byte bound; open the version on the Mac"
+            )
+        }
+        var object = JSONObject()
+        object["path"] = .string(text.path)
+        object["content"] = .string(text.content)
+        object["size"] = .number(Double(text.size))
+        object["bytes"] = .number(Double(text.bytes))
+        object["truncated"] = .bool(text.truncated)
+        object["download_state"] = .string(text.downloadState.rawValue)
+        return .object(object)
+    }
+
+    private func restoreVersion(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
+        let path = try versionPath(args)
+        let id = try versionID(args)
+        let token = try args.requiredString("modified")
+        guard DriveModified.isExact(token) else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "modified must be the current modified value from get_drive_item"
+            )
+        }
+        let restore = try map(abandoned) {
+            try store.restoreVersion(
+                at: path, versionID: id, ifModified: token,
+                uploadWait: Limits.restoreUploadWaitSeconds
+            )
+        }
+        var object = JSONObject()
+        object["item"] = restore.item.json
+        object["bytes"] = .number(Double(restore.bytes))
+        return .object(object)
+    }
+
     // MARK: - Helpers
 
     /// Refuses the root as the target of a write, and rejects a path that is
@@ -342,6 +444,26 @@ public struct DriveRouter: Sendable {
             )
         case .notText:
             return .unavailable(ErrorReason.notText, "the file is not UTF-8 text")
+        case .versionNotFound:
+            return .notFound("the version does not exist", reason: ErrorReason.versionNotFound)
+        case .versionNotForItem:
+            return .validation(
+                ErrorReason.versionNotForItem,
+                "the version belongs to another file; list the versions of this file again"
+            )
+        case .versionIsCurrent:
+            return .validation(
+                ErrorReason.versionIsCurrent,
+                "the version is the current content; pick another version"
+            )
+        case .uploadUnconfirmed:
+            // The helper stops waiting but cannot cancel the change, so it
+            // reports the timeout code. The client turns that into
+            // outcome_unknown for a mutation.
+            return .timeout(
+                ErrorReason.changeUnconfirmed,
+                "the restore replaced the file, but iCloud did not confirm the upload in time; read the file again before a retry"
+            )
         case .failed(let message):
             return .internalFailure(message, reason: ErrorReason.fileError)
         }

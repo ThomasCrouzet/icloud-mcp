@@ -45,6 +45,7 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		newWriteDriveFileTool(),
 		newMoveDriveItemTool(),
 		newEvictDriveItemTool(),
+		newRestoreDriveFileVersionTool(),
 		newDeleteDriveItemTool(),
 		newUpdatePhotoTool(),
 		newCreatePhotoAlbumTool(),
@@ -80,10 +81,13 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		"write_drive_file":    {true, false},
 		"move_drive_item":     {true, false},
 		"evict_drive_item":    {false, true},
-		"delete_drive_item":   {true, true},
-		"update_photo":        {false, true},
-		"create_photo_album":  {false, false},
-		"add_photos_to_album": {false, true},
+		// A restore replaces the current text and leaves no version of it. A
+		// repeat with the old modified value is refused as stale.
+		"restore_drive_file_version": {true, false},
+		"delete_drive_item":          {true, true},
+		"update_photo":               {false, true},
+		"create_photo_album":         {false, false},
+		"add_photos_to_album":        {false, true},
 	}
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {

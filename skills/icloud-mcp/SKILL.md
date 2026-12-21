@@ -40,7 +40,7 @@ Reminders are enabled.
 | Mail | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota`, `get_attachment` | `set_message_flags`, `move_message`, `trash_message`, `stage_attachment`, `create_draft`, `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Mail send | | `send_message`, `reply_message` |
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
-| iCloud Drive | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `delete_drive_item` |
+| iCloud Drive | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version`, `delete_drive_item` |
 | Photos | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 | Global | `icloud_capabilities` | |
 
@@ -107,6 +107,13 @@ Reminders use `last_modified`. `get_reminder` and `search_reminders` return it.
 `update_reminder` and `delete_reminder` need `id` and `if_last_modified` from the
 latest read. A changed reminder returns `conflict` and stays as EventKit stored
 it, so re-read it before a retry.
+
+Drive files use `modified`. `get_drive_item` returns it. `restore_drive_file_version`
+needs `path`, a `version_id` from `list_drive_file_versions`, and the current
+`modified`. A restore is destructive: the replaced text becomes no version.
+A normal write creates no version, so an empty list is not a fault. Pass
+`version_id` back unchanged. After `outcome_unknown`, read the file with
+`get_drive_item` before any retry. The tool waits up to 120 seconds.
 
 Mail identity is the triple `mailbox`, `uid_validity`, `uid`. Reads never mark a
 message as seen. `set_message_flags` takes `expected_modseq` when CONDSTORE is

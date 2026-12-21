@@ -27,6 +27,13 @@ type fakeDrive struct {
 	text       drive.FileText
 	lastDelete drive.DeleteArgs
 	fail       error
+
+	// File version tools.
+	versions    drive.VersionList
+	versionText drive.FileText
+	restored    drive.RestoreResult
+	lastRestore drive.RestoreArgs
+	lastVersion string
 }
 
 func (f *fakeDrive) record(name string) {
@@ -128,6 +135,45 @@ func (f *fakeDrive) Evict(_ context.Context, path string) (drive.Item, error) {
 		return drive.Item{}, f.fail
 	}
 	return drive.Item{Path: path, Name: "note.txt", Kind: "file", DownloadState: "not_downloaded"}, nil
+}
+
+func (f *fakeDrive) ListVersions(_ context.Context, path string) (drive.VersionList, error) {
+	f.record("list_versions")
+	if f.fail != nil {
+		return drive.VersionList{}, f.fail
+	}
+	list := f.versions
+	list.Path = path
+	if list.Versions == nil {
+		list.Versions = []drive.Version{}
+	}
+	return list, nil
+}
+
+func (f *fakeDrive) ReadVersion(_ context.Context, path, versionID string) (drive.FileText, error) {
+	f.record("read_version")
+	f.mu.Lock()
+	f.lastVersion = versionID
+	f.mu.Unlock()
+	if f.fail != nil {
+		return drive.FileText{}, f.fail
+	}
+	text := f.versionText
+	text.Path = path
+	return text, nil
+}
+
+func (f *fakeDrive) RestoreVersion(_ context.Context, args drive.RestoreArgs) (drive.RestoreResult, error) {
+	f.record("restore_version")
+	f.mu.Lock()
+	f.lastRestore = args
+	f.mu.Unlock()
+	if f.fail != nil {
+		return drive.RestoreResult{}, f.fail
+	}
+	result := f.restored
+	result.Item.Path = args.Path
+	return result, nil
 }
 
 // fakePhotos records the calls of every Photos tool.

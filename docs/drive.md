@@ -37,10 +37,13 @@ and `denied` otherwise.
 | `get_drive_item` | `drive.read` | Metadata of one item, including the `modified` token |
 | `read_drive_file` | `drive.read` | UTF-8 text of one file, at most 262,144 bytes |
 | `download_drive_item` | `drive.read` | Downloads an iCloud-only item to the local disk. It does not wait |
+| `list_drive_file_versions` | `drive.read` | Lists the earlier versions of one file that exist on this Mac, at most 50 rows |
+| `read_drive_file_version` | `drive.read` | UTF-8 text of one earlier version, at most 262,144 bytes |
 | `create_drive_folder` | `drive.write` | Creates one folder |
 | `write_drive_file` | `drive.write` | Creates a file, or replaces one only with its `modified` token |
 | `move_drive_item` | `drive.write` | Moves or renames one item. The target must not exist |
 | `evict_drive_item` | `drive.write` | Removes the local copy to free space. The item stays in iCloud |
+| `restore_drive_file_version` | `drive.write` | Destructive. Replaces the current text of a file with an earlier version, only with the current `modified` token. Waits at most 120 seconds for the upload |
 | `delete_drive_item` | `drive.delete` | Moves one item to the Trash after an exact name confirmation. A folder that holds entries needs `recursive` |
 
 Global read-only removes every write and delete tool. A write or delete token
@@ -151,6 +154,68 @@ iCloud Drive, so `drive.read` is enough. It declares `readOnlyHint=false`,
 because a tool that writes the disk is not a read. `evict_drive_item` declares
 `readOnlyHint=false` for the same reason.
 
+## File versions
+
+Three tools work on the earlier versions of one file. Decision 0013 records the
+design, and probe 0009 records the measurements.
+
+A normal write to an iCloud Drive file creates no earlier version. A version
+exists only when an app saves one. An empty list is therefore not a fault. The
+list is not a history of the writes of this server, and a restore never
+recovers text that a normal write replaced.
+
+- `list_drive_file_versions` takes `path`. It returns `versions` and
+  `truncated`. The current file is the first row, with `current: true`. The
+  other rows follow, newest first. A row has `version_id`, `modified`, `local`,
+  and `conflict`. The list holds at most 50 rows. A longer list is cut, and
+  `truncated` is `true`. The tool does not name the computer that saved a
+  version.
+- `read_drive_file_version` takes `path` and `version_id`. It returns the UTF-8
+  text of that version with `truncated`, in the form of `read_drive_file`. The
+  limit is 262,144 bytes and cannot change. A version that is not local
+  downloads first, so the reply can come after a delay. A version that is not
+  UTF-8 text returns `unavailable` with reason `not_text`.
+- `restore_drive_file_version` takes `path`, `version_id`, and `modified`, the
+  current `modified` token from `get_drive_item`. It returns the new item and
+  the number of bytes written.
+
+`version_id` is opaque. Pass the value back unchanged. It has at most 1,024
+characters, and the server and the helper check the length and the alphabet
+only. The helper looks the value up among the versions of the named file. A
+value that matches no version of the file returns `not_found` with reason
+`version_not_found`. A value that belongs to another file returns `validation`
+with reason `version_not_for_item`. A value that names the current file returns
+`validation` with reason `version_is_current`.
+
+The path rules of this page apply to all three tools: a path through a symbolic
+link is refused, and the root is not a file. Resource scopes apply to all
+three: `drive.read` covers the list and the read, and `drive.write` covers the
+restore. Global read-only keeps the list and the read, and removes the restore.
+
+A restore replaces the current text with the text of the version. The replaced
+text becomes no version, so the tool declares `destructiveHint`, and this
+server cannot undo it. The helper compares `modified` inside the file
+coordination, and a changed file returns `conflict` with reason `stale` and
+`details.current_last_modified`. The coordination can be abandoned, as for the
+other writes. After the write, the helper waits at most 120 seconds until
+iCloud confirms the upload. When the upload is not confirmed in that time, the
+call returns `outcome_unknown` with reason `unconfirmed`. The local file may
+already hold the restored text. The server does not repeat the write. Read the
+item with `get_drive_item`, and restore again only with its new `modified`.
+
+The 120 second wait sits inside longer deadlines, so the inner layer reports
+the real result first:
+
+| Layer | Deadline |
+|-------|----------|
+| Upload wait in the helper | 120 s |
+| Helper work budget | 135 s |
+| Connector exchange | 140 s |
+| Tool deadline of the restore | 150 s |
+
+Every other Drive tool keeps the 25 second tool deadline. The server has no
+tool to resolve a conflicted file and no tool to delete a version.
+
 ## Scopes
 
 `ICLOUD_MCP_RESOURCE_SCOPES` restricts Drive to folders:
@@ -178,6 +243,9 @@ Drive uses the public codes and adds `details.reason`. See
 | `unavailable` | `not_downloaded` | The file is in iCloud only. Run `download_drive_item`. |
 | `unavailable` | `not_text` | The file is binary or not UTF-8. |
 | `conflict` | `already_exists`, `stale` | Read the item again. Retry a replace only with its new `modified`. |
+| `not_found` | `version_not_found` | The `version_id` matches no version. List the versions again. |
+| `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
+| `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds. Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
@@ -193,7 +261,7 @@ Drive uses the public codes and adds `details.reason`. See
   is the local Trash or Recently Deleted in iCloud Drive. The item stays
   recoverable in both cases. A live probe is still needed and is listed in the
   campaign evidence.
-- Unresolved versions of a conflicted item are not exposed. The live behavior
+- No tool resolves a conflicted item, and no tool deletes a version. The live behavior
   of `NSFileVersion` for iCloud Drive files outside an app container is
   measured on 2026-12-10 (probe 0009). A normal write creates no version, so
   the API lists the current file and the versions that exist, not the content
