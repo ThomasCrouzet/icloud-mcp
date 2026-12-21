@@ -47,21 +47,19 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     // MARK: - Reads
 
     public func albums(limit: Int, kind: PhotoAlbum.Kind?) throws -> [PhotoAlbum] {
-        var result: [PhotoAlbum] = []
+        var collector = AlbumCollector(limit: limit, kind: kind)
         let types: [PHAssetCollectionType] = [.album, .smartAlbum]
         for type in types {
             let fetch = PHAssetCollection.fetchAssetCollections(with: type, subtype: .any, options: nil)
             fetch.enumerateObjects { collection, _, stop in
-                guard result.count < limit else {
+                guard !collector.isFull else {
                     stop.pointee = true
                     return
                 }
-                let row = Self.album(collection)
-                if let kind, row.kind != kind { return }
-                result.append(row)
+                collector.offer(Self.album(collection))
             }
         }
-        return result
+        return collector.rows
     }
 
     public func assets(_ query: PhotoQuery) throws -> PhotoSearchResult {
@@ -290,7 +288,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         return subtype == .albumCloudShared ? .sharedAlbum : .album
     }
 
-    fileprivate static func album(_ collection: PHAssetCollection) -> PhotoAlbum {
+    static func album(_ collection: some AlbumSource) -> PhotoAlbum {
         let estimated = collection.estimatedAssetCount
         return PhotoAlbum(
             id: collection.localIdentifier,
@@ -353,6 +351,20 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 }
 
+/// The properties of an album collection that the helper reads. PHAssetCollection
+/// conforms, and tests use a stand-in, so the mapping from a collection to an
+/// album runs without a PhotoKit fetch.
+protocol AlbumSource {
+    var localIdentifier: String { get }
+    var localizedTitle: String? { get }
+    var assetCollectionType: PHAssetCollectionType { get }
+    var assetCollectionSubtype: PHAssetCollectionSubtype { get }
+    var estimatedAssetCount: Int { get }
+    func canPerform(_ editOperation: PHCollectionEditOperation) -> Bool
+}
+
+extension PHAssetCollection: AlbumSource {}
+
 /// PhotoKit operations of the album add path. The protocol is internal so
 /// tests inject a fake and never touch real photos.
 protocol PhotoAddBackend: Sendable {
@@ -376,7 +388,14 @@ struct PhotoKitAddBackend: PhotoAddBackend {
 
     func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)? {
         guard let collection = Self.collection(id: id) else { return nil }
-        return (PhotoKitLibrary.album(collection), collection.canPerform(.addContent))
+        return Self.state(of: collection)
+    }
+
+    /// The album and the add permission of one collection. The album comes
+    /// from the shared mapping, so a shared album keeps its kind and the
+    /// refusal of `addAsset` sees it.
+    static func state(of collection: some AlbumSource) -> (album: PhotoAlbum, allowsChanges: Bool) {
+        (PhotoKitLibrary.album(collection), collection.canPerform(.addContent))
     }
 
     func performChanges(_ changes: @escaping () -> Void) throws {

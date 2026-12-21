@@ -48,9 +48,11 @@ title is never returned.
 
 `add_photos_to_album` reads the album back after the change to confirm that the
 asset is in it. If the asset is absent, the call returns `outcome_unknown` with
-reason `unconfirmed`. A nil change request fails like an album that refuses
-changes: code `internal_error`, reason `photokit_error`, message `the album does
-not allow changes`.
+reason `unconfirmed`. A shared album is refused before any change request, with
+code `validation` and reason `shared_album_read_only`. A nil change request, or
+another album that refuses changes (for example a smart album, or a legacy
+album that PhotoKit marks read only), fails with code `internal_error`, reason
+`photokit_error`, and message `the album does not allow changes`.
 
 ## Bounds
 
@@ -127,7 +129,7 @@ Photos uses the public codes and adds `details.reason`. See
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `validation` | `invalid_field` | A date has no offset, a media type is unknown, or a flag is missing. |
 | `outcome_unknown` | `unconfirmed` | The library did not confirm the change in time. Read the albums or the photo again before a retry. |
-| `internal_error` | `photokit_error` | A PhotoKit call failed, or an album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
+| `internal_error` | `photokit_error` | A PhotoKit call failed, or a non-shared album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
 
 ## Known limits
 
@@ -144,12 +146,13 @@ Photos uses the public codes and adds `details.reason`. See
   before any change request. Its assets read and export like any other asset.
   The `kind` filter needs a helper of the same release: an older helper
   refuses the field, and the tool answers `unavailable` with reason
-  `helper_version_mismatch`. A listing without `kind` works with an older
-  helper, which reports a shared album with kind `album`.
+  `helper_filter_unsupported`, not retryable. A listing without `kind` works
+  with an older helper, which reports a shared album with kind `album`.
 - No public PhotoKit property names the owner or the subscriber of a shared
   album, so the tools cannot report either.
-- The helper does not re-read the album count after an add. The read-back
-  confirms that the asset is in the album by identifier.
+- The helper confirms an album add by asking the library whether the album
+  holds the asset. It does not compare counts. The count in the reply is the
+  library estimate after the add.
 - The live behavior of shared albums was measured on 2026-12-10 in a library
   with iCloud Photos off, on one album with one asset. A subscriber view and a
   cloud-only shared asset are not measured. See

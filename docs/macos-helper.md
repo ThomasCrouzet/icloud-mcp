@@ -198,6 +198,10 @@ domain and exits 1 when one of them is not ready.
 - `protocol_error` with reason `helper_version_mismatch`: the client and the
   helper speak different protocol versions. Install the helper from the same
   release as the binary.
+- `unavailable` with reason `helper_filter_unsupported`: `list_photo_albums`
+  got a `kind` filter, and the installed helper is older than the filter. The
+  client sets this reason, and a retry cannot clear it. Install the helper from
+  the same release as the binary, or list without `kind`.
 - `authorization` with reason `tcc_not_determined`: nobody answered the prompt
   yet. Run the authorize command again.
 - `authorization` with reason `tcc_denied`: the grant is off in System Settings,

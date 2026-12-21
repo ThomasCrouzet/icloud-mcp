@@ -440,8 +440,15 @@ func TestListAlbumsKindFilterWithAnOlderHelper(t *testing.T) {
 	client := newClient(helper)
 	_, err := client.ListAlbums(context.Background(), 10, KindSharedAlbum)
 	typed := AsError(err)
-	if typed == nil || typed.Code != CodeUnavailable || typed.Reason != ReasonHelperVersionMismatch {
-		t.Fatalf("err = %v, want unavailable/helper_version_mismatch", err)
+	// The reason is its own: helper_version_mismatch stays the reason of a
+	// protocol version problem with code protocol_error.
+	if typed == nil || typed.Code != CodeUnavailable || typed.Reason != "helper_filter_unsupported" {
+		t.Fatalf("err = %v, want unavailable/helper_filter_unsupported", err)
+	}
+	// A retry cannot clear it. helperclient.Unavailable sets Retryable, so
+	// the client must clear it again.
+	if typed.Retryable {
+		t.Fatal("the older-helper refusal must not be retryable")
 	}
 	if strings.Contains(typed.Message, "unknown field") || !strings.Contains(typed.Message, "kind filter") {
 		t.Fatalf("message = %q", typed.Message)
@@ -460,6 +467,23 @@ func TestListAlbumsKindFilterWithAnOlderHelper(t *testing.T) {
 	typed = AsError(err)
 	if typed == nil || typed.Code != CodeValidation || typed.Reason != "invalid_field" {
 		t.Fatalf("err = %v, want validation/invalid_field", err)
+	}
+}
+
+// TestListAlbumsKindFilterRewriteNeedsAValidationCode keeps the older-helper
+// rewrite to the one refusal that an older helper gives: code validation. The
+// same reason under another code is a different failure and stays as it is.
+func TestListAlbumsKindFilterRewriteNeedsAValidationCode(t *testing.T) {
+	for _, code := range []string{"internal_error", "authorization", "not_found"} {
+		helper := newFakeHelper()
+		helper.failures[OpListAlbums] = map[string]any{
+			"code": code, "reason": "unknown_field", "message": "unknown field: kind",
+		}
+		_, err := newClient(helper).ListAlbums(context.Background(), 10, KindSharedAlbum)
+		typed := AsError(err)
+		if typed == nil || string(typed.Code) != code || typed.Reason != "unknown_field" {
+			t.Fatalf("code %s: err = %v, want the helper error unchanged", code, err)
+		}
 	}
 }
 

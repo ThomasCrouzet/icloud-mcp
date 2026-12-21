@@ -87,10 +87,13 @@ func ValidAlbumKind(kind string) bool { return slices.Contains(AlbumKinds, kind)
 // Album is one album of the library. A shared album has the kind
 // shared_album. PhotoKit names no owner, subscriber, or role, so the type has
 // no field for one.
+//
+// The jsonschema tag puts the kinds in the output schema. A test keeps the tag
+// equal to AlbumKinds.
 type Album struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	Kind  string `json:"kind"`
+	Kind  string `json:"kind" jsonschema:"enum=album,enum=smart_album,enum=shared_album"`
 	Count *int64 `json:"count"`
 }
 
@@ -244,7 +247,7 @@ func (c *Client) ListAlbums(ctx context.Context, limit int, kind string) (Albums
 		if typed := AsError(err); kind != "" && typed != nil && typed.FromHelper &&
 			typed.Code == CodeValidation && typed.Reason == reasonUnknownField {
 			// A retry cannot succeed until the helper app is updated.
-			outdated := helperclient.Unavailable(ReasonHelperVersionMismatch,
+			outdated := helperclient.Unavailable(ReasonFilterUnsupported,
 				"the installed macOS helper does not support the kind filter; install the current IcloudMcpHelper.app or list without a kind")
 			outdated.Retryable = false
 			return AlbumsResult{}, outdated

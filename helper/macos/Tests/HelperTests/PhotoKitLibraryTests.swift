@@ -75,6 +75,102 @@ final class PhotoKitLibraryTests: XCTestCase {
         }
     }
 
+    /// A subtype that this build does not know, and a smart album with an
+    /// odd subtype, still map by type and by the shared subtype only.
+    func testTheKindOfAnUnknownSubtype() {
+        let unknown = PHAssetCollectionSubtype(rawValue: 9999)!
+        XCTAssertEqual(PhotoKitLibrary.kind(type: .album, subtype: unknown), .album)
+        XCTAssertEqual(PhotoKitLibrary.kind(type: .album, subtype: .any), .album)
+        XCTAssertEqual(PhotoKitLibrary.kind(type: .smartAlbum, subtype: .any), .smartAlbum)
+        XCTAssertEqual(PhotoKitLibrary.kind(type: .smartAlbum, subtype: unknown), .smartAlbum)
+        XCTAssertEqual(PhotoKitLibrary.kind(type: .smartAlbum, subtype: .albumCloudShared), .smartAlbum)
+    }
+
+    private func rows() -> [PhotoAlbum] {
+        [
+            PhotoAlbum(id: "A/1", title: "Trips", kind: .album, count: 2),
+            PhotoAlbum(id: "S/1", title: "Favorites", kind: .smartAlbum, count: 5),
+            PhotoAlbum(id: "SHARED/1", title: "icloud-mcp-test-1", kind: .sharedAlbum, count: 1),
+            PhotoAlbum(id: "SHARED/2", title: "icloud-mcp-test-2", kind: .sharedAlbum, count: nil),
+        ]
+    }
+
+    private func collect(limit: Int, kind: PhotoAlbum.Kind?) -> [String] {
+        var collector = AlbumCollector(limit: limit, kind: kind)
+        for row in rows() where !collector.isFull {
+            collector.offer(row)
+        }
+        return collector.rows.map(\.id)
+    }
+
+    /// The enumeration of PhotoKitLibrary.albums feeds this collector, so the
+    /// order of filter and limit is tested without a PhotoKit fetch.
+    func testTheKindFilterRunsBeforeTheLimit() {
+        XCTAssertEqual(collect(limit: 1, kind: .sharedAlbum), ["SHARED/1"])
+        XCTAssertEqual(collect(limit: 2, kind: .sharedAlbum), ["SHARED/1", "SHARED/2"])
+        XCTAssertEqual(collect(limit: 3, kind: .sharedAlbum), ["SHARED/1", "SHARED/2"])
+        XCTAssertEqual(collect(limit: 1, kind: .smartAlbum), ["S/1"])
+        XCTAssertEqual(collect(limit: 1, kind: .album), ["A/1"])
+    }
+
+    func testWithoutAKindTheLimitCutsTheFirstRows() {
+        XCTAssertEqual(collect(limit: 2, kind: nil), ["A/1", "S/1"])
+        XCTAssertEqual(collect(limit: 10, kind: nil), ["A/1", "S/1", "SHARED/1", "SHARED/2"])
+    }
+
+    func testTheCollectorStopsAtTheLimit() {
+        var collector = AlbumCollector(limit: 2, kind: nil)
+        XCTAssertFalse(collector.isFull)
+        for row in rows() { collector.offer(row) }
+        XCTAssertTrue(collector.isFull)
+        XCTAssertEqual(collector.rows.count, 2)
+    }
+
+    /// A stand-in for PHAssetCollection. It never touches Photos.
+    private struct FakeCollection: AlbumSource {
+        var localIdentifier = "C/1"
+        var localizedTitle: String? = "Family"
+        var assetCollectionType: PHAssetCollectionType = .album
+        var assetCollectionSubtype: PHAssetCollectionSubtype = .albumCloudShared
+        var estimatedAssetCount = 3
+        var addAllowed = false
+
+        func canPerform(_ editOperation: PHCollectionEditOperation) -> Bool { addAllowed }
+    }
+
+    /// PhotoKitAddBackend.albumState builds its album from the collection by
+    /// the shared mapping. A state that hard-codes the kind to album would
+    /// let the shared album pass the refusal of addAsset.
+    func testTheAddBackendStateCarriesTheSharedKind() {
+        let shared = PhotoKitAddBackend.state(of: FakeCollection())
+        XCTAssertEqual(shared.album.kind, .sharedAlbum)
+        XCTAssertEqual(shared.album.id, "C/1")
+        XCTAssertEqual(shared.album.count, 3)
+        XCTAssertFalse(shared.allowsChanges)
+
+        let personal = PhotoKitAddBackend.state(of: FakeCollection(
+            assetCollectionSubtype: .albumRegular, addAllowed: true
+        ))
+        XCTAssertEqual(personal.album.kind, .album)
+        XCTAssertTrue(personal.allowsChanges)
+
+        let smart = PhotoKitAddBackend.state(of: FakeCollection(
+            assetCollectionType: .smartAlbum, assetCollectionSubtype: .smartAlbumFavorites
+        ))
+        XCTAssertEqual(smart.album.kind, .smartAlbum)
+    }
+
+    /// The album state of the real backend feeds addAsset. A shared album
+    /// is refused even when the fake PhotoKit answers canPerform with true.
+    func testASharedCollectionIsRefusedThroughTheBackendState() {
+        let backend = FakePhotoAddBackend()
+        backend.albumState = PhotoKitAddBackend.state(of: FakeCollection(addAllowed: true))
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "C/1")) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .sharedAlbumReadOnly)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 0)
+    }
+
     func testTheSharedKindHasItsWireSpelling() {
         XCTAssertEqual(PhotoAlbum.Kind.sharedAlbum.rawValue, "shared_album")
         XCTAssertEqual(PhotoAlbum.Kind(rawValue: "shared_album"), .sharedAlbum)

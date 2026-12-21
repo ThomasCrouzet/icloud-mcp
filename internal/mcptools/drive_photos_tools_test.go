@@ -841,6 +841,65 @@ func TestPhotosAddToASharedAlbumIsAValidationError(t *testing.T) {
 	}
 }
 
+// photosKindEnum returns the enum of the property kind in one wire schema.
+func photosKindEnum(t *testing.T, tool map[string]any, schema string) []string {
+	t.Helper()
+	root, _ := tool[schema].(map[string]any)
+	properties, _ := root["properties"].(map[string]any)
+	if schema == "outputSchema" {
+		// The output schema lists the album row under albums.items.
+		albums, _ := properties["albums"].(map[string]any)
+		items, _ := albums["items"].(map[string]any)
+		if reference, ok := items["$ref"].(string); ok {
+			definitions, _ := root["$defs"].(map[string]any)
+			items, _ = definitions[strings.TrimPrefix(reference, "#/$defs/")].(map[string]any)
+		}
+		properties, _ = items["properties"].(map[string]any)
+	}
+	kind, _ := properties["kind"].(map[string]any)
+	var kinds []string
+	values, _ := kind["enum"].([]any)
+	for _, value := range values {
+		text, _ := value.(string)
+		kinds = append(kinds, text)
+	}
+	return kinds
+}
+
+// TestPhotosListSchemasListEveryAlbumKind pins the enum of kind in both
+// schemas of list_photo_albums. The handler checks the filter again, so a
+// removed input enum would leave every behavior test green.
+func TestPhotosListSchemasListEveryAlbumKind(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	registered, ok := fixture.server.ListTools()["list_photo_albums"]
+	if !ok {
+		t.Fatal("list_photo_albums is not registered")
+	}
+	wire := contractWireTool(t, registered.Tool)
+	for _, schema := range []string{"inputSchema", "outputSchema"} {
+		got := photosKindEnum(t, wire, schema)
+		if strings.Join(got, ",") != strings.Join(photos.AlbumKinds, ",") {
+			t.Errorf("%s kind enum = %v, want %v", schema, got, photos.AlbumKinds)
+		}
+	}
+}
+
+// TestPhotosOlderHelperRefusalIsNotRetryable keeps the retry flag of the
+// older-helper refusal in the tool payload. An agent that retries an error
+// that only a helper update clears wastes calls.
+func TestPhotosOlderHelperRefusalIsNotRetryable(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.fail = &photos.Error{
+		Code: photos.CodeUnavailable, Reason: "helper_filter_unsupported",
+		Message: "the installed macOS helper does not support the kind filter", Retryable: false,
+	}
+	call := fixture.call(t, "list_photo_albums", map[string]any{"kind": "shared_album"})
+	payload := call.errorPayload(t)
+	if payload.Code != "unavailable" || payload.Details["reason"] != "helper_filter_unsupported" || payload.Retryable {
+		t.Fatalf("payload = %+v", payload)
+	}
+}
+
 func TestPhotosHelperErrorsReachTheCaller(t *testing.T) {
 	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
 	fixture.photos.fail = &photos.Error{

@@ -238,6 +238,30 @@ public enum PhotoStoreError: Error, Sendable, Equatable {
     case failed(String)
 }
 
+/// Collects the rows of one album listing. The kind filter runs before the
+/// limit, so rows of another kind never use a place of the limit. The PhotoKit
+/// enumeration feeds this type, and the tests feed it directly.
+struct AlbumCollector {
+    let limit: Int
+    let kind: PhotoAlbum.Kind?
+    private(set) var rows: [PhotoAlbum] = []
+
+    init(limit: Int, kind: PhotoAlbum.Kind?) {
+        self.limit = limit
+        self.kind = kind
+    }
+
+    /// True when the next row cannot find a place.
+    var isFull: Bool { rows.count >= limit }
+
+    /// Keeps the row when it has the wanted kind and a place is left.
+    mutating func offer(_ row: PhotoAlbum) {
+        guard !isFull else { return }
+        if let kind, row.kind != kind { return }
+        rows.append(row)
+    }
+}
+
 /// The PhotoKit surface behind a protocol, so the router tests use a fake
 /// library and never touch real photos.
 public protocol PhotoLibrary: Sendable {

@@ -17,6 +17,8 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
     var lastQuery: PhotoQuery?
     /// The kind filter of the last album listing. nil means no filter.
     var lastAlbumKind: PhotoAlbum.Kind?
+    /// The limit of the last album listing.
+    var lastAlbumLimit: Int?
     private(set) var calls: [String] = []
     private let lock = NSLock()
 
@@ -29,6 +31,7 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
     func albums(limit: Int, kind: PhotoAlbum.Kind?) throws -> [PhotoAlbum] {
         note("albums")
         lastAlbumKind = kind
+        lastAlbumLimit = limit
         if let failure { throw failure }
         if let otherFailure { throw otherFailure }
         let rows = kind.map { wanted in albumRows.filter { $0.kind == wanted } } ?? albumRows
@@ -249,8 +252,14 @@ final class PhotosRouterTests: XCTestCase {
             token: testToken, op: .listAlbums,
             args: object([("kind", .string("shared_album")), ("limit", .number(1))])
         ))
-        XCTAssertEqual(field(result, "albums")?.arrayValue?.count, 1)
+        // The first album of the library is a personal album. A filter that
+        // ran after the limit would return it, or nothing.
+        let ids = field(result, "albums")?.arrayValue?.compactMap { field($0, "id")?.stringValue }
+        XCTAssertEqual(ids, ["SHARED/1"])
         XCTAssertEqual(field(result, "truncated")?.boolValue, true)
+        // The router asks for one row more than the limit, with the filter.
+        XCTAssertEqual(library.lastAlbumKind, .sharedAlbum)
+        XCTAssertEqual(library.lastAlbumLimit, 2)
     }
 
     func testUnknownAlbumKindIsRefusedBeforeTheLibrary() {

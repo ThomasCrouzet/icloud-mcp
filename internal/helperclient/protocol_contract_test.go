@@ -202,3 +202,28 @@ func TestTheAlbumKindsMatchTheHelper(t *testing.T) {
 		t.Errorf("the helper kind %q is missing from photos.AlbumKinds", kind)
 	}
 }
+
+// TestTheOlderHelperReasonIsAClientReasonAndDocumented keeps the reason of the
+// older-helper refusal on the client side only. The Swift helper never sends
+// it, and an older helper cannot. Both pages that list reasons name it, so a
+// host that branches on it finds the case.
+func TestTheOlderHelperReasonIsAClientReasonAndDocumented(t *testing.T) {
+	if photos.ReasonFilterUnsupported != "helper_filter_unsupported" {
+		t.Fatalf("photos.ReasonFilterUnsupported = %q", photos.ReasonFilterUnsupported)
+	}
+	if photos.ReasonFilterUnsupported == photos.ReasonHelperVersionMismatch {
+		t.Fatal("the filter case must not reuse the protocol version reason")
+	}
+	if swiftReasons(t)[photos.ReasonFilterUnsupported] {
+		t.Errorf("the helper declares %q, but only the client may send it", photos.ReasonFilterUnsupported)
+	}
+	for _, page := range []string{"../../docs/error-codes.md", "../../docs/macos-helper.md"} {
+		text, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(text), "`"+photos.ReasonFilterUnsupported+"`") {
+			t.Errorf("%s does not name the reason %s", page, photos.ReasonFilterUnsupported)
+		}
+	}
+}
