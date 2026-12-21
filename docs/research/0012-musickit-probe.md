@@ -60,7 +60,7 @@ The probe changes the order of the issue as the desk research comment asks:
 Source: Apple Developer Program License Agreement, version LYL262, dated
 2026-10-29, section 3.3.6 part D, "MusicKit".
 <https://developer.apple.com/support/terms/apple-developer-program-license-agreement>
-(PDF text, printed page 33, read on 2026-12-21; the PDF ends with the identifier
+(HTML page, section 3.3.6 D, read on 2026-12-21; the page names the version
 LYL262 and the date October 29, 2026).
 
 What the text says, in short:
@@ -85,7 +85,7 @@ Reading of this project, by a developer and not a lawyer:
 | Point | Reading | Status |
 |-------|---------|--------|
 | Purpose | The tools manage the playlists of the owner's own subscription. This is plausibly "access to the end user's subscription", but the text speaks of playback in most of its examples. | Open, for the owner |
-| Disclosure | `docs/music.md` states that library data and search text go to the MCP host and its model. | Done in the draft |
+| Disclosure | `docs/music.md` states where library data and search text go: to the MCP host and its model. A statement is not proof that the use is "directly relevant" or accepted by Apple. | Open, for the owner |
 | Monetization | The project is free and takes no payment. | No issue seen |
 | MusicKit Content | The tools return titles, artists, and album names, and they do not return artwork or audio. They do not download MusicKit Content. | No issue seen |
 | Playlist metadata to a third party | A playlist name and the track titles of a user leave the Mac for the MCP host and its model. Section 3.3.6 D limits the use of user metadata to a disclosed and relevant service. Whether a model host counts as such a service is Apple's call. | Open, for the owner |

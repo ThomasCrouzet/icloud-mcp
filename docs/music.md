@@ -25,8 +25,11 @@ Library data goes to the MCP host and its model. Playlist names, song titles,
 artists, albums, and your search text reach the host that runs the server, and
 that host can send them to a model. Enable Music only for a host that you trust
 with your listening data. Apple Developer Program License Agreement, section
-3.3.6 D, allows playlist metadata only for a service that is disclosed to the
-user. This page is that disclosure.
+3.3.6 D, limits the use of user metadata, such as playlists, to a service that
+is clearly disclosed to the user and directly relevant, as Apple decides in its
+sole discretion. This page tells you where the data goes. Whether that meets
+the agreement is an open point for the owner: see
+[the research record](research/0012-musickit-probe.md#program-terms-check).
 
 The server writes no title, name, or search text to its logs or to its audit
 log. The audit log holds the tool name, the domain, and a hash of the playlist
