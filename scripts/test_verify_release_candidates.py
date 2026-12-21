@@ -215,6 +215,27 @@ class ReleaseStateTest(unittest.TestCase):
         result = self.run_state(self.fake(releases=[release]))
         self.assertStops(result, "stray.txt", "extra")
 
+    def test_a_repeated_asset_name_stops_in_both_orders(self):
+        # A name that the release lists twice must not read as equal because
+        # the last entry wins. The wrong entry stops the job in either order.
+        name = f"icloud-mcp-{TAG}-checksums.txt"
+        for position in ("first", "last"):
+            with self.subTest(wrong_entry=position):
+                release = release_for(self.paths)
+                wrong = {"name": name, "digest": "sha256:" + "0" * 64, "state": "uploaded"}
+                if position == "first":
+                    release["assets"].insert(0, wrong)
+                else:
+                    release["assets"].append(wrong)
+                result = self.run_state(self.fake(releases=[release]))
+                self.assertStops(result, name, "listed twice", "before any upload")
+
+    def test_a_repeated_asset_name_with_equal_entries_stops(self):
+        release = release_for(self.paths)
+        release["assets"].append(dict(release["assets"][0]))
+        result = self.run_state(self.fake(releases=[release]))
+        self.assertStops(result, release["assets"][0]["name"], "listed twice")
+
     def test_an_asset_without_a_digest_stops(self):
         release = release_for(self.paths)
         release["assets"][0]["digest"] = None

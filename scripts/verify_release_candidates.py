@@ -185,6 +185,8 @@ def release_state(repo: str, tag: str, paths: list[Path]) -> str:
         name = asset.get("name")
         if not isinstance(name, str) or not name:
             raise SystemExit(f"release {tag} lists an asset without a name")
+        if name in published:
+            problems.append(f"asset {name} is listed twice")
         if asset.get("state") != "uploaded":
             problems.append(f"asset {name} is not fully uploaded")
         if name.endswith(SIGNATURE_SUFFIXES):

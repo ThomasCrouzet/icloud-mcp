@@ -696,6 +696,17 @@ only. The attestations are not release assets, and the second run adds no new
 asset for them. The Registry workflow checks every signature again before it
 publishes.
 
+Why names only is enough. The command does not read the bytes of a `.sig` or a
+`.pem` file, so a release that holds a wrong signature file under the right
+name passes the command. The `Verify release signatures` step of
+`publish-registry.yml` runs `cosign verify-blob` on every archive, bundle,
+checksums file, and SBOM with the signature and the certificate of the release.
+It requires the identity of `ci.yml` at the tag and the GitHub OIDC issuer, so
+it refuses a wrong or missing signature file. The job dispatches that workflow
+and does not wait for it. A green `release` job therefore does not prove the
+signatures. Read the run of `Publish MCP Registry` for the tag, and treat a
+failure there as a failed release.
+
 A new workflow run for the same tag builds and notarizes again, and its archives
 have other bytes. The command then stops. That is the intended result: the
 release of the first run stays as it is.
@@ -705,9 +716,16 @@ Manual recovery. The owner runs these steps. No step belongs to the job.
 1. Read the state. Replace `vX.Y.Z`:
 
    ```bash
-   gh release view vX.Y.Z --repo ThomasCrouzet/icloud-mcp --json isDraft,assets \
-     --jq '{draft: .isDraft, assets: [.assets[] | {name, state, digest}]}'
+   gh api --paginate "repos/ThomasCrouzet/icloud-mcp/releases?per_page=100" \
+     --jq '.[] | select(.tag_name=="vX.Y.Z") | {draft, assets: [.assets[] | {name, state, digest}]}'
    ```
+
+   This is the call that the job makes, so it lists a draft too. Do not use
+   `gh release view --json assets`: the `gh` 2.46 version of that object has no
+   `digest` field. The command prints one JSON object for the tag: `draft`
+   (true or false) and `assets`, a list of objects with the keys `digest`
+   (`sha256:` and 64 hex digits), `name`, and `state` (`uploaded` when the upload
+   is complete). It prints nothing when no release has the tag.
 
 2. Compare the names and the digests with `dist/` of the failed run. The
    checksums file of the run lists the digests of the archives and bundles.
@@ -719,10 +737,18 @@ Manual recovery. The owner runs these steps. No step belongs to the job.
    gh release delete vX.Y.Z --repo ThomasCrouzet/icloud-mcp --yes
    ```
 
-4. A published release with a missing `.sig` or `.pem` file: the job stops, and
-   the release stays as it is. The owner decides whether to sign that file by
-   hand with the pinned cosign and add it with `gh release upload vX.Y.Z <file>`.
-   Never pass `--clobber`.
+4. A published release with a missing or wrong `.sig` or `.pem` file: the job
+   stops, and the release stays as it is. Do not sign the file by hand and do
+   not upload it. The `Verify release signatures` step of `publish-registry.yml`
+   accepts only a certificate with the identity
+   `https://github.com/ThomasCrouzet/icloud-mcp/.github/workflows/ci.yml@refs/tags/vX.Y.Z`
+   and the issuer `https://token.actions.githubusercontent.com`. Only a run of
+   `ci.yml` on that tag gets such a certificate. A signature made at the owner's
+   desk has another identity, and the Registry job fails on it. The job signs
+   all assets before it creates the release, and it creates the release with all
+   24 assets, so this state means that the release changed after the job. Treat
+   it as in step 5: fix the problem in a new patch release, whose own `ci.yml`
+   run signs its own assets. Never pass `--clobber`.
 5. A published release with one changed asset, or an extra asset: do not
    overwrite and do not delete the tag. Treat the release as published. Fix the
    problem in a new patch release.
