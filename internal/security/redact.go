@@ -115,29 +115,37 @@ const redactToken = "[REDACTED]"
 
 const redactFallbackToken = "***"
 
+// maxRedactPasses bounds the work of Redact on one text.
+const maxRedactPasses = 32
+
 // Redact replaces every registered secret with "[REDACTED]" in s.
-// Replacement is applied to a fixed point (bounded iterations) so a secret
-// that is re-formed across a previous replacement boundary (e.g. secret
-// "]aaa" against text "]aaaaaa" producing "[REDACTED]aaa") is still masked.
+// A replacement can join the text next to it and form the secret again (secret
+// "]aaa" in text "]aaaaaa" gives "[REDACTED]aaa"), so Redact repeats until no
+// secret is left. When the last pass still replaces a secret, Redact hides the
+// whole text. It keeps a final newline, so log records stay separate.
 func (r *Redactor) Redact(s string) string {
 	out := s
-	for i := 0; i < 32; i++ {
-		prev := out
+	for i := 0; i < maxRedactPasses; i++ {
+		found := false
 		for _, secret := range r.secrets {
-			if secret == "" {
+			if !strings.Contains(out, secret) {
 				continue
 			}
+			found = true
 			replacement := redactToken
 			if strings.Contains(redactToken, secret) {
 				replacement = redactFallbackToken
 			}
 			out = strings.ReplaceAll(out, secret, replacement)
 		}
-		if out == prev {
-			break
+		if !found {
+			return out
 		}
 	}
-	return out
+	if strings.HasSuffix(s, "\n") {
+		return redactFallbackToken + "\n"
+	}
+	return redactFallbackToken
 }
 
 // RedactingWriter wraps an io.Writer, typically stderr, and redacts secrets

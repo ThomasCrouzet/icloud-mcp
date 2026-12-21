@@ -27,6 +27,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   were out of date. `make check-docs` now compares each entry with `go.mod`.
 - `export_photo_jpeg` refuses a helper reply whose encoded image is above the
   export bound. Before, only the byte count that the helper reported was checked.
+- The redactor hides the whole text when replacements keep forming a secret
+  again. Before, a secret with a square bracket, such as `]aaa`, could remain in a
+  crafted text. An app-specific password has no square bracket.
 
 ## [1.14.0] - 2026-12-20
 
