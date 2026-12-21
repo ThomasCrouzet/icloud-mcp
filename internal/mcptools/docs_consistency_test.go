@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,6 +12,45 @@ import (
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
 )
+
+// everyCapability returns a capability set with every boolean switch on,
+// Music included. It reads the struct, so a new domain is covered without a
+// change here. The docs counts must match the plan that it builds.
+func everyCapability() config.CapabilitySet {
+	var set config.CapabilitySet
+	fields := reflect.ValueOf(&set).Elem()
+	for i := 0; i < fields.NumField(); i++ {
+		if fields.Field(i).Kind() == reflect.Bool {
+			fields.Field(i).SetBool(true)
+		}
+	}
+	return set
+}
+
+// TestEveryCapabilityIncludesMusic keeps the all-on surface of the docs tests
+// honest: it holds the seven Music tools, and removing Music removes exactly
+// those seven.
+func TestEveryCapabilityIncludesMusic(t *testing.T) {
+	all := NewCapabilityPlanFromConfig(false, everyCapability())
+	registered := map[string]bool{}
+	for _, name := range all.RegisteredTools() {
+		registered[name] = true
+	}
+	names := append(musicReadToolNames(), musicWriteToolNames()...)
+	if len(names) != 7 {
+		t.Fatalf("%d Music tools, want 7", len(names))
+	}
+	for _, name := range names {
+		if !registered[name] {
+			t.Errorf("the all-on plan omits %q", name)
+		}
+	}
+	set := everyCapability()
+	set.MusicRead, set.MusicWrite = false, false
+	if got, want := NewCapabilityPlanFromConfig(false, set).ToolCount(), all.ToolCount()-7; got != want {
+		t.Fatalf("without Music the plan has %d tools, want %d", got, want)
+	}
+}
 
 // TestDocumentedToolManifest keeps the public tool counts and names aligned
 // with the exact registration manifest. The documentation is read from the
@@ -20,18 +60,7 @@ func TestDocumentedToolManifest(t *testing.T) {
 	architecture := readDocFile(t, "../../docs/architecture.md")
 
 	legacy := NewCapabilityPlan(false, true, true, true, true)
-	all := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
-		CalendarRead: true, CalendarWrite: true, CalendarDelete: true,
-		CalendarCollections: true, CalendarCollectionsDelete: true,
-		ContactsRead: true, ContactsWrite: true, ContactsDelete: true,
-		MailRead: true, MailMutate: true, MailTrash: true, MailSend: true, MailArchive: true,
-		MailAttachmentsRead: true, MailAttachmentsSend: true, MailDrafts: true,
-		MailMailboxesWrite: true, MailMailboxesDelete: true,
-		RemindersRead: true, RemindersWrite: true, RemindersDelete: true,
-		RemindersLists: true, RemindersListsDelete: true,
-		DriveRead: true, DriveWrite: true, DriveDelete: true,
-		PhotosRead: true, PhotosWrite: true,
-	})
+	all := NewCapabilityPlanFromConfig(false, everyCapability())
 	defaultPlan := NewCapabilityPlan(true, false, false, false, false)
 	readOnly := NewCapabilityPlan(true, false, false, false, false)
 
@@ -44,13 +73,13 @@ func TestDocumentedToolManifest(t *testing.T) {
 	if got := legacy.ToolCount(); got != 33 {
 		t.Fatalf("legacy all-on tool count = %d, want 33", got)
 	}
-	if got := all.ToolCount(); got != 67 {
-		t.Fatalf("all-on tool count = %d, want 67", got)
+	if got := all.ToolCount(); got != 74 {
+		t.Fatalf("all-on tool count = %d, want 74", got)
 	}
 
 	readmeCounts := []string{
 		"**8 tools with the default read-only profile**",
-		"**67 when explicit permissions and domain gates enable every capability**",
+		"**74 when explicit permissions and domain gates enable every capability**",
 	}
 	for _, claim := range readmeCounts {
 		if !strings.Contains(readme, claim) {
@@ -59,14 +88,24 @@ func TestDocumentedToolManifest(t *testing.T) {
 	}
 	architectureCounts := []string{
 		"Default registration has eight tools",
-		"enables all 67 tools",
-		"at most **67** tools",
+		"enables all 74 tools",
+		"at most **74** tools",
 		"The default surface has eight read-only tools",
 		"complete surface has exactly",
 	}
 	for _, claim := range architectureCounts {
 		if !strings.Contains(architecture, claim) {
 			t.Errorf("docs/architecture.md omits tool count claim %q", claim)
+		}
+	}
+
+	// The listing copy and the diagram repeat the maximum.
+	for file, claim := range map[string]string{
+		"../../docs/distribution/listing-copy.md": "maximum is 74",
+		"../../docs/diagrams/architecture.svg":    "8 default / 74 max",
+	} {
+		if !strings.Contains(readDocFile(t, file), claim) {
+			t.Errorf("%s omits %q", file, claim)
 		}
 	}
 

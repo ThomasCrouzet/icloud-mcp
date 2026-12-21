@@ -23,7 +23,7 @@
   <text x="338" y="296" class="body">Reads only by default</text>
   <text x="338" y="324" class="body">Tokens name each effect</text>
   <text x="338" y="352" class="body">Read-only removes writes</text>
-  <text x="338" y="397" class="small">8 default / 67 max</text>
+  <text x="338" y="397" class="small">8 default / 74 max</text>
   <path d="M596 327H628V215H662" class="line"/>
   <path d="M628 327V305H662" class="line"/>
   <path d="M628 327V395H662" class="line"/>

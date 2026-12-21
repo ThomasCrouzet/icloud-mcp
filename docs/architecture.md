@@ -150,9 +150,11 @@ The following table groups the complete surface:
 | iCloud Drive delete | none | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | none |
 | Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| Music read | `list_music_playlists`, `get_music_playlist`, `search_music_library`, `search_music_catalog`, `list_recently_played` | none |
+| Music write | none | `create_music_playlist`, `add_tracks_to_music_playlist` |
 
 Default registration has eight tools: seven Calendar read tools and the global
-capability tool. An explicit operator profile enables all 67 tools. Without a
+capability tool. An explicit operator profile enables all 74 tools. Without a
 permission list, the domain switches grant read tools only. Calendar, Contacts,
 and Mail permissions without the attachment, draft, mailbox, and calendar
 collection tokens reach 33 tools. Disabled
@@ -168,7 +170,7 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **67** tools. Disabled tools are absent from
+The server exposes at most **74** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
@@ -197,9 +199,11 @@ The server exposes at most **67** tools. Disabled tools are absent from
 | iCloud Drive delete | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` |
 | Photos write | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| Music read | `list_music_playlists`, `get_music_playlist`, `search_music_library`, `search_music_catalog`, `list_recently_played` |
+| Music write | `create_music_playlist`, `add_tracks_to_music_playlist` |
 
 The default surface has eight read-only tools. The complete surface has exactly
-67 tools with explicit permissions and domain gates.
+74 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 

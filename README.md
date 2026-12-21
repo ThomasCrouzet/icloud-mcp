@@ -86,7 +86,7 @@ Calendar uses CalDAV, Contacts uses CardDAV, and Mail uses IMAP and SMTP. The Ma
 
 <a id="configuration"></a><a id="mcp-tools"></a>
 
-Reads are the default. No switch, flag, or missing setting grants an effect. The server registers **8 tools with the default read-only profile**, and **67 when explicit permissions and domain gates enable every capability**. A disabled tool does not exist for the host. A wrong setting stops the server at start, before any network access.
+Reads are the default. No switch, flag, or missing setting grants an effect. The server registers **8 tools with the default read-only profile**, and **74 when explicit permissions and domain gates enable every capability**. A disabled tool does not exist for the host. A wrong setting stops the server at start, before any network access.
 
 | Preset | What it enables | Tools on macOS | Tools elsewhere |
 |---|---|---|---|
