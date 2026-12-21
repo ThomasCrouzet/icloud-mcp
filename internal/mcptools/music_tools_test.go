@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -435,5 +436,84 @@ func TestCapabilitiesReportsMusic(t *testing.T) {
 	off := newMusicFixture(t, false, config.CapabilitySet{CalendarRead: true}, "")
 	if strings.Contains(resultText(t, off.call(t, "icloud_capabilities", map[string]any{}).result), "music") {
 		t.Fatal("a disabled domain must not appear")
+	}
+}
+
+func hint(value *bool) string {
+	if value == nil {
+		return "unset"
+	}
+	return strings.ToLower(strconv.FormatBool(*value))
+}
+
+// TestMusicAnnotationHintsArePinned pins all four hints of every Music tool.
+// Destructive is false on purpose: both writes only append, and no tool
+// removes or renames anything. Open world is true: every call reaches Apple.
+func TestMusicAnnotationHintsArePinned(t *testing.T) {
+	type want struct{ readOnly, destructive, idempotent, openWorld string }
+	reads := want{"true", "false", "true", "true"}
+	writes := want{"false", "false", "false", "true"}
+	table := []struct {
+		tool mcp.Tool
+		want want
+	}{
+		{newListMusicPlaylistsTool(), reads},
+		{newGetMusicPlaylistTool(), reads},
+		{newSearchMusicLibraryTool(), reads},
+		{newSearchMusicCatalogTool(), reads},
+		{newListRecentlyPlayedTool(), reads},
+		{newCreateMusicPlaylistTool(), writes},
+		{newAddTracksToMusicPlaylistTool(), writes},
+	}
+	if len(table) != len(musicReadToolNames())+len(musicWriteToolNames()) {
+		t.Fatalf("the table holds %d tools, the manifest %d", len(table), len(musicReadToolNames())+len(musicWriteToolNames()))
+	}
+	for _, row := range table {
+		a := row.tool.Annotations
+		got := want{hint(a.ReadOnlyHint), hint(a.DestructiveHint), hint(a.IdempotentHint), hint(a.OpenWorldHint)}
+		if got != row.want {
+			t.Errorf("%s hints (readOnly, destructive, idempotent, openWorld) = %+v, want %+v", row.tool.Name, got, row.want)
+		}
+	}
+}
+
+// TestAConfirmedMusicWriteIsAuditedOnceAsSuccessWithTheTokenOfThePlaylistID
+// checks the success entry: one line per write, status success, and the token
+// of the playlist identifier, not of the name.
+func TestAConfirmedMusicWriteIsAuditedOnceAsSuccessWithTheTokenOfThePlaylistID(t *testing.T) {
+	expected := func(id string) string {
+		var line bytes.Buffer
+		security.NewAuditLogger(&line).LogDomainMutation("x", "music", "playlist", id, "success")
+		var entry map[string]any
+		if err := json.Unmarshal(line.Bytes(), &entry); err != nil {
+			t.Fatalf("audit line: %v", err)
+		}
+		return entry["resourceToken"].(string)
+	}
+	for _, row := range []struct {
+		tool, id string
+		args     map[string]any
+	}{
+		{"create_music_playlist", "p.NEW", map[string]any{"name": "SecretPlaylistName", "song_ids": []string{"100"}}},
+		{"add_tracks_to_music_playlist", "p.A", map[string]any{"id": "p.A", "song_ids": []string{"100"}}},
+	} {
+		fixture := newMusicFixture(t, false, allMusicCapabilities(), "")
+		if call := fixture.call(t, row.tool, row.args); call.result == nil || call.result.IsError {
+			t.Fatalf("%s failed: %+v", row.tool, call.result)
+		}
+		lines := strings.Split(strings.TrimSpace(fixture.audit.String()), "\n")
+		if len(lines) != 1 {
+			t.Fatalf("%s: %d audit lines, want one: %q", row.tool, len(lines), fixture.audit.String())
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
+			t.Fatalf("%s: audit line %q: %v", row.tool, lines[0], err)
+		}
+		if entry["tool"] != row.tool || entry["domain"] != "music" || entry["resourceType"] != "playlist" || entry["status"] != "success" {
+			t.Fatalf("%s: audit entry = %v", row.tool, entry)
+		}
+		if token, _ := entry["resourceToken"].(string); token == "" || token != expected(row.id) {
+			t.Fatalf("%s: resourceToken = %v, want the token of %q", row.tool, entry["resourceToken"], row.id)
+		}
 	}
 }
