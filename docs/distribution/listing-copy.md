@@ -116,6 +116,7 @@ Safety:
 
 Install:
 - macOS: brew install --cask thomascrouzet/tap/icloud-mcp
+- Linux (Homebrew, starting with the release after v1.14.0): the same command, binary only.
 - Linux and macOS: signed release archives and MCPB bundles.
 - Then run: icloud-mcp setup
 

@@ -10,7 +10,9 @@ temporary workflow directory and requires the guard to fail.
 
 import contextlib
 import io
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1656,6 +1658,41 @@ class HelperMutationTests(unittest.TestCase):
             "update-homebrew-tap lacks 'sha256sum --check --strict'",
         )
 
+    def test_tap_download_without_the_linux_amd64_archive(self):
+        self.assertRejected(
+            '            --pattern "icloud-mcp-${SOURCE_TAG}-linux-amd64.tar.gz" \\\n',
+            "",
+            "update-homebrew-tap lacks '-linux-amd64.tar.gz'",
+        )
+
+    def test_tap_download_without_the_linux_arm64_archive(self):
+        self.assertRejected(
+            '            --pattern "icloud-mcp-${SOURCE_TAG}-linux-arm64.tar.gz" \\\n',
+            "",
+            "update-homebrew-tap lacks '-linux-arm64.tar.gz'",
+        )
+
+    def test_tap_download_that_checks_fewer_than_three_archives(self):
+        self.assertRejected(
+            "test \"$(wc -l < downloaded/archive.sha256)\" = '3'",
+            "test \"$(wc -l < downloaded/archive.sha256)\" = '1'",
+            "update-homebrew-tap lacks 'test \"$(wc -l < downloaded/archive.sha256)\" = \\'3\\''",
+        )
+
+    def test_tap_render_without_the_linux_amd64_checksum(self):
+        self.assertRejected(
+            '            -e "s/@SHA256_LINUX_AMD64@/$sha_linux_amd64/g" \\\n',
+            "",
+            "update-homebrew-tap lacks 's/@SHA256_LINUX_AMD64@/'",
+        )
+
+    def test_tap_render_without_the_linux_arm64_checksum(self):
+        self.assertRejected(
+            '            -e "s/@SHA256_LINUX_ARM64@/$sha_linux_arm64/g" \\\n',
+            "",
+            "update-homebrew-tap lacks 's/@SHA256_LINUX_ARM64@/'",
+        )
+
     def test_tap_checkout_that_keeps_credentials(self):
         self.assertRejected(
             "          persist-credentials: false\n          sparse-checkout: .github/homebrew\n",
@@ -1709,8 +1746,99 @@ class HelperMutationTests(unittest.TestCase):
         self.assertRejected(
             None,
             None,
-            "the cask lacks 'sha256 \"@SHA256@\"'",
-            extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256@", "0" * 64)},
+            "the cask lacks 'sha256 \"@SHA256_DARWIN_ARM64@\"' for darwin-arm64",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace("@SHA256_DARWIN_ARM64@", "0" * 64)
+            },
+        )
+
+    def test_cask_template_without_the_linux_amd64_checksum(self):
+        self.assertRejected(
+            None,
+            None,
+            "the cask lacks 'sha256 \"@SHA256_LINUX_AMD64@\"' for linux-amd64",
+            extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256_LINUX_AMD64@", "0" * 64)},
+        )
+
+    def test_cask_template_without_the_linux_arm64_checksum(self):
+        self.assertRejected(
+            None,
+            None,
+            "the cask lacks 'sha256 \"@SHA256_LINUX_ARM64@\"' for linux-arm64",
+            extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256_LINUX_ARM64@", "0" * 64)},
+        )
+
+    def test_cask_template_with_the_wrong_linux_archive(self):
+        self.assertRejected(
+            None,
+            None,
+            "the cask lacks the linux-arm64 archive URL",
+            extra={guard.CASK_TEMPLATE: self.template.replace("-linux-arm64.tar.gz", "-linux-aarch64.tar.gz")},
+        )
+
+    def test_cask_template_without_the_linux_block(self):
+        start = self.template.index("  on_linux do\n")
+        end = self.template.index("  end\n", self.template.index("on_intel do")) + len("  end\n")
+        end = self.template.index("  end\n", end) + len("  end\n")
+        self.assertRejected(
+            None,
+            None,
+            "the cask has no on_linux block",
+            extra={guard.CASK_TEMPLATE: self.template[:start] + self.template[end:]},
+        )
+
+    def test_cask_template_that_chooses_linux_without_the_cpu_blocks(self):
+        self.assertRejected(
+            None,
+            None,
+            "on_linux must choose the archive with on_arm and on_intel",
+            extra={guard.CASK_TEMPLATE: self.template.replace("    on_intel do\n", "    if true\n", 1)},
+        )
+
+    def test_cask_template_with_the_helper_app_on_linux(self):
+        self.assertRejected(
+            None,
+            None,
+            "on_linux must not hold 'app \"IcloudMcpHelper.app\"'",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace(
+                    "  on_linux do\n", '  on_linux do\n    app "IcloudMcpHelper.app"\n', 1
+                )
+            },
+        )
+
+    def test_cask_template_with_the_macos_requirement_on_linux(self):
+        self.assertRejected(
+            None,
+            None,
+            "on_linux must not hold 'depends_on'",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace(
+                    "  on_linux do\n", "  on_linux do\n    depends_on macos: :sonoma\n", 1
+                )
+            },
+        )
+
+    def test_cask_template_with_the_helper_app_outside_on_macos(self):
+        text = self.template.replace('    app "IcloudMcpHelper.app"\n', "", 1).replace(
+            'binary "icloud-mcp"\n', 'app "IcloudMcpHelper.app"\n  binary "icloud-mcp"\n', 1
+        )
+        self.assertRejected(
+            None,
+            None,
+            "'app \"IcloudMcpHelper.app\"' must stay inside on_macos",
+            extra={guard.CASK_TEMPLATE: text},
+        )
+
+    def test_cask_template_with_the_binary_inside_on_macos(self):
+        text = self.template.replace('\n  binary "icloud-mcp"\n', "\n", 1).replace(
+            '    app "IcloudMcpHelper.app"\n', '    app "IcloudMcpHelper.app"\n    binary "icloud-mcp"\n', 1
+        )
+        self.assertRejected(
+            None,
+            None,
+            "the binary stanza must stand once, outside on_macos",
+            extra={guard.CASK_TEMPLATE: text},
         )
 
     def test_cask_caveats_that_name_reminders_only(self):
@@ -2422,6 +2550,88 @@ class ReleaseRerunTests(unittest.TestCase):
         first, _ = self.run_job(fake, create_text=swallowed)
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertEqual(len(self.creates(fake)), 1)
+
+
+class TapRenderTests(unittest.TestCase):
+    """Run the real tap steps with bash against fake downloaded files."""
+
+    TAG = "v9.9.9"
+    SUMS = {
+        "darwin-arm64": "a" * 64,
+        "linux-amd64": "b" * 64,
+        "linux-arm64": "c" * 64,
+    }
+
+    def step(self, name):
+        job = load_real()["jobs"][guard.TAP_JOB]
+        return guard.step_by_name(job, "ci.yml", name)["run"]
+
+    def render(self, sums=None, checksum_lines=None):
+        sums = self.SUMS if sums is None else sums
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            (work / ".github" / "homebrew").mkdir(parents=True)
+            shutil.copy(ROOT / guard.CASK_TEMPLATE, work / guard.CASK_TEMPLATE)
+            (work / "downloaded").mkdir()
+            lines = checksum_lines
+            if lines is None:
+                lines = [f"{sha}  icloud-mcp-{self.TAG}-{target}.tar.gz" for target, sha in sums.items()]
+            (work / "downloaded" / "archive.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            result = subprocess.run(
+                ["bash", "-c", self.step("Render the cask")],
+                cwd=work, capture_output=True, text=True, timeout=60,
+                env={**os.environ, "SOURCE_TAG": self.TAG},
+            )
+            cask = work / "tap-out" / "Casks" / "icloud-mcp.rb"
+            return result, cask.read_text(encoding="utf-8") if cask.exists() else None
+
+    def test_the_render_fills_the_three_archives(self):
+        result, cask = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('version "9.9.9"', cask)
+        for target, sha in self.SUMS.items():
+            self.assertEqual(cask.count(f'sha256 "{sha}"'), 1, target)
+        self.assertNotRegex(cask, r"@[A-Z0-9_]+@")
+
+    def test_the_render_stops_when_one_checksum_is_missing(self):
+        sums = dict(self.SUMS)
+        del sums["linux-arm64"]
+        result, _ = self.render(sums=sums)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid checksum for linux-arm64", result.stderr)
+
+    def test_the_render_stops_on_a_short_checksum(self):
+        result, _ = self.render(sums={**self.SUMS, "linux-amd64": "b" * 63})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("linux-amd64", result.stderr)
+
+    def test_the_render_does_not_mix_up_the_archives(self):
+        # One checksum for two archives would give a cask that fails on one CPU.
+        result, cask = self.render(sums={**self.SUMS, "linux-arm64": "b" * 64})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(cask.count('sha256 "' + "b" * 64 + '"'), 2)
+
+    def test_the_download_step_stops_when_the_checksums_file_misses_an_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            bin_dir = work / "bin"
+            bin_dir.mkdir()
+            gh = bin_dir / "gh"
+            gh.write_text(
+                "#!/bin/bash\nset -e\nmkdir -p downloaded\n"
+                f"printf '%s\\n' '{'a' * 64}  icloud-mcp-{self.TAG}-darwin-arm64.tar.gz' "
+                f"'{'b' * 64}  icloud-mcp-{self.TAG}-linux-amd64.tar.gz' "
+                f"> downloaded/icloud-mcp-{self.TAG}-checksums.txt\n",
+                encoding="utf-8",
+            )
+            gh.chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-c", self.step("Download the published archives and the checksums")],
+                cwd=work, capture_output=True, text=True, timeout=60,
+                env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "SOURCE_TAG": self.TAG,
+                     "GH_TOKEN": "fake", "GH_REPO": "o/r"},
+            )
+        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

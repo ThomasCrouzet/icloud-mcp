@@ -1453,7 +1453,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/homebrew
 
-      - name: Download the published archive and the checksums
+      - name: Download the published archives and the checksums
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1463,11 +1463,18 @@ jobs:
           mkdir -p downloaded
           gh release download "$SOURCE_TAG" \
             --pattern "icloud-mcp-${SOURCE_TAG}-darwin-arm64.tar.gz" \
+            --pattern "icloud-mcp-${SOURCE_TAG}-linux-amd64.tar.gz" \
+            --pattern "icloud-mcp-${SOURCE_TAG}-linux-arm64.tar.gz" \
             --pattern "icloud-mcp-${SOURCE_TAG}-checksums.txt" \
             --dir downloaded
-          grep "  icloud-mcp-${SOURCE_TAG}-darwin-arm64\.tar\.gz\$" \
-            "downloaded/icloud-mcp-${SOURCE_TAG}-checksums.txt" > downloaded/archive.sha256
-          test "$(wc -l < downloaded/archive.sha256)" = '1'
+          # The cask names three archives. Check each one against the signed
+          # checksums file of the release before the render.
+          : > downloaded/archive.sha256
+          for target in darwin-arm64 linux-amd64 linux-arm64; do
+            grep "  icloud-mcp-${SOURCE_TAG}-${target}\.tar\.gz\$" \
+              "downloaded/icloud-mcp-${SOURCE_TAG}-checksums.txt" >> downloaded/archive.sha256
+          done
+          test "$(wc -l < downloaded/archive.sha256)" = '3'
           (cd downloaded && sha256sum --check --strict archive.sha256)
 
       - name: Render the cask
@@ -1479,16 +1486,29 @@ jobs:
           case "$version" in
             '' | *[!0-9.]*) echo "Invalid release version: $version" >&2; exit 1 ;;
           esac
-          sha=$(cut -d' ' -f1 downloaded/archive.sha256)
-          case "$sha" in
-            '' | *[!0-9a-f]*) echo "Invalid checksum: $sha" >&2; exit 1 ;;
-          esac
-          test "${#sha}" = '64'
+          checksum_of() {
+            local sum
+            sum=$(grep "  icloud-mcp-${SOURCE_TAG}-$1\.tar\.gz\$" downloaded/archive.sha256 | cut -d' ' -f1)
+            case "$sum" in
+              '' | *[!0-9a-f]*) echo "Invalid checksum for $1: $sum" >&2; exit 1 ;;
+            esac
+            # Command substitution does not inherit set -e: stop explicitly.
+            test "${#sum}" = '64' || { echo "Invalid checksum length for $1" >&2; exit 1; }
+            printf '%s' "$sum"
+          }
+          sha_darwin_arm64=$(checksum_of darwin-arm64)
+          sha_linux_amd64=$(checksum_of linux-amd64)
+          sha_linux_arm64=$(checksum_of linux-arm64)
           mkdir -p tap-out/Casks
-          sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$sha/g" \
+          sed -e "s/@VERSION@/$version/g" \
+            -e "s/@SHA256_DARWIN_ARM64@/$sha_darwin_arm64/g" \
+            -e "s/@SHA256_LINUX_AMD64@/$sha_linux_amd64/g" \
+            -e "s/@SHA256_LINUX_ARM64@/$sha_linux_arm64/g" \
             .github/homebrew/icloud-mcp.rb.template > tap-out/Casks/icloud-mcp.rb
           grep -q "version \"$version\"" tap-out/Casks/icloud-mcp.rb
-          grep -q "sha256 \"$sha\"" tap-out/Casks/icloud-mcp.rb
+          for sha in "$sha_darwin_arm64" "$sha_linux_amd64" "$sha_linux_arm64"; do
+            grep -q "sha256 \"$sha\"" tap-out/Casks/icloud-mcp.rb
+          done
           # A placeholder that survives the render would ship a broken cask.
           if grep -q '@[A-Z0-9_]*@' tap-out/Casks/icloud-mcp.rb; then
             echo 'An unresolved placeholder remains in the cask.' >&2

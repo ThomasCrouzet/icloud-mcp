@@ -67,9 +67,12 @@ Checks:
     actions/setup-go.
     Cask: update-homebrew-tap runs after release, in the release environment,
     reads only HOMEBREW_TAP_DEPLOY_KEY in one step env, pins the GitHub host key,
-    checks the archive checksum, refuses an unresolved placeholder, and removes
+    checks the checksum of the darwin-arm64, linux-amd64, and linux-arm64
+    archives, refuses an unresolved placeholder, and removes
     the key. Every action in ci.yml is pinned to a commit. The cask template
     keeps the app and binary stanzas, the bare macos symbol, and the livecheck.
+    The helper app, its uninstall stanza, its caveats, and the macOS
+    requirements stay inside on_macos. on_linux holds only the two archives.
     Dependabot: a pull_request run uses the workflow file of the pull request,
     so a job that runs dependabot/fetch-metadata with a write token skips the
     updates of that action, and .github/dependabot.yml keeps that action out of
@@ -1169,6 +1172,9 @@ def check_tap_job(label, workflow, errors):
     for required in (
         "sha256sum --check --strict",
         "@[A-Z0-9_]*@",
+        *(f"-{target}.tar.gz" for target in CASK_CHECKSUMS),
+        *(f"s/{placeholder}/" for placeholder in CASK_CHECKSUMS.values()),
+        'test "$(wc -l < downloaded/archive.sha256)" = \'3\'',
         "StrictHostKeyChecking=yes",
         GITHUB_HOST_KEY,
         'test "$(git -C tap remote get-url origin)" = \'git@github.com:ThomasCrouzet/homebrew-tap.git\'',
@@ -1225,6 +1231,29 @@ def check_hygiene_command(root, errors):
         )
 
 
+CASK_ARCHIVE_URL = (
+    "releases/download/v#{version}/icloud-mcp-v#{version}-%s.tar.gz"
+)
+CASK_CHECKSUMS = {
+    "darwin-arm64": "@SHA256_DARWIN_ARM64@",
+    "linux-amd64": "@SHA256_LINUX_AMD64@",
+    "linux-arm64": "@SHA256_LINUX_ARM64@",
+}
+# Stanzas that only a macOS install may hold. The Linux archives hold the
+# binary and nothing else, and Homebrew on Linux refuses an app stanza.
+CASK_MACOS_ONLY = ('app "IcloudMcpHelper.app"', "uninstall ", "caveats <<~EOS", "depends_on")
+
+
+def cask_block(text, opener):
+    """Return the body of a two-space-indented Ruby block, or None."""
+    start = text.find(f"\n  {opener} do\n")
+    if start < 0:
+        return None
+    start += len(f"\n  {opener} do\n")
+    end = text.find("\n  end\n", start - 1)
+    return text[start:end] if end >= 0 else None
+
+
 def check_cask_template(root, errors):
     path = root / CASK_TEMPLATE
     try:
@@ -1235,8 +1264,6 @@ def check_cask_template(root, errors):
     for required in (
         'cask "icloud-mcp" do',
         'version "@VERSION@"',
-        'sha256 "@SHA256@"',
-        "releases/download/v#{version}/icloud-mcp-v#{version}-darwin-arm64.tar.gz",
         "depends_on macos: :sonoma",
         "depends_on arch: :arm64",
         'app "IcloudMcpHelper.app"',
@@ -1245,6 +1272,37 @@ def check_cask_template(root, errors):
     ):
         if required not in text:
             errors.append(f"{CASK_TEMPLATE}: the cask lacks {required!r}")
+    macos = cask_block(text, "on_macos")
+    linux = cask_block(text, "on_linux")
+    for target, placeholder in CASK_CHECKSUMS.items():
+        block = macos if target.startswith("darwin") else linux
+        if block is None:
+            continue
+        if f'sha256 "{placeholder}"' not in block:
+            errors.append(f"{CASK_TEMPLATE}: the cask lacks 'sha256 \"{placeholder}\"' for {target}")
+        if CASK_ARCHIVE_URL % target not in block:
+            errors.append(f"{CASK_TEMPLATE}: the cask lacks the {target} archive URL")
+    if macos is None:
+        errors.append(f"{CASK_TEMPLATE}: the cask has no on_macos block")
+    if linux is None:
+        errors.append(f"{CASK_TEMPLATE}: the cask has no on_linux block")
+    else:
+        if "on_arm do" not in linux or "on_intel do" not in linux:
+            errors.append(f"{CASK_TEMPLATE}: on_linux must choose the archive with on_arm and on_intel")
+        for stanza in CASK_MACOS_ONLY:
+            if stanza in linux:
+                errors.append(
+                    f"{CASK_TEMPLATE}: on_linux must not hold {stanza.strip()!r}, "
+                    "which belongs to the macOS install"
+                )
+    if macos is not None:
+        for stanza in ('app "IcloudMcpHelper.app"', "caveats <<~EOS"):
+            if stanza not in macos:
+                errors.append(f"{CASK_TEMPLATE}: {stanza.strip()!r} must stay inside on_macos")
+    if text.count('binary "icloud-mcp"') != 1 or (
+        macos is not None and 'binary "icloud-mcp"' in macos
+    ):
+        errors.append(f"{CASK_TEMPLATE}: the binary stanza must stand once, outside on_macos")
     if re.search(r"depends_on macos: [\"'>=]", text):
         errors.append(f"{CASK_TEMPLATE}: depends_on macos must use a bare symbol")
     # Every helper domain needs its own macOS grant, so the caveats that every

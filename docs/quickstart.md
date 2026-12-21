@@ -25,15 +25,29 @@ Use one method. Each method needs an Apple Account with two-factor
 authentication, and an app-specific password. See
 [support.apple.com/102654](https://support.apple.com/102654).
 
-### Homebrew, macOS arm64
+### Homebrew, macOS arm64 and Linux
 
 ```bash
 brew install --cask thomascrouzet/tap/icloud-mcp
 ```
 
-The first install adds the tap. The cask links `icloud-mcp` into
+The first install adds the tap. On macOS, the cask links `icloud-mcp` into
 `/opt/homebrew/bin` and installs the macOS helper, `IcloudMcpHelper.app`, in `/Applications`. The helper
 serves Reminders, iCloud Drive, and Photos. See [macOS helper](macos-helper.md).
+
+Starting with the release after v1.14.0, the same command installs the Linux
+`amd64` and `arm64` archives with [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux).
+Homebrew picks the archive that fits the CPU, checks its SHA-256 against the
+cask, and links `icloud-mcp` into the Homebrew `bin` folder, which is
+`/home/linuxbrew/.linuxbrew/bin` for a default install. Run `icloud-mcp -version` to check the
+result. The Linux archive holds no helper app, so Reminders, iCloud Drive, and
+Photos stay macOS-only. The v1.14.0 cask and earlier casks install on macOS
+only.
+
+Homebrew checks the SHA-256 and nothing else. The cosign signature, the build
+provenance attestation, and the SBOM belong to the release archive. To check them
+for a Linux install, download the archive and follow
+[Release archive](#release-archive-linux-or-macos).
 
 To upgrade, run `brew upgrade --cask icloud-mcp`. To remove the server and the
 helper, run `brew uninstall --cask icloud-mcp`.
