@@ -257,10 +257,11 @@ func TestDoctorNotDarwinMessageNamesTheNextSteps(t *testing.T) {
 	}
 	for _, want := range []string{
 		"this build cannot run the macOS helper app",
-		"Disable Reminders, iCloud Drive and Photos, or use a setup preset that leaves them out",
+		"Disable Reminders, iCloud Drive, Photos and Apple Music, or use a setup preset that leaves them out",
 		"ICLOUD_MCP_ENABLE_REMINDERS",
 		"ICLOUD_MCP_ENABLE_DRIVE",
 		"ICLOUD_MCP_ENABLE_PHOTOS",
+		"ICLOUD_MCP_ENABLE_MUSIC",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("report omits the next step %q: %s", want, out.String())

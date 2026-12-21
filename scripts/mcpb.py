@@ -68,6 +68,14 @@ HELPER_GATES = (
         "true turns on Photos on macOS 14 or later. Run "
         '"icloud-mcp helper authorize" once at a terminal first.',
     ),
+    (
+        "enable_music",
+        "ICLOUD_MCP_ENABLE_MUSIC",
+        "Enable Apple Music",
+        "true turns on Apple Music reads on macOS 14 or later. Each call "
+        "contacts Apple Music servers. Run "
+        '"icloud-mcp helper authorize music" once at a terminal first.',
+    ),
 )
 HELPER_DESCRIPTION = (
     "iCloud Calendar, Contacts, Mail, plus Reminders, Drive, and Photos "

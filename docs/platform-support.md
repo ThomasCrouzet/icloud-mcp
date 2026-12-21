@@ -25,7 +25,7 @@ Definitions:
   smoke job. On `darwin/arm64` the executable is also signed with a Developer ID
   certificate and notarized before packaging. The signed, notarized, and
   stapled `IcloudMcpHelper.app` helper ships in the same archive and bundle.
-  The helper serves Reminders, iCloud Drive, and Photos, so those three domains
+  The helper serves Reminders, iCloud Drive, Photos, and Apple Music, so those four domains
   work on `darwin/arm64` only. On every other target, a profile that grants one
   of them keeps their tools in `tools/list`, so the tool list of a profile
   does not change with the host. Each call of such a tool returns

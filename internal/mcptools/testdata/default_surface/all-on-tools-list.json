@@ -2618,6 +2618,12 @@
                 "mailTrash": {
                   "type": "boolean"
                 },
+                "musicRead": {
+                  "type": "boolean"
+                },
+                "musicWrite": {
+                  "type": "boolean"
+                },
                 "photosRead": {
                   "type": "boolean"
                 },
@@ -2653,6 +2659,9 @@
                   "type": "boolean"
                 },
                 "mail": {
+                  "type": "boolean"
+                },
+                "music": {
                   "type": "boolean"
                 },
                 "photos": {

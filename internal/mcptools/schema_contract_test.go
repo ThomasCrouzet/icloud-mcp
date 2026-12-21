@@ -46,7 +46,10 @@ func TestCalendarToolSchemasStayWithinPromptBudget(t *testing.T) {
 	// The budget moved from 24_000 to 26_000 when get_calendar_changes joined
 	// the default surface: one more read tool, 1594 bytes with its own output
 	// schema, for a measured total that stays below the new bound.
-	const maxSchemaBytes = 26_000
+	//
+	// The budget moved from 26_000 to 26_100 when the icloud_capabilities output
+	// schema gained the music, musicRead, and musicWrite fields: 64 bytes.
+	const maxSchemaBytes = 26_100
 	if len(encoded) > maxSchemaBytes {
 		t.Fatalf("calendar tool schemas use %d bytes, budget is %d", len(encoded), maxSchemaBytes)
 	}

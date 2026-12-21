@@ -24,7 +24,7 @@ func skillVocabularyPlan(t *testing.T) CapabilityPlan {
 		"contacts.read,contacts.write,contacts.delete,mail.read,mail.mutate,mail.trash,mail.send,mail.archive," +
 		"mail.attachments.read,mail.attachments.send,mail.drafts,mail.mailboxes.write,mail.mailboxes.delete," +
 		"reminders.read,reminders.write,reminders.delete,reminders.lists,reminders.lists.delete," +
-		"drive.read,drive.write,drive.delete,photos.read,photos.write"
+		"drive.read,drive.write,drive.delete,photos.read,photos.write,music.read,music.write"
 	return replyScopePlan(t, tokens, false)
 }
 

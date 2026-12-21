@@ -95,6 +95,7 @@ environment variable:
 | `enable_reminders` | `ICLOUD_MCP_ENABLE_REMINDERS` | No |
 | `enable_drive` | `ICLOUD_MCP_ENABLE_DRIVE` | No |
 | `enable_photos` | `ICLOUD_MCP_ENABLE_PHOTOS` | No |
+| `enable_music` | `ICLOUD_MCP_ENABLE_MUSIC` | No |
 
 The server ignores `enable_mail_write` and `enable_mail_send`. Leave them
 empty. A set value logs one warning at start. Use `mail.mutate`, `mail.trash`,

@@ -35,6 +35,15 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case createAlbum = "create_album"
     case addToAlbum = "add_to_album"
 
+    // Apple Music operations.
+    case listPlaylists = "list_playlists"
+    case getPlaylist = "get_playlist"
+    case searchLibrary = "search_library"
+    case searchCatalog = "search_catalog"
+    case recentlyPlayed = "recently_played"
+    case createPlaylist = "create_playlist"
+    case addTracks = "add_tracks"
+
     /// True for the operations that change user data. One mutation runs at a
     /// time in the helper.
     public var isMutation: Bool {
@@ -42,11 +51,13 @@ public enum RequestOp: String, Sendable, CaseIterable {
         case .create, .update, .delete,
              .createList, .updateList, .deleteList,
              .createFolder, .writeFile, .moveItem, .evictItem,
-             .updateAsset, .createAlbum, .addToAlbum:
+             .updateAsset, .createAlbum, .addToAlbum,
+             .createPlaylist, .addTracks:
             return true
         case .status, .requestAccess, .listLists, .search, .get,
              .listItems, .readFile, .downloadItem,
-             .listAlbums, .searchAssets, .getAsset, .exportAsset:
+             .listAlbums, .searchAssets, .getAsset, .exportAsset,
+             .listPlaylists, .getPlaylist, .searchLibrary, .searchCatalog, .recentlyPlayed:
             return false
         }
     }

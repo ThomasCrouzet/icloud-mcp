@@ -59,11 +59,12 @@ On Linux and Windows the helper domains stay unavailable:
    icloud-mcp helper authorize reminders
    ```
 
-   Use `icloud-mcp helper authorize photos` for the Photos prompt and
+   Use `icloud-mcp helper authorize music` for the Apple Music prompt,
+   `icloud-mcp helper authorize photos` for the Photos prompt and
    `icloud-mcp helper authorize drive` for the iCloud Drive prompt. The Drive
    prompt needs iCloud Drive on for this Mac. To change an answer later, use
-   System Settings, Privacy and Security (Reminders, Photos, or Files and
-   Folders).
+   System Settings, Privacy and Security (Reminders, Photos, Media and Apple
+   Music, or Files and Folders).
 
    The command starts the helper with `--request-access`. macOS shows two
    dialogs on the first launch of a downloaded app: the confirmation to open an
@@ -95,13 +96,14 @@ On Linux and Windows the helper domains stay unavailable:
 `icloud-mcp reminders authorize` still works and prints a deprecation line on
 stderr. Use `icloud-mcp helper authorize reminders` instead.
 
-The helper serves three domains, each with its own grant:
+The helper serves four domains, each with its own grant:
 
 | Domain | Gate | Grant |
 |--------|------|-------|
 | Reminders | `ICLOUD_MCP_ENABLE_REMINDERS` | Prompt of the authorize command |
 | iCloud Drive | `ICLOUD_MCP_ENABLE_DRIVE` | Prompt of the authorize command |
 | Photos | `ICLOUD_MCP_ENABLE_PHOTOS` | Prompt of the authorize command |
+| Apple Music | `ICLOUD_MCP_ENABLE_MUSIC` | Prompt of the authorize command. See [Apple Music](music.md) |
 
 The helper app is not sandboxed, so its `Info.plist` carries the usage strings
 that macOS shows, and the entitlement file holds no App Sandbox key.

@@ -103,6 +103,8 @@ Shipped profile files use the same presets:
 [full](../examples/profiles/full.json).
 
 On macOS, `assistant` and `full` enable Reminders, iCloud Drive, and Photos.
+Apple Music is in no preset: set `ICLOUD_MCP_ENABLE_MUSIC` and the `music.read`
+and `music.write` tokens by hand. See [Apple Music](music.md).
 These domains use the signed helper app and one macOS grant each. Run
 `icloud-mcp helper authorize` once at the Mac, then check the result with
 `icloud-mcp helper status`. See [macOS helper](macos-helper.md).
@@ -115,9 +117,9 @@ context on every turn. These are the serialized `tools/list` sizes, measured by
 
 | Surface | Tools | Bytes |
 |---|---|---|
-| Default profile, without any optional domain | 8 | 16,292 |
+| Default profile, without any optional domain | 8 | 16,382 |
 | Calendar, Contacts, and Mail through explicit permissions | 33 | 82,324 |
-| Preset `read-only` on macOS, Mail address confirmed | 19 | 41,196 |
+| Preset `read-only` on macOS, Mail address confirmed | 19 | 41,286 |
 | Preset `assistant` on macOS, Mail address confirmed | 36 | 87,765 |
 | Preset `full` on macOS | 67 | 145,364 |
 

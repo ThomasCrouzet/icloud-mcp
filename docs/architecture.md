@@ -43,7 +43,7 @@ It does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
-1. `config.Load` reads and validates the 23 environment variables. It resolves
+1. `config.Load` reads and validates the 24 environment variables. It resolves
    boot-only `file://` identity and password values.
 2. Each secret file must be a regular file of 4 KiB or less. Its mode must be
    0600 or stricter.
@@ -119,6 +119,7 @@ not change a successful discovery cache.
 | `internal/helperclient` | Shared helper wire client for the Reminders, Drive, and Photos domains: request line, response decoder, retry and outcome rules |
 | `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
 | `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |
+| `internal/music` | Apple Music client, bounds, cursors, and error mapping; the helper owns MusicKit and both tokens |
 | `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |
 | `internal/health` | Optional loopback-only `/healthz` and `/status` with version, domain enablement, and multi-domain rate limits |
 

@@ -45,7 +45,10 @@ func TestEveryToolHasTitle(t *testing.T) {
 	if len(noTitle) > 0 {
 		t.Errorf("%d tools have no title: %v", len(noTitle), noTitle)
 	}
-	if len(toolTitles) != len(decoded.Result.Tools) {
-		t.Errorf("toolTitles has %d entries for %d tools", len(toolTitles), len(decoded.Result.Tools))
+	// The Music tools join no preset yet, so the full preset lists none of
+	// them while toolTitles names all seven.
+	musicTitles := len(musicReadToolNames()) + len(musicWriteToolNames())
+	if len(toolTitles) != len(decoded.Result.Tools)+musicTitles {
+		t.Errorf("toolTitles has %d entries for %d tools and %d Music tools", len(toolTitles), len(decoded.Result.Tools), musicTitles)
 	}
 }

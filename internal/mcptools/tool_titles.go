@@ -79,6 +79,14 @@ var toolTitles = map[string]string{
 	"update_photo":        "Update photo",
 	"create_photo_album":  "Create photo album",
 	"add_photos_to_album": "Add photos to album",
+
+	"list_music_playlists":         "List music playlists",
+	"get_music_playlist":           "Get music playlist",
+	"search_music_library":         "Search music library",
+	"search_music_catalog":         "Search music catalog",
+	"list_recently_played":         "List recently played",
+	"create_music_playlist":        "Create music playlist",
+	"add_tracks_to_music_playlist": "Add tracks to music playlist",
 }
 
 // newTool builds a tool with its title from toolTitles. Every tool definition

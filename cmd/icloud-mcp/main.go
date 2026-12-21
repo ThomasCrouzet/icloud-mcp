@@ -30,6 +30,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/mcptools"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/music"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
@@ -243,6 +244,15 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		}
 	}
 
+	var musicService mcptools.MusicService
+	if plan.MusicEnabled() {
+		client := newMusicService()
+		musicService = client
+		if closer, ok := client.(interface{ Close() }); ok {
+			defer closer.Close()
+		}
+	}
+
 	// 5. MCP server.
 	s := newMCPServer(red, plan, resourceSubscriptionOptions(cfg)...)
 	healthEnabled := healthAddr != ""
@@ -254,6 +264,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		RemindersService: remindersService,
 		DriveService:     driveService,
 		PhotosService:    photosService,
+		MusicService:     musicService,
 		Audit:            audit,
 		Redactor:         red,
 		DefaultLocation:  cfg.DefaultLocation,
@@ -297,6 +308,9 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if plan.PhotosEnabled() {
 			domains["photos"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
+		if plan.MusicEnabled() {
+			domains["music"] = health.DomainStatus{Status: startupDomainStatus(true)}
+		}
 		if changeWatcher != nil {
 			domains["watcher"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
@@ -326,6 +340,9 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if plan.PhotosEnabled() {
 			macOnly = append(macOnly, "photos")
 		}
+		if plan.MusicEnabled() {
+			macOnly = append(macOnly, "music")
+		}
 		if len(macOnly) > 0 {
 			slog.Warn("granted domains work on macOS only: their tools stay listed and each call returns unavailable with reason not_darwin", "domains", macOnly, "platform", startupGOOS)
 		}
@@ -341,6 +358,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		"remindersEnabled", plan.RemindersEnabled(),
 		"driveEnabled", plan.DriveEnabled(),
 		"photosEnabled", plan.PhotosEnabled(),
+		"musicEnabled", plan.MusicEnabled(),
 		"healthcheckActive", healthEnabled,
 		"toolCount", plan.ToolCount(),
 	)
@@ -563,6 +581,7 @@ func allCapabilities() config.CapabilitySet {
 		RemindersLists: true, RemindersListsDelete: true,
 		DriveRead: true, DriveWrite: true, DriveDelete: true,
 		PhotosRead: true, PhotosWrite: true,
+		MusicRead: true, MusicWrite: true,
 	}
 }
 
@@ -571,6 +590,9 @@ var newDriveService = func() mcptools.DriveService { return drive.NewDefaultClie
 
 // newPhotosService builds the production Photos client. Tests replace it.
 var newPhotosService = func() mcptools.PhotosService { return photos.NewDefaultClient() }
+
+// newMusicService builds the production Apple Music client. Tests replace it.
+var newMusicService = func() mcptools.MusicService { return music.NewDefaultClient() }
 
 // newRemindersService builds the production Reminders client. Tests replace
 // it with a client wired to a fake helper.

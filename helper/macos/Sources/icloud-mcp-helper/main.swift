@@ -4,6 +4,7 @@ import Foundation
 import DomainSupport
 import DriveDomain
 import HelperCore
+import MusicDomain
 import PhotosDomain
 import RemindersDomain
 
@@ -77,6 +78,7 @@ let domains: [any DomainHandling] = [
     RemindersDomain(store: EventKitStore(), context: routerContext),
     DriveDomain(store: FileDriveStore(), context: domainContext),
     PhotosDomain(library: PhotoKitLibrary(), context: domainContext),
+    MusicDomain(library: RestMusicLibrary(transport: MusicKitTransport()), context: domainContext),
 ]
 
 let registry = DomainRegistry(handlers: domains, enabled: Set(options.domains))

@@ -208,7 +208,10 @@ one Unix socket. These darwin-only exceptions apply, in `internal/machelper`:
   no reply, for every operation, `request_access` included. Then the helper
   refuses a wrong token. One request per connection, at most 2 MiB in and
   1 MiB out. The request frame holds the largest write after JSON escaping.
-  No network request leaves the Mac.
+  The helper opens no network connection for Reminders, iCloud Drive, or Photos.
+  The Music domain is the one exception: MusicKit contacts Apple Music servers
+  from the helper, and the helper keeps both tokens. See
+  [Apple Music](music.md#data-leaves-the-mac).
 - A tokens-only permission list for a helper domain needs no Apple ID
   credential, so no iCloud secret is in that process.
 

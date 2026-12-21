@@ -101,6 +101,7 @@ func presetToolListServer(t *testing.T, name string) *server.MCPServer {
 		RemindersService: remindersService,
 		DriveService:     &fakeDrive{},
 		PhotosService:    &fakePhotos{},
+		MusicService:     &fakeMusic{},
 		Audit:            security.NewAuditLogger(&discardWriter{}),
 		Redactor:         security.NewRedactor("surface-app-password"),
 		Version:          "size",

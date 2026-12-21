@@ -37,6 +37,7 @@ type icloudDomains struct {
 	Mail     bool `json:"mail"`
 	Drive    bool `json:"drive,omitempty"`
 	Photos   bool `json:"photos,omitempty"`
+	Music    bool `json:"music,omitempty"`
 }
 
 type icloudCapabilityGroups struct {
@@ -63,6 +64,8 @@ type icloudCapabilityGroups struct {
 	DriveDelete         bool `json:"driveDelete,omitempty"`
 	PhotosRead          bool `json:"photosRead,omitempty"`
 	PhotosWrite         bool `json:"photosWrite,omitempty"`
+	MusicRead           bool `json:"musicRead,omitempty"`
+	MusicWrite          bool `json:"musicWrite,omitempty"`
 }
 
 type icloudCapabilitiesResponse struct {
@@ -185,6 +188,7 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 				Mail:     plan.MailEnabled(),
 				Drive:    plan.DriveEnabled(),
 				Photos:   plan.PhotosEnabled(),
+				Music:    plan.MusicEnabled(),
 			},
 			CapabilityGroups: icloudCapabilityGroups{
 				CalendarRead:        plan.CalendarReadEnabled(),
@@ -208,6 +212,8 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 				DriveDelete:         plan.DriveDeleteEnabled(),
 				PhotosRead:          plan.PhotosReadEnabled(),
 				PhotosWrite:         plan.PhotosWriteEnabled(),
+				MusicRead:           plan.MusicReadEnabled(),
+				MusicWrite:          plan.MusicWriteEnabled(),
 			},
 			Tools:     tools,
 			ToolCount: len(tools),

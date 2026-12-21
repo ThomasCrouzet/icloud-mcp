@@ -39,6 +39,10 @@ const (
 	// Photos scopes name albums of the photo library.
 	ResourcePhotosRead  = "photos.read"
 	ResourcePhotosWrite = "photos.write"
+
+	// Music scopes name library playlists. Only music.write takes a scope: a
+	// mistaken add cannot be undone, so the scope exists from the first release.
+	ResourceMusicWrite = "music.write"
 )
 
 var resourceScopeKeys = map[string]bool{
@@ -50,6 +54,7 @@ var resourceScopeKeys = map[string]bool{
 	ResourceRemindersLists: true, ResourceRemindersListsDelete: true,
 	ResourceDriveRead: true, ResourceDriveWrite: true, ResourceDriveDelete: true,
 	ResourcePhotosRead: true, ResourcePhotosWrite: true,
+	ResourceMusicWrite: true,
 }
 
 // ResourceScopes is an immutable boot-time resource allowlist. Its zero value
@@ -123,6 +128,9 @@ func ParseResourceScopes(value string) (ResourceScopes, error) {
 			}
 			if strings.HasPrefix(key, "photos.") && !ValidReminderIdentifier(part) {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid album identifier", resourceScopesEnvVar)
+			}
+			if strings.HasPrefix(key, "music.") && !ValidMusicIdentifier(part) {
+				return ResourceScopes{}, fmt.Errorf("invalid %s: invalid playlist identifier", resourceScopesEnvVar)
 			}
 			if seen[part] {
 				return ResourceScopes{}, fmt.Errorf("invalid %s: duplicate resource", resourceScopesEnvVar)
@@ -229,6 +237,33 @@ func (s ResourceScopes) Photos(action string) ([]string, bool) {
 		return s.forAction(action, ResourcePhotosRead)
 	}
 	return s.forAction(action)
+}
+
+// Music returns the configured playlists for one Music action.
+func (s ResourceScopes) Music(action string) ([]string, bool) {
+	return s.forAction(action)
+}
+
+// MaxMusicIdentifierBytes bounds an Apple Music library playlist identifier.
+const MaxMusicIdentifierBytes = 64
+
+// ValidMusicIdentifier accepts an Apple Music identifier: 1 to 64 bytes of
+// ASCII letters, digits, and the characters . _ and -. A slash or query
+// character never passes, because an identifier goes into a request path.
+func ValidMusicIdentifier(value string) bool {
+	if value == "" || len(value) > MaxMusicIdentifierBytes {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '.' || c == '_' || c == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // ValidDriveScopePath accepts a Drive folder scope: an absolute path inside

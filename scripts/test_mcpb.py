@@ -31,6 +31,7 @@ HELPER_GATES = (
     ("enable_reminders", "enableRemindersEnvVar"),
     ("enable_drive", "enableDriveEnvVar"),
     ("enable_photos", "enablePhotosEnvVar"),
+    ("enable_music", "enableMusicEnvVar"),
 )
 HELPER_WORDS = ("Reminders", "Drive", "Photos")
 
@@ -401,6 +402,7 @@ class HelperGateTests(unittest.TestCase):
             sorted(variables.values()),
             [
                 "ICLOUD_MCP_ENABLE_DRIVE",
+                "ICLOUD_MCP_ENABLE_MUSIC",
                 "ICLOUD_MCP_ENABLE_PHOTOS",
                 "ICLOUD_MCP_ENABLE_REMINDERS",
             ],

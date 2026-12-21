@@ -28,8 +28,11 @@ type Deps struct {
 	// required only when its capability is effective.
 	DriveService  DriveService
 	PhotosService PhotosService
-	Audit         *security.AuditLogger
-	Redactor      *security.Redactor
+	// MusicService talks to the same helper and is required only when a Music
+	// capability is effective.
+	MusicService MusicService
+	Audit        *security.AuditLogger
+	Redactor     *security.Redactor
 
 	// DefaultLocation is the timezone used to interpret start/end values
 	// supplied without an explicit RFC3339 offset (ICLOUD_MCP_DEFAULT_TZ).
@@ -120,6 +123,8 @@ type CapabilityPlan struct {
 	driveDelete bool
 	photosRead  bool
 	photosWrite bool
+	musicRead   bool
+	musicWrite  bool
 }
 
 // NewCapabilityPlanFromConfig builds the plan from an effective capability
@@ -136,6 +141,7 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		set.RemindersLists, set.RemindersListsDelete = false, false
 		set.DriveWrite, set.DriveDelete = false, false
 		set.PhotosWrite = false
+		set.MusicWrite = false
 	}
 	return CapabilityPlan{
 		readOnly:       readOnly,
@@ -175,6 +181,8 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		driveDelete: set.DriveDelete && set.DriveRead,
 		photosRead:  set.PhotosRead,
 		photosWrite: set.PhotosWrite && set.PhotosRead,
+		musicRead:   set.MusicRead,
+		musicWrite:  set.MusicWrite && set.MusicRead,
 	}
 }
 
@@ -323,6 +331,15 @@ func (p CapabilityPlan) PhotosReadEnabled() bool { return p.photosRead }
 // PhotosWriteEnabled reports whether the Photos write tools are effective.
 func (p CapabilityPlan) PhotosWriteEnabled() bool { return p.photosWrite }
 
+// MusicReadEnabled reports whether Music read tools are effective.
+func (p CapabilityPlan) MusicReadEnabled() bool { return p.musicRead }
+
+// MusicWriteEnabled reports whether the Music write tools are effective.
+func (p CapabilityPlan) MusicWriteEnabled() bool { return p.musicWrite }
+
+// MusicEnabled reports whether any Music capability is effective.
+func (p CapabilityPlan) MusicEnabled() bool { return p.musicRead || p.musicWrite }
+
 // PhotosEnabled reports whether any Photos capability is effective.
 func (p CapabilityPlan) PhotosEnabled() bool {
 	return p.photosRead || p.photosWrite
@@ -411,6 +428,12 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	}
 	if p.photosWrite {
 		names = append(names, photosWriteToolNames()...)
+	}
+	if p.musicRead {
+		names = append(names, musicReadToolNames()...)
+	}
+	if p.musicWrite {
+		names = append(names, musicWriteToolNames()...)
 	}
 	names = append(names, "icloud_capabilities")
 	sort.Strings(names)
@@ -535,10 +558,13 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	if plan.PhotosEnabled() && isNilDependency(deps.PhotosService) {
 		panic("mcptools: Photos tools are enabled but Photos service is nil")
 	}
+	if plan.MusicEnabled() && isNilDependency(deps.MusicService) {
+		panic("mcptools: Music tools are enabled but Music service is nil")
+	}
 	mutationsEnabled := plan.CalendarWritesEnabled() || plan.ContactsWritesEnabled() ||
 		plan.MailMutationsEnabled() || plan.MailTrashEnabled() || plan.MailSendEnabled() || plan.MailDraftsEnabled() ||
 		plan.RemindersWritesEnabled() ||
-		plan.DriveWriteEnabled() || plan.DriveDeleteEnabled() || plan.PhotosWriteEnabled()
+		plan.DriveWriteEnabled() || plan.DriveDeleteEnabled() || plan.PhotosWriteEnabled() || plan.MusicWriteEnabled()
 	if mutationsEnabled && deps.Audit == nil {
 		panic("mcptools: enabled mutation tools require a non-nil audit logger")
 	}
@@ -567,6 +593,9 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	if plan.PhotosEnabled() {
 		registered = append(registered, registerPhotos(s, deps, plan)...)
+	}
+	if plan.MusicEnabled() {
+		registered = append(registered, registerMusic(s, deps, plan)...)
 	}
 	s.AddTool(newICloudCapabilitiesTool(plan), icloudCapabilitiesHandler(deps, plan))
 	registered = append(registered, "icloud_capabilities")

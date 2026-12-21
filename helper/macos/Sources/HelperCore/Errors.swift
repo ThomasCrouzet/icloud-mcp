@@ -68,6 +68,16 @@ public enum ErrorReason {
     /// The library did not confirm a change in time. The change can still
     /// land, so the client answers outcome_unknown for a mutation.
     public static let changeUnconfirmed = "change_unconfirmed"
+
+    // Apple Music reasons.
+    /// An Apple Music call failed. The Music domain uses it in place of eventkit_error.
+    public static let musicError = "music_error"
+    public static let subscriptionRequired = "subscription_required"
+    public static let playlistMissing = "playlist_missing"
+    public static let playlistNotEditable = "playlist_not_editable"
+    public static let unknownCatalogID = "unknown_catalog_id"
+    public static let musicRateLimited = "music_rate_limited"
+    public static let musicUnreachable = "music_unreachable"
 }
 
 public struct HelperError: Error, Sendable, Equatable {

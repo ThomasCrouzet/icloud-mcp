@@ -33,6 +33,12 @@ stronger isolation.
   reach only `contacts.icloud.com:443` and
   `p[0-9]{1,3}-contacts.icloud.com:443`. IMAP can dial only
   `imap.mail.me.com:993`. SMTP can dial only `smtp.mail.me.com:587`.
+- **Apple Music network boundary:** Music tools send data to Apple: each call
+  sends its search text, playlist name, or song identifiers to Apple Music
+  servers, which answer through the signed helper, and the server process opens
+  no network connection of its own. The helper holds the MusicKit developer
+  token and the Apple Music user token, and neither token crosses the socket.
+  The server cannot undo a Music write. See [Apple Music](docs/music.md).
 - **Verified encryption:** DAV uses HTTPS, and IMAP uses implicit TLS. SMTP
   requires STARTTLS before authentication. The server always verifies TLS and
   requires TLS 1.2 or later. DAV ignores proxy environment variables.

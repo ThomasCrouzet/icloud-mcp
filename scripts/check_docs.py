@@ -103,6 +103,7 @@ HELPER_GATES = (
     "ICLOUD_MCP_ENABLE_REMINDERS",
     "ICLOUD_MCP_ENABLE_DRIVE",
     "ICLOUD_MCP_ENABLE_PHOTOS",
+    "ICLOUD_MCP_ENABLE_MUSIC",
 )
 COUNT_PATTERNS = (
     (Path("README.md"), re.compile(r"exactly \*\*(\d+) product environment variables\*\*")),

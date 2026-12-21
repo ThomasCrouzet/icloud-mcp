@@ -30,7 +30,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **23** product environment variables:
+Exactly **24** product environment variables:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -55,6 +55,7 @@ Exactly **23** product environment variables:
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Reminders reads on macOS 14 or later through the local helper. Writes require `reminders.write` or `reminders.delete`. Needs no Apple ID variable. See [Reminders](reminders.md). |
 | `ICLOUD_MCP_ENABLE_DRIVE` | `false` | iCloud Drive reads on macOS 14 or later through the local helper. Writes and deletes require `drive.write` or `drive.delete`. Needs no Apple ID variable. See [Drive](drive.md). |
 | `ICLOUD_MCP_ENABLE_PHOTOS` | `false` | Photos reads on macOS 14 or later through the local helper. Changes require `photos.write`. Needs no Apple ID variable. See [Photos](photos.md). |
+| `ICLOUD_MCP_ENABLE_MUSIC` | `false` | Apple Music reads on macOS 14 or later through the local helper. Playlist changes require `music.write`. Each call contacts Apple Music servers. Needs no Apple ID variable. See [Apple Music](music.md). |
 | `ICLOUD_MCP_HELPER` | none | Optional absolute path of the macOS helper app, `IcloudMcpHelper.app`. Without it the server searches the folder of its binary, `/Applications`, and `~/Applications`. Must name an `.app` bundle. See [macOS helper](macos-helper.md). |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | none | Drafts mailbox for `create_draft`. The server uses it only when no mailbox has SPECIAL-USE `\Drafts`. Set `Drafts` for iCloud. Requires `mail.drafts`. |
 
@@ -76,7 +77,7 @@ with them, but it prevents registration of any effect.
 `mail.mutate`, `mail.archive`, `mail.mailboxes.write`, `mail.mailboxes.delete`,
 `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
 `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
-`photos.read`, and `photos.write`. A single value `*` means unrestricted.
+`photos.read`, `photos.write`, and `music.write`. A single value `*` means unrestricted.
 Calendar values are paths. Contacts values are opaque identifiers or exact
 display names. Mail values are exact mailbox names. Reminders values are list
 identifiers, at most 50 for each action. Drive values are absolute folder paths
@@ -101,14 +102,15 @@ duplicate, empty, or malformed entries fail before network access.
 `mail.mailboxes.write`, `mail.mailboxes.delete`,
 `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
 `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
-`photos.read`, and `photos.write`.
+`photos.read`, `photos.write`, `music.read`, and `music.write`.
 `calendar.collections` adds `create_calendar` and `update_calendar`, and
 `calendar.collections.delete` adds `delete_calendar`. Both need
 `calendar.read`. Neither token is implied by `calendar.write` or
 `calendar.delete`: a write permission names existing calendars, and creating a
 calendar is outside such a name.
 `drive.write` and `drive.delete` need `drive.read`, and `photos.write` needs
-`photos.read`. Each Drive or Photos token needs its domain switch.
+`photos.read`, and `music.write` needs `music.read`. Each Drive, Photos, or Music
+token needs its domain switch.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
 needs `mail.send`. Both mailbox tokens need `mail.read` and the Mail domain
 switch. The deprecated `ICLOUD_MCP_ENABLE_MAIL_WRITE` is ignored.
@@ -152,8 +154,8 @@ stderr. The default format is `json`.
 
 ## Permissions and tools
 
-There are 29 permissions. Each one adds the tools or the effect of one row.
-The server registers 8 tools with the default read-only profile, and 67 when
+There are 31 permissions. Each one adds the tools or the effect of one row.
+The server registers 8 tools with the default read-only profile, and 74 when
 explicit permissions and domain gates enable every capability.
 `icloud_capabilities` is always present. It shows the enabled domains and
 tools, and it makes no account request. A disabled tool does not exist for the
@@ -190,6 +192,8 @@ host: the server does not put it in the tool list.
 | `drive.delete` | `delete_drive_item`. Needs `drive.read` | Yes |
 | `photos.read` | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | Yes |
 | `photos.write` | `update_photo`, `create_photo_album`, `add_photos_to_album`. Needs `photos.read` | Yes |
+| `music.read` | `list_music_playlists`, `get_music_playlist`, `search_music_library`, `search_music_catalog`, `list_recently_played` | No |
+| `music.write` | `create_music_playlist`, `add_tracks_to_music_playlist`. Needs `music.read`. Scope: playlist identifiers | Yes |
 
 The "Resource scope" column shows the permissions that you can also use as an
 action in `ICLOUD_MCP_RESOURCE_SCOPES`. The other permissions have no scope
@@ -430,7 +434,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 23 product variables.
+for all 24 product variables.
 
 ## Effect confirmation
 
@@ -455,6 +459,7 @@ annotations declare `destructiveHint=false`:
 | Reminders | `create_reminder`, `create_reminder_list` |
 | iCloud Drive | `create_drive_folder`, `download_drive_item`, `evict_drive_item` |
 | Photos | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| Apple Music | `create_music_playlist`, `add_tracks_to_music_playlist` |
 
 Select `all` to ask before each of them.
 

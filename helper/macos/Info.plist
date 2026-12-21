@@ -24,6 +24,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>icloud-mcp reads your Apple Music library, creates playlists, and adds songs to them, only when an MCP tool you enabled asks for it.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>icloud-mcp reads your photo library, and changes favorites and albums, only when an MCP tool you enabled asks for it.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>

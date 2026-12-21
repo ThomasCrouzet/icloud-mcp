@@ -10,6 +10,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/drive"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/music"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 )
@@ -34,7 +35,7 @@ const helperStatusTimeout = 30 * time.Second
 const helperDevBuildWarning = "development build: the macOS helper check accepts only the ad hoc helper with the cdhash in ICLOUD_MCP_DEV_HELPER_CDHASH, not the team certificate; do not use this binary outside development"
 
 // helpersUsage is the usage line of the helper command.
-const helpersUsage = "usage: icloud-mcp helper authorize [reminders|photos|drive] | icloud-mcp helper status"
+const helpersUsage = "usage: icloud-mcp helper authorize [reminders|photos|drive|music] | icloud-mcp helper status"
 
 // remindersDevBuild reports a development build that accepts an ad hoc signed
 // helper.
@@ -108,6 +109,14 @@ func helperDomains() []helperDomain {
 			},
 			newAuthorizeClient: func() helperClient { return photos.NewAuthorizeClient() },
 		},
+		{
+			name:      musicDomain,
+			supported: helperclient.Supported,
+			newClient: func(openTimeout time.Duration) helperClient {
+				return music.NewClient(statusClientOptions(openTimeout))
+			},
+			newAuthorizeClient: func() helperClient { return music.NewAuthorizeClient() },
+		},
 	}
 }
 
@@ -116,6 +125,7 @@ func helperDomains() []helperDomain {
 const (
 	driveDomain  = "drive"
 	photosDomain = "photos"
+	musicDomain  = "music"
 )
 
 // runHelperCommand runs "icloud-mcp helper <subcommand> [domain]". It needs no

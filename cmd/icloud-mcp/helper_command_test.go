@@ -83,7 +83,7 @@ func TestHelperDomainsCoverEveryMacDomain(t *testing.T) {
 	for _, domain := range helperDomains() {
 		names[domain.name] = true
 	}
-	for _, want := range []string{"reminders", "drive", "photos"} {
+	for _, want := range []string{"reminders", "drive", "photos", "music"} {
 		if !names[want] {
 			t.Fatalf("the helper command omits the %s domain: %v", want, names)
 		}
@@ -98,7 +98,7 @@ func TestHelperCommandUsage(t *testing.T) {
 		if code := runHelperCommand(args, &stdout, &stderr); code != 2 {
 			t.Fatalf("args %v exit = %d, want 2", args, code)
 		}
-		if !strings.Contains(stderr.String(), "usage: icloud-mcp helper authorize [reminders|photos|drive]") || stdout.Len() != 0 {
+		if !strings.Contains(stderr.String(), "usage: icloud-mcp helper authorize [reminders|photos|drive|music]") || stdout.Len() != 0 {
 			t.Fatalf("args %v output: stdout=%q stderr=%q", args, stdout.String(), stderr.String())
 		}
 	}

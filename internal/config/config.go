@@ -59,6 +59,7 @@ const (
 	enableRemindersEnvVar       = "ICLOUD_MCP_ENABLE_REMINDERS"
 	enableDriveEnvVar           = "ICLOUD_MCP_ENABLE_DRIVE"
 	enablePhotosEnvVar          = "ICLOUD_MCP_ENABLE_PHOTOS"
+	enableMusicEnvVar           = "ICLOUD_MCP_ENABLE_MUSIC"
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
 	enableMailWriteEnvVar       = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
 	enableMailSendEnvVar        = "ICLOUD_MCP_ENABLE_MAIL_SEND"
@@ -112,6 +113,8 @@ type Permissions struct {
 	driveDelete bool
 	photosRead  bool
 	photosWrite bool
+	musicRead   bool
+	musicWrite  bool
 }
 
 // ParsePermissions parses ICLOUD_MCP_PERMISSIONS. The value is a comma
@@ -192,6 +195,10 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.photosRead = true
 		case "photos.write":
 			permissions.photosWrite = true
+		case "music.read":
+			permissions.musicRead = true
+		case "music.write":
+			permissions.musicWrite = true
 		default:
 			return Permissions{}, fmt.Errorf("invalid %s: unknown capability", permissionsEnvVar)
 		}
@@ -251,6 +258,7 @@ func (p Permissions) Effective(readOnly bool) Permissions {
 		p.driveWrite = false
 		p.driveDelete = false
 		p.photosWrite = false
+		p.musicWrite = false
 	}
 	return p
 }
@@ -322,6 +330,11 @@ type CapabilitySet struct {
 
 	PhotosRead  bool
 	PhotosWrite bool
+
+	// Music capabilities need ICLOUD_MCP_ENABLE_MUSIC=true. The gate grants
+	// reads. music.write is an explicit token and needs music.read.
+	MusicRead  bool
+	MusicWrite bool
 }
 
 // Capabilities resolves the effective permissions.
@@ -350,6 +363,8 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		DriveDelete: effective.driveDelete && effective.driveRead,
 		PhotosRead:  effective.photosRead,
 		PhotosWrite: effective.photosWrite && effective.photosRead,
+		MusicRead:   effective.musicRead,
+		MusicWrite:  effective.musicWrite && effective.musicRead,
 	}
 	if readOnly {
 		set.CalendarWrite, set.CalendarDelete = false, false
@@ -362,6 +377,7 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		set.RemindersLists, set.RemindersListsDelete = false, false
 		set.DriveWrite, set.DriveDelete = false, false
 		set.PhotosWrite = false
+		set.MusicWrite = false
 	}
 	return set
 }
@@ -396,6 +412,11 @@ func (p Permissions) RequestsDrive() bool {
 // RequestsPhotos reports whether any Photos capability is requested.
 func (p Permissions) RequestsPhotos() bool {
 	return p.photosRead || p.photosWrite
+}
+
+// RequestsMusic reports whether any Music capability is requested.
+func (p Permissions) RequestsMusic() bool {
+	return p.musicRead || p.musicWrite
 }
 
 // RequestsMailArchive reports whether the explicit Sent-copy capability is requested.
@@ -627,6 +648,11 @@ type Config struct {
 	// session through the same helper.
 	EnablePhotos bool
 
+	// EnableMusic is ICLOUD_MCP_ENABLE_MUSIC. Apple Music uses MusicKit and
+	// the Apple Music API through the same helper. Each call contacts Apple
+	// Music servers. Default false.
+	EnableMusic bool
+
 	// DeprecatedVariables names each deprecated variable that the
 	// environment sets, in a fixed order. It never holds a value, so the
 	// startup warning can name the variables without an account value.
@@ -677,6 +703,10 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		return nil, err
 	}
 	enablePhotos, err := parseBool(enablePhotosEnvVar, lookup(enablePhotosEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	enableMusic, err := parseBool(enableMusicEnvVar, lookup(enableMusicEnvVar))
 	if err != nil {
 		return nil, err
 	}
@@ -813,6 +843,7 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		EnableReminders:       enableReminders,
 		EnableDrive:           enableDrive,
 		EnablePhotos:          enablePhotos,
+		EnableMusic:           enableMusic,
 		EnableWatcher:         enableWatcher,
 		DeprecatedVariables:   deprecated,
 	}
@@ -904,6 +935,12 @@ func (c *Config) Validate() error {
 		}
 		if c.Permissions.RequestsPhotos() && !c.EnablePhotos {
 			return fmt.Errorf("%s requires %s=true for Photos capabilities", permissionsEnvVar, enablePhotosEnvVar)
+		}
+		if c.Permissions.RequestsMusic() && !c.EnableMusic {
+			return fmt.Errorf("%s requires %s=true for Music capabilities", permissionsEnvVar, enableMusicEnvVar)
+		}
+		if c.Permissions.musicWrite && !c.Permissions.musicRead {
+			return fmt.Errorf("%s requires music.read for music.write", permissionsEnvVar)
 		}
 		if c.Permissions.photosWrite && !c.Permissions.photosRead {
 			return fmt.Errorf("%s requires photos.read for photos.write", permissionsEnvVar)
@@ -1003,6 +1040,7 @@ func (c *Config) EffectivePermissions() Permissions {
 	permissions.remindersRead = c.EnableReminders
 	permissions.driveRead = c.EnableDrive
 	permissions.photosRead = c.EnablePhotos
+	permissions.musicRead = c.EnableMusic
 	return permissions
 }
 
@@ -1022,6 +1060,12 @@ func (c *Config) DriveEnabled() bool {
 func (c *Config) PhotosEnabled() bool {
 	set := c.Capabilities()
 	return set.PhotosRead || set.PhotosWrite
+}
+
+// MusicEnabled reports whether any Music capability is effective.
+func (c *Config) MusicEnabled() bool {
+	set := c.Capabilities()
+	return set.MusicRead || set.MusicWrite
 }
 
 // Capabilities returns the effective capability set.

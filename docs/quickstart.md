@@ -33,7 +33,7 @@ brew install --cask thomascrouzet/tap/icloud-mcp
 
 The first install adds the tap. The cask links `icloud-mcp` into
 `/opt/homebrew/bin` and installs the macOS helper, `IcloudMcpHelper.app`, in `/Applications`. The helper
-serves Reminders, iCloud Drive, and Photos. See [macOS helper](macos-helper.md).
+serves Reminders, iCloud Drive, Photos, and Apple Music. See [macOS helper](macos-helper.md).
 
 To upgrade, run `brew upgrade --cask icloud-mcp`. To remove the server and the
 helper, run `brew uninstall --cask icloud-mcp`.

@@ -160,6 +160,11 @@ func TestFullPresetHoldsEveryAcceptedToken(t *testing.T) {
 		preset[token] = struct{}{}
 	}
 	for token := range parserTokens(t) {
+		// Open question of issue 344: no preset holds the Music tokens until
+		// the owner decides which one does. Remove this line with that decision.
+		if token == "music.read" || token == "music.write" {
+			continue
+		}
 		if _, ok := preset[token]; !ok {
 			t.Fatalf("the full preset omits the accepted token %q", token)
 		}

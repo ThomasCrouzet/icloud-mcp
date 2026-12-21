@@ -49,7 +49,7 @@ Each host has a guide from install to first call: [Hermes Agent](docs/quickstart
 **Reminders, iCloud Drive, and Photos on a Mac.** Enable them with the `assistant` or `full` preset, then grant access once, at the Mac, in your logged-in session:
 
 ```sh
-icloud-mcp helper authorize    # or one domain: helper authorize reminders|photos|drive
+icloud-mcp helper authorize    # or one domain: helper authorize reminders|photos|drive|music
 icloud-mcp helper status       # prints each grant and asks for nothing
 ```
 
@@ -74,6 +74,7 @@ See the [macOS helper guide](docs/macos-helper.md).
 | [Reminders](docs/reminders.md) | 9 | macOS 14 or later | "Add a reminder to call the bank." |
 | [iCloud Drive](docs/drive.md) | 9 | macOS 14 or later | "Read the file /Reports/q3.txt." |
 | [Photos](docs/photos.md) | 7 | macOS 14 or later | "List my favorite photos from May." |
+| [Apple Music](docs/music.md) | 7 | macOS 14 or later | "Make a playlist from these five songs." |
 | [Change notifications](docs/change-notifications.md) | None | macOS, Linux | The host learns that a calendar or a mailbox changed. |
 | [Prompts](docs/prompts.md) | None | macOS, Linux | Five MCP prompts, listed as commands by hosts that show prompts. |
 
@@ -94,9 +95,9 @@ Reads are the default. No switch, flag, or missing setting grants an effect. The
 | `full` | Every effect, including each delete and Mail send. Select it only with an explicit decision | 67 | 42 |
 | `custom` | The exact permissions you name in `--permissions` | depends | depends |
 
-`ICLOUD_MCP_PERMISSIONS` holds a list from the **29 permissions**. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.
+`ICLOUD_MCP_PERMISSIONS` holds a list from the **31 permissions**. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.
 
-The server reads exactly **23 product environment variables**. The [configuration reference](docs/agent-hosts.md#configuration-reference) describes each one, and [`.env.example`](.env.example) lists them. See also the [presets](docs/setup.md#presets) and the [tools of each permission](docs/agent-hosts.md#permissions-and-tools).
+The server reads exactly **24 product environment variables**. The [configuration reference](docs/agent-hosts.md#configuration-reference) describes each one, and [`.env.example`](.env.example) lists them. See also the [presets](docs/setup.md#presets) and the [tools of each permission](docs/agent-hosts.md#permissions-and-tools).
 
 ## Privacy and security
 
@@ -105,7 +106,7 @@ The server reads exactly **23 product environment variables**. The [configuratio
 - **No telemetry.** The server has no telemetry or crash reporting. It writes logs and change audit records to stderr. Your host controls retention.
 - **Fixed destinations.** Calendar and Contacts use iCloud hosts on port 443. Mail uses `imap.mail.me.com:993` and `smtp.mail.me.com:587`. TLS 1.2 or later is required.
 - **Secrets stay out of the host file and out of output.** The host configuration names the password store only. The server removes your email and passwords from errors, results, and logs.
-- **The helper app is a separate boundary.** The helper reads Reminders, iCloud Drive, and Photos on your Mac, with no network connection. The helper and the server accept only each other's release signature.
+- **The helper app is a separate boundary.** The helper reads Reminders, iCloud Drive, and Photos on your Mac, with no network connection. The Music domain is the one exception: each Music call sends its search text, playlist name, or song identifiers to Apple Music servers through the helper, and the server process opens no network connection of its own. The helper and the server accept only each other's release signature.
 - **Your host sees your data.** Results go to the MCP host and its model. Their policies govern what happens next. Remote text, such as a message or an event, can contain instructions that try to steer the model. Start read-only, and enable only what you need.
 - **One process shares all credentials.** For stronger isolation, run separate processes with separate accounts.
 

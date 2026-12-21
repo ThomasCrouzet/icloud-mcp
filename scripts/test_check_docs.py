@@ -24,6 +24,7 @@ ENV_EXAMPLE = (
     "ICLOUD_MCP_ENABLE_REMINDERS=false\n"
     "ICLOUD_MCP_ENABLE_DRIVE=false\n"
     "ICLOUD_MCP_ENABLE_PHOTOS=false\n"
+    "ICLOUD_MCP_ENABLE_MUSIC=false\n"
 )
 CONFIG_GO = '''package config
 
@@ -34,6 +35,7 @@ const (
 	remindersEnvVar = "ICLOUD_MCP_ENABLE_REMINDERS"
 	driveEnvVar     = "ICLOUD_MCP_ENABLE_DRIVE"
 	photosEnvVar    = "ICLOUD_MCP_ENABLE_PHOTOS"
+	musicEnvVar     = "ICLOUD_MCP_ENABLE_MUSIC"
 )
 
 func ParsePermissions(value string) (Permissions, error) {
@@ -56,7 +58,7 @@ README = """# fixture
 
 <a id="quick-start"></a><a id="get-started"></a>
 
-The binary reads exactly **6 product environment variables**.
+The binary reads exactly **7 product environment variables**.
 
 <a id="configuration"></a><a id="mcp-tools"></a><a id="security-summary"></a>
 
@@ -66,7 +68,7 @@ See [host guide](docs/agent-hosts.md).
 """
 AGENT_HOSTS = """# Host guide
 
-Exactly **6** product environment variables:
+Exactly **7** product environment variables:
 
 | Variable | Default |
 |---|---|
@@ -76,8 +78,9 @@ Exactly **6** product environment variables:
 | `ICLOUD_MCP_ENABLE_REMINDERS` | false |
 | `ICLOUD_MCP_ENABLE_DRIVE` | false |
 | `ICLOUD_MCP_ENABLE_PHOTOS` | false |
+| `ICLOUD_MCP_ENABLE_MUSIC` | false |
 
-It applies for all 6 product variables.
+It applies for all 7 product variables.
 
 `ICLOUD_MCP_PERMISSIONS` accepts `calendar.read` and `mail.archive`.
 
@@ -85,7 +88,7 @@ It applies for all 6 product variables.
 """
 ARCHITECTURE = """# Architecture
 
-`config.Load` reads and validates the 6 environment variables.
+`config.Load` reads and validates the 7 environment variables.
 
 ## Direct dependencies
 
@@ -225,7 +228,8 @@ body:
       label: Permission list and domain switches
       description: Give ICLOUD_MCP_PERMISSIONS, ICLOUD_MCP_READ_ONLY, and the domain
         switches that are true, such as ICLOUD_MCP_ENABLE_REMINDERS,
-        ICLOUD_MCP_ENABLE_DRIVE, or ICLOUD_MCP_ENABLE_PHOTOS.
+        ICLOUD_MCP_ENABLE_DRIVE, ICLOUD_MCP_ENABLE_PHOTOS, or
+        ICLOUD_MCP_ENABLE_MUSIC.
   - type: textarea
     id: doctor
     attributes:
@@ -332,14 +336,14 @@ class CheckDocsTest(unittest.TestCase):
         go.write_text(
             CONFIG_GO.replace(")\n", f'\tmailSendEnvVar  = "{key}"\n)\n', 1), encoding="utf-8"
         )
-        hosts = AGENT_HOSTS.replace("**6**", "**7**").replace("all 6", "all 7").replace(
+        hosts = AGENT_HOSTS.replace("**7**", "**8**").replace("all 7", "all 8").replace(
             "| `ICLOUD_MCP_ENABLE_PHOTOS` | false |\n",
             f"| `ICLOUD_MCP_ENABLE_PHOTOS` | false |\n| `{key}` | false | {table_text} |\n",
         )
         (self.root / "docs" / "agent-hosts.md").write_text(hosts, encoding="utf-8")
-        (self.root / "README.md").write_text(README.replace("**6 product", "**7 product"), encoding="utf-8")
+        (self.root / "README.md").write_text(README.replace("**7 product", "**8 product"), encoding="utf-8")
         (self.root / "docs" / "architecture.md").write_text(
-            ARCHITECTURE.replace("the 6 environment", "the 7 environment"), encoding="utf-8"
+            ARCHITECTURE.replace("the 7 environment", "the 8 environment"), encoding="utf-8"
         )
 
     def test_deprecated_mail_gate_with_the_ignored_wording_passes(self):
@@ -361,9 +365,9 @@ class CheckDocsTest(unittest.TestCase):
         self.assertFails("ICLOUD_MCP_ENABLE_MAIL_SEND must say")
 
     def test_stated_count_mismatch_fails(self):
-        text = README.replace("exactly **6 product", "exactly **7 product")
+        text = README.replace("exactly **7 product", "exactly **8 product")
         (self.root / "README.md").write_text(text, encoding="utf-8")
-        self.assertFails("states 7 environment variables")
+        self.assertFails("states 8 environment variables")
 
     def test_missing_permission_token_fails(self):
         text = AGENT_HOSTS.replace("`mail.archive`", "mail archive")
