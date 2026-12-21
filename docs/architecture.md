@@ -498,10 +498,11 @@ form always fits. A result that cannot fit returns the
 `payload_too_large` tool error with the arguments that narrow it. The caller
 never receives a transport error for an ordinary result.
 
-Every Calendar, Contacts, Mail, and iCloud Drive tool declares an `outputSchema`. A write
-tool returns its result in `structuredContent`, for example the new UID, the
-ETag, or the moved UID that the next call needs. The Reminders and Photos tools
-declare no output schema.
+Every Calendar, Contacts, Mail, Reminders, iCloud Drive, and Photos tool
+declares an `outputSchema`. A write tool returns its result in
+`structuredContent`, for example the new UID, the ETag, or the moved UID that
+the next call needs. `export_photo_jpeg` returns its metadata in
+`structuredContent` and in the text copy, and the JPEG as image content.
 
 mcp-go checks the input schema before any middleware or handler. Its refusal
 text can repeat caller values. `mcptools.ConfigureSchemaRefusals` adds an
@@ -557,11 +558,11 @@ module or a version in this table differs from `go.mod`.
 |------------|---------------|---------------|
 | `github.com/emersion/go-webdav` | `v0.8.1` | CalDAV primitives. Discovery and conditional operations remain hand-written. |
 | `github.com/emersion/go-ical` | `v0.0.0-20261112170022-46c5b53a1723` | iCalendar parse/encode |
-| `github.com/mark3labs/mcp-go` | `v1.9.0` | MCP stdio, schemas, JSON-RPC |
+| `github.com/mark3labs/mcp-go` | `v1.10.0` | MCP stdio, schemas, JSON-RPC |
 | `github.com/teambition/rrule-go` | `v1.8.2` | Bounded recurrence with timezone preservation |
 | `golang.org/x/time` | `v0.16.0` | Per-domain rate limiters |
 | `github.com/emersion/go-vcard` | `v0.1.0` | vCard 3.0/4.0 read, 3.0 write |
-| `github.com/emersion/go-imap/v2` | `v2.0.0-beta.9` | IMAP behind `internal/mail/imapadapter` |
+| `github.com/emersion/go-imap/v2` | `v2.0.0-beta.10` | IMAP behind `internal/mail/imapadapter` |
 | `github.com/emersion/go-message` | `v0.18.2` | MIME / plain-text bounds |
 | `github.com/emersion/go-smtp` | `v0.26.0` | SMTP + STARTTLS |
 | `github.com/emersion/go-sasl` | `v0.0.0-20241020182733-b788ff22d5a6` | SASL PLAIN after STARTTLS |

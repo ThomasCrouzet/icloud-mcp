@@ -7,7 +7,7 @@ current `go.mod`.
 
 - `github.com/emersion/go-ical` `v0.0.0-20261112170022-46c5b53a1723`
   - Copyright (c) 2020 Simon Ser
-- `github.com/emersion/go-imap/v2` `v2.0.0-beta.9`
+- `github.com/emersion/go-imap/v2` `v2.0.0-beta.10`
   - Copyright (c) 2013 The Go-IMAP Authors
   - Copyright (c) 2016 Proton Technologies AG
   - Copyright (c) 2023 Simon Ser
@@ -22,11 +22,11 @@ current `go.mod`.
   - Copyright (c) 2016 Proton Technologies AG
 - `github.com/emersion/go-vcard` `v0.1.0`
   - Copyright (c) 2017 emersion
-- `github.com/emersion/go-webdav` `v0.8.0`
+- `github.com/emersion/go-webdav` `v0.8.1`
   - Copyright (c) 2020 Simon Ser
 - `github.com/google/jsonschema-go` `v0.4.3`
   - Copyright (c) 2025 JSON Schema Go Project Authors
-- `github.com/mark3labs/mcp-go` `v1.7.0`
+- `github.com/mark3labs/mcp-go` `v1.10.0`
   - Copyright (c) 2024 Anthropic, PBC
 - `github.com/spf13/cast` `v1.10.0`
   - Copyright (c) 2014 Steve Francia
@@ -107,9 +107,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-## golang.org/x/sys v0.50.0, golang.org/x/text v0.44.0, and golang.org/x/time v0.16.0
-
-`golang.org/x/sys` is linked into the macOS binary only.
+## golang.org/x/sys v0.51.0, golang.org/x/text v0.45.0, and golang.org/x/time v0.16.0
 
 Copyright 2009 The Go Authors.
 
