@@ -69,9 +69,12 @@ final class FakeAppleMusicLibrary: AppleMusicLibrary, @unchecked Sendable {
         return entries
     }
 
-    func createPlaylist(name: String, description: String?, songIDs: [String]) throws -> MusicWriteResult {
+    func createPlaylist(
+        name: String, description: String?, songIDs: [String], beforeWrite: () throws -> Void
+    ) throws -> MusicWriteResult {
         note("createPlaylist")
         lastSongIDs = songIDs
+        try beforeWrite()
         try fail()
         return MusicWriteResult(
             playlist: MusicPlaylist(id: "p.NEW", name: name, description: description, canEdit: true),
@@ -80,9 +83,10 @@ final class FakeAppleMusicLibrary: AppleMusicLibrary, @unchecked Sendable {
         )
     }
 
-    func addTracks(playlistID: String, songIDs: [String]) throws -> MusicWriteResult {
+    func addTracks(playlistID: String, songIDs: [String], beforeWrite: () throws -> Void) throws -> MusicWriteResult {
         note("addTracks")
         lastSongIDs = songIDs
+        try beforeWrite()
         try fail()
         return MusicWriteResult(
             playlist: MusicPlaylist(id: playlistID, name: "Road trip", canEdit: true, trackCount: songIDs.count),

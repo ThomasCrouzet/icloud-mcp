@@ -34,6 +34,13 @@ public struct MusicRouter: Sendable {
     }
 
     public func handle(_ request: Request) throws -> JSONValue {
+        try handle(request, abandoned: { false })
+    }
+
+    /// `abandoned` returns true after the server stopped waiting for this
+    /// request. A write checks it once, immediately before its POST, and does
+    /// not send when it is true. This is the rule of the Reminders domain.
+    public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         switch request.op {
         case .status:
             try request.args.rejectUnknown(allowed: [])
@@ -70,11 +77,11 @@ public struct MusicRouter: Sendable {
         case .createPlaylist:
             try request.args.rejectUnknown(allowed: ["name", "description", "song_ids"])
             try requireAccess()
-            return try createPlaylist(request.args)
+            return try createPlaylist(request.args, abandoned: abandoned)
         case .addTracks:
             try request.args.rejectUnknown(allowed: ["id", "song_ids"])
             try requireAccess()
-            return try addTracks(request.args)
+            return try addTracks(request.args, abandoned: abandoned)
         default:
             throw HelperError.validation(
                 ErrorReason.unknownOp,
@@ -139,20 +146,38 @@ public struct MusicRouter: Sendable {
         return .object(object)
     }
 
-    private func createPlaylist(_ args: JSONObject) throws -> JSONValue {
+    private func createPlaylist(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
         let name = try playlistName(args)
         let description = try args.optionalText("description", limit: MusicLimits.maxDescriptionBytes)
         let songIDs = try songIdentifiers(args, required: false)
-        return writeResult(try map { try library.createPlaylist(name: name, description: description, songIDs: songIDs) })
+        return writeResult(try map {
+            try library.createPlaylist(name: name, description: description, songIDs: songIDs) {
+                try Self.requireNotAbandoned(abandoned)
+            }
+        })
     }
 
-    private func addTracks(_ args: JSONObject) throws -> JSONValue {
+    private func addTracks(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
         let id = try identifier(args, "id")
         let songIDs = try songIdentifiers(args, required: true)
-        return writeResult(try map { try library.addTracks(playlistID: id, songIDs: songIDs) })
+        return writeResult(try map {
+            try library.addTracks(playlistID: id, songIDs: songIDs) {
+                try Self.requireNotAbandoned(abandoned)
+            }
+        })
     }
 
     // MARK: - Argument helpers
+
+    /// The same error and text as the Reminders write queue.
+    private static func requireNotAbandoned(_ abandoned: () -> Bool) throws {
+        guard !abandoned() else {
+            throw HelperError.timeout(
+                ErrorReason.workTimeout,
+                "the change was not made because the request timed out before it started"
+            )
+        }
+    }
 
     private func requireAccess() throws {
         if let error = library.authorizationStatus().error() { throw error }

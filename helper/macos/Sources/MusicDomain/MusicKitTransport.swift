@@ -32,15 +32,21 @@ public struct MusicKitTransport: MusicTransport {
         }
     }
 
-    public func send(_ request: MusicHTTPRequest, timeout: TimeInterval) throws -> MusicHTTPResponse {
+    /// The one place that builds the URL of a call. Tests read it without
+    /// MusicKit or the network.
+    static func urlRequest(for request: MusicHTTPRequest, timeout: TimeInterval) -> URLRequest? {
         var components = URLComponents()
         components.scheme = "https"
         components.host = "api.music.apple.com"
         components.path = request.path
         if !request.query.isEmpty {
-            components.queryItems = request.query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+            // URLComponents leaves "+" raw, and Apple reads a raw "+" as a space.
+            // Encode every byte that is not unreserved, so "+" becomes "%2B".
+            components.percentEncodedQueryItems = request.query.sorted { $0.key < $1.key }.map {
+                URLQueryItem(name: Self.encode($0.key), value: Self.encode($0.value))
+            }
         }
-        guard let url = components.url else { throw MusicTransportError.noResponse }
+        guard let url = components.url else { return nil }
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = request.method
         urlRequest.timeoutInterval = timeout
@@ -48,6 +54,19 @@ public struct MusicKitTransport: MusicTransport {
             urlRequest.httpBody = body
             urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
+        return urlRequest
+    }
+
+    private static let unreserved = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    )
+
+    private static func encode(_ text: String) -> String {
+        text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+    }
+
+    public func send(_ request: MusicHTTPRequest, timeout: TimeInterval) throws -> MusicHTTPResponse {
+        guard let urlRequest = Self.urlRequest(for: request, timeout: timeout) else { throw MusicTransportError.noResponse }
         let fixed = urlRequest
         let result = Blocking.run(timeout: timeout) { () async throws -> MusicHTTPResponse in
             do {

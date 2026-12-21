@@ -151,7 +151,9 @@ public struct RestMusicLibrary: AppleMusicLibrary {
 
     // MARK: - Writes
 
-    public func createPlaylist(name: String, description: String?, songIDs: [String]) throws -> MusicWriteResult {
+    public func createPlaylist(
+        name: String, description: String?, songIDs: [String], beforeWrite: () throws -> Void
+    ) throws -> MusicWriteResult {
         // Reads first. Apple Music ignores an unknown catalog identifier
         // without an error, so the call stops before any write.
         try requireKnownSongs(songIDs)
@@ -166,7 +168,7 @@ public struct RestMusicLibrary: AppleMusicLibrary {
             method: "POST",
             path: "/v1/me/library/playlists",
             body: try Self.encode(body)
-        ))
+        ), beforeWrite: beforeWrite)
         // The create call takes no client token and returns no outcome that a
         // retry could check. Without an identifier there is nothing to read
         // back, so the outcome stays unknown.
@@ -180,7 +182,7 @@ public struct RestMusicLibrary: AppleMusicLibrary {
         return MusicWriteResult(playlist: playlist, added: songIDs.count, confirmed: confirmed)
     }
 
-    public func addTracks(playlistID: String, songIDs: [String]) throws -> MusicWriteResult {
+    public func addTracks(playlistID: String, songIDs: [String], beforeWrite: () throws -> Void) throws -> MusicWriteResult {
         let current = try playlist(id: playlistID)
         // Apple staff advise a canEdit check before an add. A playlist that
         // does not report canEdit counts as not editable.
@@ -193,7 +195,7 @@ public struct RestMusicLibrary: AppleMusicLibrary {
             method: "POST",
             path: "/v1/me/library/playlists/\(playlistID)/tracks",
             body: try Self.encode(body)
-        ))
+        ), beforeWrite: beforeWrite)
         // 202 and 204 carry no body. Only a read shows the change.
         var confirmed = false
         var after: Int?
@@ -272,7 +274,10 @@ public struct RestMusicLibrary: AppleMusicLibrary {
     }
 
     /// Sends a write once. A timeout or a 5xx answer leaves the outcome unknown.
-    private func write(_ request: MusicHTTPRequest) throws -> MusicHTTPResponse {
+    /// `beforeWrite` runs immediately before the POST, so an error from it
+    /// means that nothing was sent.
+    private func write(_ request: MusicHTTPRequest, beforeWrite: () throws -> Void) throws -> MusicHTTPResponse {
+        try beforeWrite()
         let response: MusicHTTPResponse
         do {
             response = try transport.send(request, timeout: timing.requestSeconds)

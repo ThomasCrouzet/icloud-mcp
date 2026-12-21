@@ -45,6 +45,6 @@ public struct MusicDomain: DomainHandling {
                 "unknown op for this domain: \(request.op.rawValue)"
             )
         }
-        return try router.handle(request)
+        return try router.handle(request, abandoned: abandoned)
     }
 }

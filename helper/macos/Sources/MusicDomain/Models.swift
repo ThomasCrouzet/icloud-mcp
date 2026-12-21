@@ -194,8 +194,23 @@ public protocol AppleMusicLibrary: Sendable {
     func searchCatalog(text: String, kind: MusicKind, limit: Int) throws -> [MusicEntry]
     func recentlyPlayed(limit: Int) throws -> [MusicEntry]
 
-    /// Sends one write. It never retries.
-    func createPlaylist(name: String, description: String?, songIDs: [String]) throws -> MusicWriteResult
-    /// Sends one write. It never retries.
-    func addTracks(playlistID: String, songIDs: [String]) throws -> MusicWriteResult
+    /// Sends one write. It never retries. `beforeWrite` runs once, immediately
+    /// before the POST and after every read of the call. It throws to stop the
+    /// write, as the router does when the server stopped waiting.
+    func createPlaylist(
+        name: String, description: String?, songIDs: [String], beforeWrite: () throws -> Void
+    ) throws -> MusicWriteResult
+    /// Sends one write. It never retries. See `createPlaylist`.
+    func addTracks(playlistID: String, songIDs: [String], beforeWrite: () throws -> Void) throws -> MusicWriteResult
+}
+
+public extension AppleMusicLibrary {
+    /// A write with no abandonment check, for callers that have no request.
+    func createPlaylist(name: String, description: String?, songIDs: [String]) throws -> MusicWriteResult {
+        try createPlaylist(name: name, description: description, songIDs: songIDs, beforeWrite: {})
+    }
+
+    func addTracks(playlistID: String, songIDs: [String]) throws -> MusicWriteResult {
+        try addTracks(playlistID: playlistID, songIDs: songIDs, beforeWrite: {})
+    }
 }

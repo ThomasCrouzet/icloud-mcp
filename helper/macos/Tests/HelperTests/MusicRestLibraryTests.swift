@@ -332,6 +332,36 @@ final class MusicRestLibraryTests: XCTestCase {
         }
     }
 
+    func test401WithAnAuthorizedGrantIsAPlainRefusalWithOrWithoutASubscription() {
+        for subscription in [true, false] {
+            let transport = FakeMusicTransport { _ in MusicHTTPResponse(status: 401) }
+            transport.access = .authorized
+            transport.subscription = subscription
+            let library = RestMusicLibrary(transport: transport, timing: fast)
+            XCTAssertThrowsError(try library.playlists(limit: 1, offset: 0), "subscription \(subscription)") { error in
+                XCTAssertEqual(error as? MusicStoreError, .rejected(status: 401), "subscription \(subscription)")
+            }
+            XCTAssertThrowsError(try library.createPlaylist(name: "Mix", description: nil, songIDs: [])) { error in
+                XCTAssertEqual(error as? MusicStoreError, .rejected(status: 401), "write, subscription \(subscription)")
+            }
+            XCTAssertEqual(transport.posts().count, 1)
+        }
+    }
+
+    func test401NamesTheGrantStateWhateverTheSubscription() {
+        for access in [MusicAccess.denied, .restricted, .notDetermined] {
+            for subscription in [true, false] {
+                let transport = FakeMusicTransport { _ in MusicHTTPResponse(status: 401) }
+                transport.access = access
+                transport.subscription = subscription
+                let library = RestMusicLibrary(transport: transport, timing: fast)
+                XCTAssertThrowsError(try library.playlists(limit: 1, offset: 0), "\(access)") { error in
+                    XCTAssertEqual(error as? MusicStoreError, .access(access), "\(access)")
+                }
+            }
+        }
+    }
+
     func test403WithoutASubscriptionIsASubscriptionError() {
         let transport = FakeMusicTransport { _ in MusicHTTPResponse(status: 403) }
         transport.subscription = false
@@ -394,6 +424,53 @@ final class MusicRestLibraryTests: XCTestCase {
         XCTAssertEqual(rows.first?.durationSeconds, 61)
         XCTAssertEqual(rows.first?.catalogID, "1")
         XCTAssertEqual(rows.first?.catalog, true)
+    }
+
+    // MARK: - The request that reaches Apple (real transport request builder)
+
+    func testTheTransportBuildsOnlyHttpsRequestsToTheAppleMusicHost() throws {
+        let requests = [
+            MusicHTTPRequest(method: "GET", path: "/v1/me/library/playlists", query: ["limit": "5"]),
+            MusicHTTPRequest(method: "POST", path: "/v1/me/library/playlists", body: Data("{}".utf8)),
+            MusicHTTPRequest(method: "GET", path: "/v1/catalog/fr/search", query: ["term": "http://evil.example/@x"]),
+            MusicHTTPRequest(method: "GET", path: "/v1/me/library/playlists/p.A"),
+        ]
+        for request in requests {
+            let built = try XCTUnwrap(MusicKitTransport.urlRequest(for: request, timeout: 3))
+            let url = try XCTUnwrap(built.url)
+            XCTAssertEqual(url.scheme, "https")
+            XCTAssertEqual(url.host, "api.music.apple.com")
+            XCTAssertNil(url.port)
+            XCTAssertNil(url.user)
+            XCTAssertEqual(built.httpMethod, request.method)
+            XCTAssertEqual(built.timeoutInterval, 3)
+            XCTAssertNil(built.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertNil(built.value(forHTTPHeaderField: "Music-User-Token"))
+            XCTAssertEqual(built.httpBody, request.body)
+        }
+    }
+
+    func testAPlusSignInSearchTextIsEncodedSoAppleDoesNotReadASpace() throws {
+        let request = MusicHTTPRequest(
+            method: "GET",
+            path: "/v1/catalog/fr/search",
+            query: ["term": "AC+DC & Co a=b#c", "types": "songs", "limit": "5"]
+        )
+        let built = try XCTUnwrap(MusicKitTransport.urlRequest(for: request, timeout: 3))
+        let query = try XCTUnwrap(built.url?.query(percentEncoded: true))
+        XCTAssertTrue(query.contains("term=AC%2BDC%20%26%20Co%20a%3Db%23c"), query)
+        XCTAssertFalse(query.contains("+"), "a raw plus sign reads as a space at Apple")
+        // The decoded value is what the caller sent.
+        let items = URLComponents(url: try XCTUnwrap(built.url), resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(items?.first { $0.name == "term" }?.value, "AC+DC & Co a=b#c")
+        XCTAssertEqual(items?.first { $0.name == "types" }?.value, "songs")
+        XCTAssertEqual(items?.first { $0.name == "limit" }?.value, "5")
+    }
+
+    func testTheEncodedQueryKeepsTheKeyOrderAndNonAsciiText() throws {
+        let request = MusicHTTPRequest(method: "GET", path: "/v1/me/library/search", query: ["term": "Beyonc\u{e9} / 100%", "limit": "3"])
+        let built = try XCTUnwrap(MusicKitTransport.urlRequest(for: request, timeout: 3))
+        XCTAssertEqual(built.url?.query(percentEncoded: true), "limit=3&term=Beyonc%C3%A9%20%2F%20100%25")
     }
 
     func testNoRequestCarriesATokenOrAHeader() throws {
