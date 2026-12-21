@@ -192,7 +192,10 @@ domain and exits 1 when one of them is not ready.
 - `unavailable` with reason `launch_failed`: macOS did not start the app, or its
   socket did not appear in time. The first launch of a quarantined copy waits
   for the confirmation to open the app. Accept it. If the command still fails,
-  run `icloud-mcp helper authorize reminders` again.
+  run `icloud-mcp helper authorize reminders` again. A helper from an older
+  release also fails this way for a domain that it does not serve, for example
+  Maps: it exits with status 2 at start. Install the helper from the same
+  release as the binary.
 - `unavailable` with reason `helper_identity_mismatch`: the client refuses the
   app, because its signature is not the project Developer ID or the app name
   does not match. Install the signed helper from a release asset.

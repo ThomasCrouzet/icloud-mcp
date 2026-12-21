@@ -16,8 +16,9 @@ public enum MapsLimits {
     /// Work budget of one Maps request in the socket server: the request cap
     /// plus a margin, so the router always answers before the server gives up.
     public static let workBudgetSeconds = 35
-    /// Minimum retry delay of a rate limit, and the cool-down after MapKit
-    /// answers with a throttle. The delay never exceeds the window.
+    /// The cool-down after MapKit answers with a throttle, and the least delay
+    /// that the helper then reports. A refusal by the window alone reports
+    /// 1 to 60 seconds. No delay exceeds the window.
     public static let retryAfterSeconds = 30
     /// A departure lies at most this many days ahead.
     public static let maxDepartureDays = 7

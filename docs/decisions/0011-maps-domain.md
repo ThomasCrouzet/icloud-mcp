@@ -5,6 +5,8 @@
 - Scope: one helper domain, one capability token, four read tools, one new
   network effect. No new credential and no resource scope.
 - Decision owner: maintainers.
+- Correction note, 2026-12-22: see "Correction of 2026-12-22" below. It changes
+  the retry, the retry delay, the timeout row, and the budget clock.
 
 ## Decision
 
@@ -61,8 +63,8 @@ What a user can conclude from this boundary:
 
 | Bound | Value | Reason |
 |-------|-------|--------|
-| Calls per process | 12 in any 60 s window | The first error came after 39 successes in 31 s. A 12 per minute budget stays well below the measured ceiling. The ceiling belongs to the account and can change, so the server does not promise it. |
-| Retry | one retry after 30 s, only on `MKErrorDomain` 4, and only when the budget is spent | The same call succeeded after 30 s and failed after 5 s. |
+| Calls per helper process | 12 in any 60 s window | The first error came after 39 successes in 31 s. A 12 per minute budget stays well below the measured ceiling. The ceiling belongs to the account and can change, so the server does not promise it. The budget belongs to one helper process, and each server process starts its own helper. |
+| Retry | none by the helper or the server. The helper returns `rate_limited` with `retry_after_seconds` (1 to 60), and the caller retries once after it. Corrected 2026-12-22: the first text said "one retry after 30 s" | The same call succeeded after 30 s and failed after 5 s. A helper that slept 30 s would outlast the 25 s tool deadline. |
 | Per-call timeout | 30 s, then `cancel()` | The probe bound every call this way and no ETA call needed more than 0.8 s. |
 | Search results | default 10, maximum 25 | 25 is the page that MapKit returned. The tool does not page further. |
 | Search radius | default 1500 m, maximum 50 km | 1500 m is the measured value. The maximum keeps a query local and bounded. |
@@ -79,14 +81,47 @@ What a user can conclude from this boundary:
 | Not macOS, or the helper is absent | `unavailable` | `not_darwin` or `helper_unavailable` |
 | Bad input: mode, coordinate, radius, limit, text length | `validation` | One reason per rule |
 | Empty search or geocode result | `not_found` | `no_result` |
-| `MKErrorDomain` 4 inside the budget | `unavailable` | `no_direction` |
-| `MKErrorDomain` 3, or code 4 with the budget spent | `rate_limited` | `apple_rate_limit`, with `retry_after` 30 |
-| Any other MapKit error, or the 30 s timeout | `unavailable` | `upstream`, with the domain and the code in `details` |
+| `MKErrorDomain` 5 (directions not found), with any budget | `unavailable` | `no_direction`, and no cool-down |
+| `MKErrorDomain` 4 on a directions call, with a free call left after it | `unavailable` | `no_direction` |
+| `MKErrorDomain` 3, or code 4 on a directions call that left no free call | `rate_limited` | `apple_rate_limit`, with `retry_after_seconds` from 1 to 60 (30 to 60 after a MapKit throttle) |
+| Any other MapKit error | `unavailable` | `upstream`, with the domain and the code in `details` |
+| A call that outlasts the 25 s tool deadline | `timeout` | `deadline`, `retryable` false, as for every tool deadline |
+| A placemark without a location | `not_found` | `no_result` when it is the only row. In a list of rows, the row is dropped |
 
 A rate limit is a server-side effect that no local check can prove. The code
 therefore never reports a permanent failure for code 4. It reports
 `rate_limited` only when its own budget is spent, and `unavailable` with
 `no_direction` otherwise.
+
+Code 4 on the twelfth call stays `rate_limited`. That call used the last free
+call, so it counts as spent, although the call itself was inside the budget.
+Probe 0008 saw MapKit throttle a burst as code 4, and a call that the budget
+refuses never reaches MapKit, so code 4 at that point is more likely the
+throttle than a missing route. A wrong guess costs the caller one retry after
+the delay. A test pins this. The eleventh call with code 4 is `no_direction`.
+
+## Correction of 2026-12-22
+
+The first text of this record had four errors. The code and the pages now
+follow the corrected text.
+
+1. The helper never sleeps. A retry after 30 s would outlast the 25 s tool
+   deadline, so the helper returns `rate_limited` with `retry_after_seconds`
+   and the caller decides. The earlier "one retry after 30 s" and "`retry_after`
+   30" were wrong.
+2. `retry_after_seconds` runs from 1 to 60. It is 30 to 60 after MapKit throttles,
+   because 30 s is the cool-down. A refusal by the window alone reports the time
+   until the oldest call leaves the window, at least 1 s.
+3. A slow call reaches the caller as `timeout` with reason `deadline`, at the 25 s
+   tool deadline. The row "the 30 s timeout is `upstream`" was unreachable through
+   the server, because the 30 s call timeout and the 32 s request cap sit behind
+   the tool deadline. They protect the helper only.
+4. The budget belongs to one helper process, and a server restart starts a new
+   one. The window counts on a monotonic clock that also runs while the Mac
+   sleeps, so a change of the system clock moves no call in or out of it.
+
+Also added: `MKErrorDomain` 5 is `no_direction` with any budget, and a placemark
+without a location is never reported as the coordinate 0,0.
 
 ## Open items
 

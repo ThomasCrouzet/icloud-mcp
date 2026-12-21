@@ -69,7 +69,7 @@ same table. Each preset also sets the domain gates its tokens need.
 |---|---|---|---|
 | `read-only` (default) | `calendar.read` and `contacts.read`, plus `mail.read` after the Mail address confirmation | true | 14 / 14, or 19 / 19 with Mail |
 | `assistant` | `calendar.read`, `calendar.write` and `contacts.read`, the `reminders.read`, `reminders.write`, `drive.read`, and `photos.read` tokens on macOS, plus `mail.read` and `mail.drafts` after the Mail address confirmation | false | 29 / 16, or 36 / 23 with Mail |
-| `full` | every token, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, `mail.mailboxes.write`, `mail.mailboxes.delete`, `calendar.collections`, `calendar.collections.delete`, and on macOS `reminders.delete`, `reminders.lists`, `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`, `photos.read`, and `photos.write` | false | 67 / 42 |
+| `full` | every token except `maps.read`, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, `mail.mailboxes.write`, `mail.mailboxes.delete`, `calendar.collections`, `calendar.collections.delete`, and on macOS `reminders.delete`, `reminders.lists`, `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`, `photos.read`, and `photos.write` | false | 67 / 42 |
 | `custom` | the exact tokens you name | true when no token grants an effect | depends |
 
 Many Apple IDs have no iCloud Mail address. In interactive setup, every preset

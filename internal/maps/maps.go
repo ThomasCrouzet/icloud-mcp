@@ -47,9 +47,11 @@ const (
 	Window = 60 * time.Second
 	// CallTimeout bounds one MapKit call in the helper.
 	CallTimeout = 30 * time.Second
-	// RetryAfter is the cool-down that the helper reports after MapKit
-	// throttles. It is longer than the tool deadline, so no tool call waits
-	// for it: the caller retries once after this delay.
+	// RetryAfter is the cool-down that the helper starts after MapKit
+	// throttles. The helper reports 30 to 60 s then, and 1 to 60 s when its
+	// own budget refuses a call. Neither the helper nor the server sleeps for
+	// the delay: the caller retries once after it. The cool-down is longer
+	// than the tool deadline, so a tool call could not hold it anyway.
 	RetryAfter = 30 * time.Second
 	// RequestCap bounds the MapKit waiting of one request in the helper. An
 	// address pair needs three calls, so the cap, not CallTimeout, bounds

@@ -30,7 +30,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **24** product environment variables:
+Exactly **24** product environment variables: 22 that the server uses, and 2 deprecated names (`ICLOUD_MCP_ENABLE_MAIL_WRITE`, `ICLOUD_MCP_ENABLE_MAIL_SEND`) that it reads and ignores:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -154,7 +154,7 @@ stderr. The default format is `json`.
 ## Permissions and tools
 
 There are 30 permissions. Each one adds the tools or the effect of one row.
-The server registers 8 tools with the default read-only profile, and 67 when
+The server registers 8 tools with the default read-only profile, and 71 when
 explicit permissions and domain gates enable every capability.
 `icloud_capabilities` is always present. It shows the enabled domains and
 tools, and it makes no account request. A disabled tool does not exist for the

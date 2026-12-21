@@ -45,7 +45,7 @@ It does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
-1. `config.Load` reads and validates the 24 environment variables. It resolves
+1. `config.Load` reads and validates the 24 environment variables (22 in use, 2 deprecated and ignored). It resolves
    boot-only `file://` identity and password values.
 2. Each secret file must be a regular file of 4 KiB or less. Its mode must be
    0600 or stricter.

@@ -80,7 +80,7 @@ instructions.
 | Calls to MapKit | 12 in any 60 s window, per server process |
 | One MapKit call | 30 s, then the helper cancels it |
 | One request, all its MapKit calls | 32 s |
-| Retry | one, after 30 s, only for MapKit error 4 with the budget spent |
+| Retry | none by the helper or the server. A `rate_limited` error gives `retry_after_seconds` (1 to 60), and the caller retries once after it |
 | Search results | 10 by default, 25 at most |
 | Search radius | 1,500 m by default, 50,000 m at most |
 | Search text | 256 bytes |
@@ -94,7 +94,9 @@ calls than the budget has left is refused whole, before any call starts. A
 retry uses the budget like any other call.
 
 The budget belongs to the helper process. Each server process starts its own
-helper, so a restart resets it. The 12 calls per minute are a bound that this
+helper, so a restart resets it. It counts on a monotonic clock that also runs
+while the Mac sleeps, so a change of the system clock moves no call in or out of
+the window. The 12 calls per minute are a bound that this
 project sets. Apple does not publish its own limit.
 
 ## Deadlines
@@ -108,10 +110,15 @@ One Maps call passes through these bounds, from the inside out:
 5. The MCP tool timeout: 25 s, plus a 2 s grace.
 
 The tool timeout is the shortest, so it ends a slow call first. The caller then
-gets `timeout` with reason `deadline`. The helper can still finish the call in
-the background, and its budget stays spent. The server never sleeps for the
-retry delay: the retry delay of 30 s is longer than the tool timeout, so the
-caller waits and calls again.
+gets `timeout` with reason `deadline`, and `retryable` is false, as for every
+tool deadline. A new call is safe, because the four tools only read. The helper
+can still finish the first call in the background and keep its budget spent, so
+the new call can meet `rate_limited`. Through the server, the 30 s call timeout
+and the 32 s request cap never end a call: the 25 s tool timeout comes first.
+
+Neither the helper nor the server sleeps for a retry delay. The helper returns
+`rate_limited` with `retry_after_seconds` from 1 to 60, and the caller waits
+and calls again once.
 
 ## Error codes
 
@@ -122,17 +129,23 @@ Maps uses the public codes and adds `details.reason`. See
 | Code | Reason | Next action |
 |------|--------|-------------|
 | `unavailable` | `not_darwin`, `helper_not_found` | Maps runs on macOS only, through the signed helper |
+| `unavailable` | `launch_failed` | An installed helper from an older release does not serve Maps and exits at start. Install `IcloudMcpHelper.app` from the same release as the binary |
 | `validation` | `invalid_mode`, `invalid_coordinate`, `invalid_place`, `invalid_radius`, `invalid_limit`, `empty_text`, `invalid_departure`, `departure_too_far`, `unknown_field`, `missing_field`, `invalid_field` | Fix the argument. The message names the field, never its value |
 | `not_found` | `no_result` | The search or the address found nothing. Change the text |
-| `unavailable` | `no_direction` | MapKit has no answer for this pair. Try another mode or a nearer pair |
+| `unavailable` | `no_direction` | MapKit has no route for this pair and mode (error 5), or error 4 inside the budget. Try another mode or a nearer pair |
 | `rate_limited` | `apple_rate_limit` | Wait `retry_after_seconds`, then retry once |
-| `unavailable` | `upstream` | Another MapKit error, or the 30 s timeout. `details` holds the error domain and code |
-| `timeout` | `deadline` | The tool deadline ended the call. Call again |
+| `unavailable` | `upstream` | Another MapKit error. `details` holds the error domain and code |
+| `timeout` | `deadline` | The tool deadline ended the call. `retryable` is false. A new call is safe, but the helper may still hold the first one, so it can meet `rate_limited` |
 
 MapKit answers a burst of calls with error 4 (`MKErrorDomain`, "Directions are
-not available") and not with the documented throttle code 3. Inside the
-budget, error 4 means `no_direction`. With the budget spent, it means
-`rate_limited`.
+not available") and not with the documented throttle code 3. A directions call
+with error 4 is `no_direction` while the budget has a free call left after it.
+When the call used the last free call, or the budget was already spent, it is
+`rate_limited`. This includes the twelfth call of a window: a refused call never
+reaches MapKit, so error 4 at that point is more likely the throttle. A wrong
+guess costs the caller one retry after the delay. Error 5 (`MKErrorDomain`,
+directions not found) is always `no_direction`, and it starts no cool-down.
+Error 3 is always `rate_limited`.
 
 ## Known limits
 
@@ -144,6 +157,8 @@ budget, error 4 means `no_direction`. With the budget spent, it means
 - The network boundary rests on Apple documentation. The local network sample
   kept no row, so the record names no process and no host. This measurement is
   open. See [probe 0008](research/0008-mapkit-probe-20261210.md).
+- A search or geocode row that MapKit returns without a location is dropped.
+  If every row is dropped, the call returns `no_result`.
 - A departure gives a traffic-aware time only for the cases that MapKit
   supports. The probe measured a departure of now.
 - Quotas, billing, and the behavior with Location Services off are not
