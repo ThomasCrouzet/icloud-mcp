@@ -232,6 +232,9 @@ public enum PhotoStoreError: Error, Sendable, Equatable {
     case tooLarge
     /// The target is an iCloud Shared Album, which the helper never changes.
     case sharedAlbumReadOnly
+    /// The server stopped waiting for the request before its change request,
+    /// so the library was not changed.
+    case abandoned
     /// The library did not confirm a change in time, so the change can still
     /// land. The client reports outcome_unknown, not a failure.
     case unconfirmed
@@ -273,7 +276,10 @@ public protocol PhotoLibrary: Sendable {
     func assets(_ query: PhotoQuery) throws -> PhotoSearchResult
     func asset(id: String, includeLocation: Bool) throws -> PhotoAsset
     func jpeg(id: String, maxPixels: Int) throws -> PhotoExport
-    func updateFlags(id: String, favorite: Bool?, hidden: Bool?) throws -> PhotoAsset
-    func createAlbum(title: String) throws -> PhotoAlbum
-    func addAsset(id: String, toAlbum albumID: String) throws -> PhotoAlbum
+    /// The three writes check `abandoned` after their reads and immediately
+    /// before the change request. They throw `PhotoStoreError.abandoned` and
+    /// change nothing when it is true.
+    func updateFlags(id: String, favorite: Bool?, hidden: Bool?, abandoned: () -> Bool) throws -> PhotoAsset
+    func createAlbum(title: String, abandoned: () -> Bool) throws -> PhotoAlbum
+    func addAsset(id: String, toAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum
 }

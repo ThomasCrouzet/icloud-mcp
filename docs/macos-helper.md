@@ -148,6 +148,12 @@ the budget ends, so the call returns. A coordination that was still blocked
 makes no change. A write that was already inside the file write can land, so
 the caller keeps `outcome_unknown`.
 
+A Reminders, iCloud Drive, or Photos change that starts late does not run. The
+helper checks the abandon signal right before the change request. For a Photos
+change this is after the reads of the call (the asset and the album) and
+immediately before the PhotoKit change request. When the signal is set, the
+helper makes no change and replies `timeout` with reason `work_timeout`.
+
 A request that still runs after its reply is a late request. While a late
 change runs, the helper refuses each other change with `unavailable` and
 reason `busy`. Reads continue. The helper does not exit on idle while a late

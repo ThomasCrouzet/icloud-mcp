@@ -26,6 +26,12 @@ public struct PhotosRouter: Sendable {
     }
 
     public func handle(_ request: Request) throws -> JSONValue {
+        try handle(request, abandoned: { false })
+    }
+
+    /// `abandoned` is true when the server stopped waiting for the request.
+    /// Each write checks it right before its change request.
+    public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         switch request.op {
         case .status:
             try request.args.rejectUnknown(allowed: [])
@@ -61,18 +67,18 @@ public struct PhotosRouter: Sendable {
         case .updateAsset:
             try request.args.rejectUnknown(allowed: ["id", "favorite", "hidden"])
             try requireWrite()
-            return try updateAsset(request.args)
+            return try updateAsset(request.args, abandoned: abandoned)
         case .createAlbum:
             try request.args.rejectUnknown(allowed: ["title"])
             try requireWrite()
             let title = try albumTitle(request.args)
-            return albumResult(try map { try library.createAlbum(title: title) })
+            return albumResult(try map { try library.createAlbum(title: title, abandoned: abandoned) })
         case .addToAlbum:
             try request.args.rejectUnknown(allowed: ["id", "album_id"])
             try requireWrite()
             let id = try identifier(request.args, "id")
             let albumID = try identifier(request.args, "album_id")
-            return albumResult(try map { try library.addAsset(id: id, toAlbum: albumID) })
+            return albumResult(try map { try library.addAsset(id: id, toAlbum: albumID, abandoned: abandoned) })
         default:
             throw HelperError.validation(
                 ErrorReason.unknownOp,
@@ -201,7 +207,7 @@ public struct PhotosRouter: Sendable {
         return .object(object)
     }
 
-    private func updateAsset(_ args: JSONObject) throws -> JSONValue {
+    private func updateAsset(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
         let id = try identifier(args, "id")
         let favorite = try args.optionalBool("favorite")
         let hidden = try args.optionalBool("hidden")
@@ -211,7 +217,7 @@ public struct PhotosRouter: Sendable {
                 "update_asset needs favorite or hidden"
             )
         }
-        let asset = try map { try library.updateFlags(id: id, favorite: favorite, hidden: hidden) }
+        let asset = try map { try library.updateFlags(id: id, favorite: favorite, hidden: hidden, abandoned: abandoned) }
         var object = JSONObject()
         object["asset"] = asset.json
         return .object(object)
@@ -333,6 +339,12 @@ public struct PhotosRouter: Sendable {
             return .validation(
                 ErrorReason.sharedAlbumReadOnly,
                 "the album is an iCloud Shared Album, which is read only"
+            )
+        case .abandoned:
+            // The message and the code are those of the Reminders domain.
+            return .timeout(
+                ErrorReason.workTimeout,
+                "the change was not made because the request timed out before it started"
             )
         case .failed(let message):
             return .internalFailure(message, reason: ErrorReason.photoKitError)

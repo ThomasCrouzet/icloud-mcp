@@ -188,11 +188,12 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
 
     // MARK: - Writes
 
-    public func updateFlags(id: String, favorite: Bool?, hidden: Bool?) throws -> PhotoAsset {
+    public func updateFlags(id: String, favorite: Bool?, hidden: Bool?, abandoned: () -> Bool) throws -> PhotoAsset {
         guard favorite != nil || hidden != nil else {
             throw PhotoStoreError.failed("no flag to change")
         }
         guard let asset = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
+        try Self.beforeChange(abandoned)
         try performChanges {
             let request = PHAssetChangeRequest(for: asset)
             if let favorite { request.isFavorite = favorite }
@@ -202,10 +203,11 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         return Self.record(updated, includeLocation: false)
     }
 
-    public func createAlbum(title: String) throws -> PhotoAlbum {
+    public func createAlbum(title: String, abandoned: () -> Bool) throws -> PhotoAlbum {
         // The change request names the album that this call created, so a
         // second album with the same title can never answer for it.
         let box = PlaceholderBox()
+        try Self.beforeChange(abandoned)
         try performChanges {
             let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
             box.set(identifier: request.placeholderForCreatedAssetCollection.localIdentifier)
@@ -221,7 +223,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         return Self.album(collection)
     }
 
-    public func addAsset(id: String, toAlbum albumID: String) throws -> PhotoAlbum {
+    public func addAsset(id: String, toAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum {
         guard addBackend.assetExists(id) else { throw PhotoStoreError.assetMissing }
         guard let target = addBackend.albumState(albumID) else {
             throw PhotoStoreError.albumMissing
@@ -236,6 +238,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         }
         let added = ChangeFlag()
         let backend = addBackend
+        try Self.beforeChange(abandoned)
         try backend.performChanges {
             added.set(backend.addInChangeBlock(assetID: id, albumID: albumID))
         }
@@ -250,6 +253,12 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     // MARK: - PhotoKit helpers
+
+    /// The last step before a change request. A request that the server
+    /// abandoned must not change the library: its caller already got a timeout.
+    static func beforeChange(_ abandoned: () -> Bool) throws {
+        guard !abandoned() else { throw PhotoStoreError.abandoned }
+    }
 
     private func performChanges(_ changes: @escaping () -> Void) throws {
         let box = FailureBox()

@@ -20,6 +20,14 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
     /// The limit of the last album listing.
     var lastAlbumLimit: Int?
     private(set) var calls: [String] = []
+    /// Changes that reached the library change request. A write counts here
+    /// only after its reads and after its abandon check.
+    private(set) var writes = 0
+    /// Reads that a write made before its change request.
+    private(set) var readSteps = 0
+    /// Runs after the reads of a write and before its abandon check. A test
+    /// uses it to start the abandonment at that moment.
+    var afterReads: (() -> Void)?
     private let lock = NSLock()
 
     func authorizationStatus() -> PhotoAuthorization { authorization }
@@ -63,25 +71,47 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
         return export
     }
 
-    func updateFlags(id: String, favorite: Bool?, hidden: Bool?) throws -> PhotoAsset {
+    func updateFlags(id: String, favorite: Bool?, hidden: Bool?, abandoned: () -> Bool) throws -> PhotoAsset {
         note("updateFlags")
         if let failure { throw failure }
         guard var asset = assets[id] else { throw PhotoStoreError.assetMissing }
+        didRead()
         if let favorite { asset.favorite = favorite }
         if let hidden { asset.hidden = hidden }
+        try didWrite(abandoned)
         return asset
     }
 
-    func createAlbum(title: String) throws -> PhotoAlbum {
+    func createAlbum(title: String, abandoned: () -> Bool) throws -> PhotoAlbum {
         note("createAlbum")
         if let failure { throw failure }
+        didRead()
+        try didWrite(abandoned)
         return PhotoAlbum(id: "ALBUM/1", title: title, kind: .album, count: 0)
     }
 
-    func addAsset(id: String, toAlbum albumID: String) throws -> PhotoAlbum {
+    func addAsset(id: String, toAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum {
         note("addAsset")
         if let failure { throw failure }
+        didRead()
+        try didWrite(abandoned)
         return PhotoAlbum(id: albumID, title: "Trips", kind: .album, count: 4)
+    }
+
+    private func didRead() {
+        lock.lock()
+        readSteps += 1
+        lock.unlock()
+        afterReads?()
+    }
+
+    /// The check of a write, as the real library does it: after the reads and
+    /// before the change request.
+    private func didWrite(_ abandoned: () -> Bool) throws {
+        try PhotoKitLibrary.beforeChange(abandoned)
+        lock.lock()
+        writes += 1
+        lock.unlock()
     }
 
     private func note(_ name: String) {

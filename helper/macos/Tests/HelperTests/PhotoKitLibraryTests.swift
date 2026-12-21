@@ -15,6 +15,8 @@ final class FakePhotoAddBackend: PhotoAddBackend, @unchecked Sendable {
     /// Returns false in the change block, like a nil change request.
     var changeRequestCreated = true
     var member = true
+    /// Runs after the last read of the add, before the change request.
+    var afterReads: (() -> Void)?
     private(set) var calls: [String] = []
     private let lock = NSLock()
 
@@ -25,6 +27,7 @@ final class FakePhotoAddBackend: PhotoAddBackend, @unchecked Sendable {
 
     func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)? {
         note("albumState")
+        defer { afterReads?() }
         return albumState
     }
 
@@ -165,10 +168,36 @@ final class PhotoKitLibraryTests: XCTestCase {
     func testASharedCollectionIsRefusedThroughTheBackendState() {
         let backend = FakePhotoAddBackend()
         backend.albumState = PhotoKitAddBackend.state(of: FakeCollection(addAllowed: true))
-        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "C/1")) { error in
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "C/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .sharedAlbumReadOnly)
         }
         XCTAssertEqual(backend.count("performChanges"), 0)
+    }
+
+    func testAbandonedAddStopsBeforeTheChangeRequest() {
+        let backend = FakePhotoAddBackend()
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { true })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .abandoned)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 0)
+        XCTAssertEqual(backend.count("addInChangeBlock"), 0)
+    }
+
+    func testAddAbandonedAfterTheReadsStopsBeforeTheChangeRequest() {
+        let backend = FakePhotoAddBackend()
+        var abandoned = false
+        backend.afterReads = { abandoned = true }
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { abandoned })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .abandoned)
+        }
+        XCTAssertEqual(backend.count("albumState"), 1, "the add did not reach its reads")
+        XCTAssertEqual(backend.count("performChanges"), 0)
+    }
+
+    func testAddThatIsNotAbandonedMakesOneChangeRequest() throws {
+        let backend = FakePhotoAddBackend()
+        _ = try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })
+        XCTAssertEqual(backend.count("performChanges"), 1)
     }
 
     func testTheSharedKindHasItsWireSpelling() {
@@ -182,7 +211,7 @@ final class PhotoKitLibraryTests: XCTestCase {
             PhotoAlbum(id: "SHARED/1", title: "icloud-mcp-test-1", kind: .sharedAlbum, count: 1),
             false
         )
-        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "SHARED/1")) { error in
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "SHARED/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .sharedAlbumReadOnly)
         }
         XCTAssertEqual(backend.count("performChanges"), 0)
@@ -196,7 +225,7 @@ final class PhotoKitLibraryTests: XCTestCase {
             PhotoAlbum(id: "SHARED/1", title: "Family", kind: .sharedAlbum, count: 1),
             true
         )
-        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "SHARED/1")) { error in
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "SHARED/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .sharedAlbumReadOnly)
         }
         XCTAssertEqual(backend.count("performChanges"), 0)
@@ -205,7 +234,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     func testAPersonalAlbumThatRefusesChangesKeepsItsOwnReason() {
         let backend = FakePhotoAddBackend()
         backend.albumState = (PhotoAlbum(id: "ALBUM/1", title: "Trips", kind: .album, count: 3), false)
-        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1")) { error in
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .failed("the album does not allow changes"))
         }
         XCTAssertEqual(backend.count("performChanges"), 0)
@@ -218,7 +247,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     func testNilChangeRequestIsAnError() {
         let backend = FakePhotoAddBackend()
         backend.changeRequestCreated = false
-        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1")) { error in
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .failed("the album does not allow changes"))
         }
         XCTAssertEqual(backend.count("isMember"), 0)
@@ -227,7 +256,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     func testAcceptedChangeWithoutTheAssetIsUnconfirmed() {
         let backend = FakePhotoAddBackend()
         backend.member = false
-        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1")) { error in
+        XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .unconfirmed)
         }
         XCTAssertEqual(backend.count("performChanges"), 1)
@@ -236,7 +265,7 @@ final class PhotoKitLibraryTests: XCTestCase {
 
     func testAddConfirmsMembershipWithAReadBack() throws {
         let backend = FakePhotoAddBackend()
-        let album = try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1")
+        let album = try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })
         XCTAssertEqual(album.id, "ALBUM/1")
         XCTAssertEqual(album.title, "Trips")
         XCTAssertEqual(backend.count("addInChangeBlock"), 1)
