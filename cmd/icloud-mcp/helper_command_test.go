@@ -83,7 +83,7 @@ func TestHelperDomainsCoverEveryMacDomain(t *testing.T) {
 	for _, domain := range helperDomains() {
 		names[domain.name] = true
 	}
-	for _, want := range []string{"reminders", "drive", "photos"} {
+	for _, want := range []string{"reminders", "drive", "photos", "maps"} {
 		if !names[want] {
 			t.Fatalf("the helper command omits the %s domain: %v", want, names)
 		}

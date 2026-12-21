@@ -10,6 +10,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/drive"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/maps"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 )
@@ -108,6 +109,15 @@ func helperDomains() []helperDomain {
 			},
 			newAuthorizeClient: func() helperClient { return photos.NewAuthorizeClient() },
 		},
+		{
+			name:      mapsDomain,
+			supported: helperclient.Supported,
+			newClient: func(openTimeout time.Duration) helperClient {
+				return maps.NewClient(statusClientOptions(openTimeout))
+			},
+			// Maps has no grant to request, so authorize reports status.
+			newAuthorizeClient: func() helperClient { return maps.NewDefaultClient() },
+		},
 	}
 }
 
@@ -116,6 +126,7 @@ func helperDomains() []helperDomain {
 const (
 	driveDomain  = "drive"
 	photosDomain = "photos"
+	mapsDomain   = "maps"
 )
 
 // runHelperCommand runs "icloud-mcp helper <subcommand> [domain]". It needs no

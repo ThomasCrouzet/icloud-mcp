@@ -386,7 +386,12 @@ public final class SocketServer: @unchecked Sendable {
                 ))
             }
         }
-        let budget = handler.isInteractive(request) ? config.requestAccessTimeout : config.workTimeout
+        let budget: TimeInterval
+        if handler.isInteractive(request) {
+            budget = config.requestAccessTimeout
+        } else {
+            budget = handler.workBudget(request) ?? config.workTimeout
+        }
         return runBounded(request, budget: budget)
     }
 

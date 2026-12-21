@@ -86,14 +86,15 @@ public struct RequestRouter: RequestHandling {
             return try updateList(request.args, abandoned: abandoned)
         case .deleteList:
             return try deleteList(request.args, abandoned: abandoned)
-        // An iCloud Drive or Photos operation never reaches this domain: the
+        // An iCloud Drive, Photos, or Maps operation never reaches this domain: the
         // first switch above refuses it as an unknown op. The cases stay so the
         // compiler asks for a decision when an operation is added.
         case .status, .requestAccess,
              .listItems, .readFile, .createFolder, .writeFile, .moveItem,
              .downloadItem, .evictItem,
              .listAlbums, .searchAssets, .getAsset, .exportAsset, .updateAsset,
-             .createAlbum, .addToAlbum:
+             .createAlbum, .addToAlbum,
+             .travelTime, .searchPlaces, .geocode, .reverseGeocode:
             throw HelperError.internalFailure("unreachable operation")
         }
     }

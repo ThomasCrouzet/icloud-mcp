@@ -49,7 +49,7 @@ func profileCommand(t *testing.T, name string) string {
 // name the binary that the helper accepts.
 func TestShippedHelperProfilesUseTheReleaseBinary(t *testing.T) {
 	for _, preset := range Presets() {
-		if !preset.Reminders && !preset.Drive && !preset.Photos {
+		if !preset.Reminders && !preset.Drive && !preset.Photos && !preset.Maps {
 			continue
 		}
 		t.Run(preset.Name, func(t *testing.T) {
@@ -160,6 +160,11 @@ func TestFullPresetHoldsEveryAcceptedToken(t *testing.T) {
 		preset[token] = struct{}{}
 	}
 	for token := range parserTokens(t) {
+		// maps.read stays out of every shipped preset on purpose: each Maps
+		// call sends text to Apple. See TestMapsNeverJoinsAShippedPreset.
+		if token == "maps.read" {
+			continue
+		}
 		if _, ok := preset[token]; !ok {
 			t.Fatalf("the full preset omits the accepted token %q", token)
 		}

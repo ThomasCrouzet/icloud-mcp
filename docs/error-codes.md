@@ -14,7 +14,7 @@ The MCP result sets `isError` to `true`:
 
 These field names are stable: `code`, `message`, `retryable`,
 `retry_after_seconds`, `reconciliation`, and optional `details`. Calendar,
-Contacts, Mail, and Reminders use the same public codes.
+Contacts, Mail, Reminders, and Maps use the same public codes.
 
 ## Codes and agent policy
 
@@ -172,6 +172,23 @@ surface.
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
 | `internal_error` | `photokit_error` | A PhotoKit call failed, or an album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
+
+## Maps
+
+Maps errors use the public codes above and add `details.reason`. See
+[Maps](maps.md) for the tool limits, the 12-call budget, and the deadlines.
+A message names a field, never its value: no address, coordinate, or search
+text appears in an error.
+
+| Code | Reason | Meaning and next action |
+|------|--------|-------------------------|
+| `unavailable` | `not_darwin`, `helper_not_found` | Maps runs on macOS only, through the signed helper. |
+| `validation` | `invalid_mode`, `invalid_coordinate`, `invalid_place`, `invalid_radius`, `invalid_limit`, `empty_text`, `invalid_departure`, `departure_too_far`, `unknown_field`, `missing_field`, `invalid_field` | Fix the argument. The departure is at most 7 days ahead. |
+| `not_found` | `no_result` | The search or the address found nothing. Change the text. |
+| `unavailable` | `no_direction` | MapKit has no route for this pair and mode. Try another mode. |
+| `rate_limited` | `apple_rate_limit` | The helper budget of 12 calls in 60 s is spent, or MapKit refused a burst. Wait `retry_after_seconds` (1 to 60), then retry once. The server never waits for it. |
+| `unavailable` | `upstream` | Another MapKit error, or the 30 s call timeout. `details` holds the MapKit error domain and code only. |
+| `timeout` | `deadline` | The 25 s tool deadline ended the call. The helper may finish in the background and keep its budget spent. Call again. |
 
 ## Mail doctor diagnostics
 

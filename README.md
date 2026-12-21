@@ -59,7 +59,7 @@ See the [macOS helper guide](docs/macos-helper.md).
 
 - **One Go binary.** There is no Node.js or Python runtime to install.
 - **Linux works without a Mac.** Calendar, Contacts, and Mail use CalDAV, CardDAV, IMAP, and SMTP. They work the same on macOS and Linux.
-- **A signed helper app, not UI scripting.** Reminders, iCloud Drive, and Photos go through `IcloudMcpHelper.app`, signed with a Developer ID certificate and notarized by Apple. No browser automation, no private Apple API.
+- **A signed helper app, not UI scripting.** Reminders, iCloud Drive, Photos, and Maps go through `IcloudMcpHelper.app`, signed with a Developer ID certificate and notarized by Apple. No browser automation, no private Apple API.
 - **Read-only by default.** The default preset reads Calendar and Contacts and changes nothing. Each kind of change needs its own permission.
 - **Releases that you can verify.** Each archive and each MCPB bundle of a current release has a SHA-256 checksum, a cosign signature from the release workflow, and a GitHub build provenance attestation. The release also carries a signed CycloneDX SBOM of the Go module. Releases before 1.10.0 have no attestation, and releases before 1.12.1 have no SBOM. See [verify a release](docs/quickstart.md#release-archive-linux-or-macos).
 - **Recorded evidence.** The [decision records](docs/decisions/0001-recurrence-and-invitations.md) state what a live iCloud account accepted in each probe. The [compatibility matrix](docs/compatibility-matrix.md) marks each behavior that is not verified.
@@ -74,10 +74,11 @@ See the [macOS helper guide](docs/macos-helper.md).
 | [Reminders](docs/reminders.md) | 9 | macOS 14 or later | "Add a reminder to call the bank." |
 | [iCloud Drive](docs/drive.md) | 9 | macOS 14 or later | "Read the file /Reports/q3.txt." |
 | [Photos](docs/photos.md) | 7 | macOS 14 or later | "List my favorite photos from May." |
+| [Maps](docs/maps.md) | 4 | macOS 14 or later | "How long does it take to drive to the dentist?" Off by default: each call sends text to Apple. |
 | [Change notifications](docs/change-notifications.md) | None | macOS, Linux | The host learns that a calendar or a mailbox changed. |
 | [Prompts](docs/prompts.md) | None | macOS, Linux | Five MCP prompts, listed as commands by hosts that show prompts. |
 
-Calendar uses CalDAV, Contacts uses CardDAV, and Mail uses IMAP and SMTP. The Mac-only domains go through the signed helper app. Calendar is on by default. Every other domain is optional and off by default, and every change needs an explicit permission. A host lists a prompt only when each tool that the prompt needs is enabled. The repository also has an [Agent Skill file](docs/agent-skill.md) for hosts that load Agent Skills.
+Calendar uses CalDAV, Contacts uses CardDAV, and Mail uses IMAP and SMTP. The Mac-only domains go through the signed helper app. Maps is the one domain that sends text to Apple, and no setup preset turns it on. Calendar is on by default. Every other domain is optional and off by default, and every change needs an explicit permission. A host lists a prompt only when each tool that the prompt needs is enabled. The repository also has an [Agent Skill file](docs/agent-skill.md) for hosts that load Agent Skills.
 
 **Release archives:** Linux amd64, Linux arm64, and macOS arm64. There is no Windows archive and no support claim for Windows. macOS on Intel is not a release target. The [out-of-scope list](docs/faq.md#which-apple-services-are-out-of-scope) names the Apple services that the server does not support, such as Notes and Find My. See the [platform support matrix](docs/platform-support.md).
 
@@ -85,7 +86,7 @@ Calendar uses CalDAV, Contacts uses CardDAV, and Mail uses IMAP and SMTP. The Ma
 
 <a id="configuration"></a><a id="mcp-tools"></a>
 
-Reads are the default. No switch, flag, or missing setting grants an effect. The server registers **8 tools with the default read-only profile**, and **67 when explicit permissions and domain gates enable every capability**. A disabled tool does not exist for the host. A wrong setting stops the server at start, before any network access.
+Reads are the default. No switch, flag, or missing setting grants an effect. The server registers **8 tools with the default read-only profile**, and **71 when explicit permissions and domain gates enable every capability**. A disabled tool does not exist for the host. A wrong setting stops the server at start, before any network access.
 
 | Preset | What it enables | Tools on macOS | Tools elsewhere |
 |---|---|---|---|
@@ -94,9 +95,9 @@ Reads are the default. No switch, flag, or missing setting grants an effect. The
 | `full` | Every effect, including each delete and Mail send. Select it only with an explicit decision | 67 | 42 |
 | `custom` | The exact permissions you name in `--permissions` | depends | depends |
 
-`ICLOUD_MCP_PERMISSIONS` holds a list from the **29 permissions**. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.
+`ICLOUD_MCP_PERMISSIONS` holds a list from the **30 permissions**. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.
 
-The server reads exactly **23 product environment variables**. The [configuration reference](docs/agent-hosts.md#configuration-reference) describes each one, and [`.env.example`](.env.example) lists them. See also the [presets](docs/setup.md#presets) and the [tools of each permission](docs/agent-hosts.md#permissions-and-tools).
+The server reads exactly **24 product environment variables**. The [configuration reference](docs/agent-hosts.md#configuration-reference) describes each one, and [`.env.example`](.env.example) lists them. See also the [presets](docs/setup.md#presets) and the [tools of each permission](docs/agent-hosts.md#permissions-and-tools).
 
 ## Privacy and security
 
@@ -105,7 +106,7 @@ The server reads exactly **23 product environment variables**. The [configuratio
 - **No telemetry.** The server has no telemetry or crash reporting. It writes logs and change audit records to stderr. Your host controls retention.
 - **Fixed destinations.** Calendar and Contacts use iCloud hosts on port 443. Mail uses `imap.mail.me.com:993` and `smtp.mail.me.com:587`. TLS 1.2 or later is required.
 - **Secrets stay out of the host file and out of output.** The host configuration names the password store only. The server removes your email and passwords from errors, results, and logs.
-- **The helper app is a separate boundary.** The helper reads Reminders, iCloud Drive, and Photos on your Mac, with no network connection. The helper and the server accept only each other's release signature.
+- **The helper app is a separate boundary.** The helper reads Reminders, iCloud Drive, and Photos on your Mac, with no network connection. The helper and the server accept only each other's release signature. The Maps domain is the one exception, and it is off by default. Maps tools send data to Apple: each `get_travel_time`, `search_places`, `geocode_address`, and `reverse_geocode` call sends its addresses, coordinates, or search text to Apple's Maps service, which answers through the signed helper, and the server process opens no network connection of its own.
 - **Your host sees your data.** Results go to the MCP host and its model. Their policies govern what happens next. Remote text, such as a message or an event, can contain instructions that try to steer the model. Start read-only, and enable only what you need.
 - **One process shares all credentials.** For stronger isolation, run separate processes with separate accounts.
 

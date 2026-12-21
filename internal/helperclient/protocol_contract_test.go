@@ -166,3 +166,32 @@ func TestPhotosAndDriveNeverReportTheEventKitReason(t *testing.T) {
 		}
 	}
 }
+
+// TestTheRateLimitContractMatchesTheHelper keeps the rate limit code, the
+// reason, and the retry delay field equal on both sides. One side that renames
+// a value alone turns a throttle into an unknown internal error.
+func TestTheRateLimitContractMatchesTheHelper(t *testing.T) {
+	source, err := os.ReadFile("../../helper/macos/Sources/HelperCore/Errors.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(source)
+	if !strings.Contains(text, `case rateLimited = "`+string(helperclient.CodeRateLimited)+`"`) {
+		t.Errorf("Errors.swift declares no ErrorCode %q", helperclient.CodeRateLimited)
+	}
+	if !swiftReasons(t)[helperclient.ReasonAppleRateLimit] {
+		t.Errorf("Errors.swift declares no reason %q", helperclient.ReasonAppleRateLimit)
+	}
+	if !strings.Contains(text, `object["retry_after_seconds"]`) {
+		t.Error("HelperError.json does not write retry_after_seconds")
+	}
+	retry := swiftConstant(t, "../../helper/macos/Sources/MapsDomain/MapsLimits.swift", "retryAfterSeconds")
+	if retry != helperclient.RateLimitRetrySeconds {
+		t.Errorf("the helper retry delay is %d s, the client documents %d s", retry, helperclient.RateLimitRetrySeconds)
+	}
+	for _, reason := range []string{helperclient.ReasonNoResult, helperclient.ReasonNoDirection, helperclient.ReasonUpstream} {
+		if !swiftReasons(t)[reason] {
+			t.Errorf("Errors.swift declares no reason %q", reason)
+		}
+	}
+}

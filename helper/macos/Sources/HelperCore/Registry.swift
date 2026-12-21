@@ -13,6 +13,9 @@ public protocol RequestHandling: Sendable {
     func isMutation(_ request: Request) -> Bool
     /// True when the request waits for a person at the Mac.
     func isInteractive(_ request: Request) -> Bool
+    /// The work budget of this request in seconds, or nil for the default of
+    /// the server. A domain with a slow upstream call names its own budget.
+    func workBudget(_ request: Request) -> TimeInterval?
 }
 
 public extension RequestHandling {
@@ -25,6 +28,8 @@ public extension RequestHandling {
     }
 
     func isInteractive(_ request: Request) -> Bool { false }
+
+    func workBudget(_ request: Request) -> TimeInterval? { nil }
 }
 
 /// One domain module of the helper. Each domain lives in its own Swift file
@@ -39,12 +44,16 @@ public protocol DomainHandling: Sendable {
     /// True for an operation that waits for a person at the Mac. It gets the
     /// prompt budget instead of the work budget.
     func isInteractive(_ op: RequestOp) -> Bool
+    /// The work budget of one operation in seconds, or nil for the default.
+    func workBudget(_ op: RequestOp) -> TimeInterval?
     /// Answers one decoded request.
     func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue
 }
 
 public extension DomainHandling {
     func isInteractive(_ op: RequestOp) -> Bool { false }
+
+    func workBudget(_ op: RequestOp) -> TimeInterval? { nil }
 }
 
 /// The domain modules of this helper build, with the set of domains that the
@@ -119,5 +128,10 @@ public final class DomainRouter: RequestHandling, @unchecked Sendable {
     public func isInteractive(_ request: Request) -> Bool {
         guard let handler = try? registry.handler(for: request.domain) else { return false }
         return handler.isInteractive(request.op)
+    }
+
+    public func workBudget(_ request: Request) -> TimeInterval? {
+        guard let handler = try? registry.handler(for: request.domain) else { return nil }
+        return handler.workBudget(request.op)
     }
 }

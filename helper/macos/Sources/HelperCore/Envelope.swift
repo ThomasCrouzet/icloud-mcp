@@ -35,6 +35,12 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case createAlbum = "create_album"
     case addToAlbum = "add_to_album"
 
+    // Maps operations. Each one sends its text to Apple and writes nothing.
+    case travelTime = "travel_time"
+    case searchPlaces = "search_places"
+    case geocode
+    case reverseGeocode = "reverse_geocode"
+
     /// True for the operations that change user data. One mutation runs at a
     /// time in the helper.
     public var isMutation: Bool {
@@ -46,7 +52,8 @@ public enum RequestOp: String, Sendable, CaseIterable {
             return true
         case .status, .requestAccess, .listLists, .search, .get,
              .listItems, .readFile, .downloadItem,
-             .listAlbums, .searchAssets, .getAsset, .exportAsset:
+             .listAlbums, .searchAssets, .getAsset, .exportAsset,
+             .travelTime, .searchPlaces, .geocode, .reverseGeocode:
             return false
         }
     }

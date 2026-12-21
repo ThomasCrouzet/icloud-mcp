@@ -103,6 +103,9 @@ Shipped profile files use the same presets:
 [full](../examples/profiles/full.json).
 
 On macOS, `assistant` and `full` enable Reminders, iCloud Drive, and Photos.
+No preset enables Maps, because each Maps call sends its addresses, coordinates,
+or search text to Apple. Use the `custom` preset with `maps.read`, or set
+`ICLOUD_MCP_ENABLE_MAPS=true`. See [Maps](maps.md).
 These domains use the signed helper app and one macOS grant each. Run
 `icloud-mcp helper authorize` once at the Mac, then check the result with
 `icloud-mcp helper status`. See [macOS helper](macos-helper.md).
