@@ -87,6 +87,25 @@ func TestRedactorRetainsFixedPointReplacement(t *testing.T) {
 	}
 }
 
+func TestRedactorHidesTextThatNeverSettles(t *testing.T) {
+	for _, tc := range []struct{ secret, text string }{
+		{"]aaa", "]" + strings.Repeat("a", 300)},
+		{"aaa[", strings.Repeat("a", 300) + "["},
+	} {
+		r := NewRedactor(tc.secret)
+		if got := r.Redact(tc.text); got != redactFallbackToken {
+			t.Errorf("Redact() with secret %q = %q, want %q", tc.secret, got, redactFallbackToken)
+		}
+		var buf bytes.Buffer
+		if _, err := NewRedactingWriter(&buf, r).Write([]byte(tc.text + "\nnext line\n")); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := buf.String(), redactFallbackToken+"\nnext line\n"; got != want {
+			t.Errorf("writer with secret %q wrote %q, want %q", tc.secret, got, want)
+		}
+	}
+}
+
 func TestRedactorMasksSecretsContainedInMarker(t *testing.T) {
 	for _, secret := range []string{"REDACTED", "CTED", "[RED"} {
 		output := NewRedactor(secret).Redact("credential=" + secret)
