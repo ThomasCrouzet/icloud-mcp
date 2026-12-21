@@ -321,7 +321,7 @@ func (c *Client) Export(ctx context.Context, id string, maxPixels int) (Export, 
 	if export.MIMEType != "image/jpeg" {
 		return Export{}, protocol("the Photos helper returned an unexpected image type")
 	}
-	if export.Bytes > MaxImageBytes {
+	if export.Bytes > MaxImageBytes || len(export.ImageBase64) > base64.StdEncoding.EncodedLen(MaxImageBytes) {
 		return Export{}, protocol("the Photos helper returned an image above the export bound")
 	}
 	if export.Width <= 0 || export.Height <= 0 {

@@ -113,7 +113,7 @@ COUNT_PATTERNS = (
 README_PERMISSION_COUNT = re.compile(r"\*\*(\d+) permissions\*\*")
 DEPENDENCY_PAGE = Path("docs/architecture.md")
 GO_MOD_REQUIREMENT = re.compile(r"^(?:require )?\s*([\w.-]+\.[\w.-]+/\S+) (v\S+)", re.MULTILINE)
-NOTICE_MODULE = re.compile(r"([\w.-]+\.[\w.-]+/[^\s`]+)`? `?(v\d[^\s`,]*)")
+NOTICE_MODULE = re.compile(r"([\w.-]+\.[\w.-]+/[^\s`]+)`? [`(]?(v\d[\w.+-]*\w)")
 DEPENDENCY_SECTION = "## Direct dependencies"
 DEPENDENCY_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|", re.MULTILINE)
 DEPENDENCY_COUNT = re.compile(r"exactly \*\*(\d+)\*\* direct\s+requirements")
@@ -607,7 +607,10 @@ def check_third_party_notices(root):
     listed = {}
     for line in read_text(root, relative).splitlines():
         if line.startswith(("- `", "## ")):
-            listed.update(NOTICE_MODULE.findall(line))
+            for module, version in NOTICE_MODULE.findall(line):
+                if module in listed:
+                    raise DocsError(f"{relative} lists {module} more than once")
+                listed[module] = version
     required = go_mod_requirements(root)
     for module in sorted(set(listed) - set(required)):
         raise DocsError(f"{relative} lists {module}, which go.mod does not require")

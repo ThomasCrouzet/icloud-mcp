@@ -696,6 +696,14 @@ class CheckDocsTest(unittest.TestCase):
         self.write_notices("## github.com", "## github.com/example/gone v1.0.0, github.com")
         self.assertFails("THIRD_PARTY_NOTICES.md lists github.com/example/gone, which go.mod does not require")
 
+    def test_stale_duplicate_notice_fails(self):
+        self.write_notices("- `github.com", "- `github.com/mark3labs/mcp-go` `v1.7.0`\n- `github.com")
+        self.assertFails("THIRD_PARTY_NOTICES.md lists github.com/mark3labs/mcp-go more than once")
+
+    def test_notice_heading_punctuation_passes(self):
+        self.write_notices("x/sys v0.51.0", "x/sys (v0.51.0).")
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
         self.assertFails("no dated section for 0.5.0")

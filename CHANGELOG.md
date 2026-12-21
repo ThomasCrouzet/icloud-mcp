@@ -11,7 +11,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The 9 Reminders tools, the 9 iCloud Drive tools, and the 7 Photos tools
   declare an output schema and return their result in `structuredContent`. The
   text copy does not change. `export_photo_jpeg` still returns the JPEG as image
-  content only. The tool list of the `full` preset grows by about 12 percent.
+  content only. The tool list of the `full` preset grows by about 15 percent.
   Contributed by chenxiaokeng666-prog. (#419, #420, #421)
 - The notes of each GitHub Release link to the `docs/` folder at the release
   tag. The release job refuses notes without the link. Contributed by
@@ -25,6 +25,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `THIRD_PARTY_NOTICES.md` lists the versions that the binary links. Four entries
   were out of date. `make check-docs` now compares each entry with `go.mod`.
+- `export_photo_jpeg` refuses a helper reply whose encoded image is above the
+  export bound. Before, only the byte count that the helper reported was checked.
 
 ## [1.14.0] - 2026-12-20
 
