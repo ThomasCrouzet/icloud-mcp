@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -158,6 +160,18 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 			for _, extra := range b.extraCollections {
 				rows += contractRow(extra, props)
 			}
+			// MKCALENDAR adds a collection that the home listing then shows
+			// under the display name the request carried.
+			created := make([]string, 0, len(b.collections))
+			for key := range b.collections {
+				if strings.HasPrefix(key, "/cal/") && key != "/cal/" && key != b.collection {
+					created = append(created, key)
+				}
+			}
+			sort.Strings(created)
+			for _, key := range created {
+				rows += contractRow(key, strings.ReplaceAll(props, "<D:displayname>Synthetic</D:displayname>", "<D:displayname>"+contractEscape(b.collections[key])+"</D:displayname>"))
+			}
 			return response(207, contractMulti(rows)), nil
 		case contractBookPath:
 			return response(207, contractMulti(contractRow(contractBookPath, `<D:sync-token>contract-sync-1</D:sync-token>`))), nil
@@ -233,6 +247,9 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 		for _, extra := range b.extraCollections {
 			permitted = permitted || path == extra
 		}
+		if _, made := b.collections[path]; made && strings.HasPrefix(path, "/cal/") && path != "/cal/" {
+			permitted = true
+		}
 		if !permitted {
 			return response(404, ""), nil
 		}
@@ -306,6 +323,9 @@ func (b *contractDAVBackend) Do(req *http.Request) (*http.Response, error) {
 		}
 		b.mutations++
 		b.collections[path] = "Synthetic"
+		if match := regexp.MustCompile(`displayname[^>]*>([^<]*)<`).FindStringSubmatch(body); match != nil {
+			b.collections[path] = html.UnescapeString(match[1])
+		}
 		return response(201, ""), nil
 	case "PROPPATCH":
 		if _, ok := b.collections[path]; !ok && path != b.collection {

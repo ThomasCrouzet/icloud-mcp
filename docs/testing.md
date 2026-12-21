@@ -572,6 +572,7 @@ Package coverage floors are:
 | `internal/mcptools` | 75% |
 | `internal/onboard` | 72% |
 | `internal/drive` | 66% |
+| `internal/livesmoke` | 25% |
 | `internal/contacts` | 65% |
 | `internal/mail` | 65% |
 | `internal/mail/imapadapter` | 60% |
@@ -579,6 +580,9 @@ Package coverage floors are:
 
 `internal/reminders/reminderstest` has no floor: it holds the fake helper, and
 its code runs only inside the tests of other packages.
+`internal/livesmoke` has a low floor on purpose: the tests of `internal/mcptools`
+run its suite body against fake servers, and a coverage profile counts only the
+statements that a package's own tests reach.
 `scripts/check_coverage.sh` fails when a package under `cmd/` or `internal/`
 has no floor and no reason. A floor counts the statements of the package
 itself, not of its subpackages.
@@ -762,6 +766,14 @@ match an exact recipient policy. This policy cannot contain a wildcard.
 
 These live tests are optional, use credentials, and never run in CI. Passing unit
 tests do not prove that a live iCloud run occurred.
+
+### Live smoke suite
+
+A small opt-in suite checks Calendar, Contacts, and Mail on resources named
+`icloud-mcp-test-*` and removes them. It runs only on a local machine, behind
+the `livesmoke` build tag and `ICLOUD_MCP_LIVE_SMOKE=1`. It refuses to run when
+`CI` or `GITHUB_ACTIONS` is set. No workflow runs it, and no iCloud credential
+belongs in the repository or its secrets. See [Live smoke suite](live-smoke.md).
 
 ### Compatibility evidence matrix
 

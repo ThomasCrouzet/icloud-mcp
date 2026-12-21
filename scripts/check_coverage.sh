@@ -59,6 +59,7 @@ floors="
 ./internal/photos 79
 ./internal/onboard 72
 ./internal/drive 66
+./internal/livesmoke 25
 "
 
 # Packages without a floor, one reason each.
