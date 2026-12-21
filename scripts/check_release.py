@@ -691,12 +691,15 @@ def validate_packages_dir(
 
 def command_metadata(args):
     tag = args.tag or expected_tag()
-    _, section = validate_metadata(args.root, tag, args.name)
+    server, section = validate_metadata(args.root, tag, args.name)
     if args.notes_out:
-        Path(args.notes_out).write_text(section + "\n", encoding="utf-8")
+        repository = server["repository"]["url"].rstrip("/")
+        docs_url = f"{repository}/tree/v{server['version']}/docs"
+        notes = f"{section}\n\n[Documentation for this release]({docs_url})\n"
+        Path(args.notes_out).write_text(notes, encoding="utf-8")
     print(
         f"release metadata: server.json and CHANGELOG.md agree on "
-        f"{read_server(args.root)['version']}"
+        f"{server['version']}"
     )
     return 0
 
@@ -836,7 +839,7 @@ def build_parser():
 
     metadata = subcommands.add_parser("metadata", help="validate local release files")
     metadata.add_argument("--tag", default="", help="expected vX.Y.Z tag")
-    metadata.add_argument("--notes-out", default="", help="write the changelog section")
+    metadata.add_argument("--notes-out", default="", help="write release notes with the documentation link")
     metadata.set_defaults(func=command_metadata)
 
     registry = subcommands.add_parser("registry", help="verify published registry state")

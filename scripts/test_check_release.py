@@ -12,6 +12,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -127,6 +128,48 @@ def write_published_checksums(root, names, digests=None):
 
 def digest_of(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class ReleaseNotesTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.notes = self.root / "release-notes.md"
+        write_release(self.root)
+
+    def generate(self, *args, ref_type="branch", ref_name="main"):
+        return subprocess.run(
+            [sys.executable, str(Path(check_release.__file__).resolve()),
+             "--root", str(self.root), "metadata", "--notes-out", str(self.notes), *args],
+            env={**os.environ, "GITHUB_REF_TYPE": ref_type, "GITHUB_REF_NAME": ref_name},
+            capture_output=True, text=True, check=False,
+        )
+
+    def test_notes_preserve_changelog_and_link_to_release_tag(self):
+        for version in (VERSION, "0.6.0-rc.1"):
+            write_release(self.root, version=version)
+            tag = f"v{version}"
+            expected = (
+                "### Added\n- A verified change.\n\n"
+                "[Documentation for this release]"
+                f"(https://github.com/ThomasCrouzet/icloud-mcp/tree/{tag}/docs)\n"
+            )
+            for args, ref_type, ref_name in (
+                (("--tag", tag), "branch", "main"),
+                ((), "tag", tag),
+                ((), "branch", "main"),
+            ):
+                with self.subTest(version=version, args=args, ref_type=ref_type):
+                    result = self.generate(*args, ref_type=ref_type, ref_name=ref_name)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(self.notes.read_text(encoding="utf-8"), expected)
+
+    def test_mismatched_tag_does_not_write_notes(self):
+        result = self.generate("--tag", "v0.4.3")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not match server.json version", result.stderr)
+        self.assertFalse(self.notes.exists())
 
 
 class RegistryHandler(BaseHTTPRequestHandler):

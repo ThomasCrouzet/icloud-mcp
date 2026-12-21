@@ -2033,6 +2033,18 @@ class ReleasePathGuardTests(unittest.TestCase):
             "with the asset list only",
         )
 
+    def test_a_release_without_the_documentation_link_check_is_rejected(self):
+        text = ci_text()
+        check = (
+            '          grep -Fxq "[Documentation for this release]'
+            '(https://github.com/ThomasCrouzet/icloud-mcp/tree/${tag}/docs)" \\\n'
+            '            "${RUNNER_TEMP}/release-notes.md"\n'
+        )
+        self.assertIn(check, text)
+        self.run_guard_with_message(
+            text.replace(check, "", 1), "documentation link check",
+        )
+
     def test_a_suppressed_tool_checksum_assertion_is_rejected(self):
         line = (
             '          go version -m "${RUNNER_TEMP}/bin/cyclonedx-gomod" | '

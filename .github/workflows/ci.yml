@@ -1389,6 +1389,8 @@ jobs:
             test -f "${asset}.pem" || { echo "::error::missing certificate for $asset"; exit 1; }
           done
           assets+=("${signatures[@]}" "${certificates[@]}")
+          grep -Fxq "[Documentation for this release](https://github.com/ThomasCrouzet/icloud-mcp/tree/${tag}/docs)" \
+            "${RUNNER_TEMP}/release-notes.md"
           gh release create "$GITHUB_REF_NAME" \
             --verify-tag \
             --notes-file "${RUNNER_TEMP}/release-notes.md" \
