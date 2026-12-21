@@ -69,7 +69,8 @@ Checks:
     reads only HOMEBREW_TAP_DEPLOY_KEY in one step env, pins the GitHub host key,
     checks the checksum of the darwin-arm64, linux-amd64, and linux-arm64
     archives, refuses an unresolved placeholder, and removes
-    the key. Every action in ci.yml is pinned to a commit. The cask template
+    the key. No step of ci.yml uses a docker:// reference. The pin of every action to a
+    full commit SHA is a repository setting, not a rule of this guard. The cask template
     keeps the app and binary stanzas, the bare macos symbol, and the livecheck.
     The helper app, its uninstall stanza, its caveats, and the macOS
     requirements stay inside on_macos. on_linux holds only the two archives.
@@ -159,7 +160,6 @@ ENTITLEMENTS_FILE = Path("helper/macos/IcloudMcpHelper.entitlements")
 CASK_TEMPLATE = Path(".github/homebrew/icloud-mcp.rb.template")
 # The helper domains that need a macOS privacy grant.
 CAVEAT_DOMAINS = ("Reminders", "iCloud Drive", "Photos")
-ANY_PINNED_ACTION = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 BUILD_CONDITION = (
     "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
     "(github.event_name == 'workflow_dispatch' && inputs.native)"
@@ -979,14 +979,21 @@ def check_helper_entitlements(label, workflow, root, errors):
         )
 
 
-def check_action_pinning(label, workflow, errors):
+def check_docker_step_references(label, workflow, errors):
+    """A step of ci.yml uses an action from a repository, never a docker:// image.
+
+    The repository setting that requires a full-length commit SHA decides whether
+    a tag or branch reference may run (#318). The setting speaks of actions, and
+    this guard does not assume that it covers a docker:// reference, so the
+    refusal stays here.
+    """
     for name, job in jobs(workflow, label).items():
         for index, step in enumerate(steps(job, label), start=1):
             uses = step.get("uses")
-            if uses and not uses.startswith("./") and not ANY_PINNED_ACTION.match(uses):
+            if uses and uses.startswith("docker://"):
                 errors.append(
                     f"{label}: job {name!r} step {index} uses {uses}, "
-                    "which is not pinned to a 40 character commit"
+                    "which ci.yml must not use"
                 )
 
 
@@ -2294,7 +2301,7 @@ def main(argv=None):
         check_helper_identity("ci.yml", loaded["ci.yml"], root, errors)
         check_tap_job("ci.yml", loaded["ci.yml"], errors)
         check_release_go_cache("ci.yml", loaded["ci.yml"], errors)
-        check_action_pinning("ci.yml", loaded["ci.yml"], errors)
+        check_docker_step_references("ci.yml", loaded["ci.yml"], errors)
         check_helper_entitlements("ci.yml", loaded["ci.yml"], root, errors)
         check_cask_template(root, errors)
         check_hygiene_command(root, errors)

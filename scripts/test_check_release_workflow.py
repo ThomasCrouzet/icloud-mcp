@@ -1700,22 +1700,30 @@ class HelperMutationTests(unittest.TestCase):
             "the update-homebrew-tap checkout must not persist credentials",
         )
 
-    # action pinning
-    def test_unpinned_action_in_the_new_jobs(self):
-        old = "      - name: Upload the unsigned helper\n        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n"
-        self.assertRejected(
-            old,
-            "      - name: Upload the unsigned helper\n        uses: actions/upload-artifact@v7\n",
-            "job 'build-helper' step 4 uses actions/upload-artifact@v7, which is not pinned",
-        )
-
-    def test_unpinned_action_in_the_tap_job(self):
+    # action references
+    # The repository setting "Require actions to be pinned to a full-length
+    # commit SHA" refuses a tag or branch reference at run time (#318). The guard
+    # keeps the one reference form that the setting does not cover.
+    def test_docker_step_reference_in_ci(self):
         old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
         self.assertRejected(
             old,
-            "      - name: Checkout the cask template\n        uses: actions/checkout@v7\n",
-            "job 'update-homebrew-tap' step 1 uses actions/checkout@v7, which is not pinned",
+            "      - name: Checkout the cask template\n        uses: docker://alpine:3.20\n",
+            "job 'update-homebrew-tap' step 1 uses docker://alpine:3.20, "
+            "which ci.yml must not use",
         )
+
+    def test_tag_reference_is_left_to_the_repository_setting(self):
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        mutated = ci_text().replace(
+            old,
+            "      - name: Checkout the cask template\n        uses: actions/checkout@v7\n",
+            1,
+        )
+        self.assertNotEqual(mutated, ci_text())
+        with mutated_tree(mutated, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([root]), 0)
 
     # cask template
     def test_cask_template_without_the_app_stanza(self):
