@@ -30,6 +30,8 @@ Checks:
     Release metadata: server.json and CHANGELOG.md share one version.
     Direct dependencies: the table of docs/architecture.md names each direct
     requirement of go.mod with its exact version, and states their count.
+    Notices: THIRD_PARTY_NOTICES.md ships in every archive. It names each
+    requirement of go.mod, direct or indirect, with its exact version.
 
 Tool counts and tool names are checked from Go by
 internal/mcptools/docs_consistency_test.go.
@@ -110,6 +112,8 @@ COUNT_PATTERNS = (
 )
 README_PERMISSION_COUNT = re.compile(r"\*\*(\d+) permissions\*\*")
 DEPENDENCY_PAGE = Path("docs/architecture.md")
+GO_MOD_REQUIREMENT = re.compile(r"^(?:require )?\s*([\w.-]+\.[\w.-]+/\S+) (v\S+)", re.MULTILINE)
+NOTICE_MODULE = re.compile(r"([\w.-]+\.[\w.-]+/[^\s`]+)`? [`(]?(v\d[\w.+-]*\w)")
 DEPENDENCY_SECTION = "## Direct dependencies"
 DEPENDENCY_ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|", re.MULTILINE)
 DEPENDENCY_COUNT = re.compile(r"exactly \*\*(\d+)\*\* direct\s+requirements")
@@ -592,6 +596,35 @@ def go_mod_direct_requirements(root):
     return requirements
 
 
+def go_mod_requirements(root):
+    """Return every requirement of go.mod, module to version."""
+    return dict(GO_MOD_REQUIREMENT.findall(read_text(root, "go.mod")))
+
+
+def check_third_party_notices(root):
+    """Keep the versions of THIRD_PARTY_NOTICES.md equal to go.mod."""
+    relative = "THIRD_PARTY_NOTICES.md"
+    listed = {}
+    for line in read_text(root, relative).splitlines():
+        if line.startswith(("- `", "## ")):
+            for module, version in NOTICE_MODULE.findall(line):
+                if module in listed:
+                    raise DocsError(f"{relative} lists {module} more than once")
+                listed[module] = version
+    required = go_mod_requirements(root)
+    for module in sorted(set(listed) - set(required)):
+        raise DocsError(f"{relative} lists {module}, which go.mod does not require")
+    for module in sorted(set(required) - set(listed)):
+        raise DocsError(f"{relative} omits {module}")
+    for module in sorted(required):
+        if listed[module] != required[module]:
+            raise DocsError(
+                f"{relative} lists {module} {listed[module]}, "
+                f"go.mod requires {required[module]}"
+            )
+    return len(required)
+
+
 def check_direct_dependencies(root):
     """Keep the dependency table of docs/architecture.md equal to go.mod.
 
@@ -649,6 +682,7 @@ def main(argv=None):
         docker_patterns = check_docker_context(root)
         version = check_release_version(root)
         dependencies = check_direct_dependencies(root)
+        notices = check_third_party_notices(root)
     except DocsError as exc:
         print(f"documentation error: {exc}", file=sys.stderr)
         return 1
@@ -660,7 +694,7 @@ def main(argv=None):
         f"{make_targets} pull request make targets, {bug_fields} bug form "
         f"fields, {fuzz} fuzz targets, {read_only_domains} read-only domains, "
         f"{docker_patterns} docker ignore patterns, version {version}, "
-        f"{dependencies} direct dependencies"
+        f"{dependencies} direct dependencies, {notices} third-party notices"
     )
     return 0
 

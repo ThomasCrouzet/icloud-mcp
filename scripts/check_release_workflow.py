@@ -1508,20 +1508,23 @@ RELEASE_CREATE_STEP = "Create GitHub Release with checksums and signatures"
 # The release step ends with these commands, in this order. The signature test
 # must run before the signatures join the asset list: after that, it asks for
 # "x.sig.sig" and every tag release fails. Each missing file must stop the
-# step, and the release must publish only the listed files.
+# step. Check the documentation link before publishing only the listed files.
 RELEASE_CREATE_TAIL = [
     SIGNED_ASSET_LOOP,
     'test -f "${asset}.sig" || { echo "::error::missing signature for $asset"; exit 1; }',
     'test -f "${asset}.pem" || { echo "::error::missing certificate for $asset"; exit 1; }',
     "done",
     'assets+=("${signatures[@]}" "${certificates[@]}")',
+    'grep -Fxq "[Documentation for this release]'
+    '(https://github.com/ThomasCrouzet/icloud-mcp/tree/${tag}/docs)" '
+    '"${RUNNER_TEMP}/release-notes.md"',
     'gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file '
     '"${RUNNER_TEMP}/release-notes.md" --title "$GITHUB_REF_NAME" "${assets[@]}"',
 ]
 
 
 def check_release_create_tail(label, publish, errors):
-    """Pin the end of the release step: signature test, append, publish."""
+    """Pin the signature and documentation checks before publication."""
     step = step_by_name(publish, label, RELEASE_CREATE_STEP)
     if step is None:
         errors.append(f"{label}: release has no step {RELEASE_CREATE_STEP!r}")
@@ -1535,7 +1538,8 @@ def check_release_create_tail(label, publish, errors):
     if tail != RELEASE_CREATE_TAIL:
         errors.append(
             f"{label}: step {RELEASE_CREATE_STEP!r} must end with the asset "
-            "signature loop, then the signature append, then gh release create "
+            "signature loop, then the signature append, then the documentation link check, "
+            "then gh release create "
             f"with the asset list only; found {tail!r}"
         )
 

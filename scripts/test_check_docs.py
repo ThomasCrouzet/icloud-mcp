@@ -109,6 +109,13 @@ require (
 
 require github.com/google/uuid v1.6.0 // indirect
 """
+THIRD_PARTY_NOTICES = """# Third-Party Notices
+
+- `github.com/mark3labs/mcp-go` `v1.9.0`
+  - Copyright (c) 2024 Example
+
+## github.com/google/uuid v1.6.0 and golang.org/x/sys v0.51.0
+"""
 FUZZ_PAGE = """# Testing
 
 Each parser package must have native fuzz targets:
@@ -247,6 +254,7 @@ def make_repo(root):
     (root / "docs" / "architecture.md").write_text(ARCHITECTURE, encoding="utf-8")
     (root / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
     (root / "go.mod").write_text(GO_MOD, encoding="utf-8")
+    (root / "THIRD_PARTY_NOTICES.md").write_text(THIRD_PARTY_NOTICES, encoding="utf-8")
     (root / "Makefile").write_text(MAKEFILE, encoding="utf-8")
     (root / ".github").mkdir()
     (root / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
@@ -662,6 +670,39 @@ class CheckDocsTest(unittest.TestCase):
     def test_stated_dependency_count_mismatch_fails(self):
         self.write_architecture(ARCHITECTURE.replace("exactly **2**", "exactly **3**"))
         self.assertFails("docs/architecture.md states 3 direct requirements, go.mod has 2")
+
+    def write_notices(self, old, new):
+        (self.root / "THIRD_PARTY_NOTICES.md").write_text(
+            THIRD_PARTY_NOTICES.replace(old, new), encoding="utf-8"
+        )
+
+    def test_notice_version_that_differs_from_go_mod_fails(self):
+        self.write_notices("`v1.9.0`", "`v1.7.0`")
+        self.assertFails(
+            "THIRD_PARTY_NOTICES.md lists github.com/mark3labs/mcp-go v1.7.0, go.mod requires v1.9.0"
+        )
+
+    def test_notice_heading_version_that_differs_fails(self):
+        self.write_notices("x/sys v0.51.0", "x/sys v0.50.0")
+        self.assertFails(
+            "THIRD_PARTY_NOTICES.md lists golang.org/x/sys v0.50.0, go.mod requires v0.51.0"
+        )
+
+    def test_notice_that_omits_an_indirect_dependency_fails(self):
+        self.write_notices("github.com/google/uuid v1.6.0 and ", "")
+        self.assertFails("THIRD_PARTY_NOTICES.md omits github.com/google/uuid")
+
+    def test_notice_for_a_removed_dependency_fails(self):
+        self.write_notices("## github.com", "## github.com/example/gone v1.0.0, github.com")
+        self.assertFails("THIRD_PARTY_NOTICES.md lists github.com/example/gone, which go.mod does not require")
+
+    def test_stale_duplicate_notice_fails(self):
+        self.write_notices("- `github.com", "- `github.com/mark3labs/mcp-go` `v1.7.0`\n- `github.com")
+        self.assertFails("THIRD_PARTY_NOTICES.md lists github.com/mark3labs/mcp-go more than once")
+
+    def test_notice_heading_punctuation_passes(self):
+        self.write_notices("x/sys v0.51.0", "x/sys (v0.51.0).")
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
 
     def test_changelog_without_version_fails(self):
         (self.root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")

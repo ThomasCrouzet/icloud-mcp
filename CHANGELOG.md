@@ -6,6 +6,28 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The 9 Reminders tools, the 9 iCloud Drive tools, and the 7 Photos tools
+  declare an output schema and return their result in `structuredContent`. The
+  text copy does not change. `export_photo_jpeg` still returns the JPEG as image
+  content only. The tool list of the `full` preset grows by about 15 percent.
+  Contributed by chenxiaokeng666-prog. (#419, #420, #421)
+- The notes of each GitHub Release link to the `docs/` folder at the release
+  tag. The release job refuses notes without the link. Contributed by
+  aniket-r2Dev2. (#422)
+
+### Changed
+
+- Update `go-imap` to `v2.0.0-beta.10` and `mcp-go` to `v1.10.0`. (#408, #409)
+
+### Fixed
+
+- `THIRD_PARTY_NOTICES.md` lists the versions that the binary links. Four entries
+  were out of date. `make check-docs` now compares each entry with `go.mod`.
+- `export_photo_jpeg` refuses a helper reply whose encoded image is above the
+  export bound. Before, only the byte count that the helper reported was checked.
+
 ## [1.14.0] - 2026-12-20
 
 This release gives every tool a title, declares an output schema for the write

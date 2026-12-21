@@ -237,6 +237,20 @@ func TestExportRefusesABadReply(t *testing.T) {
 	}
 }
 
+func TestExportBoundsTheEncodedImage(t *testing.T) {
+	for _, extra := range []int{0, 1} {
+		helper := newFakeHelper()
+		helper.replies[OpExportAsset] = Export{
+			Asset: Asset{ID: "A/1"}, MIMEType: "image/jpeg", Bytes: MaxImageBytes, Width: 1, Height: 1,
+			ImageBase64: base64.StdEncoding.EncodeToString(make([]byte, MaxImageBytes+3*extra)),
+		}
+		_, err := newClient(helper).Export(context.Background(), "A/1", 0)
+		if refused := err != nil; refused != (extra > 0) {
+			t.Fatalf("%d groups above the bound: err = %v", extra, err)
+		}
+	}
+}
+
 func TestUpdateFlagsNeedsOneFlag(t *testing.T) {
 	if _, err := newClient(newFakeHelper()).UpdateFlags(context.Background(), UpdateArgs{ID: "A/1"}); err == nil {
 		t.Fatal("a update without a flag must fail")

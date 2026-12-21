@@ -96,7 +96,7 @@ func driveTextProperty(description string) map[string]any {
 	return map[string]any{"type": "string", "maxLength": drive.MaxWriteBytes, "description": description}
 }
 
-func driveTool(name, description string, readOnly, destructive, idempotent bool, schema json.RawMessage) mcp.Tool {
+func driveTool(name, description string, readOnly, destructive, idempotent bool, schema json.RawMessage, output mcp.ToolOption) mcp.Tool {
 	return newTool(name,
 		mcp.WithDescription(description),
 		mcp.WithReadOnlyHintAnnotation(readOnly),
@@ -104,6 +104,7 @@ func driveTool(name, description string, readOnly, destructive, idempotent bool,
 		mcp.WithIdempotentHintAnnotation(idempotent),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithRawInputSchema(schema),
+		output,
 	)
 }
 
@@ -116,7 +117,7 @@ func newListDriveItemsTool() mcp.Tool {
 			"path":  drivePathProperty("Folder path inside the iCloud Drive root; omitted or / lists the root"),
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": drive.MaxListLimit, "default": drive.DefaultListLimit, "description": "Maximum rows; default 100, maximum 200"},
 			"after": map[string]any{"type": "string", "maxLength": drive.MaxNameBytes, "description": "Name to resume after, from next_after"},
-		}))
+		}), mcp.WithOutputSchema[driveListResponse]())
 }
 
 func newGetDriveItemTool() mcp.Tool {
@@ -124,7 +125,7 @@ func newGetDriveItemTool() mcp.Tool {
 		"Returns the metadata of one iCloud Drive item, including the modified value that write_drive_file needs."+driveUntrusted,
 		true, false, true, driveSchema([]string{"path"}, map[string]any{
 			"path": drivePathProperty(drivePathHelp),
-		}))
+		}), mcp.WithOutputSchema[driveItemResponse]())
 }
 
 func newReadDriveFileTool() mcp.Tool {
@@ -133,7 +134,7 @@ func newReadDriveFileTool() mcp.Tool {
 		true, false, true, driveSchema([]string{"path"}, map[string]any{
 			"path":      drivePathProperty(drivePathHelp),
 			"max_bytes": map[string]any{"type": "integer", "minimum": 1, "maximum": drive.MaxReadBytes, "default": drive.DefaultReadBytes, "description": "Byte bound of the returned text; default 65536, maximum 262144"},
-		}))
+		}), mcp.WithOutputSchema[driveFileResponse]())
 }
 
 func newDownloadDriveItemTool() mcp.Tool {
@@ -141,7 +142,7 @@ func newDownloadDriveItemTool() mcp.Tool {
 		"Downloads one iCloud Drive item that is only in iCloud to the local disk of the Mac, and returns its new state. It writes a local copy and does not wait for the download to finish.",
 		false, false, true, driveSchema([]string{"path"}, map[string]any{
 			"path": drivePathProperty(drivePathHelp),
-		}))
+		}), mcp.WithOutputSchema[driveItemResponse]())
 }
 
 func newEvictDriveItemTool() mcp.Tool {
@@ -149,7 +150,7 @@ func newEvictDriveItemTool() mcp.Tool {
 		"Removes the local copy of one iCloud Drive item to free space. The item stays in iCloud and new_download_state reports the result.",
 		false, false, true, driveSchema([]string{"path"}, map[string]any{
 			"path": drivePathProperty(drivePathHelp),
-		}))
+		}), mcp.WithOutputSchema[driveItemResponse]())
 }
 
 func newCreateDriveFolderTool() mcp.Tool {
@@ -157,7 +158,7 @@ func newCreateDriveFolderTool() mcp.Tool {
 		"Creates one folder inside iCloud Drive. An existing folder returns conflict with reason already_exists.",
 		false, false, false, driveSchema([]string{"path"}, map[string]any{
 			"path": drivePathProperty("Folder path to create, for example /Reports/2026"),
-		}))
+		}), mcp.WithOutputSchema[driveItemResponse]())
 }
 
 func newWriteDriveFileTool() mcp.Tool {
@@ -167,7 +168,7 @@ func newWriteDriveFileTool() mcp.Tool {
 			"path":        drivePathProperty(drivePathHelp),
 			"content":     driveTextProperty("UTF-8 text to store; at most 262144 bytes, whatever the character count"),
 			"if_modified": map[string]any{"type": "string", "maxLength": 30, "pattern": `^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.([0-9]{3}|[0-9]{9})Z$`, "description": "modified value of the file to replace, from get_drive_item"},
-		}))
+		}), mcp.WithOutputSchema[driveItemResponse]())
 }
 
 func newMoveDriveItemTool() mcp.Tool {
@@ -176,7 +177,7 @@ func newMoveDriveItemTool() mcp.Tool {
 		false, true, false, driveSchema([]string{"from", "to"}, map[string]any{
 			"from": drivePathProperty("Current path of the item"),
 			"to":   drivePathProperty("New path of the item, in an existing folder"),
-		}))
+		}), mcp.WithOutputSchema[driveItemResponse]())
 }
 
 func newDeleteDriveItemTool() mcp.Tool {
@@ -186,7 +187,7 @@ func newDeleteDriveItemTool() mcp.Tool {
 			"path":         drivePathProperty(drivePathHelp),
 			"confirm_name": map[string]any{"type": "string", "minLength": 1, "maxLength": drive.MaxNameBytes, "description": "Exact name of the item, the last path segment"},
 			"recursive":    map[string]any{"type": "boolean", "default": false, "description": "Delete a folder that holds entries, with its whole content; refused without it"},
-		}))
+		}), mcp.WithOutputSchema[drive.DeleteResult]())
 }
 
 // --- results and errors ---
