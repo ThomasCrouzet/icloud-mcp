@@ -980,17 +980,27 @@ def check_helper_entitlements(label, workflow, root, errors):
 
 
 def check_docker_step_references(label, workflow, errors):
-    """A step of ci.yml uses an action from a repository, never a docker:// image.
+    """A job of ci.yml runs actions from repositories and on the runner, nothing else.
 
     The repository setting that requires a full-length commit SHA decides whether
     a tag or branch reference may run (#318). The setting speaks of actions, and
-    this guard does not assume that it covers a docker:// reference, so the
-    refusal stays here.
+    this guard does not assume that it covers other image references, so the
+    refusal stays here:
+
+    - a step `uses: docker://...`, in any letter case;
+    - a job-level `container` or `services` image.
+
+    No job of ci.yml uses any of them today. The guard reads ci.yml only. The
+    other workflows hold no such reference today, and this guard does not read
+    them.
     """
     for name, job in jobs(workflow, label).items():
+        for key in ("container", "services"):
+            if key in job:
+                errors.append(f"{label}: job {name!r} sets {key}, which ci.yml must not use")
         for index, step in enumerate(steps(job, label), start=1):
             uses = step.get("uses")
-            if uses and uses.startswith("docker://"):
+            if isinstance(uses, str) and uses.lower().startswith("docker://"):
                 errors.append(
                     f"{label}: job {name!r} step {index} uses {uses}, "
                     "which ci.yml must not use"
@@ -1261,16 +1271,6 @@ def cask_block(text, opener):
     return text[start:end] if end >= 0 else None
 
 
-def check_cask_template(root, errors):
-    path = root / CASK_TEMPLATE
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        errors.append(f"{CASK_TEMPLATE}: cannot read the cask template: {exc}")
-        return
-    for required in (
-        'cask "icloud-mcp" do',
-        'version "@VERSION@"',
 def cask_cpu_block(linux, opener):
     """Return the body of one four-space-indented CPU block of on_linux.
 
@@ -1310,6 +1310,16 @@ def check_cask_linux_pairing(linux, errors):
             )
 
 
+def check_cask_template(root, errors):
+    path = root / CASK_TEMPLATE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"{CASK_TEMPLATE}: cannot read the cask template: {exc}")
+        return
+    for required in (
+        'cask "icloud-mcp" do',
+        'version "@VERSION@"',
         "depends_on macos: :sonoma",
         "depends_on arch: :arm64",
         'app "IcloudMcpHelper.app"',
@@ -1335,6 +1345,8 @@ def check_cask_linux_pairing(linux, errors):
     else:
         if "on_arm do" not in linux or "on_intel do" not in linux:
             errors.append(f"{CASK_TEMPLATE}: on_linux must choose the archive with on_arm and on_intel")
+        else:
+            check_cask_linux_pairing(linux, errors)
         for stanza in CASK_MACOS_ONLY:
             if stanza in linux:
                 errors.append(
@@ -1345,8 +1357,6 @@ def check_cask_linux_pairing(linux, errors):
         for stanza in ('app "IcloudMcpHelper.app"', "caveats <<~EOS"):
             if stanza not in macos:
                 errors.append(f"{CASK_TEMPLATE}: {stanza.strip()!r} must stay inside on_macos")
-        else:
-            check_cask_linux_pairing(linux, errors)
     if text.count('binary "icloud-mcp"') != 1 or (
         macos is not None and 'binary "icloud-mcp"' in macos
     ):

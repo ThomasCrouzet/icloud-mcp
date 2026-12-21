@@ -1725,6 +1725,33 @@ class HelperMutationTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(guard.main([root]), 0)
 
+    def test_docker_step_reference_in_mixed_case(self):
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        for prefix in ("DOCKER://", "Docker://"):
+            with self.subTest(prefix=prefix):
+                self.assertRejected(
+                    old,
+                    f"      - name: Checkout the cask template\n        uses: {prefix}alpine:3.20\n",
+                    f"job 'update-homebrew-tap' step 1 uses {prefix}alpine:3.20, "
+                    "which ci.yml must not use",
+                )
+
+    def test_job_container_image_in_ci(self):
+        # No job of ci.yml runs in a container or starts a service container
+        # today. Such an image would run outside the pinned runner image.
+        old = "    name: update the Homebrew cask\n"
+        for key, text in (
+            ("container", "    container: alpine:3.20\n"),
+            ("container", "    container:\n      image: alpine:3.20\n"),
+            ("services", "    services:\n      db:\n        image: postgres:16\n"),
+        ):
+            with self.subTest(text=text):
+                self.assertRejected(
+                    old,
+                    old + text,
+                    f"job 'update-homebrew-tap' sets {key}, which ci.yml must not use",
+                )
+
     # cask template
     def test_cask_template_without_the_app_stanza(self):
         self.assertRejected(
@@ -1784,33 +1811,6 @@ class HelperMutationTests(unittest.TestCase):
             extra={guard.CASK_TEMPLATE: self.template.replace("-linux-arm64.tar.gz", "-linux-aarch64.tar.gz")},
         )
 
-    def test_cask_template_without_the_linux_block(self):
-        start = self.template.index("  on_linux do\n")
-        end = self.template.index("  end\n", self.template.index("on_intel do")) + len("  end\n")
-        end = self.template.index("  end\n", end) + len("  end\n")
-        self.assertRejected(
-            None,
-            None,
-            "the cask has no on_linux block",
-            extra={guard.CASK_TEMPLATE: self.template[:start] + self.template[end:]},
-        )
-
-    def test_cask_template_that_chooses_linux_without_the_cpu_blocks(self):
-        self.assertRejected(
-            None,
-            None,
-            "on_linux must choose the archive with on_arm and on_intel",
-            extra={guard.CASK_TEMPLATE: self.template.replace("    on_intel do\n", "    if true\n", 1)},
-        )
-
-    def test_cask_template_with_the_helper_app_on_linux(self):
-        self.assertRejected(
-            None,
-            None,
-            "on_linux must not hold 'app \"IcloudMcpHelper.app\"'",
-            extra={
-                guard.CASK_TEMPLATE: self.template.replace(
-                    "  on_linux do\n", '  on_linux do\n    app "IcloudMcpHelper.app"\n', 1
     def swap(self, first, second):
         """Return the template with two texts exchanged."""
         self.assertIn(first, self.template)
@@ -1871,6 +1871,33 @@ class HelperMutationTests(unittest.TestCase):
             template, "on_arm must not hold the linux-amd64 checksum or archive URL"
         )
 
+    def test_cask_template_without_the_linux_block(self):
+        start = self.template.index("  on_linux do\n")
+        end = self.template.index("  end\n", self.template.index("on_intel do")) + len("  end\n")
+        end = self.template.index("  end\n", end) + len("  end\n")
+        self.assertRejected(
+            None,
+            None,
+            "the cask has no on_linux block",
+            extra={guard.CASK_TEMPLATE: self.template[:start] + self.template[end:]},
+        )
+
+    def test_cask_template_that_chooses_linux_without_the_cpu_blocks(self):
+        self.assertRejected(
+            None,
+            None,
+            "on_linux must choose the archive with on_arm and on_intel",
+            extra={guard.CASK_TEMPLATE: self.template.replace("    on_intel do\n", "    if true\n", 1)},
+        )
+
+    def test_cask_template_with_the_helper_app_on_linux(self):
+        self.assertRejected(
+            None,
+            None,
+            "on_linux must not hold 'app \"IcloudMcpHelper.app\"'",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace(
+                    "  on_linux do\n", '  on_linux do\n    app "IcloudMcpHelper.app"\n', 1
                 )
             },
         )
