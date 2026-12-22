@@ -3,8 +3,10 @@
 This matrix separates evidence that runs without an account from evidence that
 requires a live iCloud account.
 
-**No live iCloud run is recorded for this revision.** Every live status in this
-document is `UNVERIFIED`. Fixture and synthetic test passes are not proof of
+**No live capability run is recorded for this revision.** Every live status in
+the capability tables is `UNVERIFIED`. The table of assumed iCloud behaviors is
+separate: it holds the results of a protocol probe on 2026-12-22, which did not
+run this server. Fixture and synthetic test passes are not proof of
 Apple compatibility. A maintainer can change a status to `LIVE VERIFIED` only
 after a recorded, privacy-safe run for the exact revision and account class,
 using [the live run template](evidence/live-run-template.md).
