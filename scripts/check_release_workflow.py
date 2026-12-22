@@ -60,11 +60,22 @@ Checks:
     identifier and the app name that helper/macos/Info.plist declares. The
     helper build, sign, and packaging jobs hold no earlier identifier or app
     name, because one stale line fails the ad hoc CI job or a release job.
+    Rerun: the release step reads the release of the tag before it creates one.
+    It creates only for an absent release, skips for a release that holds the
+    candidate assets, and stops before any upload for every other state and for
+    every API error. release-build, sbom, and release set cache: false on
+    actions/setup-go.
     Cask: update-homebrew-tap runs after release, in the release environment,
     reads only HOMEBREW_TAP_DEPLOY_KEY in one step env, pins the GitHub host key,
-    checks the archive checksum, refuses an unresolved placeholder, and removes
-    the key. Every action in ci.yml is pinned to a commit. The cask template
+    checks the checksum of the darwin-arm64, linux-amd64, and linux-arm64
+    archives, refuses an unresolved placeholder, and removes
+    the key. No step of ci.yml uses a docker:// reference, quoted or not. The pin of every action to a
+    full commit SHA is a repository setting, not a rule of this guard. The cask template
     keeps the app and binary stanzas, the bare macos symbol, and the livecheck.
+    The helper app, its uninstall stanza, its caveats, and the macOS
+    requirements stay inside on_macos. on_linux holds the on_arm and on_intel
+    blocks, each with its own checksum line and archive line, and no other line:
+    a comment, an =begin block, or an extra stanza is refused.
     Dependabot: a pull_request run uses the workflow file of the pull request,
     so a job that runs dependabot/fetch-metadata with a write token skips the
     updates of that action, and .github/dependabot.yml keeps that action out of
@@ -151,7 +162,6 @@ ENTITLEMENTS_FILE = Path("helper/macos/IcloudMcpHelper.entitlements")
 CASK_TEMPLATE = Path(".github/homebrew/icloud-mcp.rb.template")
 # The helper domains that need a macOS privacy grant.
 CAVEAT_DOMAINS = ("Reminders", "iCloud Drive", "Photos")
-ANY_PINNED_ACTION = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 BUILD_CONDITION = (
     "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
     "(github.event_name == 'workflow_dispatch' && inputs.native)"
@@ -971,14 +981,62 @@ def check_helper_entitlements(label, workflow, root, errors):
         )
 
 
-def check_action_pinning(label, workflow, errors):
+# A flow-style step `- {name: X, uses: docker://...}` parses as one odd key, so
+# its text is read as text. The reference may carry quotes and any letter case.
+FLOW_DOCKER_USES = re.compile(
+    r"""(?<![\w-])["']?uses["']?\s*:\s*["']?\s*(docker://[^\s,}"']*)""", re.IGNORECASE
+)
+
+
+def docker_step_reference(step):
+    """Return the docker:// reference of a step, or None.
+
+    Cover the plain form, a quoted value, a quoted key, and a flow-style step.
+    """
+    for key, value in step.items():
+        key = unquote(key)
+        if key.lower() == "uses" and isinstance(value, str):
+            value = unquote(value)
+            if value.lower().startswith("docker://"):
+                return value
+        elif key.startswith("{"):
+            found = FLOW_DOCKER_USES.search(f"{key}: {value}")
+            if found:
+                return found.group(1)
+    return None
+
+
+def check_docker_step_references(label, workflow, errors):
+    """A job of ci.yml runs actions from repositories and on the runner, nothing else.
+
+    The repository setting that requires a full-length commit SHA decides whether
+    a tag or branch reference may run (#318). The setting speaks of actions, and
+    this guard does not assume that it covers other image references, so the
+    refusal stays here:
+
+    - a step `uses: docker://...`, in any letter case, with or without quotes,
+      with a quoted key, or as a flow-style step;
+    - a job-level `container` or `services` image, with or without a quoted key.
+
+    The parser is the small subset parser of this script. It has no YAML
+    library, and CI installs none, so the quotes are cut by `unquote`.
+
+    No job of ci.yml uses any of them today. The guard reads ci.yml only. The
+    other workflows hold no such reference today, and this guard does not read
+    them.
+    """
     for name, job in jobs(workflow, label).items():
-        for index, step in enumerate(steps(job, label), start=1):
-            uses = step.get("uses")
-            if uses and not uses.startswith("./") and not ANY_PINNED_ACTION.match(uses):
+        for key in job:
+            if unquote(key).lower() in ("container", "services"):
                 errors.append(
-                    f"{label}: job {name!r} step {index} uses {uses}, "
-                    "which is not pinned to a 40 character commit"
+                    f"{label}: job {name!r} sets {unquote(key).lower()}, which ci.yml must not use"
+                )
+        for index, step in enumerate(steps(job, label), start=1):
+            reference = docker_step_reference(step)
+            if reference is not None:
+                errors.append(
+                    f"{label}: job {name!r} step {index} uses {reference}, "
+                    "which ci.yml must not use"
                 )
 
 
@@ -1164,6 +1222,9 @@ def check_tap_job(label, workflow, errors):
     for required in (
         "sha256sum --check --strict",
         "@[A-Z0-9_]*@",
+        *(f"-{target}.tar.gz" for target in CASK_CHECKSUMS),
+        *(f"s/{placeholder}/" for placeholder in CASK_CHECKSUMS.values()),
+        'test "$(wc -l < downloaded/archive.sha256)" = \'3\'',
         "StrictHostKeyChecking=yes",
         GITHUB_HOST_KEY,
         'test "$(git -C tap remote get-url origin)" = \'git@github.com:ThomasCrouzet/homebrew-tap.git\'',
@@ -1220,6 +1281,108 @@ def check_hygiene_command(root, errors):
         )
 
 
+CASK_ARCHIVE_URL = (
+    "releases/download/v#{version}/icloud-mcp-v#{version}-%s.tar.gz"
+)
+CASK_URL_PREFIX = "https://github.com/ThomasCrouzet/icloud-mcp/"
+CASK_CHECKSUMS = {
+    "darwin-arm64": "@SHA256_DARWIN_ARM64@",
+    "linux-amd64": "@SHA256_LINUX_AMD64@",
+    "linux-arm64": "@SHA256_LINUX_ARM64@",
+}
+# Stanzas that only a macOS install may hold. The Linux archives hold the
+# binary and nothing else, and Homebrew on Linux refuses an app stanza.
+CASK_MACOS_ONLY = ('app "IcloudMcpHelper.app"', "uninstall ", "caveats <<~EOS", "depends_on")
+
+
+def cask_block(text, opener):
+    """Return the body of a two-space-indented Ruby block, or None."""
+    start = text.find(f"\n  {opener} do\n")
+    if start < 0:
+        return None
+    start += len(f"\n  {opener} do\n")
+    end = text.find("\n  end\n", start - 1)
+    return text[start:end] if end >= 0 else None
+
+
+def cask_cpu_block(linux, opener):
+    """Return the body of one four-space-indented CPU block of on_linux.
+
+    Return None unless the block stands exactly once.
+    """
+    marker = f"\n    {opener} do\n"
+    text = "\n" + linux + "\n"
+    if text.count(marker) != 1:
+        return None
+    start = text.index(marker) + len(marker)
+    end = text.find("\n    end\n", start - 1)
+    return text[start:end] if end >= 0 else None
+
+
+# Each CPU block of on_linux holds the checksum and the archive of its own
+# CPU, and nothing of the other one.
+CASK_LINUX_CPUS = (("on_arm", "linux-arm64", "linux-amd64"), ("on_intel", "linux-amd64", "linux-arm64"))
+
+
+def check_cask_linux_pairing(linux, errors):
+    for opener, target, other in CASK_LINUX_CPUS:
+        block = cask_cpu_block(linux, opener)
+        if block is None:
+            errors.append(f"{CASK_TEMPLATE}: on_linux must hold exactly one {opener} block")
+            continue
+        placeholder = CASK_CHECKSUMS[target]
+        if block.count(f'sha256 "{placeholder}"') != 1:
+            errors.append(
+                f"{CASK_TEMPLATE}: {opener} must hold exactly one "
+                f"'sha256 \"{placeholder}\"' for {target}"
+            )
+        if CASK_ARCHIVE_URL % target not in block:
+            errors.append(f"{CASK_TEMPLATE}: {opener} must hold the {target} archive URL")
+        if CASK_CHECKSUMS[other] in block or CASK_ARCHIVE_URL % other in block:
+            errors.append(
+                f"{CASK_TEMPLATE}: {opener} must not hold the {other} checksum or archive URL"
+            )
+
+
+def check_cask_linux_lines(linux, errors):
+    """Refuse every line of on_linux that the two CPU blocks do not need (#417).
+
+    The lines are compared after the normal whitespace handling: the edges of a
+    line are cut and a blank line is dropped. A comment, an =begin block, an
+    extra stanza, a second block, and any other line are not blank, so each one
+    is refused. Each CPU block holds its checksum line and its archive line, in
+    any order, and nothing else.
+    """
+    blocks = {}
+    for opener, target, _ in CASK_LINUX_CPUS:
+        blocks[f"{opener} do"] = sorted(
+            (
+                f'sha256 "{CASK_CHECKSUMS[target]}"',
+                f'url "{CASK_URL_PREFIX}{CASK_ARCHIVE_URL % target}"',
+            )
+        )
+    lines = [line.strip() for line in linux.splitlines() if line.strip()]
+    seen = set()
+    index = 0
+    while index < len(lines):
+        body = lines[index + 1 : index + 3]
+        if (
+            lines[index] in blocks
+            and lines[index] not in seen
+            and len(body) == 2
+            and sorted(body) == blocks[lines[index]]
+            and lines[index + 3 : index + 4] == ["end"]
+        ):
+            seen.add(lines[index])
+            index += 4
+            continue
+        errors.append(
+            f"{CASK_TEMPLATE}: on_linux holds a line that the cask must not have: "
+            f"{lines[index]!r}"
+        )
+        index += 1
+
+
 def check_cask_template(root, errors):
     path = root / CASK_TEMPLATE
     try:
@@ -1230,8 +1393,6 @@ def check_cask_template(root, errors):
     for required in (
         'cask "icloud-mcp" do',
         'version "@VERSION@"',
-        'sha256 "@SHA256@"',
-        "releases/download/v#{version}/icloud-mcp-v#{version}-darwin-arm64.tar.gz",
         "depends_on macos: :sonoma",
         "depends_on arch: :arm64",
         'app "IcloudMcpHelper.app"',
@@ -1240,6 +1401,47 @@ def check_cask_template(root, errors):
     ):
         if required not in text:
             errors.append(f"{CASK_TEMPLATE}: the cask lacks {required!r}")
+    # cask_block reads the first block only, so a second block, or a decoy in an
+    # =begin comment, must not pass unread. Ruby never runs a line that starts
+    # with #, so the header comment can name the blocks.
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    for opener in ("on_macos", "on_linux"):
+        if len(re.findall(rf"\b{opener}\b", code)) > 1:
+            errors.append(f"{CASK_TEMPLATE}: the cask must name {opener} exactly once")
+    macos = cask_block(text, "on_macos")
+    linux = cask_block(text, "on_linux")
+    for target, placeholder in CASK_CHECKSUMS.items():
+        block = macos if target.startswith("darwin") else linux
+        if block is None:
+            continue
+        if f'sha256 "{placeholder}"' not in block:
+            errors.append(f"{CASK_TEMPLATE}: the cask lacks 'sha256 \"{placeholder}\"' for {target}")
+        if CASK_ARCHIVE_URL % target not in block:
+            errors.append(f"{CASK_TEMPLATE}: the cask lacks the {target} archive URL")
+    if macos is None:
+        errors.append(f"{CASK_TEMPLATE}: the cask has no on_macos block")
+    if linux is None:
+        errors.append(f"{CASK_TEMPLATE}: the cask has no on_linux block")
+    else:
+        if "on_arm do" not in linux or "on_intel do" not in linux:
+            errors.append(f"{CASK_TEMPLATE}: on_linux must choose the archive with on_arm and on_intel")
+        else:
+            check_cask_linux_pairing(linux, errors)
+        check_cask_linux_lines(linux, errors)
+        for stanza in CASK_MACOS_ONLY:
+            if stanza in linux:
+                errors.append(
+                    f"{CASK_TEMPLATE}: on_linux must not hold {stanza.strip()!r}, "
+                    "which belongs to the macOS install"
+                )
+    if macos is not None:
+        for stanza in ('app "IcloudMcpHelper.app"', "caveats <<~EOS"):
+            if stanza not in macos:
+                errors.append(f"{CASK_TEMPLATE}: {stanza.strip()!r} must stay inside on_macos")
+    if text.count('binary "icloud-mcp"') != 1 or (
+        macos is not None and 'binary "icloud-mcp"' in macos
+    ):
+        errors.append(f"{CASK_TEMPLATE}: the binary stanza must stand once, outside on_macos")
     if re.search(r"depends_on macos: [\"'>=]", text):
         errors.append(f"{CASK_TEMPLATE}: depends_on macos must use a bare symbol")
     # Every helper domain needs its own macOS grant, so the caveats that every
@@ -1509,6 +1711,15 @@ RELEASE_CREATE_STEP = "Create GitHub Release with checksums and signatures"
 # must run before the signatures join the asset list: after that, it asks for
 # "x.sig.sig" and every tag release fails. Each missing file must stop the
 # step. Check the documentation link before publishing only the listed files.
+# A second run reads the release of the tag after that. The state command
+# prints `create` for an absent release and `skip` for a release that holds
+# these assets, and it exits with an error in every other case, an API error
+# included. The assignment runs under `set -e`, so an error stops the step
+# before the create. Only the exact state `create` reaches the create.
+RELEASE_STATE_READ = (
+    "state=$(python3 scripts/verify_release_candidates.py release-state "
+    '--repo "$GITHUB_REPOSITORY" --tag "$tag" "${assets[@]}")'
+)
 RELEASE_CREATE_TAIL = [
     SIGNED_ASSET_LOOP,
     'test -f "${asset}.sig" || { echo "::error::missing signature for $asset"; exit 1; }',
@@ -1518,6 +1729,12 @@ RELEASE_CREATE_TAIL = [
     'grep -Fxq "[Documentation for this release]'
     '(https://github.com/ThomasCrouzet/icloud-mcp/tree/${tag}/docs)" '
     '"${RUNNER_TEMP}/release-notes.md"',
+    RELEASE_STATE_READ,
+    'if [ "$state" = skip ]; then',
+    'echo "Release $tag holds the candidate assets. The job skips the create."',
+    "exit 0",
+    "fi",
+    'test "$state" = create',
     'gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file '
     '"${RUNNER_TEMP}/release-notes.md" --title "$GITHUB_REF_NAME" "${assets[@]}"',
 ]
@@ -1534,14 +1751,57 @@ def check_release_create_tail(label, publish, errors):
         for line in logical_lines(step.get("run") or "")
         if not line.startswith("#")
     ]
+    reads = [line for line in lines if line.startswith("state=")]
+    if not reads:
+        errors.append(
+            f"{label}: step {RELEASE_CREATE_STEP!r} must read the release of the "
+            "tag before the create"
+        )
+    elif reads != [RELEASE_STATE_READ]:
+        errors.append(
+            f"{label}: step {RELEASE_CREATE_STEP!r} must read the release state "
+            "with the exact command, over the full asset list, and must not "
+            f"hide an API error; found {reads!r}"
+        )
     tail = lines[-len(RELEASE_CREATE_TAIL) :]
     if tail != RELEASE_CREATE_TAIL:
         errors.append(
             f"{label}: step {RELEASE_CREATE_STEP!r} must end with the asset "
             "signature loop, then the signature append, then the documentation link check, "
-            "then gh release create "
-            f"with the asset list only; found {tail!r}"
+            "then the release state read with its skip and create gates, then "
+            f"gh release create with the asset list only; found {tail!r}"
         )
+
+
+RELEASE_GO_CACHE_JOBS = ("release-build", "sbom", "release")
+
+
+def check_release_go_cache(label, workflow, errors):
+    """The jobs that build, describe, and publish the release restore no Go cache.
+
+    A cache that an earlier run wrote could feed modules or build output into
+    the bytes of a release. Each actions/setup-go step in these jobs sets
+    cache: false. The setting is explicit, because the action default is on.
+    """
+    for name in RELEASE_GO_CACHE_JOBS:
+        job = jobs(workflow, label).get(name)
+        if not isinstance(job, dict):
+            errors.append(f"{label}: job {name!r} is absent")
+            continue
+        setups = [
+            step
+            for step in steps(job, label)
+            if str(step.get("uses", "")).startswith("actions/setup-go@")
+        ]
+        if not setups:
+            errors.append(f"{label}: job {name!r} has no actions/setup-go step")
+        for step in setups:
+            value = (step.get("with") or {}).get("cache")
+            if scalar(str(value)) != "false":
+                errors.append(
+                    f"{label}: job {name!r} step {step.get('name')!r} must set "
+                    f"cache: false, found {value!r}"
+                )
 
 
 def check_sbom_publication(label, publish, errors):
@@ -2172,7 +2432,8 @@ def main(argv=None):
         check_version_binding("ci.yml", loaded["ci.yml"], errors)
         check_helper_identity("ci.yml", loaded["ci.yml"], root, errors)
         check_tap_job("ci.yml", loaded["ci.yml"], errors)
-        check_action_pinning("ci.yml", loaded["ci.yml"], errors)
+        check_release_go_cache("ci.yml", loaded["ci.yml"], errors)
+        check_docker_step_references("ci.yml", loaded["ci.yml"], errors)
         check_helper_entitlements("ci.yml", loaded["ci.yml"], root, errors)
         check_cask_template(root, errors)
         check_hygiene_command(root, errors)

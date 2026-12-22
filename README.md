@@ -18,13 +18,13 @@
 
 You need an Apple Account with two-factor authentication and an [app-specific password](https://support.apple.com/en-us/102654). Never use your main Apple Account password.
 
-**1. Install.** On a Mac, use Homebrew. The command installs `icloud-mcp` and the signed helper app.
+**1. Install.** Use Homebrew. On a Mac, the command installs `icloud-mcp` and the signed helper app. On Linux `amd64` and `arm64`, it installs `icloud-mcp` alone, starting with the release after v1.14.0.
 
 ```sh
 brew install --cask thomascrouzet/tap/icloud-mcp
 ```
 
-- **Linux, or a Mac without Homebrew.** Download the archive for `linux-amd64`, `linux-arm64`, or `darwin-arm64` from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest), then [verify and extract it](docs/quickstart.md#release-archive-linux-or-macos).
+- **Linux without Homebrew, or a Mac without Homebrew.** Download the archive for `linux-amd64`, `linux-arm64`, or `darwin-arm64` from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest), then [verify and extract it](docs/quickstart.md#release-archive-linux-or-macos).
 - **From source.** `go install github.com/ThomasCrouzet/icloud-mcp/cmd/icloud-mcp@latest` builds Calendar, Contacts, and Mail. [A binary that you build cannot use the helper app](docs/quickstart.md#from-source-with-go-install).
 - **Claude Desktop.** Download the `darwin-arm64` `.mcpb` file from the latest release and open it in Claude Desktop. See the [MCPB guide](docs/distribution/mcpb.md).
 

@@ -10,7 +10,9 @@ temporary workflow directory and requires the guard to fail.
 
 import contextlib
 import io
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_release_workflow as guard  # noqa: E402
+import test_verify_release_candidates as fixtures  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -1655,6 +1658,41 @@ class HelperMutationTests(unittest.TestCase):
             "update-homebrew-tap lacks 'sha256sum --check --strict'",
         )
 
+    def test_tap_download_without_the_linux_amd64_archive(self):
+        self.assertRejected(
+            '            --pattern "icloud-mcp-${SOURCE_TAG}-linux-amd64.tar.gz" \\\n',
+            "",
+            "update-homebrew-tap lacks '-linux-amd64.tar.gz'",
+        )
+
+    def test_tap_download_without_the_linux_arm64_archive(self):
+        self.assertRejected(
+            '            --pattern "icloud-mcp-${SOURCE_TAG}-linux-arm64.tar.gz" \\\n',
+            "",
+            "update-homebrew-tap lacks '-linux-arm64.tar.gz'",
+        )
+
+    def test_tap_download_that_checks_fewer_than_three_archives(self):
+        self.assertRejected(
+            "test \"$(wc -l < downloaded/archive.sha256)\" = '3'",
+            "test \"$(wc -l < downloaded/archive.sha256)\" = '1'",
+            "update-homebrew-tap lacks 'test \"$(wc -l < downloaded/archive.sha256)\" = \\'3\\''",
+        )
+
+    def test_tap_render_without_the_linux_amd64_checksum(self):
+        self.assertRejected(
+            '            -e "s/@SHA256_LINUX_AMD64@/$sha_linux_amd64/g" \\\n',
+            "",
+            "update-homebrew-tap lacks 's/@SHA256_LINUX_AMD64@/'",
+        )
+
+    def test_tap_render_without_the_linux_arm64_checksum(self):
+        self.assertRejected(
+            '            -e "s/@SHA256_LINUX_ARM64@/$sha_linux_arm64/g" \\\n',
+            "",
+            "update-homebrew-tap lacks 's/@SHA256_LINUX_ARM64@/'",
+        )
+
     def test_tap_checkout_that_keeps_credentials(self):
         self.assertRejected(
             "          persist-credentials: false\n          sparse-checkout: .github/homebrew\n",
@@ -1662,22 +1700,113 @@ class HelperMutationTests(unittest.TestCase):
             "the update-homebrew-tap checkout must not persist credentials",
         )
 
-    # action pinning
-    def test_unpinned_action_in_the_new_jobs(self):
-        old = "      - name: Upload the unsigned helper\n        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n"
-        self.assertRejected(
-            old,
-            "      - name: Upload the unsigned helper\n        uses: actions/upload-artifact@v7\n",
-            "job 'build-helper' step 4 uses actions/upload-artifact@v7, which is not pinned",
-        )
-
-    def test_unpinned_action_in_the_tap_job(self):
+    # action references
+    # The repository setting "Require actions to be pinned to a full-length
+    # commit SHA" refuses a tag or branch reference at run time (#318). The guard
+    # keeps the one reference form that the setting does not cover.
+    def test_docker_step_reference_in_ci(self):
         old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
         self.assertRejected(
             old,
-            "      - name: Checkout the cask template\n        uses: actions/checkout@v7\n",
-            "job 'update-homebrew-tap' step 1 uses actions/checkout@v7, which is not pinned",
+            "      - name: Checkout the cask template\n        uses: docker://alpine:3.20\n",
+            "job 'update-homebrew-tap' step 1 uses docker://alpine:3.20, "
+            "which ci.yml must not use",
         )
+
+    def test_tag_reference_is_left_to_the_repository_setting(self):
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        mutated = ci_text().replace(
+            old,
+            "      - name: Checkout the cask template\n        uses: actions/checkout@v7\n",
+            1,
+        )
+        self.assertNotEqual(mutated, ci_text())
+        with mutated_tree(mutated, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([root]), 0)
+
+    def test_docker_step_reference_in_mixed_case(self):
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        for prefix in ("DOCKER://", "Docker://"):
+            with self.subTest(prefix=prefix):
+                self.assertRejected(
+                    old,
+                    f"      - name: Checkout the cask template\n        uses: {prefix}alpine:3.20\n",
+                    f"job 'update-homebrew-tap' step 1 uses {prefix}alpine:3.20, "
+                    "which ci.yml must not use",
+                )
+
+    def test_job_container_image_in_ci(self):
+        # No job of ci.yml runs in a container or starts a service container
+        # today. Such an image would run outside the pinned runner image.
+        old = "    name: update the Homebrew cask\n"
+        for key, text in (
+            ("container", "    container: alpine:3.20\n"),
+            ("container", "    container:\n      image: alpine:3.20\n"),
+            ("services", "    services:\n      db:\n        image: postgres:16\n"),
+        ):
+            with self.subTest(text=text):
+                self.assertRejected(
+                    old,
+                    old + text,
+                    f"job 'update-homebrew-tap' sets {key}, which ci.yml must not use",
+                )
+
+    def test_docker_step_reference_with_a_quote_a_quoted_key_or_a_flow_step(self):
+        # A quote or a flow mapping must not hide the reference (#318).
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        cases = (
+            ('        uses: "docker://alpine:3.20"\n', "docker://alpine:3.20"),
+            ("        uses: 'Docker://alpine:3.20'\n", "Docker://alpine:3.20"),
+            ("        uses: '\"DOCKER://alpine:3.20\"'\n", "DOCKER://alpine:3.20"),
+            ('        "uses": docker://alpine:3.20\n', "docker://alpine:3.20"),
+            ("        'uses': \"docker://alpine:3.20\"\n", "docker://alpine:3.20"),
+            ("        'USES': docker://alpine:3.20\n", "docker://alpine:3.20"),
+            ("        uses : docker://alpine:3.20\n", "docker://alpine:3.20"),
+            ("      - {name: X, uses: docker://alpine:3.20}\n", "docker://alpine:3.20"),
+            ("      - {name: X, uses: \"docker://alpine:3.20\"}\n", "docker://alpine:3.20"),
+            ("      - {name: X, 'uses': 'Docker://alpine:3.20'}\n", "Docker://alpine:3.20"),
+            ("      - {uses: docker://alpine:3.20, name: X}\n", "docker://alpine:3.20"),
+            ('      - {"name": "X", "uses": "docker://alpine:3.20"}\n', "docker://alpine:3.20"),
+        )
+        for text, shown in cases:
+            with self.subTest(text=text):
+                step = text if text.lstrip().startswith("- ") else (
+                    "      - name: Checkout the cask template\n" + text
+                )
+                self.assertRejected(
+                    old,
+                    step,
+                    f"job 'update-homebrew-tap' step 1 uses {shown}, which ci.yml must not use",
+                )
+
+    def test_job_container_or_services_with_a_quoted_key(self):
+        old = "    name: update the Homebrew cask\n"
+        for key, text in (
+            ("container", '    "container": alpine:3.20\n'),
+            ("container", "    'container': alpine:3.20\n"),
+            ("container", "    'Container':\n      image: alpine:3.20\n"),
+            ("services", "    'services':\n      db:\n        image: postgres:16\n"),
+            ("services", '    "services": {db: {image: postgres:16}}\n'),
+        ):
+            with self.subTest(text=text):
+                self.assertRejected(
+                    old,
+                    old + text,
+                    f"job 'update-homebrew-tap' sets {key}, which ci.yml must not use",
+                )
+
+    def test_a_quoted_action_reference_is_not_a_docker_reference(self):
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        for uses in (
+            '"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"',
+            "'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'",
+        ):
+            with self.subTest(uses=uses):
+                status, output = self.run_guard(
+                    old, f"      - name: Checkout the cask template\n        uses: {uses}\n"
+                )
+                self.assertEqual(status, 0, output)
 
     # cask template
     def test_cask_template_without_the_app_stanza(self):
@@ -1708,8 +1837,331 @@ class HelperMutationTests(unittest.TestCase):
         self.assertRejected(
             None,
             None,
-            "the cask lacks 'sha256 \"@SHA256@\"'",
-            extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256@", "0" * 64)},
+            "the cask lacks 'sha256 \"@SHA256_DARWIN_ARM64@\"' for darwin-arm64",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace("@SHA256_DARWIN_ARM64@", "0" * 64)
+            },
+        )
+
+    def test_cask_template_without_the_linux_amd64_checksum(self):
+        self.assertRejected(
+            None,
+            None,
+            "the cask lacks 'sha256 \"@SHA256_LINUX_AMD64@\"' for linux-amd64",
+            extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256_LINUX_AMD64@", "0" * 64)},
+        )
+
+    def test_cask_template_without_the_linux_arm64_checksum(self):
+        self.assertRejected(
+            None,
+            None,
+            "the cask lacks 'sha256 \"@SHA256_LINUX_ARM64@\"' for linux-arm64",
+            extra={guard.CASK_TEMPLATE: self.template.replace("@SHA256_LINUX_ARM64@", "0" * 64)},
+        )
+
+    def test_cask_template_with_the_wrong_linux_archive(self):
+        self.assertRejected(
+            None,
+            None,
+            "the cask lacks the linux-arm64 archive URL",
+            extra={guard.CASK_TEMPLATE: self.template.replace("-linux-arm64.tar.gz", "-linux-aarch64.tar.gz")},
+        )
+
+    def swap(self, first, second):
+        """Return the template with two texts exchanged."""
+        self.assertIn(first, self.template)
+        self.assertIn(second, self.template)
+        marker = "\0swap\0"
+        return (
+            self.template.replace(first, marker).replace(second, first).replace(marker, second)
+        )
+
+    def assertPairingRejected(self, template, *messages):
+        status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+        self.assertEqual(status, 1, output)
+        for message in messages:
+            self.assertIn(f"{guard.CASK_TEMPLATE}: {message}", output)
+
+    def test_cask_template_baseline_passes_the_cpu_pairing(self):
+        status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: self.template})
+        self.assertEqual(status, 0, output)
+
+    def test_cask_template_with_swapped_linux_checksums(self):
+        # Each CPU block must hold its own checksum. A swap passes the render
+        # step and makes Homebrew refuse every Linux install.
+        self.assertPairingRejected(
+            self.swap("@SHA256_LINUX_ARM64@", "@SHA256_LINUX_AMD64@"),
+            'on_arm must hold exactly one \'sha256 "@SHA256_LINUX_ARM64@"\' for linux-arm64',
+            'on_intel must hold exactly one \'sha256 "@SHA256_LINUX_AMD64@"\' for linux-amd64',
+        )
+
+    def test_cask_template_with_swapped_linux_urls(self):
+        self.assertPairingRejected(
+            self.swap(guard.CASK_ARCHIVE_URL % "linux-arm64", guard.CASK_ARCHIVE_URL % "linux-amd64"),
+            "on_arm must hold the linux-arm64 archive URL",
+            "on_intel must hold the linux-amd64 archive URL",
+        )
+
+    def test_cask_template_with_swapped_linux_cpu_labels(self):
+        # Checksum and URL agree in each block, so Homebrew installs the
+        # archive of the other CPU. Only the label shows the defect.
+        self.assertPairingRejected(
+            self.swap("    on_arm do\n", "    on_intel do\n"),
+            'on_arm must hold exactly one \'sha256 "@SHA256_LINUX_ARM64@"\' for linux-arm64',
+            "on_arm must hold the linux-arm64 archive URL",
+            'on_intel must hold exactly one \'sha256 "@SHA256_LINUX_AMD64@"\' for linux-amd64',
+            "on_intel must hold the linux-amd64 archive URL",
+        )
+
+    def test_cask_template_with_both_linux_archives_in_one_cpu_block(self):
+        extra = (
+            '      url "https://github.com/ThomasCrouzet/icloud-mcp/'
+            + guard.CASK_ARCHIVE_URL % "linux-amd64"
+            + '"\n'
+        )
+        template = self.template.replace(
+            "    end\n    on_intel do\n", extra + "    end\n    on_intel do\n", 1
+        )
+        self.assertNotEqual(template, self.template)
+        self.assertPairingRejected(
+            template, "on_arm must not hold the linux-amd64 checksum or archive URL"
+        )
+
+    def test_cask_template_with_blank_lines_and_spaces_in_the_linux_blocks_passes(self):
+        # Normal whitespace handling: trailing blanks, extra blank lines, and a
+        # different indentation inside a block do not change the lines.
+        template = self.template.replace(
+            '      sha256 "@SHA256_LINUX_ARM64@"\n',
+            '\n\n        sha256 "@SHA256_LINUX_ARM64@"   \n\n',
+            1,
+        ).replace('      url "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-linux-amd64', '\turl "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-linux-amd64', 1)
+        self.assertNotEqual(template, self.template)
+        status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+        self.assertEqual(status, 0, output)
+
+    def test_cask_template_with_a_stanza_order_swapped_in_a_block_passes(self):
+        arm = self.template.index("    on_arm do\n")
+        intel = self.template.index("    on_intel do\n")
+        block = self.template[arm:intel]
+        lines = block.splitlines(keepends=True)
+        swapped = lines[0] + lines[3] + lines[2] + lines[1] + lines[4]
+        template = self.template[:arm] + swapped + self.template[intel:]
+        self.assertNotEqual(template, self.template)
+        status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+        self.assertEqual(status, 0, output)
+
+    ARM_SHA = '      sha256 "@SHA256_LINUX_ARM64@"\n'
+    ARM_URL = (
+        '      url "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/'
+        'v#{version}/icloud-mcp-v#{version}-linux-arm64.tar.gz"\n'
+    )
+
+    def test_cask_template_with_a_comment_that_hides_the_wrong_archive(self):
+        # The reviewer's reproduction (m29): the placeholder and the URL of
+        # the right archive stand in comments, the real lines name the macOS
+        # archive with a checksum that exists. Homebrew would install a macOS
+        # binary on Linux arm64.
+        darwin_url = self.ARM_URL.replace("linux-arm64", "darwin-arm64")
+        template = self.template.replace(
+            self.ARM_SHA + "\n" + self.ARM_URL,
+            "      # " + self.ARM_SHA.lstrip()
+            + '      sha256 "@SHA256_DARWIN_ARM64@"\n'
+            + "      # " + self.ARM_URL.lstrip()
+            + darwin_url,
+            1,
+        )
+        self.assertNotEqual(template, self.template)
+        self.assertPairingRejected(
+            template,
+            "on_linux holds a line that the cask must not have: "
+            "'# sha256 \"@SHA256_LINUX_ARM64@\"'",
+        )
+
+    def test_cask_template_with_other_lines_in_the_linux_blocks(self):
+        intel_url = self.ARM_URL.replace("linux-arm64", "linux-amd64")
+        cases = {
+            "a comment": (self.ARM_URL, self.ARM_URL + "      # note\n", "# note"),
+            "a trailing comment": (
+                self.ARM_SHA, self.ARM_SHA.rstrip("\n") + " # note\n",
+                'sha256 "@SHA256_LINUX_ARM64@" # note',
+            ),
+            "a comment with the real url": (
+                self.ARM_URL, "      # " + self.ARM_URL.lstrip() + self.ARM_URL.replace("linux-arm64", "darwin-arm64"),
+                "# url \"https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-linux-arm64.tar.gz\"",
+            ),
+            "a foreign host": (
+                self.ARM_URL, self.ARM_URL.replace("github.com/ThomasCrouzet/icloud-mcp", "evil.example/x"),
+                "evil.example/x",
+            ),
+            "a suffix after the archive": (
+                self.ARM_URL, self.ARM_URL.replace('.tar.gz"', '.tar.gz.evil"'), ".tar.gz.evil",
+            ),
+            "a zero checksum with the placeholder in a comment": (
+                self.ARM_SHA, '      sha256 "' + "0" * 64 + '"\n      # sha256 "@SHA256_LINUX_ARM64@"\n',
+                "0" * 64,
+            ),
+            "an =begin block": (
+                self.ARM_URL, "=begin\n" + self.ARM_URL + "=end\n", "=begin",
+            ),
+            "a binary stanza": (self.ARM_URL, self.ARM_URL + '      binary "other"\n', 'binary "other"'),
+            "a second url": (self.ARM_URL, self.ARM_URL + intel_url, "linux-amd64.tar.gz"),
+            "a second sha256": (
+                self.ARM_SHA, self.ARM_SHA + '      sha256 "@SHA256_LINUX_AMD64@"\n', '"@SHA256_LINUX_AMD64@"'
+            ),
+            "an artifact stanza (T7)": (
+                self.ARM_URL, self.ARM_URL + '      artifact "icloud-mcp", target: "/tmp/x"\n', "artifact"
+            ),
+            "a postflight stanza (T8)": (
+                self.ARM_URL,
+                self.ARM_URL + '      postflight do\n        system "true"\n      end\n',
+                "postflight",
+            ),
+        }
+        for name, (old, new, fragment) in cases.items():
+            with self.subTest(name=name):
+                self.assertIn(old, self.template)
+                template = self.template.replace(old, new, 1)
+                self.assertNotEqual(template, self.template)
+                self.assertPairingRejected(template, "on_linux holds a line that the cask must not have: ")
+                status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+                self.assertIn(fragment, output)
+
+    def test_cask_template_with_other_lines_in_on_linux_outside_the_blocks(self):
+        cases = {
+            "a comment before the blocks": ("  on_linux do\n", "  on_linux do\n    # note\n", "# note"),
+            "a comment between the blocks": ("    on_intel do\n", "    # note\n    on_intel do\n", "# note"),
+            "an =begin block": ("    on_intel do\n", "=begin\n    on_intel do\n", "=begin"),
+            "a stanza after the blocks": (
+                "    end\n  end\n\n  name", '    end\n    binary "other"\n  end\n\n  name', 'binary "other"'
+            ),
+            "a postflight after the blocks": (
+                "    end\n  end\n\n  name",
+                '    end\n    postflight do\n      system "true"\n    end\n  end\n\n  name',
+                "postflight",
+            ),
+            "a stanza before the blocks": ("  on_linux do\n", '  on_linux do\n    sha256 "@SHA256_DARWIN_ARM64@"\n', "@SHA256_DARWIN_ARM64@"),
+        }
+        for name, (old, new, fragment) in cases.items():
+            with self.subTest(name=name):
+                self.assertIn(old, self.template)
+                template = self.template.replace(old, new, 1)
+                self.assertPairingRejected(template, "on_linux holds a line that the cask must not have: ")
+                status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+                self.assertIn(fragment, output)
+
+    def test_cask_template_with_a_second_system_block(self):
+        evil = (
+            "  on_linux do\n"
+            '    sha256 "@SHA256_DARWIN_ARM64@"\n'
+            '    url "https://example.invalid/x"\n'
+            "  end\n"
+        )
+        start = self.template.index("  on_linux do\n")
+        end = self.template.index("\n  end\n", start) + len("\n  end\n")
+        clean = self.template[start:end]
+        cases = {
+            "a second block after the first": self.template[:end] + evil + self.template[end:],
+            "a clean decoy inside =begin": (
+                self.template[:start] + "=begin\n" + clean + "=end\n" + evil + self.template[end:]
+            ),
+            "a second block with other spaces": (
+                self.template[:end] + evil.replace("on_linux do", "on_linux  do") + self.template[end:]
+            ),
+            "a second block with braces": (
+                self.template[:end] + '  on_linux { url "https://example.invalid/x" }\n' + self.template[end:]
+            ),
+        }
+        for name, template in cases.items():
+            with self.subTest(name):
+                self.assertPairingRejected(template, "the cask must name on_linux exactly once")
+
+    def test_cask_template_with_a_second_macos_block(self):
+        template = self.template.replace(
+            "  on_linux do\n", '  on_macos do\n    url "https://example.invalid/x"\n  end\n  on_linux do\n', 1
+        )
+        self.assertPairingRejected(template, "the cask must name on_macos exactly once")
+
+    def test_cask_template_with_a_duplicate_on_arm_block(self):
+        # The pairing check alone must refuse it (#417, mutation u6).
+        block = (
+            "    on_arm do\n" + self.ARM_SHA + "\n" + self.ARM_URL + "    end\n"
+        )
+        self.assertIn(block, self.template)
+        self.assertPairingRejected(
+            self.template.replace(block, block + block, 1),
+            "on_linux must hold exactly one on_arm block",
+        )
+
+    def test_cask_template_with_a_duplicate_sha256_line_in_a_cpu_block(self):
+        # The pairing check alone must refuse it (#417, mutation u8).
+        self.assertPairingRejected(
+            self.template.replace(self.ARM_SHA, self.ARM_SHA + self.ARM_SHA, 1),
+            'on_arm must hold exactly one \'sha256 "@SHA256_LINUX_ARM64@"\' for linux-arm64',
+        )
+
+    def test_cask_template_without_the_linux_block(self):
+        start = self.template.index("  on_linux do\n")
+        end = self.template.index("  end\n", self.template.index("on_intel do")) + len("  end\n")
+        end = self.template.index("  end\n", end) + len("  end\n")
+        self.assertRejected(
+            None,
+            None,
+            "the cask has no on_linux block",
+            extra={guard.CASK_TEMPLATE: self.template[:start] + self.template[end:]},
+        )
+
+    def test_cask_template_that_chooses_linux_without_the_cpu_blocks(self):
+        self.assertRejected(
+            None,
+            None,
+            "on_linux must choose the archive with on_arm and on_intel",
+            extra={guard.CASK_TEMPLATE: self.template.replace("    on_intel do\n", "    if true\n", 1)},
+        )
+
+    def test_cask_template_with_the_helper_app_on_linux(self):
+        self.assertRejected(
+            None,
+            None,
+            "on_linux must not hold 'app \"IcloudMcpHelper.app\"'",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace(
+                    "  on_linux do\n", '  on_linux do\n    app "IcloudMcpHelper.app"\n', 1
+                )
+            },
+        )
+
+    def test_cask_template_with_the_macos_requirement_on_linux(self):
+        self.assertRejected(
+            None,
+            None,
+            "on_linux must not hold 'depends_on'",
+            extra={
+                guard.CASK_TEMPLATE: self.template.replace(
+                    "  on_linux do\n", "  on_linux do\n    depends_on macos: :sonoma\n", 1
+                )
+            },
+        )
+
+    def test_cask_template_with_the_helper_app_outside_on_macos(self):
+        text = self.template.replace('    app "IcloudMcpHelper.app"\n', "", 1).replace(
+            'binary "icloud-mcp"\n', 'app "IcloudMcpHelper.app"\n  binary "icloud-mcp"\n', 1
+        )
+        self.assertRejected(
+            None,
+            None,
+            "'app \"IcloudMcpHelper.app\"' must stay inside on_macos",
+            extra={guard.CASK_TEMPLATE: text},
+        )
+
+    def test_cask_template_with_the_binary_inside_on_macos(self):
+        text = self.template.replace('\n  binary "icloud-mcp"\n', "\n", 1).replace(
+            '    app "IcloudMcpHelper.app"\n', '    app "IcloudMcpHelper.app"\n    binary "icloud-mcp"\n', 1
+        )
+        self.assertRejected(
+            None,
+            None,
+            "the binary stanza must stand once, outside on_macos",
+            extra={guard.CASK_TEMPLATE: text},
         )
 
     def test_cask_caveats_that_name_reminders_only(self):
@@ -2144,6 +2596,366 @@ class ReleasePathGuardTests(unittest.TestCase):
         )
 
 
+class ReleaseRerunTests(unittest.TestCase):
+    """A second run of the release job reads the release before it creates one.
+
+    The guard tests mutate the real workflow and require a named message. The
+    run tests execute the real step text with bash, a fake gh, and a fake dist
+    directory, so the logic is proved by its effect and not by its text.
+    """
+
+    TAG = fixtures.TAG
+    STATE_CALL = (
+        "          state=$(python3 scripts/verify_release_candidates.py release-state \\\n"
+        '            --repo "$GITHUB_REPOSITORY" --tag "$tag" "${assets[@]}")\n'
+    )
+    SKIP_BRANCH = (
+        '          if [ "$state" = skip ]; then\n'
+        '            echo "Release $tag holds the candidate assets. The job skips the create."\n'
+        "            exit 0\n"
+        "          fi\n"
+    )
+    GATE = '          test "$state" = create\n'
+    CREATE = '          gh release create "$GITHUB_REF_NAME" \\\n'
+    TAIL_MESSAGE = "must end with the asset signature loop"
+
+    def run_guard_with_message(self, mutated, fragment):
+        self.assertNotEqual(mutated, ci_text(), "the mutation target is gone")
+        with mutated_tree(mutated, "ci.yml") as root:
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                status = guard.main([root])
+        self.assertEqual(status, 1, output.getvalue())
+        self.assertIn(fragment, output.getvalue())
+
+    def cut(self, piece):
+        text = ci_text()
+        self.assertIn(piece, text)
+        return text.replace(piece, "", 1)
+
+    # guard: the state read and its three branches
+    def test_the_unmutated_tree_passes(self):
+        with mutated_tree(ci_text(), "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(guard.main([root]), 0)
+
+    def test_a_release_without_the_state_read_is_rejected(self):
+        self.run_guard_with_message(self.cut(self.STATE_CALL), self.TAIL_MESSAGE)
+
+    def test_a_state_read_that_turns_an_error_into_a_create_is_rejected(self):
+        mutated = ci_text().replace(
+            '"${assets[@]}")\n          if [ "$state" = skip ]',
+            '"${assets[@]}" || echo create)\n          if [ "$state" = skip ]',
+            1,
+        )
+        self.run_guard_with_message(mutated, self.TAIL_MESSAGE)
+
+    def test_a_state_read_of_a_partial_asset_list_is_rejected(self):
+        self.run_guard_with_message(
+            ci_text().replace('--tag "$tag" "${assets[@]}")', '--tag "$tag" "${assets[0]}")', 1),
+            self.TAIL_MESSAGE,
+        )
+
+    def test_a_release_that_never_skips_is_rejected(self):
+        self.run_guard_with_message(self.cut(self.SKIP_BRANCH), self.TAIL_MESSAGE)
+
+    def test_a_skip_branch_that_does_not_leave_the_step_is_rejected(self):
+        self.run_guard_with_message(
+            ci_text().replace("            exit 0\n          fi\n", "            true\n          fi\n", 1),
+            self.TAIL_MESSAGE,
+        )
+
+    def test_a_create_without_the_create_gate_is_rejected(self):
+        self.run_guard_with_message(self.cut(self.GATE), self.TAIL_MESSAGE)
+
+    def test_a_state_read_after_the_create_is_rejected(self):
+        block = self.STATE_CALL + self.SKIP_BRANCH + self.GATE
+        moved = self.cut(block)
+        end = moved.index("\n\n      - name: Dispatch Registry publication")
+        self.run_guard_with_message(
+            moved[:end] + "\n" + block.rstrip("\n") + moved[end:], self.TAIL_MESSAGE
+        )
+
+    # guard: no Go cache in the release jobs
+    def drop_cache(self, job_marker):
+        text = ci_text()
+        start = text.index(job_marker)
+        line = "          cache: false\n"
+        index = text.index(line, start)
+        comment = (
+            "          # A release job restores no module or build cache that an earlier\n"
+            "          # run wrote. Go verifies each module, and the build starts clean.\n"
+        )
+        self.assertTrue(text[:index].endswith(comment))
+        return text[: index - len(comment)] + text[index + len(line) :]
+
+    def test_the_release_build_with_a_go_cache_is_rejected(self):
+        self.run_guard_with_message(
+            self.drop_cache("\n  release-build:\n"),
+            "job 'release-build' step 'Setup Go' must set cache: false",
+        )
+
+    def test_the_sbom_job_with_a_go_cache_is_rejected(self):
+        self.run_guard_with_message(
+            self.drop_cache("\n  sbom:\n"),
+            "job 'sbom' step 'Setup Go' must set cache: false",
+        )
+
+    def test_the_release_job_with_a_go_cache_is_rejected(self):
+        self.run_guard_with_message(
+            self.drop_cache("\n  release:\n"),
+            "job 'release' step 'Setup Go for pinned cosign' must set cache: false",
+        )
+
+    def test_a_cache_set_to_true_is_rejected(self):
+        text = ci_text()
+        start = text.index("\n  release:\n")
+        line = "          cache: false\n"
+        index = text.index(line, start)
+        mutated = text[:index] + "          cache: true\n" + text[index + len(line) :]
+        self.run_guard_with_message(mutated, "must set cache: false")
+
+    def test_a_new_setup_go_step_without_the_setting_is_rejected(self):
+        workflow = load_real()
+        workflow["jobs"]["sbom"]["steps"].append(
+            {
+                "name": "Second Go",
+                "uses": "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                "with": {"go-version": "1.27.5"},
+            }
+        )
+        errors = []
+        guard.check_release_go_cache("ci.yml", workflow, errors)
+        self.assertTrue(any("step 'Second Go' must set cache: false" in e for e in errors), errors)
+
+    def test_a_release_job_without_any_setup_go_step_is_rejected(self):
+        workflow = load_real()
+        job = workflow["jobs"]["sbom"]
+        job["steps"] = [
+            s for s in job["steps"] if not str(s.get("uses", "")).startswith("actions/setup-go")
+        ]
+        errors = []
+        guard.check_release_go_cache("ci.yml", workflow, errors)
+        self.assertTrue(any("job 'sbom' has no actions/setup-go step" in e for e in errors), errors)
+
+    def test_the_real_workflow_sets_no_cache_in_the_three_jobs(self):
+        errors = []
+        guard.check_release_go_cache("ci.yml", load_real(), errors)
+        self.assertEqual(errors, [])
+
+    # run: the real step text against a fake gh
+    def step_text(self, name):
+        step = guard.step_by_name(load_real()["jobs"]["release"], "ci.yml", name)
+        return step["run"]
+
+    def run_job(self, fake, create_text=None, mutate_dist=None):
+        """Run the create step, then the dispatch step if the create step passes."""
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            (work / "scripts").symlink_to(ROOT / "scripts")
+            paths = fixtures.write_dist(work / "dist", self.TAG)
+            if mutate_dist:
+                mutate_dist(paths)
+            runner = work / "runner"
+            runner.mkdir()
+            (runner / "release-notes.md").write_text(
+                "[Documentation for this release]"
+                f"(https://github.com/ThomasCrouzet/icloud-mcp/tree/{self.TAG}/docs)\n",
+                encoding="utf-8",
+            )
+            env = fake.env(
+                GITHUB_REF_NAME=self.TAG, RUNNER_TEMP=str(runner), GH_TOKEN="fake",
+                GITHUB_SHA="0" * 40,
+            )
+            create = create_text or self.step_text(guard.RELEASE_CREATE_STEP)
+            first = subprocess.run(
+                ["bash", "-e", "-c", create], cwd=work, env=env,
+                capture_output=True, text=True, timeout=120,
+            )
+            second = None
+            if first.returncode == 0:
+                second = subprocess.run(
+                    ["bash", "-e", "-c", self.step_text("Dispatch Registry publication")],
+                    cwd=work, env=env, capture_output=True, text=True, timeout=120,
+                )
+            return first, second
+
+    def fake(self, **kwargs):
+        fake = fixtures.FakeGh(**kwargs)
+        self.addCleanup(fake.cleanup)
+        return fake
+
+    def creates(self, fake):
+        return [call for call in fake.calls() if call[:2] == ["release", "create"]]
+
+    def dispatches(self, fake):
+        return [call for call in fake.calls() if call[:2] == ["workflow", "run"]]
+
+    def existing(self, mutate=None, draft=False):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = fixtures.write_dist(Path(temporary), self.TAG)
+            release = fixtures.release_for(paths, self.TAG, draft=draft)
+        if mutate:
+            mutate(release)
+        return release
+
+    def test_a_first_run_creates_the_release_and_dispatches(self):
+        fake = self.fake(releases=[])
+        first, second = self.run_job(fake)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        creates = self.creates(fake)
+        self.assertEqual(len(creates), 1)
+        self.assertEqual(len([a for a in creates[0] if a.startswith("dist/")]), 24)
+        self.assertEqual(len(self.dispatches(fake)), 1)
+
+    def test_a_second_run_with_equal_assets_skips_the_create_and_dispatches(self):
+        fake = self.fake(releases=[self.existing()])
+        first, second = self.run_job(fake)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("skips the create", first.stdout)
+        self.assertEqual(self.creates(fake), [])
+        self.assertIsNotNone(second)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(len(self.dispatches(fake)), 1)
+
+    def test_a_second_run_with_one_different_asset_stops_before_any_upload(self):
+        def change(release):
+            for asset in release["assets"]:
+                if asset["name"].endswith("-linux-arm64.mcpb"):
+                    asset["digest"] = "sha256:" + "f" * 64
+
+        fake = self.fake(releases=[self.existing(change)])
+        first, second = self.run_job(fake)
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("linux-arm64.mcpb", first.stderr)
+        self.assertIn("before any upload", first.stderr)
+        self.assertEqual(self.creates(fake), [])
+        self.assertIsNone(second)
+        self.assertEqual(self.dispatches(fake), [])
+
+    def test_a_draft_left_by_a_failed_upload_stops_the_job(self):
+        fake = self.fake(releases=[self.existing(draft=True)])
+        first, second = self.run_job(fake)
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("draft", first.stderr)
+        self.assertEqual(self.creates(fake), [])
+        self.assertIsNone(second)
+
+    def test_an_api_error_stops_the_job_and_never_creates(self):
+        fake = self.fake(mode="error")
+        first, second = self.run_job(fake)
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("could not read the releases", first.stderr)
+        self.assertEqual(self.creates(fake), [])
+        self.assertIsNone(second)
+
+    def test_a_changed_candidate_file_stops_the_job(self):
+        def change(paths):
+            target = [p for p in paths if p.name.endswith("-sbom.cdx.json")][0]
+            target.write_bytes(b"another SBOM")
+
+        fake = self.fake(releases=[self.existing()])
+        first, _ = self.run_job(fake, mutate_dist=change)
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("sbom.cdx.json", first.stderr)
+        self.assertEqual(self.creates(fake), [])
+
+    def test_a_step_that_swallows_the_error_would_create_on_an_api_error(self):
+        # The guard rejects this text. The run shows what the rejected text
+        # does: the job creates a release after a failed read.
+        text = self.step_text(guard.RELEASE_CREATE_STEP)
+        swallowed = text.replace(
+            '"${assets[@]}")\nif [ "$state" = skip ]', '"${assets[@]}" || echo create)\nif [ "$state" = skip ]', 1
+        )
+        self.assertNotEqual(swallowed, text)
+        fake = self.fake(mode="error")
+        first, _ = self.run_job(fake, create_text=swallowed)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(len(self.creates(fake)), 1)
+
+
+class TapRenderTests(unittest.TestCase):
+    """Run the real tap steps with bash against fake downloaded files."""
+
+    TAG = "v9.9.9"
+    SUMS = {
+        "darwin-arm64": "a" * 64,
+        "linux-amd64": "b" * 64,
+        "linux-arm64": "c" * 64,
+    }
+
+    def step(self, name):
+        job = load_real()["jobs"][guard.TAP_JOB]
+        return guard.step_by_name(job, "ci.yml", name)["run"]
+
+    def render(self, sums=None, checksum_lines=None):
+        sums = self.SUMS if sums is None else sums
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            (work / ".github" / "homebrew").mkdir(parents=True)
+            shutil.copy(ROOT / guard.CASK_TEMPLATE, work / guard.CASK_TEMPLATE)
+            (work / "downloaded").mkdir()
+            lines = checksum_lines
+            if lines is None:
+                lines = [f"{sha}  icloud-mcp-{self.TAG}-{target}.tar.gz" for target, sha in sums.items()]
+            (work / "downloaded" / "archive.sha256").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            result = subprocess.run(
+                ["bash", "-c", self.step("Render the cask")],
+                cwd=work, capture_output=True, text=True, timeout=60,
+                env={**os.environ, "SOURCE_TAG": self.TAG},
+            )
+            cask = work / "tap-out" / "Casks" / "icloud-mcp.rb"
+            return result, cask.read_text(encoding="utf-8") if cask.exists() else None
+
+    def test_the_render_fills_the_three_archives(self):
+        result, cask = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('version "9.9.9"', cask)
+        for target, sha in self.SUMS.items():
+            self.assertEqual(cask.count(f'sha256 "{sha}"'), 1, target)
+        self.assertNotRegex(cask, r"@[A-Z0-9_]+@")
+
+    def test_the_render_stops_when_one_checksum_is_missing(self):
+        sums = dict(self.SUMS)
+        del sums["linux-arm64"]
+        result, _ = self.render(sums=sums)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid checksum for linux-arm64", result.stderr)
+
+    def test_the_render_stops_on_a_short_checksum(self):
+        result, _ = self.render(sums={**self.SUMS, "linux-amd64": "b" * 63})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("linux-amd64", result.stderr)
+
+    def test_the_render_does_not_mix_up_the_archives(self):
+        # One checksum for two archives would give a cask that fails on one CPU.
+        result, cask = self.render(sums={**self.SUMS, "linux-arm64": "b" * 64})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(cask.count('sha256 "' + "b" * 64 + '"'), 2)
+
+    def test_the_download_step_stops_when_the_checksums_file_misses_an_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            bin_dir = work / "bin"
+            bin_dir.mkdir()
+            gh = bin_dir / "gh"
+            gh.write_text(
+                "#!/bin/bash\nset -e\nmkdir -p downloaded\n"
+                f"printf '%s\\n' '{'a' * 64}  icloud-mcp-{self.TAG}-darwin-arm64.tar.gz' "
+                f"'{'b' * 64}  icloud-mcp-{self.TAG}-linux-amd64.tar.gz' "
+                f"> downloaded/icloud-mcp-{self.TAG}-checksums.txt\n",
+                encoding="utf-8",
+            )
+            gh.chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-c", self.step("Download the published archives and the checksums")],
+                cwd=work, capture_output=True, text=True, timeout=60,
+                env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "SOURCE_TAG": self.TAG,
+                     "GH_TOKEN": "fake", "GH_REPO": "o/r"},
+            )
+        self.assertNotEqual(result.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
-

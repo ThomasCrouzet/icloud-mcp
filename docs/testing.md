@@ -670,6 +670,110 @@ Makefile targets, and the CI matrix disagree.
 
 Live iCloud credentials and the `integration` build tag are never used in CI.
 
+### Recover a partial release
+
+The `release` job can fail after it uploads some assets. A second run of the
+same job must not create a second release or replace an asset. Before the
+create, the job reads the release of the tag with
+`python3 scripts/verify_release_candidates.py release-state`. The command only
+reads. It prints one of two states, or it stops with a message and exit code 1.
+
+| State of the tag | Result |
+| --- | --- |
+| No release exists | `create`: the job creates the release. |
+| A published release holds exactly the candidate assets | `skip`: the job skips the create and goes on to the Registry dispatch. |
+| A draft, a missing, extra, changed, or not fully uploaded asset, or two releases of the tag | Stop before any upload. |
+| The GitHub API fails, or answers with something that is not a list of releases | Stop before any upload. An error never means "absent". |
+
+What the command compares. A second run of the job downloads the candidate
+artifact of the same workflow run, so the archives, the MCPB bundles, the
+checksums file, and the SBOM keep their bytes. The notarized macOS archive is
+among them, because `sign-macos` ran once in the first run. The command compares
+the names and the SHA-256 digests of these 8 files with the digests that the
+release reports. A keyless cosign signature and its certificate change on every
+run, so for the 16 `.sig` and `.pem` files the command compares the names
+only. The attestations are not release assets, and the second run adds no new
+asset for them. The Registry workflow checks every signature again before it
+publishes.
+
+Why names only is enough. The command does not read the bytes of a `.sig` or a
+`.pem` file, so a release that holds a wrong signature file under the right
+name passes the command. The `Verify release signatures` step of
+`publish-registry.yml` runs `cosign verify-blob` on every archive, bundle,
+checksums file, and SBOM with the signature and the certificate of the release.
+It requires the identity of `ci.yml` at the tag and the GitHub OIDC issuer, so
+it refuses a wrong or missing signature file. The job dispatches that workflow
+and does not wait for it. A green `release` job therefore does not prove the
+signatures. Read the run of `Publish MCP Registry` for the tag, and treat a
+failure there as a failed release.
+
+A new workflow run for the same tag builds and notarizes again, and its archives
+have other bytes. The command then stops. That is the intended result: the
+release of the first run stays as it is.
+
+Manual recovery. The owner runs these steps. No step belongs to the job.
+
+1. Read the state. Replace `vX.Y.Z`:
+
+   ```bash
+   gh api --paginate "repos/ThomasCrouzet/icloud-mcp/releases?per_page=100" \
+     --jq '.[] | select(.tag_name=="vX.Y.Z") | {draft, assets: [.assets[] | {name, state, digest}]}'
+   ```
+
+   This is the call that the job makes, so it lists a draft too. Do not use
+   `gh release view --json assets`: the `gh` 2.46 version of that object has no
+   `digest` field. The command prints one JSON object for the tag: `draft`
+   (true or false) and `assets`, a list of objects with the keys `digest`
+   (`sha256:` and 64 hex digits), `name`, and `state` (`uploaded` when the upload
+   is complete). It prints nothing when no release has the tag.
+
+2. Compare the names and the digests with the candidate bytes of the failed
+   run. `dist/` exists only inside the job, so download the candidate artifact
+   of that run. Replace `RUN_ID` (list the runs with
+   `gh run list --repo ThomasCrouzet/icloud-mcp --workflow ci.yml --branch vX.Y.Z --event push`)
+   and `vX.Y.Z`:
+
+   ```bash
+   gh run download RUN_ID --repo ThomasCrouzet/icloud-mcp -n release-candidates-vX.Y.Z -D candidates
+   ```
+
+   The artifact expires 7 days after the run (`retention-days: 7` in `ci.yml`).
+   An expired artifact cannot be downloaded, and a re-run of the job then stops
+   at `Download the tested candidate bytes`, before any upload. The checksums
+   file in `candidates/` lists the digests of the archives and bundles.
+3. A draft that a failed upload left behind holds no published bytes. Check that
+   step 1 printed `"draft":true`: the same command on a published release
+   deletes it. Delete the draft without `--cleanup-tag`, then use "Re-run failed
+   jobs" on the same workflow run. Within 7 days of that run, the re-run uses
+   the same candidate bytes (step 2). After 7 days the artifact is gone, and the
+   re-run stops before any upload. Do not build the same tag again, because a
+   new build has other bytes. Fix the problem in a new patch release (step 5):
+
+   ```bash
+   gh release delete vX.Y.Z --repo ThomasCrouzet/icloud-mcp --yes
+   ```
+
+4. A published release with a missing or wrong `.sig` or `.pem` file: the job
+   stops, and the release stays as it is. Do not sign the file by hand and do
+   not upload it. The `Verify release signatures` step of `publish-registry.yml`
+   accepts only a certificate with the identity
+   `https://github.com/ThomasCrouzet/icloud-mcp/.github/workflows/ci.yml@refs/tags/vX.Y.Z`
+   and the issuer `https://token.actions.githubusercontent.com`. Only a run of
+   `ci.yml` on that tag gets such a certificate. A signature made at the owner's
+   desk has another identity, and the Registry job fails on it. The job signs
+   all assets before it creates the release, and it creates the release with all
+   24 assets, so this state means that the release changed after the job. Treat
+   it as in step 5: fix the problem in a new patch release, whose own `ci.yml`
+   run signs its own assets. Never pass `--clobber`.
+5. A published release with one changed asset, or an extra asset: do not
+   overwrite and do not delete the tag. Treat the release as published. Fix the
+   problem in a new patch release.
+6. After the release is complete, run the Registry publication by hand if the
+   job did not dispatch it: `gh workflow run publish-registry.yml --ref main -f tag=vX.Y.Z`.
+
+Release jobs set `cache: false` on `actions/setup-go`. A cache that an earlier
+run wrote cannot feed modules or build output into a release.
+
 ## Release metadata and registry
 
 The release tag, `server.json`, `CHANGELOG.md`, and the public MCP Registry
