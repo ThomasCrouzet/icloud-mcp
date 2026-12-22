@@ -379,6 +379,19 @@ final class MusicRestLibraryTests: XCTestCase {
         }
     }
 
+    func test403WithAnUnknownSubscriptionIsAPlainRefusalOnReadAndWrite() {
+        let transport = FakeMusicTransport { _ in MusicHTTPResponse(status: 403) }
+        transport.subscription = nil
+        let library = RestMusicLibrary(transport: transport, timing: fast)
+        XCTAssertThrowsError(try library.playlists(limit: 1, offset: 0)) { error in
+            XCTAssertEqual(error as? MusicStoreError, .rejected(status: 403))
+        }
+        XCTAssertThrowsError(try library.createPlaylist(name: "Mix", description: nil, songIDs: [])) { error in
+            XCTAssertEqual(error as? MusicStoreError, .rejected(status: 403))
+        }
+        XCTAssertEqual(transport.posts().count, 1)
+    }
+
     func testTheTwoFailuresMapToDifferentReasons() {
         let denied = MusicRouter.helperError(.access(.denied))
         let subscription = MusicRouter.helperError(.subscriptionRequired)
@@ -471,6 +484,26 @@ final class MusicRestLibraryTests: XCTestCase {
         let request = MusicHTTPRequest(method: "GET", path: "/v1/me/library/search", query: ["term": "Beyonc\u{e9} / 100%", "limit": "3"])
         let built = try XCTUnwrap(MusicKitTransport.urlRequest(for: request, timeout: 3))
         XCTAssertEqual(built.url?.query(percentEncoded: true), "limit=3&term=Beyonc%C3%A9%20%2F%20100%25")
+    }
+
+    func testTheQueryKeyIsEncodedLikeTheValue() throws {
+        let request = MusicHTTPRequest(method: "GET", path: "/v1/catalog/fr/search", query: ["ids[songs]": "1", "a+b": "2"])
+        let built = try XCTUnwrap(MusicKitTransport.urlRequest(for: request, timeout: 3))
+        XCTAssertEqual(built.url?.query(percentEncoded: true), "a%2Bb=2&ids%5Bsongs%5D=1")
+        let items = URLComponents(url: try XCTUnwrap(built.url), resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(items?.first { $0.name == "ids[songs]" }?.value, "1")
+        XCTAssertEqual(items?.first { $0.name == "a+b" }?.value, "2")
+    }
+
+    func testAPostBodyTravelsAsJsonAndAReadCarriesNoContentType() throws {
+        let post = MusicHTTPRequest(method: "POST", path: "/v1/me/library/playlists", body: Data("{}".utf8))
+        let builtPost = try XCTUnwrap(MusicKitTransport.urlRequest(for: post, timeout: 3))
+        XCTAssertEqual(builtPost.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(builtPost.httpBody, Data("{}".utf8))
+        let get = MusicHTTPRequest(method: "GET", path: "/v1/me/library/playlists", query: ["limit": "5"])
+        let builtGet = try XCTUnwrap(MusicKitTransport.urlRequest(for: get, timeout: 3))
+        XCTAssertNil(builtGet.value(forHTTPHeaderField: "Content-Type"))
+        XCTAssertNil(builtGet.httpBody)
     }
 
     func testNoRequestCarriesATokenOrAHeader() throws {
