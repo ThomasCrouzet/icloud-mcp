@@ -438,6 +438,11 @@ func helperError(wire *wireError) error {
 	if message == "" {
 		message = "the macOS helper refused the request"
 	}
+	// An older helper refuses an operation it does not know before it reads
+	// the domain, so both reasons mean the same thing here.
+	if code == CodeValidation && (reason == "unknown_domain" || reason == "unknown_op") {
+		message = "the installed macOS helper does not serve this operation; install IcloudMcpHelper.app from the same release as the binary"
+	}
 	typed := &Error{Code: code, Reason: reason, Message: message, FromHelper: true}
 	if code == CodeConflict && (ValidTimestamp(wire.CurrentLastModified) || ValidNanoTimestamp(wire.CurrentLastModified)) {
 		typed.CurrentLastModified = wire.CurrentLastModified

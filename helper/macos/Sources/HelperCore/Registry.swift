@@ -77,8 +77,7 @@ public struct DomainRegistry: Sendable {
     public var known: Set<String> { Set(handlers.keys) }
 
     /// The requested domain names that this build does not serve, in order.
-    /// The launch refuses them, so a stale client path cannot reach a domain
-    /// that no module answers.
+    /// The launch logs them. A request for one gets unknown_domain.
     public func unserved(_ requested: Set<String>) -> [String] {
         requested.subtracting(known).sorted()
     }

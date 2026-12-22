@@ -132,10 +132,12 @@ use System Settings, Privacy and Security.
   and its own session token. The socket directory is
   `<user temp dir>/icloud-mcp-helper-<uid>/`, mode 0700, from
   `getconf DARWIN_USER_TEMP_DIR`. There is no fallback to `TMPDIR` or `/tmp`.
-- The helper serves the domains that the launching client enables. A launch
-  that names a domain this build does not serve exits with status 2, and the
-  server reports `unavailable` with reason `launch_failed`. A request for a
-  domain that the client did not enable returns `authorization` with reason
+- The helper serves the domains that the launching client enables. When the
+  client names a domain that this build does not serve, the helper starts and
+  refuses that domain with `validation` and reason `unknown_domain`. A helper
+  from a release before this change exits with status 2 instead, and the server
+  reports `unavailable` with reason `launch_failed`. A request for a domain that
+  the client did not enable returns `authorization` with reason
   `domain_not_enabled`.
 
 ## Slow requests and recovery
@@ -212,6 +214,8 @@ domain and exits 1 when one of them is not ready.
   release also fails this way for a domain that it does not serve, for example
   Maps: it exits with status 2 at start. Install the helper from the same
   release as the binary.
+- `validation` with reason `unknown_domain` or `unknown_op`: the installed
+  helper is older than the binary. Install the helper from the same release.
 - `unavailable` with reason `helper_identity_mismatch`: the client refuses the
   app, because its signature is not the project Developer ID or the app name
   does not match. Install the signed helper from a release asset.
