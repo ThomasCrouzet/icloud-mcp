@@ -75,7 +75,7 @@ var presetTable = []Preset{
 	},
 	{
 		Name:    "full",
-		Summary: "Every capability token except maps.read, including every delete and Mail send.",
+		Summary: "Every capability token except maps.read, music.read, and music.write, including every delete and Mail send.",
 		Permissions: []string{
 			"calendar.read", "calendar.write", "calendar.delete", "calendar.schedule",
 			"calendar.collections", "calendar.collections.delete",

@@ -208,7 +208,7 @@ func TestFullPresetSummaryNamesEveryTokenItLeavesOut(t *testing.T) {
 	if strings.HasPrefix(full.Summary, "Every capability token,") {
 		t.Errorf("the full preset summary claims every capability token: %q", full.Summary)
 	}
-	const want = "Every capability token except maps.read, including every delete and Mail send."
+	const want = "Every capability token except maps.read, music.read, and music.write, including every delete and Mail send."
 	if full.Summary != want {
 		t.Errorf("the full preset summary = %q, want %q", full.Summary, want)
 	}
