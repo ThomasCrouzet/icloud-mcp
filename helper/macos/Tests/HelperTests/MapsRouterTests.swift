@@ -725,12 +725,14 @@ final class MapsRouterTests: XCTestCase {
         XCTAssertLessThan(first, 3600 * 24 * 365, "the clock counts from the first use, not from 1970")
     }
 
-    /// The production clock is a `ContinuousClock`, and the default reading
-    /// comes from it. A `SuspendingClock` or a wall clock as the default fails
-    /// here. What this test cannot prove: that the clock keeps counting while
-    /// the Mac sleeps. A test cannot put the Mac to sleep, and every other test
-    /// injects its clock, so that part rests on the Apple documentation of
-    /// `ContinuousClock` and on the live check on a Mac that sleeps.
+    /// The production clock is a `ContinuousClock`, and `continuousSeconds()`
+    /// reads it. This test does not look at the default clock of
+    /// `MapsBudget.init`: `testAFreshBudgetFreesItsSlotWithTheDefaultClock`
+    /// and the Go source test do. What this test cannot prove: that the clock
+    /// keeps counting while the Mac sleeps. A test cannot put the Mac to sleep,
+    /// and every other test injects its clock, so that part rests on the Apple
+    /// documentation of `ContinuousClock` and on the live check on a Mac that
+    /// sleeps.
     func testTheProductionBudgetClockIsTheContinuousClock() {
         XCTAssertTrue(
             type(of: MapsBudget.productionClock) == ContinuousClock.self,
@@ -740,6 +742,24 @@ final class MapsRouterTests: XCTestCase {
         let fromDefault = MapsBudget.continuousSeconds()
         XCTAssertEqual(fromDefault, direct, accuracy: 0.05, "the default reading does not come from the production clock")
         XCTAssertGreaterThanOrEqual(fromDefault, direct)
+    }
+
+    /// The default `now` of `MapsBudget.init` is a clock that moves. A budget
+    /// of one call in a window of 0.3 s is built with no clock argument. The
+    /// slot is taken inside the window and free after 0.45 s of real time. A
+    /// default of `{ 0 }`, or any other clock that stands still, never frees
+    /// the slot and fails here. A wall clock moves too, so this test cannot
+    /// tell it from `continuousSeconds()`: the Go source test of
+    /// `internal/maps` pins that the default is `MapsBudget.continuousSeconds`.
+    /// The test sleeps 0.45 s on purpose, because it needs the real clock.
+    func testAFreshBudgetFreesItsSlotWithTheDefaultClock() {
+        let budget = MapsBudget(calls: 1, window: 0.3, coolDown: 60)
+        XCTAssertEqual(budget.reserve(), .granted)
+        XCTAssertNotEqual(budget.reserve(), .granted, "the slot is taken inside the window")
+        XCTAssertEqual(budget.remaining, 0)
+        Thread.sleep(forTimeInterval: 0.45)
+        XCTAssertEqual(budget.remaining, 1, "the default clock did not move: the slot never left the window")
+        XCTAssertEqual(budget.reserve(), .granted)
     }
 
     /// The reading is in whole and fractional seconds of the clock it gets.

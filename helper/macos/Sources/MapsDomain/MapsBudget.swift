@@ -45,9 +45,11 @@ public final class MapsBudget: @unchecked Sendable {
     ///
     /// Limit of the tests: no unit test can prove the sleep behavior, because a
     /// test cannot put the Mac to sleep and every other test injects its own
-    /// clock. The tests prove three smaller things: the type of this clock,
-    /// that `continuousSeconds()` reads this clock, and (in the Go contract
-    /// test of `internal/maps`) that this file names no other clock source.
+    /// clock. The tests prove smaller things: the type of this clock, that
+    /// `continuousSeconds()` reads this clock, that a budget built with no
+    /// clock argument moves its window, and (in the Go contract test of
+    /// `internal/maps`) that this file names no other clock source and that the
+    /// default of `init` is `continuousSeconds`.
     /// "Counts while the Mac sleeps" rests on the Apple documentation of
     /// `ContinuousClock` and on the live check on a Mac that sleeps.
     static let productionClock = ContinuousClock()
