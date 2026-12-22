@@ -28,6 +28,10 @@ against a live account yet.** Every row without a cited run stays
 | 5 | IMAP accepts the local part of the address as the login name | `internal/mail/imapadapter/session.go` | [Probe 0005](0005-icloud-imap-probe-20261205.md) section 2 records one successful `LOGIN` with the configured address and no rejected attempt. It does not show which name form iCloud accepts. The code comment says iCloud often rejects the local part, which is the opposite assumption. | not verified |
 | 6 | A MODSEQ value can guard a flag write | `internal/mail/imapadapter/condstore.go` | [Probe 0005](0005-icloud-imap-probe-20261205.md) section 12 (2026-12-05): `UID STORE` with `UNCHANGEDSINCE` returned `OK` with the response code `MODIFIED` when the message MODSEQ was above the guard, and `UID FETCH` returned a MODSEQ in the same session. [Decision 0007](../decisions/0007-imap-threads-and-idle.md) defers cross-session use. | recorded for one session by probe 0005; across sessions not verified |
 | 7 | iCloud answers an `addressbook-multiget` with `address-data` for several cards in one REPORT (#386) | `internal/contacts/sync.go` (after the #386 change) | None. No record states that iCloud answers a multiget. | not verified |
+| 8 | A search of the live smoke suite by UID or name returns only the matching card, so the suite reads no other card | `internal/livesmoke` (the contacts step) | None. [Live smoke suite](../live-smoke.md) states it. If iCloud ignores the filter, other cards pass through memory and are never printed or stored. | not verified |
+
+Row 8 has no probe measurement. The probe never searches by UID or name. A
+request log of the live smoke run, read by a maintainer, can show the filter.
 
 Rows that this page leaves out on purpose: fixed-offset zone names are
 covered by [decision 0001](../decisions/0001-recurrence-and-invitations.md),
@@ -44,25 +48,47 @@ a token, or a body. Its safety rules are:
   source (`keychain`, `secret-service`, or a `file:` path outside the
   repository). It takes no credential from an argument and prints none. It
   refuses `ICLOUD_PASSWORD`, and it refuses to run when `CI` or
-  `GITHUB_ACTIONS` is set.
+  `GITHUB_ACTIONS` is set to a non-empty value (an unset variable is the
+  normal case on a maintainer machine). It refuses `SSL_CERT_FILE`,
+  `SSL_CERT_DIR`, and `SSLKEYLOGFILE`, which change the trust store or write
+  TLS keys to disk. It opens a credential file without following a symbolic
+  link.
 - One host check runs before any credential is built. Only the iCloud CalDAV
   and CardDAV hosts and `imap.mail.me.com:993` pass. The probe refuses every
   other host and never follows a redirect.
-- Every created resource is registered for deletion before its create request
-  is sent. The cleanup runs after success, after a failure, and after
-  interruption. It deletes by the exact test name. A resource that the cleanup
-  cannot delete appears as a `LEFTOVER` line, and the exit code is not 0.
+- Before each create request, the probe writes the exact test resource (its
+  kind and its name, and for a mailbox the word that names the login form) to a
+  private recovery file with mode 600, outside any repository. The file holds no
+  account value, no host, and no URL. A normal run refuses to start while that
+  file lists a resource.
+- The cleanup runs after success, after a failure, and after SIGHUP, SIGINT, or
+  SIGTERM. A second signal during the cleanup does not stop it. It deletes by
+  the exact test name. A resource that the cleanup cannot delete appears as a
+  `LEFTOVER` line, and the exit code is not 0. SIGKILL and a power loss cannot
+  be caught, so no cleanup runs in that case. The recovery file then holds the
+  names, and `probe.py --cleanup` deletes only the listed resources whose name
+  starts with `icloud-mcp-test-`. The probe prints the run name before its
+  first create.
+- A create that the server refuses because the name exists is not ours. The
+  cleanup does not delete that resource.
+- IMAP: a rejected login is the exposure on the real account, so the probe
+  keeps it to the minimum. Row 5 needs one login with the local part. The
+  probe tries the full address only when the local part is rejected, and row 6
+  reuses the form that worked. A working account sees at most one rejected
+  login in a run. A wrong password sees two.
+- The probe creates 3 test cards by default, and 25 only when the maintainer
+  sets `ICLOUD_MCP_PROBE_CARDS=25`.
 
 | Row | Measurement |
 |-----|-------------|
 | 1 | One test calendar with 5 test events. A `sync-collection` REPORT with `DAV:limit` of 2. Record the status, the member count, and whether a 507 appears. |
 | 2a | The same calendar. A sync report with a forged token (a real token with its last four characters changed), a malformed token, and a token from a second test calendar. Record the status, and whether the `DAV:error` body holds `valid-sync-token`. |
-| 2b | The same three kinds of token against the first address book. A baseline token is read first with a Depth 0 PROPFIND. A token request returns an error and no card, so it reads no personal card. |
+| 2b | The same three kinds of token against the first address book. A baseline token is read first with a Depth 0 PROPFIND. A token request is expected to return an error and no card. If iCloud treats an unknown token as a first sync, it returns every card href and ETag. The probe only counts them, prints none, and reads no card data. |
 | 3 | In the test calendar, one event written as `<uid>.ics` and one event written under a different resource name. Both are deleted, and a sync report from the earlier token lists the deleted members. Record whether each deletion appears with a 404 and under which name form. |
-| 4 | Up to 25 test cards in the first address book. A sync report from the baseline token with `getetag` and `address-data` requested. Record the status and how many test cards come back with and without card data. Other responses are only counted. |
-| 5 | Two IMAP sessions, one with the local part and one with the full address, each followed by logout. Record accepted or rejected, and the failure class. |
+| 4 | 3 test cards (up to 25 on request) in the first address book. A sync report from the baseline token with `getetag` and `address-data` requested. Record the status and how many test cards come back with and without card data. Other responses are only counted. |
+| 5 | One IMAP login with the local part, then logout. The full address is tried only when the local part is rejected. Record accepted or rejected, and the failure class. |
 | 6 | One test mailbox with one synthetic message. A `UID STORE` with a stale `UNCHANGEDSINCE`, then with the current MODSEQ. Record the response codes and whether the flag is set. A second session selects the mailbox and records whether `HIGHESTMODSEQ` and `MODSEQ` appear. |
-| 7 | The 25 test cards from row 4. An `addressbook-multiget` REPORT with `address-data` for all of them, at Depth 1 and at Depth 0, and one request that adds a href that does not exist. Record the status, the count of responses, whether every returned href was requested, and the per-card status of the missing href. |
+| 7 | The test cards from row 4. An `addressbook-multiget` REPORT with `address-data` for all of them, at Depth 1 and at Depth 0, and one request that adds a href that does not exist. Record the status, the count of responses, whether every returned href was requested, and the per-card status of the missing href. |
 
 Contact cards have no collection of their own, so the test cards sit in the
 first address book. Their UID and file name hold the test name, and the cleanup
@@ -99,7 +125,7 @@ The probe prints one `SUMMARY` line with the number of resources it removed and
 the number it left. A passing run reports no leftovers. The resources are:
 
 - up to 2 test calendars and their events;
-- up to 25 test cards;
+- 3 test cards, or up to 25 on request;
 - 1 test mailbox with its message.
 
 ## 5. Results
@@ -119,3 +145,4 @@ until its result is here.
 | 5 | not verified | |
 | 6 | recorded for one session by probe 0005. A new measurement is not verified. | |
 | 7 | not verified | |
+| 8 | not verified | |
