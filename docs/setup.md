@@ -118,16 +118,16 @@ context on every turn. These are the serialized `tools/list` sizes, measured by
 
 | Surface | Tools | Bytes |
 |---|---|---|
-| Default profile, without any optional domain | 8 | 16,292 |
-| Calendar, Contacts, and Mail through explicit permissions | 33 | 82,324 |
-| Preset `read-only` on macOS, Mail address confirmed | 19 | 41,196 |
-| Preset `assistant` on macOS, Mail address confirmed | 38 | 90,671 |
-| Preset `full` on macOS | 70 | 150,464 |
+| Default profile, without any optional domain | 8 | 16,318 |
+| Calendar, Contacts, and Mail through explicit permissions | 33 | 82,350 |
+| Preset `read-only` on macOS, Mail address confirmed | 19 | 41,222 |
+| Preset `assistant` on macOS, Mail address confirmed | 38 | 90,697 |
+| Preset `full` on macOS | 70 | 150,490 |
 
 `TestSetupPageStatesTheToolListSizes` fails when a value in this table differs
 from the measured size by more than 0.2 percent.
 
-The full profile must stay below 157,987 bytes: 5 percent above its size when
+The full profile must stay below 158,014 bytes: 5 percent above its size when
 the ceiling was set. A change that adds a tool or lengthens a description past that ceiling
 fails the test, so the list cannot grow without a decision. Descriptions state
 every limit, enum, and safety rule, so the way to make the list smaller is a

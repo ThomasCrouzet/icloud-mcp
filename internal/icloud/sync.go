@@ -425,7 +425,9 @@ func (c *Client) syncEntries(base *url.URL, calendarPath string, status int, res
 
 // syncDeletedUID derives the UID of a deleted resource from its name. This
 // server always writes <uid>.ics, so the name is the UID for its own events.
-// An imported resource with another name has no recoverable UID.
+// iCloud keeps the name that another client chose, and the report holds no
+// other identifier (research 0011, row 3). The result is then that name, and
+// this function cannot detect the case.
 func syncDeletedUID(escapedPath string) (string, bool) {
 	name := escapedPath
 	if index := strings.LastIndex(name, "/"); index >= 0 {

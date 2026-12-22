@@ -198,7 +198,7 @@
           "idempotentHint": true,
           "openWorldHint": true
         },
-        "description": "Lists events changed in one calendar since sync_token, with deleted UIDs. Without sync_token, it returns a baseline token and no items. A page holds at most 200 items. A page with continuation instead of syncToken has more: send continuation back with the same calendar until a page returns syncToken.",
+        "description": "Lists events changed in one calendar since sync_token, with deleted UIDs. These come from resource names and can differ from event UIDs. Without sync_token, it returns a baseline token and no items. A page holds up to 200 items. If it has continuation instead of syncToken, send continuation back with the same calendar until a page returns syncToken.",
         "inputSchema": {
           "properties": {
             "calendar": {
@@ -212,7 +212,7 @@
               "type": "string"
             },
             "sync_token": {
-              "description": "syncToken from an earlier call, either baseline or changes. Omit it for a baseline. A token expires when the server restarts: call again without it. Do not combine it with continuation.",
+              "description": "syncToken from an earlier call, either baseline or changes. A token expires when the server restarts: call again without it. Do not combine it with continuation.",
               "maxLength": 4096,
               "type": "string"
             }
