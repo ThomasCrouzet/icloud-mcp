@@ -593,25 +593,35 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             guard modified.text == ifModified else {
                 throw DriveStoreError.stale(current: modified.text)
             }
-            // Rule (N7, N9): the state of the file decides, never the result of
-            // the system call alone. Apple documents an in-place overwrite and
-            // names no state after a throw. The state is read again here, in
-            // the same coordination, so no other writer can change it between
-            // the call and the read.
+            // Rule (N7, N9, R3-1): the state of the file decides, never the
+            // result of the system call alone. Apple documents an in-place
+            // overwrite and names no state after a throw. The state is read
+            // again here, in the same coordination, so no other writer can
+            // change it between the call and the read.
             //
-            // "Unchanged" is proven only when the file has the same inode, size,
-            // modification date, and change date as before. The change date
-            // moves on every write, so a change that keeps size and date is
-            // still found.
-            //   - The call threw: a proven unchanged file keeps the plain
-            //     failure, and the caller may retry. A changed file, or a
-            //     state that cannot be read, is an unknown outcome.
-            //   - The call returned: a changed file is a success. A file in the
-            //     same state is a success only when its bytes already equal the
-            //     version, because then the restore had nothing to change. This
-            //     keeps a version with the same text or the same date from
-            //     becoming a false alarm. Any other unchanged file is an
-            //     unknown outcome, and the upload wait never runs for it.
+            // The two paths use different signs of a change.
+            //   - The call threw: "unchanged" is proven only when the inode,
+            //     size, modification date, and change date are all equal to
+            //     the values from before. The change date moves on every
+            //     write, so any sign of a write is an unknown outcome. A
+            //     proven unchanged file keeps the plain failure, and the
+            //     caller may retry. A state that cannot be read is an unknown
+            //     outcome too.
+            //   - The call returned: the inode, size, and modification date
+            //     decide whether the file changed. The change date is left
+            //     out, because an extended attribute written by another
+            //     process moves it without any change of the text. A file that
+            //     changed is a success. When the three are equal, the bytes
+            //     decide: a file that already equals the version is a success,
+            //     because the restore had nothing to change. Any other bytes
+            //     are an unknown outcome, and the upload wait never runs for
+            //     it. A version with the same text or the same date is
+            //     therefore no false alarm.
+            //
+            // The byte compare is not cancellable and not bounded in time, so
+            // the coordination blocks other writers for a time that grows
+            // with the file size, but it runs only when the replace returned
+            // and the file shows no change, never on a normal restore.
             let before = FileState(path: url.path)
             var replaceFailed = false
             do {
@@ -620,13 +630,15 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
                 replaceFailed = true
             }
             let after = FileState(path: url.path)
-            let provenUnchanged = before != nil && before == after
             if replaceFailed {
-                if provenUnchanged { throw DriveStoreError.failed("the version could not be restored") }
+                if before != nil, before == after {
+                    throw DriveStoreError.failed("the version could not be restored")
+                }
                 throw DriveStoreError.restoreResultUnknown
             }
-            if after == nil { throw DriveStoreError.restoreResultUnknown }
-            if provenUnchanged,
+            guard let after else { throw DriveStoreError.restoreResultUnknown }
+            let contentMoved = before.map { !$0.sameContentSigns(as: after) } ?? false
+            if !contentMoved,
                !FileManager.default.contentsEqual(atPath: url.path, andPath: resolved.version.url.path) {
                 throw DriveStoreError.restoreResultUnknown
             }
@@ -917,6 +929,15 @@ struct FileState: Equatable {
         modifiedNanoseconds = Int(info.st_mtimespec.tv_nsec)
         changedSeconds = Int(info.st_ctimespec.tv_sec)
         changedNanoseconds = Int(info.st_ctimespec.tv_nsec)
+    }
+
+    /// True when the inode, size, and modification date are equal. The change
+    /// date is not compared: an extended attribute moves it with no change of
+    /// the content.
+    func sameContentSigns(as other: FileState) -> Bool {
+        inode == other.inode && size == other.size
+            && modifiedSeconds == other.modifiedSeconds
+            && modifiedNanoseconds == other.modifiedNanoseconds
     }
 }
 

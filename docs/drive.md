@@ -213,19 +213,30 @@ already hold the restored text. The server does not repeat the write. Read the
 item with `get_drive_item`, and restore again only with its new `modified`.
 
 After the replace call, the helper reads the state of the file again in the same
-coordination, and that state decides. A file is proven unchanged only when its
-inode, size, modification date, and change date equal the values from before
-the call.
+coordination, and that state decides. The two paths use different signs of a
+change.
 
 - The replace call fails and the file is proven unchanged: the call returns
-  `internal_error` with reason `file_error`, and the file keeps its text.
+  `internal_error` with reason `file_error`, and the file keeps its text. The
+  file is proven unchanged only when its inode, size, modification date, and
+  change date equal the values from before the call. The change date moves on
+  every write, so any sign of a write after a failure is not "unchanged".
 - The replace call fails and the file changed, or its state cannot be read: the
   call returns `outcome_unknown` with reason `unconfirmed`.
-- The replace call returns without an error and the file did not change: the
-  call returns `outcome_unknown`, never a success. One case is a success: the
-  file already holds exactly the text of the version, so there was nothing to
-  change. A version with the same text, or with the same modification date as
+- The replace call returns without an error and the inode, size, or
+  modification date changed: the call is a success. The change date does not
+  count here, because another process can move it with an extended attribute and
+  no change of the text.
+- The replace call returns without an error and the inode, size, and
+  modification date are equal to the values from before: the bytes decide. A
+  file that already holds exactly the text of the version is a success, because
+  there was nothing to change. Any other bytes give `outcome_unknown`, never a
+  success. A version with the same text, or with the same modification date as
   the file, is therefore no false alarm.
+
+The byte compare is not cancellable and not bounded in time. The coordination
+blocks other writers for a time that grows with the file size. It runs only when
+the call returned and the file shows no change, never on a normal restore.
 
 A file that macOS does not report as an iCloud item has nothing to upload. The
 expected cases are a Mac with iCloud Drive turned off or signed out, and a name
@@ -316,7 +327,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
 | `validation` | `unknown_op` | The helper app is older than the server and does not know the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
-| `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left the file unchanged. Read the item before any retry. |
+| `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left the content as it was and not equal to the version. Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |

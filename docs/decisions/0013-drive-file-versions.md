@@ -192,16 +192,18 @@ Apple wording of the first correction.
 - **State decides after the replace.** The helper reads the state of the file
   again after the replace call, in the same coordination. A throw does not mean
   "unchanged": Apple documents an in-place overwrite and names no state after a
-  failure. A file is proven unchanged only with the same inode, size,
-  modification date, and change date. A throw on a proven unchanged file stays a
-  plain `internal_error` with reason `file_error`. A throw on a changed file, or
-  on a file that cannot be read, is `outcome_unknown`. A call that returns
-  without an error and leaves the file unchanged is `outcome_unknown` too, and
-  never a success. The one exception is a file that already holds exactly the
-  text of the version: the restore had nothing to change, so it is a success.
-  This replaces the sentence "every failure reaches the caller as
-  `outcome_unknown`" in the first correction, which left out the replace call
-  itself.
+  failure. After a throw, a file is proven unchanged only with the same inode,
+  size, modification date, and change date. A throw on a proven unchanged file
+  stays a plain `internal_error` with reason `file_error`. A throw on a changed
+  file, or on a file that cannot be read, is `outcome_unknown`. After a call
+  that returns without an error, the inode, size, and modification date decide
+  whether the file changed, and the change date is left out (see the third
+  note below). A changed file is a success. When the three are equal, the bytes
+  decide: a file that already holds exactly the text of the version is a
+  success, because the restore had nothing to change, and any other bytes are
+  `outcome_unknown`, never a success. This replaces the sentence "every failure
+  reaches the caller as `outcome_unknown`" in the first correction, which left
+  out the replace call itself.
 - **A file that is not an iCloud item.** A file that macOS does not report as an
   iCloud item waits the full 120 seconds, holds the single change slot of the
   helper for that time, and ends as `outcome_unknown` with reason `unconfirmed`.
@@ -224,3 +226,17 @@ Apple wording of the first correction.
   `docs/drive.md` stays. The helper polls outside any coordination block. The
   implementation does not change: a later version can wait with
   `NSMetadataQuery`.
+
+## Third correction after the third review of #345 (2026-12-22)
+
+- **The change date counts only after a throw.** The second note compared the
+  change date on both paths. A call that returned without the text of the
+  version, after another process changed only an extended attribute, then
+  counted as a success. The change date now counts only after a throw, where
+  any sign of a write must give `outcome_unknown`. After a return, the inode,
+  size, and modification date decide, and equal values send the decision to the
+  bytes. The state rule of the second note stands otherwise.
+- **The byte compare is unbounded.** The compare runs inside the coordination,
+  cannot be cancelled, and takes a time that grows with the file size. It runs
+  only when the call returned and the file shows no change. This is no change
+  for the current limits. `docs/drive.md` states it.

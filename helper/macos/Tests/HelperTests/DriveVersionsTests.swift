@@ -1048,6 +1048,135 @@ final class FileDriveVersionStoreTests: XCTestCase {
         }
     }
 
+    /// R3-1. The replace returns without an error and without the text of the
+    /// version. Only an extended attribute changed, as Spotlight or a
+    /// quarantine tag does. The change date moves, and the content does not.
+    /// The change date alone never proves a restore: the outcome is unknown.
+    func testAReplaceThatReturnsAfterOnlyAnAttributeChangeIsAnUnknownOutcome() throws {
+        let f = try fixture()
+        let script = UploadScript { _ in UploadState(isUbiquitousItem: true, isUploaded: true) }
+        useUpload(script)
+        store.versionSystem.replace = { _, url in
+            XCTAssertEqual(setxattr(url.path, "com.icloud-mcp.test", "x", 1, 0, 0), 0)
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "NEWER")
+        XCTAssertEqual(script.count, 0, "no upload wait for a file whose text did not change")
+    }
+
+    /// R3-1. The replace returns, the size and the date are as before, and the
+    /// bytes differ from the version. The change date moved. The content
+    /// signals are equal, so the bytes decide: unknown.
+    func testAReplaceThatReturnsWithOtherBytesOfTheSameSizeAndDateIsAnUnknownOutcome() throws {
+        let source = root.appendingPathComponent("same-size-source.txt")
+        try "OLDER".write(to: source, atomically: true, encoding: .utf8)
+        let f = try fixture(versionSource: source)
+        var info = stat()
+        XCTAssertEqual(stat(f.url.path, &info), 0)
+        let mtime = info.st_mtimespec
+        store.versionSystem.replace = { _, url in
+            try "OTHER".write(to: url, atomically: false, encoding: .utf8)
+            var times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), mtime]
+            XCTAssertEqual(utimensat(AT_FDCWD, url.path, &times, 0), 0)
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+    }
+
+    /// R3-1, no false alarm. The version has the size of the file, and the
+    /// replace keeps the date of the file. The inode, the size, and the date
+    /// are equal, so the bytes decide, and they equal the version: success.
+    func testAReplaceThatReturnsTheTextOfTheVersionWithTheSameSizeAndDateIsASuccess() throws {
+        let source = root.appendingPathComponent("same-size-source.txt")
+        try "OLDER".write(to: source, atomically: true, encoding: .utf8)
+        let f = try fixture(versionSource: source)
+        var info = stat()
+        XCTAssertEqual(stat(f.url.path, &info), 0)
+        let mtime = info.st_mtimespec
+        store.versionSystem.replace = { _, url in
+            try "OLDER".write(to: url, atomically: false, encoding: .utf8)
+            var times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), mtime]
+            XCTAssertEqual(utimensat(AT_FDCWD, url.path, &times, 0), 0)
+        }
+        let result = try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )
+        XCTAssertEqual(result.item.modified?.text, f.token, "the date equals the date before")
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLDER")
+    }
+
+    /// R3-1. After a return, a change of the inode, the size, or the
+    /// modification date is a change of the file, and it is a success whatever
+    /// the bytes are. Each test moves exactly one of the three and keeps the
+    /// bytes away from the version, so that only that sign can decide.
+    private func aReturnedReplaceThatMovesOnlyOneSign(
+        _ change: @escaping (URL, timespec) throws -> Void
+    ) throws {
+        let f = try fixture()
+        var info = stat()
+        XCTAssertEqual(stat(f.url.path, &info), 0)
+        let mtime = info.st_mtimespec
+        store.versionSystem.replace = { _, url in try change(url, mtime) }
+        let result = try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )
+        XCTAssertEqual(result.item.path, "/a.txt")
+        XCTAssertNotEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+    }
+
+    private func keepTheDate(_ url: URL, _ mtime: timespec) {
+        var times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), mtime]
+        XCTAssertEqual(utimensat(AT_FDCWD, url.path, &times, 0), 0)
+    }
+
+    func testAReturnedReplaceThatOnlyMovesTheInodeIsASuccess() throws {
+        try aReturnedReplaceThatMovesOnlyOneSign { url, mtime in
+            try "OTHER".write(to: url, atomically: true, encoding: .utf8)
+            self.keepTheDate(url, mtime)
+        }
+    }
+
+    func testAReturnedReplaceThatOnlyMovesTheSizeIsASuccess() throws {
+        try aReturnedReplaceThatMovesOnlyOneSign { url, mtime in
+            try "OTHERS".write(to: url, atomically: false, encoding: .utf8)
+            self.keepTheDate(url, mtime)
+        }
+    }
+
+    func testAReturnedReplaceThatOnlyMovesTheModificationDateIsASuccess() throws {
+        try aReturnedReplaceThatMovesOnlyOneSign { url, mtime in
+            var times = [
+                timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)),
+                timespec(tv_sec: mtime.tv_sec - 100, tv_nsec: mtime.tv_nsec),
+            ]
+            XCTAssertEqual(utimensat(AT_FDCWD, url.path, &times, 0), 0)
+        }
+    }
+
+    /// R3-2. A throw keeps the change date in the comparison. An attribute
+    /// change before the throw is a sign of a write: unknown, never a plain
+    /// failure that invites a retry.
+    func testAThrowAfterOnlyAnAttributeChangeIsAnUnknownOutcome() throws {
+        let f = try fixture()
+        store.versionSystem.replace = { _, url in
+            XCTAssertEqual(setxattr(url.path, "com.icloud-mcp.test", "x", 1, 0, 0), 0)
+            throw ScriptFailure()
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "NEWER")
+    }
+
     private func restoreOfAVersionWithTheSameText(
         replace: @escaping (NSFileVersion, URL) throws -> Void
     ) throws {
@@ -1101,6 +1230,26 @@ final class FileDriveVersionStoreTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
     }
 
+    /// R3-3. The production default of the replace keeps the version in the
+    /// version store, so the user can go back. A call with `.byMoving` moves
+    /// the version out of the store. The test runs the whole restore with the
+    /// real call and counts the versions before and after.
+    func testTheDefaultReplaceKeepsTheRestoredVersionInTheVersionStore() throws {
+        let f = try fixture()
+        let before = NSFileVersion.otherVersionsOfItem(at: f.url)?.count ?? -1
+        XCTAssertGreaterThan(before, 0)
+        let listedBefore = try store.versions(at: f.path, limit: 50).versions.filter { !$0.current }.map(\.versionID)
+        XCTAssertTrue(listedBefore.contains(f.versionID))
+        _ = try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+        let after = NSFileVersion.otherVersionsOfItem(at: f.url)?.count ?? -1
+        XCTAssertGreaterThanOrEqual(after, before, "the restore consumed a version")
+        let listedAfter = try store.versions(at: f.path, limit: 50).versions.filter { !$0.current }.map(\.versionID)
+        XCTAssertTrue(listedAfter.contains(f.versionID), "the restored version is no longer listed")
+    }
+
     // MARK: - N1, N2, N4, N5, N6: the refusal order and the production defaults
 
     /// N1. A conflict version is refused before any download, even when the
@@ -1143,13 +1292,14 @@ final class FileDriveVersionStoreTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 5, "the request failed, so the wait never ran")
     }
 
-    /// N2, N4, N5. The defaults that a local file can observe. A version that
+    /// N2, N4, N5. The defaults that a plain local file shows. A version that
     /// `addOfItem` makes is local and not a conflict, and the upload state of a
-    /// file outside iCloud has no value. A default of `hasLocalContents` that
-    /// is always true, a default of `isConflict` that is always false, and a
-    /// stale cache in the default upload state cannot be seen without iCloud:
-    /// they need a version that is not local, a conflict version, and an item
-    /// whose upload state changes. This test pins what a local file shows.
+    /// file outside iCloud has no value. A plain local file cannot tell a
+    /// default of `hasLocalContents` that is always true, a default of
+    /// `isConflict` that is always false, or a stale cache in the default
+    /// upload state from the system call. `VersionSystemDefaultsTests` pins
+    /// those three with runtime techniques. This test pins what a local file
+    /// shows.
     func testTheDefaultsAreTheSystemCallsWhereALocalFileShowsThem() throws {
         let f = try fixture()
         let version = try otherVersion(of: f)
