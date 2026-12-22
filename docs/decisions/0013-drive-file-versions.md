@@ -254,3 +254,8 @@ Apple wording of the first correction.
   download or write. A difference of case only is accepted, because the system
   then keeps the name. List and read do not change, so a caller can still get
   the text.
+- **A success does not prove the upload.** The live check restored a small file
+  in iCloud Drive, and the call returned a success in less than 0.1 seconds. The
+  upload wait ended at once, so it proved nothing about the restored text. The
+  tool description and `docs/drive.md` now say so. The wait stays, because it
+  still reports a file that iCloud does not report as uploaded.

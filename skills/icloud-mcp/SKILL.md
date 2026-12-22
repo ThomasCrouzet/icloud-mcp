@@ -118,7 +118,8 @@ needs `path`, a `version_id` from `list_drive_file_versions`, and the current
 `modified`. A restore is destructive: the replaced text becomes no version.
 A normal write creates no version, so an empty list is not a fault. Pass
 `version_id` back unchanged. After `outcome_unknown`, read the file with
-`get_drive_item` before any retry. The tool waits up to 120 seconds.
+`get_drive_item` before any retry. The tool waits up to 120
+seconds. A success proves the text on this Mac, not its upload to iCloud.
 
 Mail identity is the triple `mailbox`, `uid_validity`, `uid`. Reads never mark a
 message as seen. `set_message_flags` takes `expected_modseq` when CONDSTORE is
