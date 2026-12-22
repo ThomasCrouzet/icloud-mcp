@@ -1348,9 +1348,10 @@ def check_cask_linux_lines(linux, errors):
     """Refuse every line of on_linux that the two CPU blocks do not need (#417).
 
     The lines are compared after the normal whitespace handling: the edges of a
-    line are cut and a blank line is dropped. A comment, an =begin block, an extra stanza, a second block, and any other
-    line are not blank, so each one is refused. Each CPU block holds its
-    checksum line and its archive line, in any order, and nothing else.
+    line are cut and a blank line is dropped. A comment, an =begin block, an
+    extra stanza, a second block, and any other line are not blank, so each one
+    is refused. Each CPU block holds its checksum line and its archive line, in
+    any order, and nothing else.
     """
     blocks = {}
     for opener, target, _ in CASK_LINUX_CPUS:
@@ -1400,6 +1401,13 @@ def check_cask_template(root, errors):
     ):
         if required not in text:
             errors.append(f"{CASK_TEMPLATE}: the cask lacks {required!r}")
+    # cask_block reads the first block only, so a second block, or a decoy in an
+    # =begin comment, must not pass unread. Ruby never runs a line that starts
+    # with #, so the header comment can name the blocks.
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    for opener in ("on_macos", "on_linux"):
+        if len(re.findall(rf"\b{opener}\b", code)) > 1:
+            errors.append(f"{CASK_TEMPLATE}: the cask must name {opener} exactly once")
     macos = cask_block(text, "on_macos")
     linux = cask_block(text, "on_linux")
     for target, placeholder in CASK_CHECKSUMS.items():

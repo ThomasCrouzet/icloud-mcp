@@ -2049,6 +2049,38 @@ class HelperMutationTests(unittest.TestCase):
                 status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
                 self.assertIn(fragment, output)
 
+    def test_cask_template_with_a_second_system_block(self):
+        evil = (
+            "  on_linux do\n"
+            '    sha256 "@SHA256_DARWIN_ARM64@"\n'
+            '    url "https://example.invalid/x"\n'
+            "  end\n"
+        )
+        start = self.template.index("  on_linux do\n")
+        end = self.template.index("\n  end\n", start) + len("\n  end\n")
+        clean = self.template[start:end]
+        cases = {
+            "a second block after the first": self.template[:end] + evil + self.template[end:],
+            "a clean decoy inside =begin": (
+                self.template[:start] + "=begin\n" + clean + "=end\n" + evil + self.template[end:]
+            ),
+            "a second block with other spaces": (
+                self.template[:end] + evil.replace("on_linux do", "on_linux  do") + self.template[end:]
+            ),
+            "a second block with braces": (
+                self.template[:end] + '  on_linux { url "https://example.invalid/x" }\n' + self.template[end:]
+            ),
+        }
+        for name, template in cases.items():
+            with self.subTest(name):
+                self.assertPairingRejected(template, "the cask must name on_linux exactly once")
+
+    def test_cask_template_with_a_second_macos_block(self):
+        template = self.template.replace(
+            "  on_linux do\n", '  on_macos do\n    url "https://example.invalid/x"\n  end\n  on_linux do\n', 1
+        )
+        self.assertPairingRejected(template, "the cask must name on_macos exactly once")
+
     def test_cask_template_with_a_duplicate_on_arm_block(self):
         # The pairing check alone must refuse it (#417, mutation u6).
         block = (
