@@ -1036,8 +1036,12 @@ final class FileDriveVersionStoreTests: XCTestCase {
 
     /// N9. The replace returns without an error and the file cannot be read
     /// afterwards. A state that cannot be read never proves a success.
+    /// The upload wait never runs for it: without the check, a later read of
+    /// the item would give the same error, but only after a wait.
     func testAReplaceThatReturnsAndLeavesNoReadableFileIsAnUnknownOutcome() throws {
         let f = try fixture()
+        let script = UploadScript { _ in UploadState(isUbiquitousItem: true, isUploaded: true) }
+        useUpload(script)
         store.versionSystem.replace = { _, url in
             try FileManager.default.removeItem(at: url)
         }
@@ -1046,6 +1050,7 @@ final class FileDriveVersionStoreTests: XCTestCase {
         )) {
             XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
         }
+        XCTAssertEqual(script.count, 0, "no upload wait for a file that cannot be read")
     }
 
     /// R3-1. The replace returns without an error and without the text of the
