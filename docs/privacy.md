@@ -64,10 +64,11 @@ not sell or share it, because the maintainer does not receive it.
   [credential storage](setup.md#credential-storage).
 - **Host file.** The setup command can write the configuration file of your host.
   Setup writes your Apple Account email address, the permissions, the read-only
-  and domain switches, and the password source, which includes the path of a
-  password file. It also writes your time zone when it has one. With Mail, it can
-  also write your Mail address, the Drafts mailbox name, and the recipients that
-  you allow. It does not write the password. Setup keeps a backup of the previous file next to
+  and domain switches, and the password source. The source includes the path of
+  the password file only when setup uses a file. Setup also writes your time zone
+  when it has one. With Mail, it can also write your Mail address, the Drafts
+  mailbox name, and the recipients that you allow. It does not write the
+  password. Setup keeps a backup of the previous file next to
   it, with all of its previous content.
 - **MCPB bundle settings.** If you install the bundle, your host stores the
   settings that you enter, with the passwords. The bundle marks the passwords as
