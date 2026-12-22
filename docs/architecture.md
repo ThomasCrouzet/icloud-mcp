@@ -115,6 +115,7 @@ not change a successful discovery cache.
 | `internal/mcptools` | Compositional schemas, handlers, capability reporting, redacted results, mutation audit |
 | `internal/watch` | Change notifications for one watched collection per subscription: bounded subscription engine, Calendar sync token polling, restart with backoff; a report carries the resource URI only |
 | `internal/synctoken` | Seals a WebDAV sync token with its collection identity and a message authentication code into one opaque value for Calendar and Contacts |
+| `internal/livesmoke` | Opt-in local smoke suite for a real account: fixed permissions, fail-closed preflight, test-named resources, cleanup, and a report without values. Never runs in CI |
 | `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
 | `internal/reminders` | Reminders domain of the helper: operations, arguments, bounds, and result checks |
 | `internal/reminders/reminderstest` | Test support only: a fake Reminders helper on a real Unix socket, a fake launcher, and a fake peer verifier |

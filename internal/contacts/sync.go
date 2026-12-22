@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -28,8 +29,9 @@ const (
 	// skipping an item, so this bound holds more than one page.
 	maxSyncResponses = 4000
 
-	// maxSyncHydrations bounds the GET requests used to name changed resources
-	// when the server omits address-data.
+	// maxSyncHydrations bounds the cards that one change read resolves when the
+	// server omits address-data. One multiget REPORT or, as a fallback, one GET
+	// per card reads them.
 	maxSyncHydrations = 25
 
 	// maxServerSyncTokenBytes bounds one server sync token.
@@ -202,6 +204,142 @@ func (c *Client) syncCard(ctx context.Context, book bookRecord, target *url.URL)
 	return card, etag, false, nil
 }
 
+// addressbookMultigetReport builds one RFC 6352 section 8.7 multiget REPORT
+// for the given resources. Each href is the escaped path of a resource that a
+// sync report named.
+func addressbookMultigetReport(targets []*url.URL) string {
+	var body strings.Builder
+	body.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` +
+		`<C:addressbook-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav">` +
+		`<D:prop><D:getetag/><C:address-data/></D:prop>`)
+	for _, target := range targets {
+		body.WriteString(`<D:href>` + xmlEscape(target.EscapedPath()) + `</D:href>`)
+	}
+	body.WriteString(`</C:addressbook-multiget>`)
+	return body.String()
+}
+
+// multigetCard is one resolved resource of a multiget answer.
+type multigetCard struct {
+	data string
+	etag string
+	gone bool
+}
+
+// multigetCards reads the given resources with one REPORT. An answer that does
+// not hold a card, or a server that refuses the REPORT, leaves the resource out
+// of the result, and the caller reads it with a GET. A response that breaks a
+// rule of the protocol fails the read: a resource outside the address book, a
+// resource that was not requested, a duplicate, or an invalid ETag. The
+// response size limit and the redirect rule are those of every DAV request.
+func (c *Client) multigetCards(ctx context.Context, book bookRecord, targets []*url.URL) (map[string]multigetCard, error) {
+	header := make(http.Header)
+	header.Set("Content-Type", `application/xml; charset="utf-8"`)
+	header.Set("Depth", "1")
+	response, err := c.doDAV(ctx, "REPORT", book.url, header, []byte(addressbookMultigetReport(targets)), maxReportBytes, book.url)
+	if err != nil {
+		var davErr *Error
+		if errors.As(err, &davErr) && davErr.Code == CodePayloadTooLarge {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if response.Status != http.StatusMultiStatus {
+		if response.Status == http.StatusUnauthorized || response.Status == http.StatusTooManyRequests {
+			return nil, classifyDAVError(response, false)
+		}
+		return nil, nil
+	}
+	rows, overflow, err := decodeMultiStatus(response.Body, len(targets)+1)
+	if err != nil || overflow {
+		// The answer is not a usable multiget answer. The GET path still works.
+		return nil, nil //nolint:nilerr // a malformed answer falls back to GET
+	}
+	requested := make(map[string]struct{}, len(targets))
+	for _, target := range targets {
+		requested[target.Path] = struct{}{}
+	}
+	cards := make(map[string]multigetCard, len(rows))
+	seen := make(map[string]struct{}, len(rows))
+	for _, row := range rows {
+		if strings.TrimSpace(row.Href) == "" {
+			return nil, newError(CodeProtocolError, 0, "Contacts multiget returned a resource without an href")
+		}
+		target, err := resolveAndValidate(c, response.URL, row.Href)
+		if err != nil {
+			return nil, err
+		}
+		if !urlWithin(target, book.url, false) {
+			return nil, newError(CodeProtocolError, 0, "Contacts multiget returned a resource outside its address book")
+		}
+		if _, ok := requested[target.Path]; !ok {
+			return nil, newError(CodeProtocolError, 0, "Contacts multiget returned a resource that was not requested")
+		}
+		if _, dup := seen[target.Path]; dup {
+			return nil, newError(CodeProtocolError, 0, "Contacts multiget returned a resource twice")
+		}
+		seen[target.Path] = struct{}{}
+		if status := strings.TrimSpace(row.Status); status != "" && !statusIsOK(status) {
+			if code, ok := statusCode(status); ok && code == http.StatusNotFound {
+				cards[target.Path] = multigetCard{gone: true}
+			}
+			continue
+		}
+		prop := successfulProp(row)
+		if prop == nil || !prop.AddressData.Present || strings.TrimSpace(prop.AddressData.Value) == "" {
+			continue
+		}
+		etag, etagErr := strongETagFromResponse(row)
+		if etagErr != nil {
+			return nil, newError(CodeProtocolError, 0, "Contacts multiget returned an invalid ETag")
+		}
+		cards[target.Path] = multigetCard{data: prop.AddressData.Value, etag: etag}
+	}
+	return cards, nil
+}
+
+// multigetPending reads, with one multiget REPORT, the resources of this page
+// that the hydration loop resolves: the first maxSyncHydrations changed cards
+// without address-data inside the page window. It returns no result for fewer
+// than two cards.
+func (c *Client) multigetPending(ctx context.Context, book bookRecord, entries []contactSyncEntry, after string) (map[string]multigetCard, error) {
+	var pending []*url.URL
+	window := 0
+	for _, entry := range entries {
+		if entry.href <= after {
+			continue
+		}
+		if window == MaxSyncChanges {
+			break
+		}
+		window++
+		if !entry.deleted && entry.data == "" && len(pending) < maxSyncHydrations {
+			pending = append(pending, entry.target)
+		}
+	}
+	if len(pending) < 2 {
+		return nil, nil
+	}
+	return c.multigetCards(ctx, book, pending)
+}
+
+// hydratedCard names one changed resource. It uses the multiget answer when
+// that holds the resource, and the bounded GET otherwise.
+func (c *Client) hydratedCard(ctx context.Context, book bookRecord, target *url.URL, resolved map[string]multigetCard) (vcard.Card, string, bool, error) {
+	got, ok := resolved[target.Path]
+	if !ok {
+		return c.syncCard(ctx, book, target)
+	}
+	if got.gone {
+		return nil, "", true, nil
+	}
+	card, _, _, decodeErr := decodeRawCard([]byte(got.data))
+	if decodeErr != nil {
+		return nil, got.etag, false, nil
+	}
+	return card, got.etag, false, nil
+}
+
 // contactSyncEntry is one changed resource of a sync page, kept in href order
 // so two calls agree on what "the next item" means.
 type contactSyncEntry struct {
@@ -366,6 +504,13 @@ func (c *Client) contactSyncReport(ctx context.Context, book bookRecord, serverT
 		finalToken = sealToken
 	}
 
+	// One multiget REPORT reads the cards that the loop below would read with a
+	// GET each. A single card costs one GET either way, so it skips the REPORT.
+	resolved, err := c.multigetPending(ctx, book, entries, after)
+	if err != nil {
+		return ContactChanges{}, err
+	}
+
 	result := ContactChanges{AddressBook: book.public.Identifier, Changes: []ContactChange{}}
 	hydrations := 0
 	lastHref := ""
@@ -394,7 +539,7 @@ func (c *Client) contactSyncReport(ctx context.Context, book bookRecord, serverT
 				change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
 			case hydrations < maxSyncHydrations:
 				hydrations++
-				card, cardETag, gone, getErr := c.syncCard(ctx, book, entry.target)
+				card, cardETag, gone, getErr := c.hydratedCard(ctx, book, entry.target, resolved)
 				if getErr != nil {
 					return ContactChanges{}, getErr
 				}

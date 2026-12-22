@@ -84,6 +84,24 @@ all three Mail gates and the test-only write and self-recipient gates.
 | Optional Sent APPEND | `internal/mail/service_test.go`: `TestSendArchiveSentCopyHasSeparateOutcome`, `TestArchiveSentRequiresExplicitCapability`, `TestArchiveSentRequiresUniqueSpecialUseMailbox`, `TestArchiveSentHonorsResourceScope`, `TestReplyMessageArchiveSent`; `internal/mail/archive_protocol_test.go`: `TestProtocolArchiveNoAppendWithoutAcceptance`, `TestProtocolArchiveUsesTheWellKnownSentMailbox`, `TestProtocolArchiveReportsAMissingSentMailbox` | UNVERIFIED | Mail send plus `mail.archive` permission; a selectable Sent mailbox, which is a SPECIAL-USE `\Sent` mailbox or else the well-known name `Sent Messages`. The integration suite does not exercise archival and asserts `SentCopyUnavailable` | No live opt-in flag exists. A tool call must set `archive_sent: true` under a permission profile that includes `mail.archive` | Separate `archivalStatus`: `stored`, `failed`, or `unknown`; SMTP status stays `accepted`; no SMTP or APPEND replay | Inspect the authorized Sent mailbox. Move a test copy to Trash if present. Never resend. Report an unknown APPEND as unknown. |
 | Mail body and message limits | `internal/mail/service_test.go`: `TestGetMessageUIDValidityAndBodyLimits`; `internal/mail/smtp_test.go`: `TestSMTPInboundBudgetRejectsOversizedGreetingWithoutWaitingForDeadline`; `internal/mcptools/contract_byte_bounds_test.go`: `TestContractEncodedMailResourceLimit` | UNVERIFIED | An in-memory oversized peer; live Apple cannot be instructed to exceed the declared limits on demand | `ICLOUD_EMAIL`, `ICLOUD_PASSWORD`, `ICLOUD_MCP_READ_ONLY=true`, `ICLOUD_MCP_ENABLE_MAIL=true`, `ICLOUD_MAIL_ADDRESS`, `ICLOUD_MAIL_PASSWORD` | `body_too_large`, `payload_too_large`, or a bounded SMTP refusal before full materialization | Read-only. No cleanup. |
 
+## Assumed server behaviors
+
+The code depends on server behaviors that no dated live run backs yet. The
+[assumed iCloud behaviors record](research/0011-assumed-icloud-behaviors-20261221.md)
+lists each one with its evidence and its method. Each row below is `not
+verified` until that record holds a measured result.
+
+| Behavior the code assumes | Where | Status |
+|---|---|---|
+| iCloud ignores `DAV:limit` in a sync report and never answers 507 | `internal/icloud/sync.go` | not verified |
+| An expired sync token is 403 with `valid-sync-token` for CalDAV | `internal/icloud/sync.go` | not verified |
+| An expired sync token is 412 with `valid-sync-token` for CardDAV | `internal/contacts/sync.go` | not verified |
+| The name of a deleted calendar resource is the UID plus `.ics` | `internal/icloud/sync.go` | not verified |
+| A CardDAV sync report can leave out the card data | `internal/contacts/sync.go` | not verified |
+| IMAP accepts the local part of the address as the login name | `internal/mail/imapadapter/session.go` | not verified |
+| A MODSEQ value can guard a flag write | `internal/mail/imapadapter/condstore.go` | recorded for one session by [probe 0005](research/0005-icloud-imap-probe-20261205.md); across sessions not verified |
+| iCloud answers an `addressbook-multiget` with `address-data` | `internal/contacts/sync.go` after #386 | not verified |
+
 ## Recording a live run
 
 The harness validates local gates without network access:

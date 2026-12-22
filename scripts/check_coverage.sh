@@ -60,6 +60,7 @@ floors="
 ./internal/maps 82
 ./internal/onboard 72
 ./internal/drive 66
+./internal/livesmoke 85
 "
 
 # Packages without a floor, one reason each.
