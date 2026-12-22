@@ -16,10 +16,45 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The notes of each GitHub Release link to the `docs/` folder at the release
   tag. The release job refuses notes without the link. Contributed by
   aniket-r2Dev2. (#422)
+- Maps domain: `get_travel_time`, `search_places`, `geocode_address`, and
+  `reverse_geocode`, through the signed macOS helper and MapKit. It is off by
+  default and no preset enables it: set `ICLOUD_MCP_ENABLE_MAPS=true` and name
+  `maps.read`. Each call sends its addresses, coordinates, or search text to
+  Apple. The helper allows 12 MapKit calls in any 60 s window. A refused call
+  returns `rate_limited` with `retry_after_seconds`. (#343)
+- `list_drive_file_versions` and `read_drive_file_version` list and read the
+  earlier versions of an iCloud Drive file. `restore_drive_file_version`
+  replaces the current text with an earlier version. It refuses a conflict
+  version, waits up to 120 seconds for the upload, and returns
+  `outcome_unknown` when the file state cannot prove the write. The `full`
+  preset registers 70 tools on macOS. (#345)
+- `list_photo_albums` returns the kind `shared_album` and accepts an optional
+  `kind` filter. The filter needs a helper from the same release. (#346)
+- The Homebrew cask installs the Linux amd64 and arm64 archives, starting with
+  the first release after 1.14.0. (#417)
+- An opt-in live smoke suite checks Calendar, Contacts, and Mail on
+  `icloud-mcp-test-*` resources of a real account and removes them. It runs only
+  on a maintainer machine and refuses to run in CI. See `docs/live-smoke.md`.
+  (#405)
+- Research record 0011 lists the iCloud behaviors that the code assumes and
+  marks the unmeasured ones. (#392)
 
 ### Changed
 
 - Update `go-imap` to `v2.0.0-beta.10` and `mcp-go` to `v1.10.0`. (#408, #409)
+- `get_contact_changes` reads up to 25 changed cards with one
+  `addressbook-multiget` REPORT when the sync report has no card data. It falls
+  back to one GET per card when the server refuses the REPORT or omits cards.
+  (#386)
+- The macOS helper starts when the client enables a domain that the helper does
+  not serve, and refuses only that domain. The error tells the user to install
+  the helper from the same release. A failed launch now names an older helper as
+  a possible cause. (#428)
+- The release job reads the release of the tag before it creates one, and stops
+  before any upload when the assets differ. The release build, SBOM, and release
+  jobs do not restore a Go cache. (#382)
+- The workflow guard leaves action pinning to the repository setting. It still
+  refuses `docker://` steps and job-level container images. (#318)
 
 ### Fixed
 
@@ -30,6 +65,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The redactor hides the whole text when replacements keep forming a secret
   again. Before, a secret with a square bracket, such as `]aaa`, could remain in a
   crafted text. An app-specific password has no square bracket.
+- `add_photos_to_album` refuses a shared album with `validation` and reason
+  `shared_album_read_only`, before any change request. Before, it returned
+  `internal_error`. (#346)
+- `list_photo_albums` applies a `photos.read` album scope before `limit`. Before,
+  an allowed album after the first rows could be missing. (#426)
+- The helper does not change the photo library for a write that the server
+  abandoned. It replies `timeout` with reason `work_timeout`. (#427)
 
 ## [1.14.0] - 2026-12-20
 
