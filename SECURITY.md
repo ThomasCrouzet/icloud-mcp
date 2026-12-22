@@ -48,7 +48,8 @@ stronger isolation.
 - **Global read-only:** `ICLOUD_MCP_READ_ONLY=true` removes every Calendar and
   Contacts write, every Mail mutation, and Mail send from `tools/list`. On
   macOS it also removes every Reminders, iCloud Drive, and Photos write, so
-  only the read tools of those three domains stay registered.
+  only the read tools of those three domains stay registered. The four Maps
+  tools write nothing, so they stay registered under global read-only.
 - **Independent Mail gates:** Mail read does not permit mutation or send. SMTP
   send also requires an exact-address recipient allowlist. The literal `*`
   permits all recipients and causes a boot warning. Use exact addresses in
@@ -96,12 +97,13 @@ stronger isolation.
   `/usr/bin/codesign` to check its signature, and `/usr/bin/getconf` to find
   the private per-user temporary directory, and write a 0600 session token in
   a 0700 directory of the user; see [macOS helper](docs/macos-helper.md). The
-  helper serves Reminders, iCloud Drive, and Photos. It accepts only the
+  helper serves Reminders, iCloud Drive, Photos, and Maps. It accepts only the
   signed `icloud-mcp` binary as its client. After a helper grant, any process
   of the user that can run that signed binary gets access to that domain:
   permissions and resource scopes bind only the MCP caller of one server. The
   optional health listener uses loopback only and does not accept arbitrary
   hostnames.
+- **One data flow to Apple through the helper:** Maps tools send data to Apple: each `get_travel_time`, `search_places`, `geocode_address`, and `reverse_geocode` call sends its addresses, coordinates, or search text to Apple's Maps service, which answers through the signed helper, and the server process opens no network connection of its own. The domain is off by default and needs `ICLOUD_MCP_ENABLE_MAPS` and, with a permission list, `maps.read`. No setup preset enables it. The server writes no address, coordinate, or search text to a log, an error, or the audit log. The helper counts at most 12 MapKit calls in any 60 s window. See [Maps](docs/maps.md).
 - **Revocable credentials:** use app-specific passwords, never the main Apple
   Account password. You can revoke them independently at appleid.apple.com.
 

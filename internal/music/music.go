@@ -11,6 +11,7 @@ package music
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -54,6 +55,10 @@ const (
 	MaxDescriptionBytes  = 1024
 	MaxSearchTextBytes   = 256
 	MaxIdentifierBytes   = 64
+	// HelperWorkBudget is the work budget that the helper socket server gives
+	// a Music call. It stays below machelper.DefaultExchangeTimeout (15 s), so
+	// the helper answers timeout before the client ends the exchange.
+	HelperWorkBudget = 12 * time.Second
 )
 
 // Authorization values reported by status.

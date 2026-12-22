@@ -2,7 +2,9 @@
 
 The macOS helper is one signed app, `IcloudMcpHelper.app`. It serves every
 domain that needs a macOS privacy grant: Reminders, iCloud Drive, and Photos.
-A user installs one app, and macOS asks for one grant per domain.
+It also serves Maps, which needs no grant and is the one domain that sends
+data to Apple. A user installs one app, and macOS asks for one grant per
+domain that needs one.
 
 The helper works only on macOS 14 or later, in the logged-in user session of
 the Mac that runs `icloud-mcp`. It needs no Apple ID email or app-specific
@@ -71,14 +73,17 @@ On Linux and Windows the helper domains stay unavailable:
    app from the Internet, then the privacy prompt, for example "Allow
    IcloudMcpHelper to access your reminders?". Accept both.
 
-   The command prints the status as JSON and exits 0 only with `full_access`.
+   The command prints the status of each domain as JSON. It exits 0 only when
+   Reminders, iCloud Drive, and Photos, or the one that you name, report
+   `full_access`. Maps has no grant: it reports `not_required`, shows no
+   dialog, and does not change the exit status when the helper answers.
    It waits up to 120 seconds, so the person at the Mac has time to answer.
    While it waits, it prints one line on stderr and asks for an answer. If
    nobody answers, the dialog can stay open; answer it, then run the command
    again.
 
-   The domain argument is optional. Without it, the command authorizes every
-   domain that the helper serves today.
+   The domain argument is optional. Without it, the command runs for every
+   domain that the helper serves.
 
 4. Check the result without a prompt:
 
@@ -90,13 +95,13 @@ On Linux and Windows the helper domains stay unavailable:
    domain. It never asks for access.
 
 5. Configure the server for the domain you want. See [Reminders](reminders.md),
-   [iCloud Drive](drive.md), and [Photos](photos.md) for the tools and limits
-   of each domain.
+   [iCloud Drive](drive.md), [Photos](photos.md), and [Maps](maps.md) for the
+   tools and limits of each domain.
 
 `icloud-mcp reminders authorize` still works and prints a deprecation line on
 stderr. Use `icloud-mcp helper authorize reminders` instead.
 
-The helper serves four domains, each with its own grant:
+The helper serves five domains. Four have their own grant, and Maps has none:
 
 | Domain | Gate | Grant |
 |--------|------|-------|
@@ -104,6 +109,9 @@ The helper serves four domains, each with its own grant:
 | iCloud Drive | `ICLOUD_MCP_ENABLE_DRIVE` | Prompt of the authorize command |
 | Photos | `ICLOUD_MCP_ENABLE_PHOTOS` | Prompt of the authorize command |
 | Apple Music | `ICLOUD_MCP_ENABLE_MUSIC` | Prompt of the authorize command. See [Apple Music](music.md) |
+| Maps | `ICLOUD_MCP_ENABLE_MAPS` | None. `helper status` and `helper authorize` report `not_required` |
+
+Maps and Music tools send data to Apple. Each `get_travel_time`, `search_places`, `geocode_address`, and `reverse_geocode` call sends its addresses, coordinates, or search text to Apple's Maps service, which answers through the signed helper. Each Music call sends its search text, playlist name, or song identifiers to Apple Music servers. The server process opens no network connection of its own. The other three domains read local data. See [Maps](maps.md) and [Apple Music](music.md).
 
 The helper app is not sandboxed, so its `Info.plist` carries the usage strings
 that macOS shows, and the entitlement file holds no App Sandbox key.
@@ -129,16 +137,21 @@ use System Settings, Privacy and Security.
   and its own session token. The socket directory is
   `<user temp dir>/icloud-mcp-helper-<uid>/`, mode 0700, from
   `getconf DARWIN_USER_TEMP_DIR`. There is no fallback to `TMPDIR` or `/tmp`.
-- The helper serves the domains that the launching client enables. A launch
-  that names a domain this build does not serve exits with status 2, and the
-  server reports `unavailable` with reason `launch_failed`. A request for a
-  domain that the client did not enable returns `authorization` with reason
+- The helper serves the domains that the launching client enables. When the
+  client names a domain that this build does not serve, the helper starts and
+  refuses that domain with `validation` and reason `unknown_domain`. A helper
+  from a release before this change exits with status 2 instead, and the server
+  reports `unavailable` with reason `launch_failed`. A request for a domain that
+  the client did not enable returns `authorization` with reason
   `domain_not_enabled`.
 
 ## Slow requests and recovery
 
-The helper gives each request a work budget: 10 seconds, or 95 seconds for
-`request_access`. When the budget ends, the helper replies `timeout` with
+The helper gives each request a work budget: 10 seconds, 95 seconds for
+`request_access`, 12 seconds for a Music call, 35 seconds for a Maps call, or
+135 seconds for `restore_version` (the restore of a Drive file version, with an
+upload wait of 120 seconds). A restore holds the single
+change slot for that time, so other helper changes get `busy` until it ends. When the budget ends, the helper replies `timeout` with
 reason `work_timeout` and stops waiting. The client reports a read as
 `timeout` and a change as `outcome_unknown`. It never repeats a change. Read
 the item again before a new change.
@@ -149,6 +162,12 @@ while another app holds the file. The helper cancels that coordination when
 the budget ends, so the call returns. A coordination that was still blocked
 makes no change. A write that was already inside the file write can land, so
 the caller keeps `outcome_unknown`.
+
+A Reminders, iCloud Drive, or Photos change that starts late does not run. The
+helper checks the abandon signal right before the change request. For a Photos
+change this is after the reads of the call (the asset and the album) and
+immediately before the PhotoKit change request. When the signal is set, the
+helper makes no change and replies `timeout` with reason `work_timeout`.
 
 A request that still runs after its reply is a late request. While a late
 change runs, the helper refuses each other change with `unavailable` and
@@ -162,6 +181,14 @@ replies, writes one line to standard error, and exits with status 4. The next
 tool call finds no socket and starts a new helper. You do not need to stop the
 helper by hand. A change that was late at the exit can have been made or not:
 it already returned `outcome_unknown`.
+
+## Older helper and new tools
+
+The server and the helper app ship together. A helper app older than the server
+does not know a newer operation, and answers `validation` with reason
+`unknown_op`. The three file version tools (`list_drive_file_versions`,
+`read_drive_file_version`, `restore_drive_file_version`) need the helper of the
+same release. Update `IcloudMcpHelper.app` when a call returns `unknown_op`.
 
 ## Upgrade from IcloudMcpReminders.app
 
@@ -189,7 +216,12 @@ domain and exits 1 when one of them is not ready.
 - `unavailable` with reason `launch_failed`: macOS did not start the app, or its
   socket did not appear in time. The first launch of a quarantined copy waits
   for the confirmation to open the app. Accept it. If the command still fails,
-  run `icloud-mcp helper authorize reminders` again.
+  run `icloud-mcp helper authorize reminders` again. A helper from an older
+  release also fails this way for a domain that it does not serve, for example
+  Maps: it exits with status 2 at start. Install the helper from the same
+  release as the binary.
+- `validation` with reason `unknown_domain` or `unknown_op`: the installed
+  helper is older than the binary. Install the helper from the same release.
 - `unavailable` with reason `helper_identity_mismatch`: the client refuses the
   app, because its signature is not the project Developer ID or the app name
   does not match. Install the signed helper from a release asset.
@@ -200,6 +232,10 @@ domain and exits 1 when one of them is not ready.
 - `protocol_error` with reason `helper_version_mismatch`: the client and the
   helper speak different protocol versions. Install the helper from the same
   release as the binary.
+- `unavailable` with reason `helper_filter_unsupported`: `list_photo_albums`
+  got a `kind` filter, and the installed helper is older than the filter. The
+  client sets this reason, and a retry cannot clear it. Install the helper from
+  the same release as the binary, or list without `kind`.
 - `authorization` with reason `tcc_not_determined`: nobody answered the prompt
   yet. Run the authorize command again.
 - `authorization` with reason `tcc_denied`: the grant is off in System Settings,

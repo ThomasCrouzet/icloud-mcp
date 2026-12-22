@@ -49,7 +49,9 @@ brew install --cask thomascrouzet/tap/icloud-mcp
 icloud-mcp setup --host claude-code --write
 ```
 
-Sur Linux, téléchargez l'archive de la
+Sur Linux, à partir de la version qui suit la v1.14.0, la même commande
+`brew install` installe le binaire seul avec Homebrew sur Linux (`amd64` et
+`arm64`), sans l'app d'aide. Sinon, téléchargez l'archive de la
 [dernière version](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest),
 puis lancez `icloud-mcp setup` avec le nom de votre hôte, par exemple
 `--host hermes`.

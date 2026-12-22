@@ -1,18 +1,18 @@
 ---
 name: icloud-mcp
-description: Read and change iCloud Calendar, Contacts, Mail, iCloud Drive, Photos, Apple Music, and macOS Reminders through the icloud-mcp MCP server. Use it for the read-only default, permission tokens, ETag and last-modified preconditions, uncertain write outcomes, idempotency keys, and the recipes that match the built-in prompts.
+description: Read and change iCloud Calendar, Contacts, Mail, iCloud Drive, Photos, Apple Music, macOS Reminders, and Maps (travel time, place search, geocoding) through the icloud-mcp MCP server. Use it for the read-only default, permission tokens, ETag and last-modified preconditions, uncertain write outcomes, idempotency keys, and the recipes that match the built-in prompts.
 license: MIT
 ---
 
 # iCloud MCP
 
 Use the `icloud-mcp` tools when a task touches iCloud Calendar, Contacts, Mail,
-iCloud Drive, Photos, Apple Music, or macOS Reminders. The server is local and it has no
+iCloud Drive, Photos, Apple Music, macOS Reminders, or Maps. The server is local and it has no
 telemetry. It reads only its own environment, and it never reads a file in the
 working directory.
 
-The Drive, Photos, Music, and Reminders domains work only on macOS on Apple silicon.
-They use the local signed helper, never the Apple ID credentials. On every other
+The Drive, Photos, Music, Reminders, and Maps domains work only on macOS on Apple silicon.
+They use the local signed helper, never the Apple ID credentials. Music and Maps send data to Apple: each Music call sends its search text, playlist name, or song identifiers to Apple Music servers, and each Maps call sends its addresses, coordinates, or search text to Apple's Maps service. Both are off by default. Do not call a Music or Maps tool unless the person asked for a playlist, a song, a place, or a travel time. On every other
 target, a permission list that names one of them keeps their tools in the tool
 list, and each call returns `unavailable` with the reason `not_darwin`.
 
@@ -40,18 +40,24 @@ Reminders are enabled.
 | Mail | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota`, `get_attachment` | `set_message_flags`, `move_message`, `trash_message`, `stage_attachment`, `create_draft`, `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Mail send | | `send_message`, `reply_message` |
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
-| iCloud Drive | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `delete_drive_item` |
+| iCloud Drive | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version`, `delete_drive_item` |
 | Photos | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | `update_photo`, `create_photo_album`, `add_photos_to_album` |
 | Apple Music | `list_music_playlists`, `get_music_playlist`, `search_music_library`, `search_music_catalog`, `list_recently_played` | `create_music_playlist`, `add_tracks_to_music_playlist` |
+| Maps | `get_travel_time`, `search_places`, `geocode_address`, `reverse_geocode` | |
 | Global | `icloud_capabilities` | |
 
 `calendar_capabilities` describes the Calendar wire formats. It makes no account
 request.
 
+`list_photo_albums` marks an iCloud Shared Album with kind `shared_album`, and
+its `kind` argument keeps one kind. A shared album is read only:
+`add_photos_to_album` refuses it with `validation` and reason
+`shared_album_read_only`. Do not retry. No tool names an owner or a subscriber.
+
 ## Permissions
 
 - The default is read-only. No switch grants an effect.
-- `ICLOUD_MCP_PERMISSIONS` names each capability. It accepts these 31 tokens, and
+- `ICLOUD_MCP_PERMISSIONS` names each capability. It accepts these 32 tokens, and
   no other value:
   - Calendar: `calendar.read`, `calendar.write`, `calendar.delete`,
     `calendar.schedule`, `calendar.collections`,
@@ -68,13 +74,15 @@ request.
     `ICLOUD_MCP_ENABLE_PHOTOS=true`.
   - Apple Music: `music.read`, `music.write`. Both need
     `ICLOUD_MCP_ENABLE_MUSIC=true`, and no preset holds them.
+  - Maps: `maps.read`. It needs `ICLOUD_MCP_ENABLE_MAPS=true`. The four Maps
+    tools write nothing and stay available under global read-only.
 - A dependent token needs its base. `calendar.schedule` needs `calendar.write` or
   `calendar.delete`. `calendar.collections` and `calendar.collections.delete`
   need `calendar.read`. `reminders.lists` and `reminders.lists.delete` need
   `reminders.read`. `mail.attachments.read`, `mail.drafts`,
   `mail.mailboxes.write`, and `mail.mailboxes.delete` need `mail.read`. `music.write` needs `music.read`.
   `mail.attachments.send` needs `mail.read` and `mail.send`, and `mail.archive`
-  needs `mail.send`. A Contacts, Mail, Reminders, Drive, Photos, or Music token also needs
+  needs `mail.send`. A Contacts, Mail, Reminders, Drive, Photos, Maps, or Music token also needs
   its domain switch.
 - `ICLOUD_MCP_READ_ONLY=true` removes every effect tool, even from a permission
   list that names one.
@@ -110,6 +118,13 @@ Reminders use `last_modified`. `get_reminder` and `search_reminders` return it.
 `update_reminder` and `delete_reminder` need `id` and `if_last_modified` from the
 latest read. A changed reminder returns `conflict` and stays as EventKit stored
 it, so re-read it before a retry.
+
+Drive files use `modified`. `get_drive_item` returns it. `restore_drive_file_version`
+needs `path`, a `version_id` from `list_drive_file_versions`, and the current
+`modified`. A restore is destructive: the replaced text becomes no version.
+A normal write creates no version, so an empty list is not a fault. Pass
+`version_id` back unchanged. After `outcome_unknown`, read the file with
+`get_drive_item` before any retry. The tool waits up to 120 seconds.
 
 Mail identity is the triple `mailbox`, `uid_validity`, `uid`. Reads never mark a
 message as seen. `set_message_flags` takes `expected_modseq` when CONDSTORE is
@@ -177,6 +192,12 @@ senders with their subjects.
 
 Give one line for each day: the events and the free hours.
 
+With the Maps tools in the tool list, you may add `get_travel_time` between two
+events at different places. It sends the addresses to Apple, so say so and skip
+it when the person asks for no outside lookup. One call to `get_travel_time`
+with an address can cost up to three of the 12 calls allowed in 60 s. On
+`rate_limited`, wait `retry_after_seconds` and retry once.
+
 ### Triage the inbox
 
 1. `search_messages` with the inbox mailbox, `unseen_only` true, `since` as the
@@ -197,6 +218,10 @@ suggested action. Change nothing until the person confirms.
    `calendar` path from `list_calendars`, `start`, `end`, `timezone`, and one
    `idempotency_key`.
 5. Without `calendar.write`, give the draft as message text and change nothing.
+
+With the Maps tools in the tool list, you may call `get_travel_time` from the
+place of the event before the slot to the meeting place. It sends the addresses
+to Apple, so say so first.
 
 Call `create_event` only after the person confirms the fields.
 

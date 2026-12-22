@@ -4,18 +4,40 @@
 The candidate job builds once, writes a digest manifest, and uploads the
 directory. Native jobs and the publication job download that same artifact and
 call this verifier. Any missing, extra, stale, or altered file fails closed.
+
+The release-state command serves a second run of the release job. It reads the
+GitHub Release of the tag and prints `create` when no release exists, or `skip`
+when the release holds the candidate set. Every other state stops with a
+message before any upload. A failed API call is not an absent release: the
+command exits with an error and never prints `create`.
+
+What a second run can reproduce. The job downloads the candidate artifact of
+the same workflow run, so the archives, bundles, checksums file, and SBOM keep
+their bytes: the command compares their names and SHA-256 digests. The job
+signs again, and a keyless signature and its certificate change on every run,
+so for those files the command compares the names only. The attestations are
+not release assets. The Registry job checks the signatures again before it
+publishes.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 TARGETS = ("linux/amd64", "linux/arm64", "darwin/arm64")
+SIGNATURE_SUFFIXES = (".sig", ".pem")
+RELEASE_PAGE_SIZE = 100
+RELEASE_MAX_PAGES = 50
+RELEASE_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
+RECOVERY_DOC = "docs/testing.md, section \"Recover a partial release\""
 
 
 def digest(path: Path) -> str:
@@ -100,6 +122,94 @@ def verify(directory: Path, tag: str, manifest: Path) -> None:
             f"candidate digest mismatch: missing={missing} extra={extra} changed={changed}")
 
 
+def list_releases(repo: str) -> list[dict]:
+    """Return every release of the repository, drafts included.
+
+    An answer that is not a list of objects is an error. The caller never sees
+    an empty list for a failed call.
+    """
+    releases: list[dict] = []
+    for page in range(1, RELEASE_MAX_PAGES + 1):
+        endpoint = f"repos/{repo}/releases?per_page={RELEASE_PAGE_SIZE}&page={page}"
+        try:
+            result = subprocess.run(
+                ["gh", "api", endpoint], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise SystemExit(f"could not read the releases of {repo}: {exc}")
+        if result.returncode != 0:
+            detail = result.stderr.strip() or f"gh exited with {result.returncode}"
+            raise SystemExit(f"could not read the releases of {repo}: {detail}")
+        try:
+            batch = json.loads(result.stdout)
+        except ValueError as exc:
+            raise SystemExit(f"could not read the releases of {repo}: answer is not JSON ({exc})")
+        if not isinstance(batch, list) or not all(isinstance(item, dict) for item in batch):
+            raise SystemExit(f"could not read the releases of {repo}: answer is not a list of releases")
+        releases.extend(batch)
+        if len(batch) < RELEASE_PAGE_SIZE:
+            return releases
+    raise SystemExit(f"could not read the releases of {repo}: more than {RELEASE_MAX_PAGES} pages")
+
+
+def candidate_set(paths: list[Path]) -> dict[str, str | None]:
+    """Map each file name to its digest, or to None for a signature file."""
+    found: dict[str, str | None] = {}
+    for path in paths:
+        if not path.is_file() or path.is_symlink():
+            raise SystemExit(f"candidate file is missing or not regular: {path}")
+        if path.name in found:
+            raise SystemExit(f"candidate name is listed twice: {path.name}")
+        found[path.name] = None if path.name.endswith(SIGNATURE_SUFFIXES) else digest(path)
+    if not found:
+        raise SystemExit("no candidate file was given")
+    return found
+
+
+def release_state(repo: str, tag: str, paths: list[Path]) -> str:
+    """Return `create` or `skip`. Stop with a message in every other case."""
+    candidates = candidate_set(paths)
+    matching = [item for item in list_releases(repo) if item.get("tag_name") == tag]
+    if not matching:
+        return "create"
+    if len(matching) > 1:
+        raise SystemExit(
+            f"more than one release has the tag {tag}. No upload was made. Follow {RECOVERY_DOC}.")
+    release = matching[0]
+    if release.get("draft"):
+        raise SystemExit(
+            f"release {tag} exists as a draft, which a failed upload leaves behind. "
+            f"The job stops before any upload. Follow {RECOVERY_DOC}.")
+    published: dict[str, str | None] = {}
+    problems = []
+    for asset in release.get("assets") or []:
+        name = asset.get("name")
+        if not isinstance(name, str) or not name:
+            raise SystemExit(f"release {tag} lists an asset without a name")
+        if name in published:
+            problems.append(f"asset {name} is listed twice")
+        if asset.get("state") != "uploaded":
+            problems.append(f"asset {name} is not fully uploaded")
+        if name.endswith(SIGNATURE_SUFFIXES):
+            published[name] = None
+            continue
+        match = RELEASE_DIGEST.match(str(asset.get("digest") or ""))
+        if not match:
+            problems.append(f"asset {name} has no usable digest on the release")
+        published[name] = match.group(1) if match else None
+    missing = sorted(set(candidates) - set(published))
+    extra = sorted(set(published) - set(candidates))
+    changed = sorted(
+        name for name in set(candidates) & set(published)
+        if candidates[name] is not None and candidates[name] != published[name])
+    if problems or missing or extra or changed:
+        raise SystemExit(
+            f"release {tag} exists, but its assets differ from the candidates: "
+            f"missing={missing} extra={extra} changed={changed} problems={problems}. "
+            f"The job stops before any upload. Follow {RECOVERY_DOC}.")
+    print(f"release {tag} already holds the candidate assets", file=sys.stderr)
+    return "skip"
+
+
 def selftest() -> None:
     tag = "v9.9.9"
     with tempfile.TemporaryDirectory() as temporary:
@@ -153,6 +263,10 @@ def main() -> int:
     verify_parser.add_argument("--dir", type=Path, required=True)
     verify_parser.add_argument("--tag", required=True)
     verify_parser.add_argument("--manifest", type=Path, required=True)
+    state_parser = sub.add_parser("release-state", help="read the release of a tag: create or skip")
+    state_parser.add_argument("--repo", required=True)
+    state_parser.add_argument("--tag", required=True)
+    state_parser.add_argument("files", nargs="+", type=Path, help="every file the job uploads")
     sub.add_parser("selftest")
     args = parser.parse_args()
 
@@ -166,6 +280,8 @@ def main() -> int:
                     output.write(f"{key}={value}\n")
         for name, value in sorted(digests.items()):
             print(f"{value}  {name}")
+    elif args.command == "release-state":
+        print(release_state(args.repo, args.tag, args.files))
     elif args.command == "verify":
         verify(args.dir, args.tag, args.manifest)
         print("release candidates verified")

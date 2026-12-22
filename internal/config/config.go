@@ -59,6 +59,7 @@ const (
 	enableRemindersEnvVar       = "ICLOUD_MCP_ENABLE_REMINDERS"
 	enableDriveEnvVar           = "ICLOUD_MCP_ENABLE_DRIVE"
 	enablePhotosEnvVar          = "ICLOUD_MCP_ENABLE_PHOTOS"
+	enableMapsEnvVar            = "ICLOUD_MCP_ENABLE_MAPS"
 	enableMusicEnvVar           = "ICLOUD_MCP_ENABLE_MUSIC"
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
 	enableMailWriteEnvVar       = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
@@ -115,6 +116,9 @@ type Permissions struct {
 	photosWrite bool
 	musicRead   bool
 	musicWrite  bool
+
+	// mapsRead is the one Maps token. The domain holds no write action.
+	mapsRead bool
 }
 
 // ParsePermissions parses ICLOUD_MCP_PERMISSIONS. The value is a comma
@@ -195,6 +199,8 @@ func ParsePermissions(value string) (Permissions, error) {
 			permissions.photosRead = true
 		case "photos.write":
 			permissions.photosWrite = true
+		case "maps.read":
+			permissions.mapsRead = true
 		case "music.read":
 			permissions.musicRead = true
 		case "music.write":
@@ -331,6 +337,11 @@ type CapabilitySet struct {
 	PhotosRead  bool
 	PhotosWrite bool
 
+	// MapsRead needs ICLOUD_MCP_ENABLE_MAPS. The four Maps tools read only,
+	// so global read-only never clears it. Each call sends its query to
+	// Apple: see decision 0011.
+	MapsRead bool
+
 	// Music capabilities need ICLOUD_MCP_ENABLE_MUSIC=true. The gate grants
 	// reads. music.write is an explicit token and needs music.read.
 	MusicRead  bool
@@ -363,6 +374,7 @@ func (p Permissions) Capabilities(readOnly bool) CapabilitySet {
 		DriveDelete: effective.driveDelete && effective.driveRead,
 		PhotosRead:  effective.photosRead,
 		PhotosWrite: effective.photosWrite && effective.photosRead,
+		MapsRead:    effective.mapsRead,
 		MusicRead:   effective.musicRead,
 		MusicWrite:  effective.musicWrite && effective.musicRead,
 	}
@@ -413,6 +425,9 @@ func (p Permissions) RequestsDrive() bool {
 func (p Permissions) RequestsPhotos() bool {
 	return p.photosRead || p.photosWrite
 }
+
+// RequestsMaps reports whether the Maps capability is requested.
+func (p Permissions) RequestsMaps() bool { return p.mapsRead }
 
 // RequestsMusic reports whether any Music capability is requested.
 func (p Permissions) RequestsMusic() bool {
@@ -648,6 +663,11 @@ type Config struct {
 	// session through the same helper.
 	EnablePhotos bool
 
+	// EnableMaps is ICLOUD_MCP_ENABLE_MAPS, default false. Maps uses Apple's
+	// Maps service through the same helper: every call sends its addresses,
+	// coordinates, or search text to Apple. See decision 0011.
+	EnableMaps bool
+
 	// EnableMusic is ICLOUD_MCP_ENABLE_MUSIC. Apple Music uses MusicKit and
 	// the Apple Music API through the same helper. Each call contacts Apple
 	// Music servers. Default false.
@@ -703,6 +723,10 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		return nil, err
 	}
 	enablePhotos, err := parseBool(enablePhotosEnvVar, lookup(enablePhotosEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	enableMaps, err := parseBool(enableMapsEnvVar, lookup(enableMapsEnvVar))
 	if err != nil {
 		return nil, err
 	}
@@ -843,6 +867,7 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		EnableReminders:       enableReminders,
 		EnableDrive:           enableDrive,
 		EnablePhotos:          enablePhotos,
+		EnableMaps:            enableMaps,
 		EnableMusic:           enableMusic,
 		EnableWatcher:         enableWatcher,
 		DeprecatedVariables:   deprecated,
@@ -942,6 +967,9 @@ func (c *Config) Validate() error {
 		if c.Permissions.musicWrite && !c.Permissions.musicRead {
 			return fmt.Errorf("%s requires music.read for music.write", permissionsEnvVar)
 		}
+		if c.Permissions.RequestsMaps() && !c.EnableMaps {
+			return fmt.Errorf("%s requires %s=true for Maps capabilities", permissionsEnvVar, enableMapsEnvVar)
+		}
 		if c.Permissions.photosWrite && !c.Permissions.photosRead {
 			return fmt.Errorf("%s requires photos.read for photos.write", permissionsEnvVar)
 		}
@@ -1040,6 +1068,7 @@ func (c *Config) EffectivePermissions() Permissions {
 	permissions.remindersRead = c.EnableReminders
 	permissions.driveRead = c.EnableDrive
 	permissions.photosRead = c.EnablePhotos
+	permissions.mapsRead = c.EnableMaps
 	permissions.musicRead = c.EnableMusic
 	return permissions
 }
@@ -1060,6 +1089,11 @@ func (c *Config) DriveEnabled() bool {
 func (c *Config) PhotosEnabled() bool {
 	set := c.Capabilities()
 	return set.PhotosRead || set.PhotosWrite
+}
+
+// MapsEnabled reports whether the Maps read capability is effective.
+func (c *Config) MapsEnabled() bool {
+	return c.Capabilities().MapsRead
 }
 
 // MusicEnabled reports whether any Music capability is effective.

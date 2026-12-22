@@ -59,7 +59,7 @@ func newContractRuntime(t *testing.T, p contractProfile, configure ...func(*cont
 	s := server.NewMCPServer("contract-dispatch", "test", server.WithToolCapabilities(false), server.WithInputSchemaValidation(), server.WithStrictInputSchemaDefault(), server.WithRecovery(), server.WithToolHandlerMiddleware(RecoverRedactMiddleware(red)))
 	ConfigureMailNumberValidation(s)
 	ConfigureSchemaRefusals(s, red)
-	deps := Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, DriveService: f.drive, PhotosService: f.photos, MusicService: &fakeMusic{}, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}
+	deps := Deps{Service: calendar, ContactsService: f.contactTrace, MailService: f.mail.service(t), RemindersService: f.reminders, DriveService: f.drive, PhotosService: f.photos, MapsService: &fakeMaps{}, MusicService: &fakeMusic{}, Redactor: red, Audit: security.NewAuditLogger(io.Discard), DefaultLocation: time.UTC, ResourceScopes: mustScopes(t, scopes)}
 	if f.deps != nil {
 		f.deps(&deps)
 	}

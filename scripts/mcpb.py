@@ -69,6 +69,14 @@ HELPER_GATES = (
         '"icloud-mcp helper authorize" once at a terminal first.',
     ),
     (
+        "enable_maps",
+        "ICLOUD_MCP_ENABLE_MAPS",
+        "Enable Maps",
+        "true turns on the Maps tools on macOS 14 or later. Each call sends "
+        "its addresses, coordinates, or search text to Apple. Needs no "
+        "access prompt.",
+    ),
+    (
         "enable_music",
         "ICLOUD_MCP_ENABLE_MUSIC",
         "Enable Apple Music",
@@ -85,7 +93,8 @@ PLAIN_DESCRIPTION = "iCloud Calendar, Contacts, and Mail. Read-only by default."
 HELPER_LONG_DESCRIPTION = (
     " The bundled macOS helper app serves Reminders, iCloud Drive, and Photos:"
     " set the matching switch, then run icloud-mcp helper authorize once at a"
-    " terminal to answer the macOS access prompt."
+    " terminal to answer the macOS access prompt. The Maps tools need no prompt:"
+    " each Maps call sends its addresses, coordinates, or search text to Apple."
 )
 
 CREDENTIAL_PATTERNS = (

@@ -154,6 +154,22 @@ private func ids(_ values: String...) -> JSONValue {
 }
 
 final class MusicRouterTests: XCTestCase {
+    func testNetworkCallsGetAWorkBudgetBelowTheExchangeTimeout() {
+        let domain = MusicDomain(
+            library: FakeAppleMusicLibrary(),
+            context: DomainContext(helperVersion: "test", macOSVersion: "14.0.0", allowRequestAccess: true)
+        )
+        XCTAssertNil(domain.workBudget(.status))
+        XCTAssertNil(domain.workBudget(.requestAccess))
+        for op in [RequestOp.listPlaylists, .getPlaylist, .searchLibrary, .searchCatalog,
+                   .recentlyPlayed, .createPlaylist, .addTracks] {
+            XCTAssertEqual(domain.workBudget(op), MusicLimits.workBudgetSeconds, "\(op.rawValue)")
+        }
+        // The server keeps the 15 s default helper exchange timeout for Music.
+        XCTAssertLessThanOrEqual(MusicLimits.workBudgetSeconds, 12)
+        XCTAssertLessThan(MusicLimits.workBudgetSeconds, 15)
+    }
+
     func testStatusReportsTheAuthorization() throws {
         let library = FakeAppleMusicLibrary()
         library.access = .notDetermined

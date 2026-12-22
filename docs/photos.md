@@ -31,7 +31,7 @@ access. The `authorization` value is `full_access`, `limited`, `denied`,
 
 | Tool | Token | Effect |
 |------|-------|--------|
-| `list_photo_albums` | `photos.read` | Albums and smart albums, with identifier, title, and estimated count |
+| `list_photo_albums` | `photos.read` | Albums, smart albums, and iCloud Shared Albums, with identifier, title, kind, and estimated count. The optional `kind` argument keeps one kind: `album`, `smart_album`, or `shared_album` |
 | `search_photos` | `photos.read` | Newest first, by date range, album, media type, and favorite flag |
 | `get_photo_metadata` | `photos.read` | Dates, media type, flags, pixel size, duration, and optional location |
 | `export_photo_jpeg` | `photos.read` | One downscaled JPEG as MCP image content, at most 128 KiB |
@@ -48,9 +48,11 @@ title is never returned.
 
 `add_photos_to_album` reads the album back after the change to confirm that the
 asset is in it. If the asset is absent, the call returns `outcome_unknown` with
-reason `unconfirmed`. A nil change request fails like an album that refuses
-changes: code `internal_error`, reason `photokit_error`, message `the album does
-not allow changes`.
+reason `unconfirmed`. A shared album is refused before any change request, with
+code `validation` and reason `shared_album_read_only`. A nil change request, or
+another album that refuses changes (for example a smart album, or a legacy
+album that PhotoKit marks read only), fails with code `internal_error`, reason
+`photokit_error`, and message `the album does not allow changes`.
 
 ## Bounds
 
@@ -101,7 +103,10 @@ no restriction, and `photos.write` falls back to `photos.read`.
 
 With a restricted scope:
 
-- `list_photo_albums` returns only the allowed albums.
+- `list_photo_albums` returns only the allowed albums. The server asks the
+  helper for up to 500 albums, keeps the allowed ones, and then applies
+  `limit`. `truncated` is true when an allowed album is missing from the reply
+  because of `limit`, or when the helper stopped at 500 albums.
 - `search_photos` needs an allowed `album_id`. A search without one is refused
   with `authorization` and reason `out_of_scope`.
 - `get_photo_metadata` and `export_photo_jpeg` are refused, because one asset
@@ -120,13 +125,14 @@ Photos uses the public codes and adds `details.reason`. See
 | `authorization` | `tcc_not_determined` | Run `icloud-mcp helper authorize photos` at the Mac. |
 | `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
 | `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
+| `validation` | `shared_album_read_only` | The album is an iCloud Shared Album. Add the photo to a personal album, or change the shared album in the Photos app. |
 | `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`. |
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `validation` | `invalid_field` | A date has no offset, a media type is unknown, or a flag is missing. |
 | `outcome_unknown` | `unconfirmed` | The library did not confirm the change in time. Read the albums or the photo again before a retry. |
-| `internal_error` | `photokit_error` | A PhotoKit call failed, or an album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
+| `internal_error` | `photokit_error` | A PhotoKit call failed, or a non-shared album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
 
 ## Known limits
 
@@ -136,16 +142,26 @@ Photos uses the public codes and adds `details.reason`. See
 - The write surface is deliberately small. Caption, keyword, and rating edits
   need macOS 27 evidence, and import and delete need a proven confirmation
   flow. See [decision 0009](decisions/0009-photos-write-deferral.md).
-- Shared albums stay read only: PhotoKit reports no edit capability on them,
-  and the helper refuses an add with the message `the album does not allow
-  changes` (code `internal_error`, reason `photokit_error`).
-  A shared album comes back from `list_photo_albums` with kind `album`, so the
-  caller cannot tell it from a personal album until issue #346 maps it to
-  `shared_album`. Its assets read and export like any other asset.
+- Shared albums stay read only. `list_photo_albums` returns an iCloud Shared
+  Album (PhotoKit subtype `albumCloudShared`) with kind `shared_album`, and
+  `kind: "shared_album"` lists only those. `add_photos_to_album` refuses a
+  shared album with code `validation` and reason `shared_album_read_only`,
+  before any change request. Its assets read and export like any other asset.
+  The `kind` filter needs a helper of the same release: an older helper
+  refuses the field, and the tool answers `unavailable` with reason
+  `helper_filter_unsupported`, not retryable. A listing without `kind` works
+  with an older helper, which reports a shared album with kind `album`.
+- Only the input schema of `list_photo_albums` has an enum for `kind`. The
+  output `kind` is a string, and its description names the known values
+  `album`, `smart_album`, and `shared_album`. A helper of a newer release can
+  report another kind: an unfiltered listing passes that row through, and a
+  client that validates the result does not refuse the list. A filtered listing
+  still refuses a row of another kind than the filter, as a `protocol_error`.
 - No public PhotoKit property names the owner or the subscriber of a shared
   album, so the tools cannot report either.
-- The helper does not re-read the album count after an add. The read-back
-  confirms that the asset is in the album by identifier.
+- The helper confirms an album add by asking the library whether the album
+  holds the asset. It does not compare counts. The count in the reply is the
+  library estimate after the add.
 - The live behavior of shared albums was measured on 2026-12-10 in a library
   with iCloud Photos off, on one album with one asset. A subscriber view and a
   cloud-only shared asset are not measured. See

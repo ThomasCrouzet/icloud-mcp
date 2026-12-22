@@ -38,6 +38,18 @@ public struct MusicDomain: DomainHandling {
         op == .requestAccess
     }
 
+    /// A Music call contacts Apple Music and a write polls for its read back,
+    /// so it gets a work budget above the default of 10 s. The status call
+    /// and the interactive access request keep their own budgets.
+    public func workBudget(_ op: RequestOp) -> TimeInterval? {
+        switch op {
+        case .status, .requestAccess:
+            return nil
+        default:
+            return MusicLimits.workBudgetSeconds
+        }
+    }
+
     public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         guard MusicDomain.operations.contains(request.op) else {
             throw HelperError.validation(

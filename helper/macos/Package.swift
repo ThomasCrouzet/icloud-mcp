@@ -23,6 +23,7 @@ let package = Package(
         .library(name: "DomainSupport", targets: ["DomainSupport"]),
         .library(name: "DriveDomain", targets: ["DriveDomain"]),
         .library(name: "PhotosDomain", targets: ["PhotosDomain"]),
+        .library(name: "MapsDomain", targets: ["MapsDomain"]),
         .library(name: "MusicDomain", targets: ["MusicDomain"]),
     ],
     targets: [
@@ -56,6 +57,12 @@ let package = Package(
             swiftSettings: strict
         ),
         .target(
+            name: "MapsDomain",
+            dependencies: ["HelperCore", "DomainSupport"],
+            path: "Sources/MapsDomain",
+            swiftSettings: strict
+        ),
+        .target(
             name: "MusicDomain",
             dependencies: ["HelperCore", "DomainSupport"],
             path: "Sources/MusicDomain",
@@ -63,13 +70,13 @@ let package = Package(
         ),
         .executableTarget(
             name: "icloud-mcp-helper",
-            dependencies: ["HelperCore", "RemindersDomain", "DriveDomain", "PhotosDomain", "MusicDomain"],
+            dependencies: ["HelperCore", "RemindersDomain", "DriveDomain", "PhotosDomain", "MapsDomain", "MusicDomain"],
             path: "Sources/icloud-mcp-helper",
             swiftSettings: strict
         ),
         .testTarget(
             name: "HelperTests",
-            dependencies: ["HelperCore", "RemindersDomain", "DomainSupport", "DriveDomain", "PhotosDomain", "MusicDomain"],
+            dependencies: ["HelperCore", "RemindersDomain", "DomainSupport", "DriveDomain", "PhotosDomain", "MapsDomain", "MusicDomain"],
             path: "Tests/HelperTests",
             swiftSettings: strict
         ),

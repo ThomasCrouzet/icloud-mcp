@@ -20,6 +20,11 @@ public enum MusicLimits {
     public static let maxSearchTextBytes = 256
     public static let maxIdentifierBytes = 64
     public static let maxCursorBytes = 16
+    /// Work budget of one network Music call in seconds. It sits below the
+    /// 15 s default exchange timeout of the server, so the helper reports
+    /// work_timeout before the client ends the exchange. It covers the default
+    /// of 10 s and the read back that follows a write.
+    public static let workBudgetSeconds: TimeInterval = 12
 }
 
 /// Request router of the Music domain. Pure logic over the library protocol,

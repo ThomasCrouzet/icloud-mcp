@@ -14,6 +14,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
 	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/mail/imapadapter"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/maps"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/music"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
@@ -39,7 +40,7 @@ type doctorDomain struct {
 	SupportedVCard []string `json:"supportedVCard,omitempty"`
 	// HelperVersion, MacOSVersion, and Authorization come from the read-only
 	// status exchange with the local signed helper. They are set only on the
-	// Reminders, iCloud Drive, Photos, and Apple Music entries.
+	// Reminders, iCloud Drive, Photos, Maps, and Apple Music entries.
 	HelperVersion string `json:"helperVersion,omitempty"`
 	MacOSVersion  string `json:"macOSVersion,omitempty"`
 	Authorization string `json:"authorization,omitempty"`
@@ -149,8 +150,8 @@ func runDoctorReport(cfg *config.Config, format string, stdout io.Writer, probe 
 // macOS-only domain cannot run in this build. The run keeps exit status 1
 // until the configuration stops enabling it.
 const doctorNotDarwinAdvice = "doctor: this build cannot run the macOS helper app, so the enabled macOS-only domains stay unavailable.\n" +
-	"Disable Reminders, iCloud Drive, Photos and Apple Music, or use a setup preset that leaves them out:\n" +
-	"unset ICLOUD_MCP_ENABLE_REMINDERS, ICLOUD_MCP_ENABLE_DRIVE, ICLOUD_MCP_ENABLE_PHOTOS and ICLOUD_MCP_ENABLE_MUSIC."
+	"Disable Reminders, iCloud Drive, Photos, Maps and Apple Music, or use a setup preset that leaves them out:\n" +
+	"unset ICLOUD_MCP_ENABLE_REMINDERS, ICLOUD_MCP_ENABLE_DRIVE, ICLOUD_MCP_ENABLE_PHOTOS, ICLOUD_MCP_ENABLE_MAPS and ICLOUD_MCP_ENABLE_MUSIC."
 
 // doctorHasNotDarwinDomain reports whether one helper domain failed only
 // because this build is not for macOS.
@@ -204,6 +205,8 @@ func doctorHelperDomains(cfg *config.Config, helperTimeout time.Duration) []doct
 			enabled = set.DriveRead || set.DriveWrite || set.DriveDelete
 		case photosDomain:
 			enabled = set.PhotosRead || set.PhotosWrite
+		case mapsDomain:
+			enabled = set.MapsRead
 		case musicDomain:
 			enabled = set.MusicRead || set.MusicWrite
 		}
@@ -263,6 +266,9 @@ func doctorHelperAuthorized(name, authorization string) bool {
 	if authorization == reminders.AuthorizationFullAccess {
 		return true
 	}
+	if name == mapsDomain {
+		return authorization == maps.AuthorizationNotRequired
+	}
 	if name == musicDomain {
 		return authorization == music.AuthorizationAuthorized
 	}
@@ -284,6 +290,7 @@ func configuredCapabilities(cfg *config.Config) map[string]bool {
 		"remindersLists": set.RemindersLists, "remindersListsDelete": set.RemindersListsDelete,
 		"driveRead": set.DriveRead, "driveWrite": set.DriveWrite, "driveDelete": set.DriveDelete,
 		"photosRead": set.PhotosRead, "photosWrite": set.PhotosWrite,
+		"mapsRead":  set.MapsRead,
 		"musicRead": set.MusicRead, "musicWrite": set.MusicWrite,
 	}
 }

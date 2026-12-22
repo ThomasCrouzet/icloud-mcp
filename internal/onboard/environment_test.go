@@ -197,3 +197,55 @@ func TestCustomPresetFollowsTheTokens(t *testing.T) {
 		t.Fatal("an empty token list was accepted")
 	}
 }
+
+// TestMapsNeverJoinsAShippedPreset keeps the network effect of Maps out of
+// every shipped preset: each Maps call sends text to Apple, so an operator
+// names maps.read on purpose, in the custom list.
+func TestMapsNeverJoinsAShippedPreset(t *testing.T) {
+	for _, preset := range Presets() {
+		for _, mail := range []bool{false, true} {
+			for _, token := range preset.Tokens("darwin", mail) {
+				if token == "maps.read" {
+					t.Fatalf("preset %s grants maps.read", preset.Name)
+				}
+			}
+		}
+		if preset.MapsGate("darwin") {
+			t.Fatalf("preset %s sets the Maps gate", preset.Name)
+		}
+	}
+}
+
+func TestCustomPresetWithMapsSetsTheMapsGate(t *testing.T) {
+	preset, err := CustomPreset([]string{"calendar.read", "maps.read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !preset.Maps || !preset.MapsGate("darwin") {
+		t.Fatal("the custom preset does not set the Maps gate")
+	}
+	if !preset.ReadOnly {
+		t.Fatal("maps.read changes nothing in the account, so global read-only stays on")
+	}
+	env, err := preset.Environment(generatedOptions("darwin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, variable := range env {
+		if variable.Name == envMaps && variable.Value == "true" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the environment lacks ICLOUD_MCP_ENABLE_MAPS")
+	}
+	// The default preset leaves the gate out.
+	assistant, _ := PresetByName("assistant")
+	env, _ = assistant.Environment(generatedOptions("darwin"))
+	for _, variable := range env {
+		if variable.Name == envMaps {
+			t.Fatal("the assistant preset sets the Maps gate")
+		}
+	}
+}

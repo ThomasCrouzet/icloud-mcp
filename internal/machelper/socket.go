@@ -53,7 +53,7 @@ func (c *Connector) RoundTrip(ctx context.Context, socket string, line []byte) (
 	}
 	defer func() { _ = conn.Close() }()
 
-	deadline := time.Now().Add(c.exchangeTimeout())
+	deadline := time.Now().Add(c.exchangeTimeoutFor(ctx))
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline
 	}
@@ -90,6 +90,36 @@ func (c *Connector) connectTimeout() time.Duration {
 		return c.ConnectTimeout
 	}
 	return DefaultConnectTimeout
+}
+
+// MaxExchangeTimeout caps the exchange timeout that one call can ask for. It
+// stays above the longest exchange in use (the 140 s of a Drive restore) and
+// below the longest tool deadline (the 150 s of that restore).
+const MaxExchangeTimeout = 145 * time.Second
+
+type exchangeTimeoutKey struct{}
+
+// WithExchangeTimeout returns a context that asks the connector for a longer
+// exchange than the default. The context deadline still ends the exchange
+// first, and a value below the default never shortens it. Only a call whose
+// helper work is longer than the default asks for this, for example the
+// restore of a file version.
+func WithExchangeTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, exchangeTimeoutKey{}, timeout)
+}
+
+// ExchangeTimeoutFrom returns the extension that WithExchangeTimeout set, or 0.
+func ExchangeTimeoutFrom(ctx context.Context) time.Duration {
+	timeout, _ := ctx.Value(exchangeTimeoutKey{}).(time.Duration)
+	return timeout
+}
+
+func (c *Connector) exchangeTimeoutFor(ctx context.Context) time.Duration {
+	timeout := c.exchangeTimeout()
+	if asked := min(ExchangeTimeoutFrom(ctx), MaxExchangeTimeout); asked > timeout {
+		return asked
+	}
+	return timeout
 }
 
 func (c *Connector) exchangeTimeout() time.Duration {

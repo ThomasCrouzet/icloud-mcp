@@ -87,6 +87,21 @@ without write access and its asset was already in the album. A shared album
 therefore stays a read target, and a write to a shared album returns a
 validation error.
 
+Correction, 2026-12-22. Three statements of this section were stale or wrong
+when issue #346 shipped. The text above stays as written, and these lines
+replace it:
+
+- The helper never had a reason named `album_does_not_allow_changes`. Before
+  #346 it refused an add with the message `the album does not allow changes`
+  under reason `photokit_error`. Issue #346 replaces that refusal, for a
+  shared album, with reason `shared_album_read_only`.
+- The missing check after a reported success was closed in release 1.12.2
+  (#354). After an add, the helper asks the library whether the album holds the
+  asset, and a missing asset gives `outcome_unknown` with reason `unconfirmed`.
+  Issue #346 adds no count check.
+- Q3 above says that the helper "already refuses" with the unnamed reason. Read
+  it as the message of the first bullet.
+
 ## Consequences
 
 - The write token `photos.write` covers three tools only. An operator who grants

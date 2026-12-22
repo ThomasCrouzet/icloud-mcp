@@ -37,12 +37,14 @@ iCloud MCP server for AI agents: Calendar, Contacts, and Mail on macOS and Linux
 icloud-mcp is a local stdio MCP server that gives AI agents access to one
 iCloud account. Calendar, Contacts, and Mail use CalDAV, CardDAV, IMAP, and
 SMTP on macOS and Linux. On macOS 14 or later, Reminders, iCloud Drive, and
-Photos go through one signed and notarized helper app. The server is one Go
-binary with no Node.js or Python runtime. It is read-only by default: the
-default setup registers 14 read-only Calendar and Contacts tools, and the
-maximum is 74. Each kind of change needs one of 31 explicit permissions. It
-uses an app-specific password, fixed iCloud destinations, and no telemetry.
-It works with Hermes Agent, Claude Code, Codex CLI, Claude Desktop, and other
+Photos, Maps, and Apple Music go through one signed and notarized helper app.
+Maps and Music are off by default, and each sends addresses, search text,
+playlist names, or song identifiers to Apple. The server is one Go binary with
+no Node.js or Python runtime. It is read-only by default: the default setup
+registers 14 read-only Calendar and Contacts tools, and the maximum is 81.
+Each capability, each kind of change included, needs one of 32 explicit permissions. It uses an app-specific password, fixed iCloud destinations (Maps
+and Music send to Apple, only when you turn them on), and no telemetry. It
+works with Hermes Agent, Claude Code, Codex CLI, Claude Desktop, and other
 MCP hosts.
 
 ## Awesome MCP Servers
@@ -106,16 +108,17 @@ icloud-mcp connects an MCP host to one iCloud account. It runs on your machine a
 
 Domains:
 - Calendar (CalDAV), Contacts (CardDAV), and Mail (IMAP and SMTP) on macOS and Linux.
-- Reminders, iCloud Drive, and Photos on macOS 14 or later, through one signed and notarized helper app.
+- Reminders, iCloud Drive, Photos, Maps, and Apple Music on macOS 14 or later, through one signed and notarized helper app. Maps and Music are off by default and send data to Apple.
 
 Safety:
-- Read-only by default. The default setup registers 14 read-only Calendar and Contacts tools. The maximum is 74 tools.
-- 31 permissions, one for each kind of change. A tool without its permission is not in the tool list.
+- Read-only by default. The default setup registers 14 read-only Calendar and Contacts tools. The maximum is 81 tools.
+- 32 permissions, one for each capability. A tool without its permission is not in the tool list.
 - App-specific password only, stored in the macOS Keychain, the Linux Secret Service, or a 0600 file.
-- Fixed iCloud destinations, TLS 1.2 or later, no telemetry.
+- Fixed iCloud destinations (Maps and Music, when turned on, send to Apple), TLS 1.2 or later, no telemetry.
 
 Install:
 - macOS: brew install --cask thomascrouzet/tap/icloud-mcp
+- Linux (Homebrew, starting with the release after v1.14.0): the same command, binary only.
 - Linux and macOS: signed release archives and MCPB bundles.
 - Then run: icloud-mcp setup
 

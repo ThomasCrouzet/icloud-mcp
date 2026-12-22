@@ -7,9 +7,10 @@ import (
 	"testing"
 )
 
-// TestEveryToolHasTitle reads tools/list of the full preset and checks that each
-// tool declares a unique title. The full preset lists 67 tools. It is not every
-// tool: the seven Music tools join no preset, so 74 tools exist with them on.
+// TestEveryToolHasTitle reads tools/list of the full preset, which registers
+// all 70 tools, and checks that each tool declares a unique title. The full
+// preset lists neither the Maps tools nor the Music tools: the four Maps tools
+// and the seven Music tools join no preset, so 81 tools exist with both on.
 // A host shows the title instead of the raw name when it asks the user to
 // approve a call.
 func TestEveryToolHasTitle(t *testing.T) {
@@ -30,8 +31,8 @@ func TestEveryToolHasTitle(t *testing.T) {
 	if err := json.Unmarshal(response, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if len(decoded.Result.Tools) != 67 {
-		t.Fatalf("full preset lists %d tools, want 67", len(decoded.Result.Tools))
+	if len(decoded.Result.Tools) != 70 {
+		t.Fatalf("full preset lists %d tools, want 70", len(decoded.Result.Tools))
 	}
 	var noTitle []string
 	titles := map[string]string{}
@@ -47,10 +48,29 @@ func TestEveryToolHasTitle(t *testing.T) {
 	if len(noTitle) > 0 {
 		t.Errorf("%d tools have no title: %v", len(noTitle), noTitle)
 	}
+	// The full preset leaves the Maps tools out: they send text to Apple and
+	// need their own gate. Their titles must still exist and stay unique.
+	for _, name := range mapsReadToolNames() {
+		title, ok := toolTitles[name]
+		if !ok || title == "" {
+			t.Errorf("Maps tool %s has no title", name)
+		} else if other, dup := titles[title]; dup {
+			t.Errorf("tools %s and %s share the title %q", other, name, title)
+		}
+	}
 	// The Music tools join no preset yet, so the full preset lists none of
-	// them while toolTitles names all seven.
+	// them while toolTitles names all seven. Their titles must also exist and
+	// stay unique.
+	for _, name := range append(musicReadToolNames(), musicWriteToolNames()...) {
+		title, ok := toolTitles[name]
+		if !ok || title == "" {
+			t.Errorf("Music tool %s has no title", name)
+		} else if other, dup := titles[title]; dup {
+			t.Errorf("tools %s and %s share the title %q", other, name, title)
+		}
+	}
 	musicTitles := len(musicReadToolNames()) + len(musicWriteToolNames())
-	if len(toolTitles) != len(decoded.Result.Tools)+musicTitles {
-		t.Errorf("toolTitles has %d entries for %d tools and %d Music tools", len(toolTitles), len(decoded.Result.Tools), musicTitles)
+	if want := len(decoded.Result.Tools) + len(mapsReadToolNames()) + musicTitles; len(toolTitles) != want {
+		t.Errorf("toolTitles has %d entries for %d tools", len(toolTitles), want)
 	}
 }

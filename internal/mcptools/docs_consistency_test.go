@@ -73,13 +73,13 @@ func TestDocumentedToolManifest(t *testing.T) {
 	if got := legacy.ToolCount(); got != 33 {
 		t.Fatalf("legacy all-on tool count = %d, want 33", got)
 	}
-	if got := all.ToolCount(); got != 74 {
-		t.Fatalf("all-on tool count = %d, want 74", got)
+	if got := all.ToolCount(); got != 81 {
+		t.Fatalf("all-on tool count = %d, want 81", got)
 	}
 
 	readmeCounts := []string{
 		"**8 tools with the default read-only profile**",
-		"**74 when explicit permissions and domain gates enable every capability**",
+		"**81 when explicit permissions and domain gates enable every capability**",
 	}
 	for _, claim := range readmeCounts {
 		if !strings.Contains(readme, claim) {
@@ -88,8 +88,8 @@ func TestDocumentedToolManifest(t *testing.T) {
 	}
 	architectureCounts := []string{
 		"Default registration has eight tools",
-		"enables all 74 tools",
-		"at most **74** tools",
+		"enables all 81 tools",
+		"at most **81** tools",
 		"The default surface has eight read-only tools",
 		"complete surface has exactly",
 	}
@@ -101,8 +101,8 @@ func TestDocumentedToolManifest(t *testing.T) {
 
 	// The listing copy and the diagram repeat the maximum.
 	for file, claim := range map[string]string{
-		"../../docs/distribution/listing-copy.md": "maximum is 74",
-		"../../docs/diagrams/architecture.svg":    "8 default / 74 max",
+		"../../docs/distribution/listing-copy.md": "maximum is 81",
+		"../../docs/diagrams/architecture.svg":    "8 default / 81 max",
 	} {
 		if !strings.Contains(readDocFile(t, file), claim) {
 			t.Errorf("%s omits %q", file, claim)

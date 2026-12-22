@@ -11,6 +11,17 @@ import (
 )
 
 func newICloudCapabilitiesTool(plan CapabilityPlan) mcp.Tool {
+	if plan.MapsEnabled() {
+		// Only a Maps configuration gets the Maps fields, so the tools/list
+		// bytes of every other configuration stay unchanged.
+		return newTool("icloud_capabilities",
+			mcp.WithOutputSchema[icloudCapabilitiesMapsResponse](),
+			mcp.WithDescription("Returns enabled local iCloud domains and tools without network access or account data. With Reminders enabled, it asks the local macOS helper for its status with a short timeout."),
+			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithIdempotentHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+		)
+	}
 	if plan.RemindersEnabled() {
 		// Only a Reminders configuration gets the extended shape, so the
 		// tools/list bytes of every other configuration stay unchanged.
@@ -78,6 +89,36 @@ type icloudCapabilitiesResponse struct {
 	ToolCount         int                    `json:"toolCount"`
 }
 
+// icloudCapabilitiesMapsResponse is the shape of a Maps configuration. It
+// holds the base fields, the Maps fields, and the Reminders fields as optional
+// values, so a Maps and Reminders configuration loses nothing.
+type icloudCapabilitiesMapsResponse struct {
+	Version           string                         `json:"version"`
+	ReadOnly          bool                           `json:"readOnly"`
+	HealthcheckActive bool                           `json:"healthcheckActive"`
+	Domains           icloudDomainsWithMaps          `json:"domains"`
+	CapabilityGroups  icloudCapabilityGroupsWithMaps `json:"capabilityGroups"`
+	Reminders         *remindersAvailability         `json:"reminders,omitempty"`
+	Tools             []string                       `json:"tools"`
+	ToolCount         int                            `json:"toolCount"`
+}
+
+type icloudDomainsWithMaps struct {
+	icloudDomains
+	Reminders bool `json:"reminders,omitempty"`
+	Maps      bool `json:"maps"`
+}
+
+type icloudCapabilityGroupsWithMaps struct {
+	icloudCapabilityGroups
+	RemindersRead        bool `json:"remindersRead,omitempty"`
+	RemindersWrite       bool `json:"remindersWrite,omitempty"`
+	RemindersDelete      bool `json:"remindersDelete,omitempty"`
+	RemindersLists       bool `json:"remindersLists,omitempty"`
+	RemindersListsDelete bool `json:"remindersListsDelete,omitempty"`
+	MapsRead             bool `json:"mapsRead"`
+}
+
 // icloudDomainsWithReminders, icloudCapabilityGroupsWithReminders and
 // icloudCapabilitiesRemindersResponse repeat the base fields and add the
 // Reminders fields. They are used only when Reminders are configured.
@@ -139,6 +180,62 @@ func icloudCapabilitiesHandler(deps Deps, plan CapabilityPlan) server.ToolHandle
 			version = "dev"
 		}
 		tools := plan.RegisteredTools()
+		if plan.MapsEnabled() {
+			response := icloudCapabilitiesMapsResponse{
+				Version:           version,
+				ReadOnly:          plan.ReadOnly(),
+				HealthcheckActive: deps.HealthEnabled,
+				Domains: icloudDomainsWithMaps{
+					icloudDomains: icloudDomains{
+						Calendar: plan.CalendarReadEnabled() || plan.CalendarWritesEnabled(),
+						Contacts: plan.ContactsEnabled(),
+						Mail:     plan.MailEnabled(),
+						Drive:    plan.DriveEnabled(),
+						Photos:   plan.PhotosEnabled(),
+					},
+					Reminders: plan.RemindersEnabled(),
+					Maps:      true,
+				},
+				CapabilityGroups: icloudCapabilityGroupsWithMaps{
+					icloudCapabilityGroups: icloudCapabilityGroups{
+						CalendarRead:        plan.CalendarReadEnabled(),
+						CalendarWrite:       plan.CalendarCreateUpdateEnabled(),
+						CalendarDelete:      plan.CalendarDeleteEnabled(),
+						ContactsRead:        plan.ContactsReadEnabled(),
+						ContactsWrite:       plan.ContactsCreateUpdateEnabled(),
+						ContactsDelete:      plan.ContactsDeleteEnabled(),
+						MailRead:            plan.MailReadEnabled(),
+						MailMutation:        plan.MailMutationsEnabled(),
+						MailTrash:           plan.MailTrashEnabled(),
+						MailSend:            plan.MailSendEnabled(),
+						MailReply:           plan.MailReplyEnabled(),
+						MailAttachmentsRead: plan.MailAttachmentsReadEnabled(),
+						MailAttachmentsSend: plan.MailAttachmentsSendEnabled(),
+						MailDrafts:          plan.MailDraftsEnabled(),
+						MailMailboxesWrite:  plan.MailMailboxesWriteEnabled(),
+						MailMailboxesDelete: plan.MailMailboxesDeleteEnabled(),
+						DriveRead:           plan.DriveReadEnabled(),
+						DriveWrite:          plan.DriveWriteEnabled(),
+						DriveDelete:         plan.DriveDeleteEnabled(),
+						PhotosRead:          plan.PhotosReadEnabled(),
+						PhotosWrite:         plan.PhotosWriteEnabled(),
+					},
+					RemindersRead:        plan.RemindersReadEnabled(),
+					RemindersWrite:       plan.RemindersWriteEnabled(),
+					RemindersDelete:      plan.RemindersDeleteEnabled(),
+					RemindersLists:       plan.RemindersListsEnabled(),
+					RemindersListsDelete: plan.RemindersListsDeleteEnabled(),
+					MapsRead:             plan.MapsReadEnabled(),
+				},
+				Tools:     tools,
+				ToolCount: len(tools),
+			}
+			if plan.RemindersEnabled() {
+				status := remindersStatus(ctx, deps.RemindersService)
+				response.Reminders = &status
+			}
+			return writeJSON(deps.Redactor, response), nil
+		}
 		if plan.RemindersEnabled() {
 			return writeJSON(deps.Redactor, icloudCapabilitiesRemindersResponse{
 				Version:           version,

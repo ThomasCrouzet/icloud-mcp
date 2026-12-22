@@ -21,6 +21,7 @@ export const sidebar = [
       { slug: 'reminders' },
       { slug: 'drive' },
       { slug: 'photos' },
+      { slug: 'maps' },
       { slug: 'music' },
       { slug: 'change-notifications' },
       { slug: 'prompts' },
@@ -59,6 +60,7 @@ export const sidebar = [
     label: 'Project',
     items: [
       { slug: 'testing' },
+      { slug: 'live-smoke' },
       { label: 'Distribution', collapsed: true, items: [{ autogenerate: { directory: 'distribution' } }] },
       { label: 'Research', collapsed: true, items: [{ autogenerate: { directory: 'research' } }] },
       { label: 'Evidence', collapsed: true, items: [{ autogenerate: { directory: 'evidence' } }] },

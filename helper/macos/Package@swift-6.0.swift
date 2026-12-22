@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "DomainSupport", targets: ["DomainSupport"]),
         .library(name: "DriveDomain", targets: ["DriveDomain"]),
         .library(name: "PhotosDomain", targets: ["PhotosDomain"]),
+        .library(name: "MapsDomain", targets: ["MapsDomain"]),
         .library(name: "MusicDomain", targets: ["MusicDomain"]),
     ],
     targets: [
@@ -46,18 +47,23 @@ let package = Package(
             path: "Sources/PhotosDomain"
         ),
         .target(
+            name: "MapsDomain",
+            dependencies: ["HelperCore", "DomainSupport"],
+            path: "Sources/MapsDomain"
+        ),
+        .target(
             name: "MusicDomain",
             dependencies: ["HelperCore", "DomainSupport"],
             path: "Sources/MusicDomain"
         ),
         .executableTarget(
             name: "icloud-mcp-helper",
-            dependencies: ["HelperCore", "RemindersDomain", "DriveDomain", "PhotosDomain", "MusicDomain"],
+            dependencies: ["HelperCore", "RemindersDomain", "DriveDomain", "PhotosDomain", "MapsDomain", "MusicDomain"],
             path: "Sources/icloud-mcp-helper"
         ),
         .testTarget(
             name: "HelperTests",
-            dependencies: ["HelperCore", "RemindersDomain", "DomainSupport", "DriveDomain", "PhotosDomain", "MusicDomain"],
+            dependencies: ["HelperCore", "RemindersDomain", "DomainSupport", "DriveDomain", "PhotosDomain", "MapsDomain", "MusicDomain"],
             path: "Tests/HelperTests"
         ),
     ],

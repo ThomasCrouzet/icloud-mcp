@@ -43,6 +43,12 @@ public enum Limits {
     /// stops the helper: 100 s for a normal request.
     public static let lateWorkerCeiling: Double = 10
     public static let maxTokenFileBytes = 4096
+    /// How long a restore of a file version waits for the upload to finish.
+    public static let restoreUploadWaitSeconds: TimeInterval = 120
+    /// Work cap of a restore: the upload wait plus room for the file
+    /// coordination and the reply. The Go client keeps its exchange timeout
+    /// above this value, and the tool deadline above that.
+    public static let restoreWorkBudgetSeconds: TimeInterval = 135
 }
 
 /// Byte-bounded truncation that never splits a UTF-8 scalar.

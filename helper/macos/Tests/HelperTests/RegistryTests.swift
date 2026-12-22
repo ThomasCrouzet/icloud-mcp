@@ -68,6 +68,21 @@ final class RegistryTests: XCTestCase {
         XCTAssertEqual(registry.unserved([]), [])
     }
 
+    /// A launch can name a domain of a newer client. The helper still serves
+    /// the domains it knows and refuses the other one by name.
+    func testALaunchWithAnUnservedDomainServesTheOthers() throws {
+        let router = DomainRouter(registry: makeRegistry(
+            FakeStore(),
+            enabled: [RemindersDomain.domainName, "photos"]
+        ))
+        XCTAssertNoThrow(try router.handle(Request(
+            token: testToken, domain: RemindersDomain.domainName, op: .listLists
+        )))
+        XCTAssertThrowsError(try router.handle(Request(token: testToken, domain: "photos", op: .status))) { error in
+            XCTAssertEqual((error as? HelperError)?.reason, ErrorReason.unknownDomain)
+        }
+    }
+
     func testUnclassifiedDomainCountsAsAChange() {
         // A domain that this build does not know has no module to classify its
         // operation, so the request takes the single-change slot.

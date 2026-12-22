@@ -62,9 +62,9 @@ body:
         Paste the value of ICLOUD_MCP_PERMISSIONS and of ICLOUD_MCP_READ_ONLY,
         and name the domain switches that are true. The Reminders, Drive and
         Photos domains also need ICLOUD_MCP_ENABLE_REMINDERS,
-        ICLOUD_MCP_ENABLE_DRIVE or ICLOUD_MCP_ENABLE_PHOTOS. The Apple Music
-        domain needs ICLOUD_MCP_ENABLE_MUSIC. Remove every secret before you
-        paste.
+        ICLOUD_MCP_ENABLE_DRIVE or ICLOUD_MCP_ENABLE_PHOTOS. The Maps tools
+        need ICLOUD_MCP_ENABLE_MAPS. The Apple Music domain needs
+        ICLOUD_MCP_ENABLE_MUSIC. Remove every secret before you paste.
       placeholder: |
         ICLOUD_MCP_READ_ONLY=true
         ICLOUD_MCP_PERMISSIONS=calendar.read,contacts.read

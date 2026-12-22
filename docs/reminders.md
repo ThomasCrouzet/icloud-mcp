@@ -183,12 +183,10 @@ so retry it later. A write that timed out before it started does not run.
 
 ## Boundaries
 
-The helper serves only the domains that the launching client enables. A launch
-that names a domain this build does not serve exits with status 2, so the server
-reports `unavailable` with reason `launch_failed`. A request for a domain that
-the client did not enable returns `authorization` with reason
-`domain_not_enabled`. A request over the socket for a domain that the build does
-not serve returns `validation` with reason `unknown_domain`. The helper accepts
+The helper serves only the domains that the launching client enables. A request
+for a domain that the client did not enable returns `authorization` with reason
+`domain_not_enabled`. A request for a domain that the build does not serve
+returns `validation` with reason `unknown_domain`. The helper accepts
 only the signed `icloud-mcp` binary as its client. See
 [macOS helper](macos-helper.md#boundaries) for the signature rules.
 

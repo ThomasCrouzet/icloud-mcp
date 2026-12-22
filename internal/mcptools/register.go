@@ -28,6 +28,9 @@ type Deps struct {
 	// required only when its capability is effective.
 	DriveService  DriveService
 	PhotosService PhotosService
+	// MapsService talks to the Maps domain of the same helper. Each call
+	// sends its query to Apple: see decision 0011.
+	MapsService MapsService
 	// MusicService talks to the same helper and is required only when a Music
 	// capability is effective.
 	MusicService MusicService
@@ -125,6 +128,10 @@ type CapabilityPlan struct {
 	photosWrite bool
 	musicRead   bool
 	musicWrite  bool
+
+	// mapsRead holds the four Maps tools. They write nothing, so global
+	// read-only never clears it.
+	mapsRead bool
 }
 
 // NewCapabilityPlanFromConfig builds the plan from an effective capability
@@ -181,6 +188,7 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		driveDelete: set.DriveDelete && set.DriveRead,
 		photosRead:  set.PhotosRead,
 		photosWrite: set.PhotosWrite && set.PhotosRead,
+		mapsRead:    set.MapsRead,
 		musicRead:   set.MusicRead,
 		musicWrite:  set.MusicWrite && set.MusicRead,
 	}
@@ -331,6 +339,12 @@ func (p CapabilityPlan) PhotosReadEnabled() bool { return p.photosRead }
 // PhotosWriteEnabled reports whether the Photos write tools are effective.
 func (p CapabilityPlan) PhotosWriteEnabled() bool { return p.photosWrite }
 
+// MapsReadEnabled reports whether the four Maps tools are effective.
+func (p CapabilityPlan) MapsReadEnabled() bool { return p.mapsRead }
+
+// MapsEnabled reports whether any Maps capability is effective.
+func (p CapabilityPlan) MapsEnabled() bool { return p.mapsRead }
+
 // MusicReadEnabled reports whether Music read tools are effective.
 func (p CapabilityPlan) MusicReadEnabled() bool { return p.musicRead }
 
@@ -428,6 +442,9 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	}
 	if p.photosWrite {
 		names = append(names, photosWriteToolNames()...)
+	}
+	if p.mapsRead {
+		names = append(names, mapsReadToolNames()...)
 	}
 	if p.musicRead {
 		names = append(names, musicReadToolNames()...)
@@ -558,6 +575,9 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	if plan.PhotosEnabled() && isNilDependency(deps.PhotosService) {
 		panic("mcptools: Photos tools are enabled but Photos service is nil")
 	}
+	if plan.MapsEnabled() && isNilDependency(deps.MapsService) {
+		panic("mcptools: Maps tools are enabled but Maps service is nil")
+	}
 	if plan.MusicEnabled() && isNilDependency(deps.MusicService) {
 		panic("mcptools: Music tools are enabled but Music service is nil")
 	}
@@ -593,6 +613,9 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	if plan.PhotosEnabled() {
 		registered = append(registered, registerPhotos(s, deps, plan)...)
+	}
+	if plan.MapsEnabled() {
+		registered = append(registered, registerMaps(s, deps, plan)...)
 	}
 	if plan.MusicEnabled() {
 		registered = append(registered, registerMusic(s, deps, plan)...)

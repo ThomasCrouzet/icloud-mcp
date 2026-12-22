@@ -6,6 +6,7 @@ import DriveDomain
 import HelperCore
 import MusicDomain
 import PhotosDomain
+import MapsDomain
 import RemindersDomain
 
 // icloud-mcp macOS helper. LaunchServices starts it with
@@ -78,17 +79,18 @@ let domains: [any DomainHandling] = [
     RemindersDomain(store: EventKitStore(), context: routerContext),
     DriveDomain(store: FileDriveStore(), context: domainContext),
     PhotosDomain(library: PhotoKitLibrary(), context: domainContext),
+    MapsDomain(service: MapKitService(), context: domainContext),
     MusicDomain(library: RestMusicLibrary(transport: MusicKitTransport()), context: domainContext),
 ]
 
 let registry = DomainRegistry(handlers: domains, enabled: Set(options.domains))
-// A domain that this build does not serve stops the launch. The client asked
-// for a domain that no module answers, so the helper fails at boot instead of
-// serving a launch that can only refuse that domain.
+// A newer client can name a domain that this build does not serve. The helper
+// starts anyway and answers unknown_domain for it, so the client can tell the
+// user to update the helper. An exit here would look like any failed launch.
 let unserved = registry.unserved(Set(options.domains))
 if !unserved.isEmpty {
     let names = unserved.joined(separator: ",")
-    fail(.usage("this helper build does not serve: \(names)"))
+    FileHandle.standardError.write(Data("icloud-mcp-helper: this helper build does not serve: \(names)\n".utf8))
 }
 let server = SocketServer(
     config: ServerConfig(socketPath: options.socketPath, token: token),

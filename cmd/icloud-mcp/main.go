@@ -29,6 +29,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/health"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/maps"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/mcptools"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/music"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
@@ -71,6 +72,42 @@ const toolTimeoutGrace = 2 * time.Second
 // than the tool deadline plus the confirmation bound. docs/security.md,
 // docs/agent-hosts.md, and docs/error-codes.md state this bound.
 const toolEffectDeadlineCap = toolTimeout + mcptools.DefaultConfirmTimeout
+
+// restoreToolTimeout is the tool deadline of restore_drive_file_version. The
+// restore waits up to drive.RestoreUploadWait for the upload, so the 25 second
+// default would end the call while the helper still works. Each layer below
+// stays inside this value: upload wait 120 s, helper work budget 135 s,
+// connector exchange 140 s, then this deadline. docs/drive.md and
+// docs/error-codes.md state the chain.
+const restoreToolTimeout = 150 * time.Second
+
+// toolDeadlines holds the tool deadline of every call: one default and the
+// longer deadline of a few named tools. The effect cap of a confirmed call
+// follows the deadline of its tool.
+type toolDeadlines struct {
+	base time.Duration
+	per  map[string]time.Duration
+}
+
+// productionToolDeadlines returns the deadlines the server runs with.
+func productionToolDeadlines() toolDeadlines {
+	return toolDeadlines{
+		base: toolTimeout,
+		per:  map[string]time.Duration{"restore_drive_file_version": restoreToolTimeout},
+	}
+}
+
+// of returns the tool deadline of one tool. A named deadline never shortens
+// the default.
+func (t toolDeadlines) of(name string) time.Duration {
+	return max(t.base, t.per[name])
+}
+
+// cap returns the hard stop of one confirmed call: the tool deadline plus the
+// confirmation bound, and never below toolEffectDeadlineCap.
+func (t toolDeadlines) cap(name string) time.Duration {
+	return max(toolEffectDeadlineCap, t.of(name)+mcptools.DefaultConfirmTimeout)
+}
 
 // maxInFlightHandlers caps handler goroutines so dependencies that ignore
 // cancellation cannot make abandoned work grow without bound.
@@ -243,6 +280,17 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 			defer closer.Close()
 		}
 	}
+	// The Maps client starts no helper here. The first tool call starts the
+	// helper, and MapKit sends the query to Apple (decision 0011). The server
+	// process opens no network connection of its own.
+	var mapsService mcptools.MapsService
+	if plan.MapsEnabled() {
+		client := newMapsService()
+		mapsService = client
+		if closer, ok := client.(interface{ Close() }); ok {
+			defer closer.Close()
+		}
+	}
 
 	var musicService mcptools.MusicService
 	if plan.MusicEnabled() {
@@ -264,6 +312,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		RemindersService: remindersService,
 		DriveService:     driveService,
 		PhotosService:    photosService,
+		MapsService:      mapsService,
 		MusicService:     musicService,
 		Audit:            audit,
 		Redactor:         red,
@@ -308,6 +357,9 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if plan.PhotosEnabled() {
 			domains["photos"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
+		if plan.MapsEnabled() {
+			domains["maps"] = health.DomainStatus{Status: startupDomainStatus(true)}
+		}
 		if plan.MusicEnabled() {
 			domains["music"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
@@ -340,6 +392,9 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if plan.PhotosEnabled() {
 			macOnly = append(macOnly, "photos")
 		}
+		if plan.MapsEnabled() {
+			macOnly = append(macOnly, "maps")
+		}
 		if plan.MusicEnabled() {
 			macOnly = append(macOnly, "music")
 		}
@@ -358,6 +413,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		"remindersEnabled", plan.RemindersEnabled(),
 		"driveEnabled", plan.DriveEnabled(),
 		"photosEnabled", plan.PhotosEnabled(),
+		"mapsEnabled", plan.MapsEnabled(),
 		"musicEnabled", plan.MusicEnabled(),
 		"healthcheckActive", healthEnabled,
 		"toolCount", plan.ToolCount(),
@@ -374,7 +430,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 // initialize instructions come from that plan, so a host never reads a domain
 // claim that the registration omitted.
 func newMCPServer(red *security.Redactor, plan mcptools.CapabilityPlan, extra ...server.ServerOption) *server.MCPServer {
-	return newMCPServerWithLimit(red, plan, toolTimeout, toolTimeoutGrace, handlerSlots, extra...)
+	return newMCPServerWithDeadlines(red, plan, productionToolDeadlines(), toolTimeoutGrace, handlerSlots, extra...)
 }
 
 // newMCPServerWithLimit builds the same stack with an explicit tool deadline,
@@ -382,6 +438,12 @@ func newMCPServer(red *security.Redactor, plan mcptools.CapabilityPlan, extra ..
 // production middleware with durations it can wait for. Only newMCPServer and
 // tests call it.
 func newMCPServerWithLimit(red *security.Redactor, plan mcptools.CapabilityPlan, d, graceDuration time.Duration, slots chan struct{}, extra ...server.ServerOption) *server.MCPServer {
+	return newMCPServerWithDeadlines(red, plan, toolDeadlines{base: d}, graceDuration, slots, extra...)
+}
+
+// newMCPServerWithDeadlines is newMCPServerWithLimit with a per tool deadline
+// table.
+func newMCPServerWithDeadlines(red *security.Redactor, plan mcptools.CapabilityPlan, deadlines toolDeadlines, graceDuration time.Duration, slots chan struct{}, extra ...server.ServerOption) *server.MCPServer {
 	options := []server.ServerOption{
 		server.WithToolCapabilities(false),
 		server.WithInputSchemaValidation(),
@@ -391,7 +453,7 @@ func newMCPServerWithLimit(red *security.Redactor, plan mcptools.CapabilityPlan,
 		// WithRecovery as a second safety layer.
 		server.WithRecovery(),
 		server.WithInstructions(plan.Instructions()),
-		server.WithToolHandlerMiddleware(timeoutMiddlewareWithLimit(d, graceDuration, slots)),
+		server.WithToolHandlerMiddleware(timeoutMiddlewareWithDeadlines(deadlines, graceDuration, slots)),
 		server.WithToolHandlerMiddleware(mcptools.RecoverRedactMiddleware(red)),
 	}
 	// A caller adds the capabilities that depend on this configuration, such as
@@ -418,8 +480,14 @@ func timeoutMiddleware(d time.Duration) server.ToolHandlerMiddleware {
 }
 
 func timeoutMiddlewareWithLimit(d, graceDuration time.Duration, slots chan struct{}) server.ToolHandlerMiddleware {
+	return timeoutMiddlewareWithDeadlines(toolDeadlines{base: d}, graceDuration, slots)
+}
+
+func timeoutMiddlewareWithDeadlines(deadlines toolDeadlines, graceDuration time.Duration, slots chan struct{}) server.ToolHandlerMiddleware {
 	return func(next server.ToolHandlerFunc) server.ToolHandlerFunc {
 		return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			d := deadlines.of(req.Params.Name)
+			effectCap := deadlines.cap(req.Params.Name)
 			// caller keeps the caller cancellation. The timeout below adds the
 			// tool deadline, and only that deadline may let an accepted effect
 			// outlive the call.
@@ -462,7 +530,7 @@ func timeoutMiddlewareWithLimit(d, graceDuration time.Duration, slots chan struc
 			wait := graceDuration
 			deadlineFired := caller.Err() == nil
 			if deadlineFired {
-				wait = max(wait, extensionWait(start, time.Now(), graceDuration, extension))
+				wait = max(wait, extensionWait(start, time.Now(), graceDuration, extension, effectCap))
 			}
 			if out, ok := awaitToolOutcome(ch, wait); ok {
 				// Prefer a real handler result after cancel (success or
@@ -473,7 +541,7 @@ func timeoutMiddlewareWithLimit(d, graceDuration time.Duration, slots chan struc
 				// An accept that landed just after the caller deadline
 				// publishes its deadline during the grace. Read the holder once
 				// more so that accept also gets its result.
-				if extended := extensionWait(start, time.Now(), graceDuration, extension); extended > 0 {
+				if extended := extensionWait(start, time.Now(), graceDuration, extension, effectCap); extended > 0 {
 					if out, ok := awaitToolOutcome(ch, extended); ok {
 						return out.res, out.err
 					}
@@ -515,19 +583,24 @@ func awaitToolOutcome(ch <-chan toolOutcome, wait time.Duration) (toolOutcome, b
 
 // extensionWait returns how long the middleware keeps waiting for an accepted
 // effect measured from now. Zero means no accepted effect moved its deadline.
-func extensionWait(start, now time.Time, graceDuration time.Duration, extension *mcptools.EffectDeadline) time.Duration {
+func extensionWait(start, now time.Time, graceDuration time.Duration, extension *mcptools.EffectDeadline, effectCap time.Duration) time.Duration {
 	deadline, ok := extension.Deadline()
 	if !ok {
 		return 0
 	}
-	return effectWaitBound(start, now, deadline, graceDuration)
+	return effectWaitBoundFor(start, now, deadline, graceDuration, effectCap)
 }
 
 // effectWaitBound returns how long the middleware keeps waiting from now for an
 // effect whose deadline is effectDeadline: up to the grace after that deadline,
 // and never past toolEffectDeadlineCap from the start of the call.
 func effectWaitBound(start, now, effectDeadline time.Time, graceDuration time.Duration) time.Duration {
-	wait := min(effectDeadline.Add(graceDuration).Sub(now), start.Add(toolEffectDeadlineCap).Sub(now))
+	return effectWaitBoundFor(start, now, effectDeadline, graceDuration, toolEffectDeadlineCap)
+}
+
+// effectWaitBoundFor is effectWaitBound with the cap of one tool.
+func effectWaitBoundFor(start, now, effectDeadline time.Time, graceDuration, effectCap time.Duration) time.Duration {
+	wait := min(effectDeadline.Add(graceDuration).Sub(now), start.Add(effectCap).Sub(now))
 	return max(wait, 0)
 }
 
@@ -581,12 +654,16 @@ func allCapabilities() config.CapabilitySet {
 		RemindersLists: true, RemindersListsDelete: true,
 		DriveRead: true, DriveWrite: true, DriveDelete: true,
 		PhotosRead: true, PhotosWrite: true,
+		MapsRead:  true,
 		MusicRead: true, MusicWrite: true,
 	}
 }
 
 // newDriveService builds the production iCloud Drive client. Tests replace it.
 var newDriveService = func() mcptools.DriveService { return drive.NewDefaultClient() }
+
+// newMapsService builds the production Maps client. Tests replace it.
+var newMapsService = func() mcptools.MapsService { return maps.NewDefaultClient() }
 
 // newPhotosService builds the production Photos client. Tests replace it.
 var newPhotosService = func() mcptools.PhotosService { return photos.NewDefaultClient() }

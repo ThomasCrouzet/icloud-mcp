@@ -25,6 +25,9 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case moveItem = "move_item"
     case downloadItem = "download_item"
     case evictItem = "evict_item"
+    case listVersions = "list_versions"
+    case readVersion = "read_version"
+    case restoreVersion = "restore_version"
 
     // Photos operations.
     case listAlbums = "list_albums"
@@ -34,6 +37,12 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case updateAsset = "update_asset"
     case createAlbum = "create_album"
     case addToAlbum = "add_to_album"
+
+    // Maps operations. Each one sends its text to Apple and writes nothing.
+    case travelTime = "travel_time"
+    case searchPlaces = "search_places"
+    case geocode
+    case reverseGeocode = "reverse_geocode"
 
     // Apple Music operations.
     case listPlaylists = "list_playlists"
@@ -50,13 +59,14 @@ public enum RequestOp: String, Sendable, CaseIterable {
         switch self {
         case .create, .update, .delete,
              .createList, .updateList, .deleteList,
-             .createFolder, .writeFile, .moveItem, .evictItem,
+             .createFolder, .writeFile, .moveItem, .evictItem, .restoreVersion,
              .updateAsset, .createAlbum, .addToAlbum,
              .createPlaylist, .addTracks:
             return true
         case .status, .requestAccess, .listLists, .search, .get,
-             .listItems, .readFile, .downloadItem,
+             .listItems, .readFile, .downloadItem, .listVersions, .readVersion,
              .listAlbums, .searchAssets, .getAsset, .exportAsset,
+             .travelTime, .searchPlaces, .geocode, .reverseGeocode,
              .listPlaylists, .getPlaylist, .searchLibrary, .searchCatalog, .recentlyPlayed:
             return false
         }
