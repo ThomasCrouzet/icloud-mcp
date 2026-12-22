@@ -166,7 +166,7 @@ func newCreateMusicPlaylistTool() mcp.Tool {
 
 func newAddTracksToMusicPlaylistTool() mcp.Tool {
 	return musicTool("add_tracks_to_music_playlist",
-		"Adds catalog songs to one library playlist that the user can edit. It needs the music.write token. The helper checks every identifier first, because Apple Music can ignore an unknown one without an error."+musicNoUndo+" A repeat adds the same songs again. The result says confirmed false when the read-back could not prove the change.",
+		"Adds catalog songs to one library playlist that the user can edit. It needs the music.write token. The helper checks every identifier first, and one unknown identifier stops the whole call."+musicNoUndo+" A repeat adds the same songs again. The result says confirmed false when the read-back could not prove the change.",
 		false, false, musicSchema([]string{"id", "song_ids"}, map[string]any{
 			"id":       musicIdentifierProperty("Playlist identifier from list_music_playlists"),
 			"song_ids": musicSongIDsProperty("Catalog song identifiers from search_music_catalog; 1 to 50"),

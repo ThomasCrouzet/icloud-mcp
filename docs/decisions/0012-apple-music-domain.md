@@ -1,6 +1,7 @@
 # 0012 Apple Music domain: playlists and catalog search
 
-- Status: proposed. Nothing in this decision has been verified live.
+- Status: proposed. The live probe of 2026-12-22 answered Q1 and parts of Q2 and
+  Q3. Q4, Q5, and Q6 are not verified.
 - Issue: #340. Implementation: #344.
 - Scope: one helper domain, two permission tokens, five read tools, two write
   tools, one resource scope, one new network effect. No new credential.
@@ -10,17 +11,18 @@
 
 ## Decision
 
-Every row below is **not verified**. The implementation was written against the
-public MusicKit interface and the Apple Music API documentation, and tested with
-fakes. The live probe in [research 0012](../research/0012-musickit-probe.md)
-fills the right column. A no-go on Q1 stops the domain.
+The implementation was written against the public MusicKit interface and the
+Apple Music API documentation, and tested with fakes. The live probe of
+2026-12-22 used a separate signed app with the same App ID, not this helper.
+[Research 0012](../research/0012-musickit-probe.md) holds the full record,
+with an open question on intermittent status 401 replies.
 
 | Question | Decision | Decisive evidence |
 |----------|----------|-------------------|
-| Q1. Signing and provisioning: authorization `authorized` after one prompt, no profile first, notarization accepted. | Not verified. A no-go here stops the domain. | Desk research only: MusicKit is an App Service of the App ID and has no presence in the code signature. |
-| Q2. Reads: library songs, albums, playlists, recently played, catalog search. | Not verified | The tools use `MusicLibraryRequest` and `MusicDataRequest`. The limits in the table below are provisional. |
-| Q3. Writes: create a playlist, add catalog songs, add a song to the library. | Not verified | Writes go through `MusicDataRequest`. The SDK marks the MusicKit playlist write calls unavailable on macOS. |
-| Q4. Rename, remove a track, delete a playlist. | No public path expected. Not verified. | The Apple Music API documents no call for these on a library playlist. The probe sends one DELETE on a test playlist to record the status code. |
+| Q1. Signing and provisioning: authorization `authorized` after one prompt, no profile first, notarization accepted. | Go. | Verified on 2026-12-22: authorized after one prompt, Developer ID signed, notarized, without a provisioning profile. |
+| Q2. Reads: library songs, albums, playlists, recently played, catalog search. | Partly verified. | The library, recently played, and catalog search reads returned data. Some requests failed with status 401 at times, and the cause is not proven. |
+| Q3. Writes: create a playlist, add catalog songs, add a song to the library. | Playlist writes verified. The library add was not run. | Create returned 201 and add returned 204, each confirmed by a read back through `MusicDataRequest`. The SDK marks the MusicKit playlist write calls unavailable on macOS. |
+| Q4. Rename, remove a track, delete a playlist. | No public path expected. Not verified. | The Apple Music API documents no call for these on a library playlist. The one DELETE on a test playlist returned 401 while other requests also got 401 at times, so it proves nothing. |
 | Q5. Errors: no subscription, denied, revoked. | Not verified | The code keeps one reason for each: `subscription_required`, `tcc_denied`, `tcc_restricted`, `tcc_not_determined`. |
 | Q6. Network process and tokens. | Not verified | The design keeps both tokens inside the helper. The probe measures the process with a positive control. |
 
@@ -76,8 +78,9 @@ and names it.
 | Search text | 256 bytes |
 | Identifier | 64 bytes, letters, digits, `.`, `_`, `-` |
 
-The limits come from the SDK and the API documentation. Q2 replaces each one
-with a measured page size.
+The probe confirmed the maximum of 100 playlists and 25 search items. It accepted
+30 recently played items and tested no higher value. The other limits come from
+the SDK and the API documentation.
 
 ## Write rules
 

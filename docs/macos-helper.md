@@ -74,8 +74,8 @@ On Linux and Windows the helper domains stay unavailable:
    IcloudMcpHelper to access your reminders?". Accept both.
 
    The command prints the status of each domain as JSON. It exits 0 only when
-   Reminders, iCloud Drive, and Photos, or the one that you name, report
-   `full_access`. Maps has no grant: it reports `not_required`, shows no
+   Reminders, iCloud Drive, and Photos report `full_access` and Apple Music
+   reports `authorized`, or when the one that you name does. Maps has no grant: it reports `not_required`, shows no
    dialog, and does not change the exit status when the helper answers.
    It waits up to 120 seconds, so the person at the Mac has time to answer.
    While it waits, it prints one line on stderr and asks for an answer. If

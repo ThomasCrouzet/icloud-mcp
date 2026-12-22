@@ -104,9 +104,9 @@ helper never repeats a write by itself.
 
 ## Bounds
 
-The probe of 2026-12-22 confirmed the playlist page maximum of 100, the search
-maximum of 25, and the recently played maximum of 30. The other values stay
-provisional.
+The probe of 2026-12-22 confirmed the playlist page maximum of 100 and the
+search maximum of 25: Apple refused 101 and 26. It accepted a recently played
+limit of 30, and no higher value was tested. The other values stay provisional.
 
 | Limit | Value |
 |-------|-------|
