@@ -1009,9 +1009,10 @@ func photosKindEnum(t *testing.T, tool map[string]any, schema string) []string {
 	return kinds
 }
 
-// TestPhotosListSchemasListEveryAlbumKind pins the enum of kind in both
-// schemas of list_photo_albums. The handler checks the filter again, so a
-// removed input enum would leave every behavior test green.
+// TestPhotosListSchemasListEveryAlbumKind pins the enum of kind in the input
+// schema of list_photo_albums. The handler checks the filter again, so a
+// removed input enum would leave every behavior test green. The output schema
+// has no enum.
 func TestPhotosListSchemasListEveryAlbumKind(t *testing.T) {
 	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
 	registered, ok := fixture.server.ListTools()["list_photo_albums"]
@@ -1019,12 +1020,57 @@ func TestPhotosListSchemasListEveryAlbumKind(t *testing.T) {
 		t.Fatal("list_photo_albums is not registered")
 	}
 	wire := contractWireTool(t, registered.Tool)
-	for _, schema := range []string{"inputSchema", "outputSchema"} {
-		got := photosKindEnum(t, wire, schema)
-		if strings.Join(got, ",") != strings.Join(photos.AlbumKinds, ",") {
-			t.Errorf("%s kind enum = %v, want %v", schema, got, photos.AlbumKinds)
+	got := photosKindEnum(t, wire, "inputSchema")
+	if strings.Join(got, ",") != strings.Join(photos.AlbumKinds, ",") {
+		t.Errorf("inputSchema kind enum = %v, want %v", got, photos.AlbumKinds)
+	}
+	// The output kind is a plain string: see TestPhotosListOutputSchemaAcceptsAnUnknownKind.
+	if got := photosKindEnum(t, wire, "outputSchema"); len(got) != 0 {
+		t.Errorf("outputSchema kind enum = %v, want none", got)
+	}
+}
+
+// TestPhotosListOutputSchemaAcceptsAnUnknownKind keeps the output kind a plain
+// string. A newer helper can report a kind that this build does not know, and
+// a client that validates structuredContent must not refuse the whole list.
+func TestPhotosListOutputSchemaAcceptsAnUnknownKind(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.albums = []photos.Album{
+		{ID: "A/1", Title: "Trips", Kind: "album"},
+		{ID: "X/1", Title: "Moments", Kind: "moment_album"},
+	}
+	call := fixture.call(t, "list_photo_albums", map[string]any{})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("call failed: %+v", call.result)
+	}
+	registered := fixture.server.ListTools()["list_photo_albums"]
+	writeSchemaValidate(t, registered.Tool, call.result)
+
+	wire := contractWireTool(t, registered.Tool)
+	output, _ := wire["outputSchema"].(map[string]any)
+	if kinds := photosKindEnum(t, wire, "outputSchema"); len(kinds) != 0 {
+		t.Fatalf("the output kind has an enum %v, want a plain string", kinds)
+	}
+	description := photosKindDescription(output)
+	for _, kind := range photos.AlbumKinds {
+		if !strings.Contains(description, kind) {
+			t.Errorf("the output kind description %q does not name %q", description, kind)
 		}
 	}
+}
+
+func photosKindDescription(output map[string]any) string {
+	properties, _ := output["properties"].(map[string]any)
+	albums, _ := properties["albums"].(map[string]any)
+	items, _ := albums["items"].(map[string]any)
+	if ref, ok := items["$ref"].(string); ok {
+		definitions, _ := output["$defs"].(map[string]any)
+		items, _ = definitions[strings.TrimPrefix(ref, "#/$defs/")].(map[string]any)
+	}
+	itemProperties, _ := items["properties"].(map[string]any)
+	kind, _ := itemProperties["kind"].(map[string]any)
+	description, _ := kind["description"].(string)
+	return description
 }
 
 // TestPhotosOlderHelperRefusalIsNotRetryable keeps the retry flag of the

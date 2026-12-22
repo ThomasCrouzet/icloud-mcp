@@ -499,6 +499,33 @@ func TestListAlbumsRefusesARowOfAnotherKind(t *testing.T) {
 	}
 }
 
+// A newer helper can report a kind that this build does not know. Without a
+// filter the row passes through. With a filter, a row of another kind stays a
+// protocol error, the unknown kind included.
+func TestListAlbumsPassesAnUnknownKindWithoutAFilter(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpListAlbums] = AlbumsResult{Albums: []Album{
+		{ID: "A/1", Kind: KindAlbum}, {ID: "X/1", Kind: "moment_album"},
+	}}
+	result, err := newClient(helper).ListAlbums(context.Background(), 10, "")
+	if err != nil {
+		t.Fatalf("err = %v, want the rows unchanged", err)
+	}
+	if len(result.Albums) != 2 || result.Albums[1].Kind != "moment_album" {
+		t.Fatalf("albums = %+v", result.Albums)
+	}
+}
+
+func TestListAlbumsRefusesAnUnknownKindUnderAFilter(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpListAlbums] = AlbumsResult{Albums: []Album{{ID: "X/1", Kind: "moment_album"}}}
+	_, err := newClient(helper).ListAlbums(context.Background(), 10, KindSharedAlbum)
+	typed := AsError(err)
+	if typed == nil || typed.Code != CodeProtocolError {
+		t.Fatalf("err = %v, want protocol_error", err)
+	}
+}
+
 func TestAddToASharedAlbumKeepsTheHelperRefusal(t *testing.T) {
 	helper := newFakeHelper()
 	helper.failures[OpAddToAlbum] = map[string]any{

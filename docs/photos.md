@@ -151,6 +151,12 @@ Photos uses the public codes and adds `details.reason`. See
   refuses the field, and the tool answers `unavailable` with reason
   `helper_filter_unsupported`, not retryable. A listing without `kind` works
   with an older helper, which reports a shared album with kind `album`.
+- Only the input schema of `list_photo_albums` has an enum for `kind`. The
+  output `kind` is a string, and its description names the known values
+  `album`, `smart_album`, and `shared_album`. A helper of a newer release can
+  report another kind: an unfiltered listing passes that row through, and a
+  client that validates the result does not refuse the list. A filtered listing
+  still refuses a row of another kind than the filter, as a `protocol_error`.
 - No public PhotoKit property names the owner or the subscriber of a shared
   album, so the tools cannot report either.
 - The helper confirms an album add by asking the library whether the album

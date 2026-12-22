@@ -88,12 +88,14 @@ func ValidAlbumKind(kind string) bool { return slices.Contains(AlbumKinds, kind)
 // shared_album. PhotoKit names no owner, subscriber, or role, so the type has
 // no field for one.
 //
-// The jsonschema tag puts the kinds in the output schema. A test keeps the tag
-// equal to AlbumKinds.
+// The output schema types Kind as a string and names the known values in its
+// description. It has no enum, so a kind from a newer helper passes through
+// and never breaks a reply. Only the input filter of list_photo_albums has the
+// enum. A test keeps the description equal to AlbumKinds.
 type Album struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	Kind  string `json:"kind" jsonschema:"enum=album,enum=smart_album,enum=shared_album"`
+	Kind  string `json:"kind" jsonschema_description:"Known kinds: album, smart_album, shared_album. A newer helper can report another."`
 	Count *int64 `json:"count"`
 }
 
