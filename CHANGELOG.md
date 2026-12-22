@@ -22,6 +22,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `maps.read`. Each call sends its addresses, coordinates, or search text to
   Apple. The helper allows 12 MapKit calls in any 60 s window. A refused call
   returns `rate_limited` with `retry_after_seconds`. (#343)
+- Apple Music domain: `list_music_playlists`, `get_music_playlist`,
+  `search_music_library`, `search_music_catalog`, `list_recently_played`,
+  `create_music_playlist`, and `add_tracks_to_music_playlist`, through the
+  signed macOS helper and MusicKit. It is off by default and no preset enables
+  it: set `ICLOUD_MCP_ENABLE_MUSIC=true` and name `music.read`, plus
+  `music.write` for playlist changes. Run `icloud-mcp helper authorize music`
+  once at the Mac. The domain is proposed; the live probe record is in
+  `docs/research/0012-musickit-probe.md`. (#344)
 - `list_drive_file_versions` and `read_drive_file_version` list and read the
   earlier versions of an iCloud Drive file. `restore_drive_file_version`
   replaces the current text with an earlier version. It refuses a conflict
