@@ -6,32 +6,47 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-22
+
+This release adds three tools for the earlier versions of an iCloud Drive file,
+installs the Linux archives with Homebrew, and adds a privacy policy. A caller
+that depends on the earlier behavior must check these Photos changes: the tools
+refuse `include_location` unless you set `ICLOUD_MCP_PHOTOS_LOCATION=true`,
+`list_photo_albums` returns the kind `shared_album` for a shared album and
+applies an album scope before `limit`, and `add_photos_to_album` refuses a shared
+album with `validation` in place of `internal_error`. Install the helper app from
+the same release as the binary.
+
 ### Added
 
-- The 9 Reminders tools, the 9 iCloud Drive tools, and the 7 Photos tools
-  declare an output schema and return their result in `structuredContent`. The
-  text copy does not change. `export_photo_jpeg` still returns the JPEG as image
-  content only. The tool list of the `full` preset grows by about 15 percent.
-  Contributed by chenxiaokeng666-prog. (#419, #420, #421)
+- All Reminders, iCloud Drive, and Photos tools declare an output schema and
+  return their result in `structuredContent`. The text copy does not change.
+  `export_photo_jpeg` still returns the JPEG as image content only. The tool
+  list of the `full` preset on macOS grows by about 19 percent in bytes, which
+  includes the three new tools. Contributed by chenxiaokeng666-prog. (#419,
+  #420, #421)
 - The notes of each GitHub Release link to the `docs/` folder at the release
   tag. The release job refuses notes without the link. Contributed by
   aniket-r2Dev2. (#422)
 - `list_drive_file_versions` and `read_drive_file_version` list and read the
   earlier versions of an iCloud Drive file. `restore_drive_file_version`
   replaces the current text with an earlier version. It refuses a conflict
-  version, waits up to 120 seconds for the upload, and returns
-  `outcome_unknown` when the file state cannot prove the write. The `full`
-  preset registers 70 tools on macOS. (#345)
+  version and a version with another file name extension, waits up to 120
+  seconds for the upload, and returns `outcome_unknown` when the file state
+  cannot prove the write. The `full` preset registers 70 tools on macOS. (#345)
 - `list_photo_albums` returns the kind `shared_album` and accepts an optional
   `kind` filter. The filter needs a helper from the same release. (#346)
-- The Homebrew cask installs the Linux amd64 and arm64 archives, starting with
-  the first release after 1.14.0. (#417)
+- The Homebrew cask installs the Linux amd64 and arm64 archives. (#417)
 - An opt-in live smoke suite checks Calendar, Contacts, and Mail on
   `icloud-mcp-test-*` resources of a real account and removes them. It runs only
   on a maintainer machine and refuses to run in CI. See `docs/live-smoke.md`.
   (#405)
 - Research record 0011 lists the iCloud behaviors that the code assumes, with
   the results of a live run on 2026-12-22, and marks the unmeasured ones. (#392)
+- A [privacy policy](docs/privacy.md) states what the software reads, where the
+  data goes, and how to withdraw access. The MCPB manifest links to it and to the
+  Apple privacy policy.
+- The macOS helper gives a reason in the iCloud Drive access prompt.
 
 ### Not included
 
@@ -44,10 +59,21 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Photo location needs your consent.** `search_photos` and
+  `get_photo_metadata` refuse `include_location` with reason
+  `location_not_enabled` unless you set `ICLOUD_MCP_PHOTOS_LOCATION=true`. In
+  1.14.0 the argument alone was enough, and the access prompt did not name the
+  location. If you use photo location, add the variable.
+- The Photos and Reminders access prompts of the macOS helper state that results
+  go to your AI app, which can send them to its AI model. The Photos prompt also
+  names the hidden flag and the location of photos.
+- The FAQ states that tool results go to the AI app that you connect. The README,
+  the FAQ, and the site credit the Apple trademarks.
 - Update `go-imap` to `v2.0.0-beta.10` and `mcp-go` to `v1.10.0`. (#408, #409)
 - `get_contact_changes` reads up to 25 changed cards with one
   `addressbook-multiget` REPORT when the sync report has no card data. It falls
-  back to one GET per card when the server refuses the REPORT or omits cards.
+  back to one GET per card when the server refuses the REPORT or omits cards. An
+  HTTP 401 or 429 answer returns its error without the fallback.
   (#386)
 - The `get_calendar_changes` description states that a deleted UID comes from the
   resource name and can differ from the event UID. (#392)

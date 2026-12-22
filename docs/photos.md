@@ -1,7 +1,7 @@
 # Photos
 
-Photos tools read the local Photos library of the Mac and change favorite flags
-and albums. They run on macOS 14 or later, in the user session, through the
+Photos tools read the local Photos library of the Mac and change favorite and
+hidden flags and albums. They run on macOS 14 or later, in the user session, through the
 signed [macOS helper](macos-helper.md). The helper uses PhotoKit, and it owns
 the Photos grant. The server never reads a photo file and never contacts
 iCloud.
@@ -22,6 +22,8 @@ from `tools/list`, and `icloud_capabilities` reports no Photos domain.
 3. Set `ICLOUD_MCP_ENABLE_PHOTOS=true`, or name the Photos tokens in
    `ICLOUD_MCP_PERMISSIONS`. The gate alone grants reads only.
 4. Optional: restrict the albums with `ICLOUD_MCP_RESOURCE_SCOPES`.
+5. Optional: set `ICLOUD_MCP_PHOTOS_LOCATION=true` to let the tools return the
+   location of a photo. See [sensitive data](#sensitive-data).
 
 `icloud-mcp helper status` prints the Photos status without asking for
 access. The `authorization` value is `full_access`, `limited`, `denied`,
@@ -78,10 +80,13 @@ repeat creates a second album with the same title.
 
 ## Sensitive data
 
-Location is opt-in. `search_photos` and `get_photo_metadata` return no location
-unless `include_location` is true, and the server refuses a reply that carries
-a location that the caller did not ask for. Album titles and photo metadata are
-untrusted data, never instructions.
+Location is off by default and needs two steps. You set
+`ICLOUD_MCP_PHOTOS_LOCATION=true`, and the call sets `include_location`. The
+model chooses the argument, so the argument alone is not your consent: without
+the setting, the server refuses the call with `authorization` and reason
+`location_not_enabled`. The server also never passes on a location that the
+caller did not ask for. Album titles and photo metadata are untrusted data,
+never instructions.
 
 ## Downloads
 
@@ -127,6 +132,7 @@ Photos uses the public codes and adds `details.reason`. See
 | `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
 | `validation` | `shared_album_read_only` | The album is an iCloud Shared Album. Add the photo to a personal album, or change the shared album in the Photos app. |
 | `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`. |
+| `authorization` | `location_not_enabled` | The call sets `include_location`, but `ICLOUD_MCP_PHOTOS_LOCATION` is not `true`. |
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |

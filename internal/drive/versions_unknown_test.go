@@ -92,7 +92,7 @@ func TestRestoreOfAConflictVersionKeepsItsOwnReason(t *testing.T) {
 	if ReasonVersionIsConflict != "version_is_conflict" || ReasonVersionIsCurrent != "version_is_current" {
 		t.Fatalf("reasons = %q, %q", ReasonVersionIsConflict, ReasonVersionIsCurrent)
 	}
-	for _, reason := range []string{ReasonVersionIsConflict, ReasonVersionIsCurrent} {
+	for _, reason := range []string{ReasonVersionIsConflict, ReasonVersionIsCurrent, ReasonVersionTypeDiffers} {
 		helper := newFakeHelper()
 		helper.failures[OpRestoreVersion] = map[string]any{"code": "validation", "reason": reason, "message": "refused"}
 		_, err := newClient(helper).RestoreVersion(context.Background(), restoreArgsForTest())

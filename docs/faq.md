@@ -40,8 +40,8 @@ leave the name out to grant all three. See [Reminders](reminders.md) and
 ## Can an agent on a Linux server read my iCloud calendar and contacts?
 
 Yes. Calendar, Contacts, and Mail work on Linux amd64 and arm64 without a
-Mac. Download the release archive, or use Homebrew on Linux starting with the
-release after v1.14.0 (`brew install --cask thomascrouzet/tap/icloud-mcp`). Then run `icloud-mcp setup`, and paste the block
+Mac. Download the release archive, or use Homebrew on Linux starting with
+release v1.15.0 (`brew install --cask thomascrouzet/tap/icloud-mcp`). Then run `icloud-mcp setup`, and paste the block
 into the configuration of your host. Setup stores the app-specific password in
 the Secret Service when `secret-tool` is installed, or in a file with mode
 0600.
@@ -159,12 +159,19 @@ target. See [Windows](quickstart.md#windows).
 
 ## Does it send my data to a third party?
 
-No. The server has no telemetry and no crash reporting. It connects only to
-fixed iCloud hosts. Results go to your MCP host and its model, so the
-policies of that host apply to them. See the
-[security policy](../SECURITY.md).
+Yes, to the AI app that you connect. Every tool result goes to your MCP host,
+and the host can send it to an AI model that another company operates. The
+policies of the host and of the model provider apply to that data.
+
+The project itself receives nothing. The server has no telemetry and no crash
+reporting, and it connects only to fixed iCloud hosts. See the
+[privacy policy](privacy.md) and the [security policy](../SECURITY.md).
 
 ## Is it affiliated with Apple?
 
 No. ThomasCrouzet/icloud-mcp is an independent open source project under the
 MIT license. It is not affiliated with or endorsed by Apple.
+
+iCloud and iCloud Drive are service marks of Apple Inc., registered in the U.S. and
+other countries and regions. Apple, Mac, macOS, and Keychain are trademarks of
+Apple Inc., registered in the U.S. and other countries and regions.

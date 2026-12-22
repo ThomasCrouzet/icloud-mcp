@@ -116,7 +116,8 @@ UID with the requested delta. A tagged `MODIFIED` for that UID returns
 `outcome_unknown`. For SMTP, `to`, `cc`, and `bcc` are optional. Together, they
 must contain at least one recipient.
 
-Implementation details: [security implementation](docs/security.md).
+Implementation details: [security implementation](docs/security.md). Data use:
+[privacy policy](docs/privacy.md).
 
 ## Release artifacts
 

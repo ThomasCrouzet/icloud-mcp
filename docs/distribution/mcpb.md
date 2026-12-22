@@ -95,12 +95,13 @@ environment variable:
 | `enable_reminders` | `ICLOUD_MCP_ENABLE_REMINDERS` | No |
 | `enable_drive` | `ICLOUD_MCP_ENABLE_DRIVE` | No |
 | `enable_photos` | `ICLOUD_MCP_ENABLE_PHOTOS` | No |
+| `photos_location` | `ICLOUD_MCP_PHOTOS_LOCATION` | No |
 
 The server ignores `enable_mail_write` and `enable_mail_send`. Leave them
 empty. A set value logs one warning at start. Use `mail.mutate`, `mail.trash`,
 and `mail.send` in `permissions`. The next major release removes both settings.
 
-The last three settings are in the macOS bundle only. Each one defaults to
+The last four settings are in the macOS bundle only. Each one defaults to
 `false`. A capability needs its switch: `reminders.read` in `Capability list`
 stops the server at startup unless `Enable Reminders` is `true`. The Linux
 bundles declare no helper setting and do not name the helper domains, because
@@ -138,31 +139,31 @@ outside the repository for the source files.
 
 ```bash
 stage="$(mktemp -d)"
-go build -trimpath -ldflags='-s -w -X main.version=v1.14.0' \
+go build -trimpath -ldflags='-s -w -X main.version=v1.15.0' \
   -o "$stage/icloud-mcp" ./cmd/icloud-mcp
 cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
 python3 scripts/mcpb.py build \
-  --source "$stage" --target linux/amd64 --version v1.14.0
+  --source "$stage" --target linux/amd64 --version v1.15.0
 python3 scripts/mcpb.py verify \
-  dist/icloud-mcp-v1.14.0-linux-amd64.mcpb
+  dist/icloud-mcp-v1.15.0-linux-amd64.mcpb
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.14.0-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.15.0-linux-amd64.mcpb "$smoke"
 npx -y @anthropic-ai/mcpb@2.1.2 validate "$smoke/manifest.json"
 npx -y @anthropic-ai/mcpb@2.1.2 info \
-  dist/icloud-mcp-v1.14.0-linux-amd64.mcpb
+  dist/icloud-mcp-v1.15.0-linux-amd64.mcpb
 ```
 
 The build accepts a release archive instead of a directory:
 
 ```bash
 python3 scripts/mcpb.py build \
-  --source dist/icloud-mcp-v1.14.0-linux-amd64.tar.gz \
-  --target linux/amd64 --version v1.14.0
+  --source dist/icloud-mcp-v1.15.0-linux-amd64.tar.gz \
+  --target linux/amd64 --version v1.15.0
 ```
 
 `verify` prints one JSON object. It checks the entry set, manifest fields,
 version equality with `server.json`, executable mode, one platform, path and
-credential rules, and the extracted binary. It requires the three helper
+credential rules, and the extracted binary. It requires the four helper
 switches in a macOS manifest and rejects them in any other one. It runs
 `-version` and requires the reported version to equal the manifest version. A
 failure prints a JSON error and exits with status 1. Use `--no-exec` on a host
@@ -172,19 +173,19 @@ and hash rule.
 Inspect the manifest without building:
 
 ```bash
-python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.14.0
+python3 scripts/mcpb.py manifest --target darwin/arm64 --version v1.15.0
 ```
 
 Smoke test an extracted bundle:
 
 ```bash
 smoke="$(mktemp -d)"
-python3 -m zipfile -e dist/icloud-mcp-v1.14.0-linux-amd64.mcpb "$smoke"
+python3 -m zipfile -e dist/icloud-mcp-v1.15.0-linux-amd64.mcpb "$smoke"
 chmod 755 "$smoke/server/icloud-mcp"
 "$smoke/server/icloud-mcp" -version
 ```
 
-The expected output is `v1.14.0`.
+The expected output is `v1.15.0`.
 
 `python3 scripts/check_release.py packages --dir dist` verifies every bundle
 claimed by `server.json`. It recomputes each SHA-256 and reads each manifest. It

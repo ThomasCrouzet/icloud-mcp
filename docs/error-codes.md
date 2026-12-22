@@ -150,6 +150,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `not_found` | `version_not_found` | The `version_id` of a file version tool matches no version of the file. List the versions again. An empty list is not a fault: a normal write creates no version. |
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
+| `validation` | `version_type_differs` | A restore refuses a version with another file name extension before any write. Read the version with `read_drive_file_version`, then write its text with `write_drive_file`. |
 | `validation` | `unknown_op` | The helper app is older than the server. Update `IcloudMcpHelper.app`. |
 | `not_found` | `missing` | The item or its parent folder does not exist. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
@@ -173,6 +174,7 @@ surface.
 | `validation` | `shared_album_read_only` | The album is an iCloud Shared Album (kind `shared_album`). It is read only, and the helper refuses before any change request. Retry cannot work. Use a personal album. |
 | `unavailable` | `helper_filter_unsupported` | `list_photo_albums` got a `kind` filter, and the installed helper is older than the filter. The client sets this reason itself. Not retryable until the helper is updated. Install the current `IcloudMcpHelper.app`, or list without `kind`. |
 | `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or the tool cannot prove the album of one asset. |
+| `authorization` | `location_not_enabled` | The call sets `include_location`, but `ICLOUD_MCP_PHOTOS_LOCATION` is not `true`. |
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |

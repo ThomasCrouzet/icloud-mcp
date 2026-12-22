@@ -580,6 +580,14 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         // ADR 0013 ships no conflict resolution. A conflict version is shown by
         // list and read, and a restore refuses it before any download or write.
         if versionSystem.isConflict(resolved.version) { throw DriveStoreError.versionIsConflict }
+        // Apple documents that the replace gives the file the name extension of
+        // the version when the types differ. The file then has another name,
+        // and a file that already has that name loses its text without an
+        // error. So a restore needs the same extension. Only the case can
+        // differ: the system then keeps the name.
+        guard resolved.version.url.pathExtension.lowercased() == target.url.pathExtension.lowercased() else {
+            throw DriveStoreError.versionTypeDiffers
+        }
         try ensureLocal(resolved.version)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: resolved.version.url.path)[.size] as? Int) ?? 0
         // The stale check runs inside the coordination, on the nanosecond

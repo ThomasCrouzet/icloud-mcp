@@ -190,6 +190,13 @@ returns `validation` with reason `version_is_conflict` before any write. List
 and read still show a conflict version, with `conflict: true`, because ADR 0013
 ships no conflict resolution.
 
+A file that was renamed can have a version with another file name extension, for
+example `notes.md` that became `notes.txt`. The macOS call would give the file
+the old extension, and it would replace a file that already has that name. A
+restore of such a version returns `validation` with reason
+`version_type_differs` before any write. Read the version with
+`read_drive_file_version`, then write its text with `write_drive_file`.
+
 The helper matches a `version_id` against the versions of the named file. When
 nothing matches, it checks at most 64 visible files of the same folder. A
 `version_id` of a file outside that check, or of a file in another folder,
@@ -326,6 +333,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `not_found` | `version_not_found` | The `version_id` matches no version. List the versions again. |
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
+| `validation` | `version_type_differs` | A restore refuses a version with another file name extension before any write. Read the version with `read_drive_file_version`, then write its text with `write_drive_file`. |
 | `validation` | `unknown_op` | The helper app is older than the server and does not know the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
 | `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left the content as it was and not equal to the version. Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |

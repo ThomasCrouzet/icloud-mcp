@@ -33,6 +33,11 @@ MANIFEST_VERSION = "0.4"
 PROJECT = "icloud-mcp"
 AUTHOR = "Thomas Crouzet"
 REPOSITORY_URL = "https://github.com/ThomasCrouzet/icloud-mcp"
+# MCPB requires this field when an extension connects to an external service.
+PRIVACY_POLICIES = [
+    f"{REPOSITORY_URL}/blob/main/docs/privacy.md",
+    "https://www.apple.com/legal/privacy/",
+]
 SUPPORTED_TARGETS = ("linux/amd64", "linux/arm64", "darwin/arm64")
 TEXT_FILES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
@@ -41,7 +46,8 @@ MAX_BUNDLE_MEMBER_BYTES = 64 * 1024 * 1024
 VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z.-]+)?$")
 PLATFORM_NAMES = {"linux": "linux", "darwin": "darwin", "windows": "win32"}
 
-# The three macOS helper domains. The signed helper app serves them, and the
+# The switches of the three macOS helper domains, and the photo location
+# switch. The signed helper app serves the domains, and the
 # server refuses a helper capability unless the matching switch is true, so a
 # bundle that carries the app must offer the switch. A bundle without the app
 # must offer none of them.
@@ -67,6 +73,13 @@ HELPER_GATES = (
         "Enable Photos",
         "true turns on Photos on macOS 14 or later. Run "
         '"icloud-mcp helper authorize" once at a terminal first.',
+    ),
+    (
+        "photos_location",
+        "ICLOUD_MCP_PHOTOS_LOCATION",
+        "Allow photo location",
+        "true lets the Photos tools return the latitude and longitude of a "
+        "photo to your AI app and its model. Leave it false to refuse.",
     ),
 )
 HELPER_DESCRIPTION = (
@@ -340,6 +353,7 @@ def manifest_for(target, version):
         "documentation": f"{REPOSITORY_URL}/blob/main/docs/agent-hosts.md",
         "support": f"{REPOSITORY_URL}/issues",
         "license": "MIT",
+        "privacy_policies": PRIVACY_POLICIES,
         "keywords": ["icloud", "calendar", "contacts", "mail", "caldav"]
         + (["reminders", "photos"] if os_name == "darwin" else []),
         "tools_generated": True,

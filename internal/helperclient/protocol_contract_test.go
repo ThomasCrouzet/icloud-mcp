@@ -234,10 +234,11 @@ func TestTheOlderHelperReasonIsAClientReasonAndDocumented(t *testing.T) {
 func TestTheVersionReasonsMatchTheHelper(t *testing.T) {
 	reasons := swiftReasons(t)
 	for name, value := range map[string]string{
-		"drive.ReasonVersionNotFound":   drive.ReasonVersionNotFound,
-		"drive.ReasonVersionNotForItem": drive.ReasonVersionNotForItem,
-		"drive.ReasonVersionIsCurrent":  drive.ReasonVersionIsCurrent,
-		"drive.ReasonVersionIsConflict": drive.ReasonVersionIsConflict,
+		"drive.ReasonVersionNotFound":    drive.ReasonVersionNotFound,
+		"drive.ReasonVersionNotForItem":  drive.ReasonVersionNotForItem,
+		"drive.ReasonVersionIsCurrent":   drive.ReasonVersionIsCurrent,
+		"drive.ReasonVersionIsConflict":  drive.ReasonVersionIsConflict,
+		"drive.ReasonVersionTypeDiffers": drive.ReasonVersionTypeDiffers,
 	} {
 		if !reasons[value] {
 			t.Errorf("%s is %q, but the helper declares no such reason; one side changed alone", name, value)

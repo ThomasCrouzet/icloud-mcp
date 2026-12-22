@@ -35,7 +35,7 @@ The first install adds the tap. On macOS, the cask links `icloud-mcp` into
 `/opt/homebrew/bin` and installs the macOS helper, `IcloudMcpHelper.app`, in `/Applications`. The helper
 serves Reminders, iCloud Drive, and Photos. See [macOS helper](macos-helper.md).
 
-Starting with the release after v1.14.0, the same command installs the Linux
+Starting with release v1.15.0, the same command installs the Linux
 `amd64` and `arm64` archives with [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux).
 Homebrew picks the archive that fits the CPU, checks its SHA-256 against the
 cask, and links `icloud-mcp` into the Homebrew `bin` folder, which is
@@ -59,7 +59,7 @@ platform from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/r
 Then verify and extract:
 
 ```bash
-VERSION=v1.14.0          # the release tag you downloaded
+VERSION=v1.15.0          # the release tag you downloaded
 PLATFORM=linux-arm64    # or linux-amd64, darwin-arm64
 shasum -a 256 -c --ignore-missing "icloud-mcp-$VERSION-checksums.txt"
 cosign verify-blob \

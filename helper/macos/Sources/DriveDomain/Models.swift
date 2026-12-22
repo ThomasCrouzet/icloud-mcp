@@ -221,6 +221,9 @@ public enum DriveStoreError: Error, Sendable, Equatable {
     /// The version is the current content, so a restore changes nothing.
     case versionIsCurrent
     case versionIsConflict
+    /// The version has another file name extension than the file. The system
+    /// call would rename the file and could replace another file.
+    case versionTypeDiffers
     /// The restore replaced the file, but the helper could not finish the
     /// steps after the replace. The file changed, so the outcome is unknown.
     case restoreResultUnknown
