@@ -18,7 +18,7 @@
 
 You need an Apple Account with two-factor authentication and an [app-specific password](https://support.apple.com/en-us/102654). Never use your main Apple Account password.
 
-**1. Install.** Use Homebrew. On a Mac, the command installs `icloud-mcp` and the signed helper app. On Linux `amd64` and `arm64`, it installs `icloud-mcp` alone, starting with the release after v1.14.0.
+**1. Install.** Use Homebrew. On a Mac, the command installs `icloud-mcp` and the signed helper app. On Linux `amd64` and `arm64`, it installs `icloud-mcp` alone, starting with release v1.15.0.
 
 ```sh
 brew install --cask thomascrouzet/tap/icloud-mcp

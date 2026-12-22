@@ -2,7 +2,7 @@
 
 ThomasCrouzet/icloud-mcp connecte un agent IA au calendrier, aux contacts et au mail iCloud, sur macOS et Linux. Programme local, en lecture seule par défaut.
 
-Cette page résume le projet en français. Elle correspond à la version 1.14.0.
+Cette page résume le projet en français. Elle correspond à la version 1.15.0.
 Le reste de la documentation est en anglais.
 
 ## Ce que c'est
@@ -49,7 +49,7 @@ brew install --cask thomascrouzet/tap/icloud-mcp
 icloud-mcp setup --host claude-code --write
 ```
 
-Sur Linux, à partir de la version qui suit la v1.14.0, la même commande
+Sur Linux, à partir de la v1.15.0, la même commande
 `brew install` installe le binaire seul avec Homebrew sur Linux (`amd64` et
 `arm64`), sans l'app d'aide. Sinon, téléchargez l'archive de la
 [dernière version](https://github.com/ThomasCrouzet/icloud-mcp/releases/latest),

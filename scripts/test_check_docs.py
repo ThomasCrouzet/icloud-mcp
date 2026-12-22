@@ -244,7 +244,7 @@ QUICKSTART_HOSTS = (
     "zed",
 )
 QUICKSTART_INSTALL = """The cask links `icloud-mcp` into `/opt/homebrew/bin`. On Linux, the same
-command installs `icloud-mcp` alone, starting with the release after v1.14.0.
+command installs `icloud-mcp` alone, starting with release v1.15.0.
 Without Homebrew, or with an earlier release on Linux, install a release archive
 instead. See [install methods](../quickstart.md#install-methods). The examples below use
 `/opt/homebrew/bin/icloud-mcp` as the binary path."""
@@ -759,7 +759,7 @@ class CheckDocsTest(unittest.TestCase):
 
     def test_quickstart_install_paragraph_that_drifts_in_one_file_fails(self):
         self.write_quickstart(
-            "zed", QUICKSTART_INSTALL.replace("starting with the release after v1.14.0", "now")
+            "zed", QUICKSTART_INSTALL.replace("starting with release v1.15.0", "now")
         )
         self.assertFails(
             "docs/quickstart/zed.md: the Linux install paragraph differs from "

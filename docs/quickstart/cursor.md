@@ -17,7 +17,7 @@ brew install --cask thomascrouzet/tap/icloud-mcp
 ```
 
 The cask links `icloud-mcp` into `/opt/homebrew/bin`. On Linux, the same
-command installs `icloud-mcp` alone, starting with the release after v1.14.0.
+command installs `icloud-mcp` alone, starting with release v1.15.0.
 Without Homebrew, or with an earlier release on Linux, install a release archive
 instead. See [install methods](../quickstart.md#install-methods). The examples below use
 `/opt/homebrew/bin/icloud-mcp` as the binary path.

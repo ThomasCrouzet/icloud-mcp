@@ -6,6 +6,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-22
+
+This release adds three tools for the earlier versions of an iCloud Drive file,
+installs the Linux archives with Homebrew, and adds a privacy policy. A caller
+that depends on the earlier behavior must check two changes: the Photos tools
+refuse `include_location` unless you set `ICLOUD_MCP_PHOTOS_LOCATION=true`, and
+`list_photo_albums` returns the kind `shared_album` for a shared album. Install
+the helper app from the same release as the binary.
+
 ### Added
 
 - The 9 Reminders tools, the 9 iCloud Drive tools, and the 7 Photos tools
@@ -19,20 +28,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `list_drive_file_versions` and `read_drive_file_version` list and read the
   earlier versions of an iCloud Drive file. `restore_drive_file_version`
   replaces the current text with an earlier version. It refuses a conflict
-  version, waits up to 120 seconds for the upload, and returns
-  `outcome_unknown` when the file state cannot prove the write. The `full`
-  preset registers 70 tools on macOS. (#345)
+  version and a version with another file name extension, waits up to 120
+  seconds for the upload, and returns `outcome_unknown` when the file state
+  cannot prove the write. The `full` preset registers 70 tools on macOS. (#345)
 - `list_photo_albums` returns the kind `shared_album` and accepts an optional
   `kind` filter. The filter needs a helper from the same release. (#346)
-- The Homebrew cask installs the Linux amd64 and arm64 archives, starting with
-  the first release after 1.14.0. (#417)
+- The Homebrew cask installs the Linux amd64 and arm64 archives. (#417)
 - An opt-in live smoke suite checks Calendar, Contacts, and Mail on
   `icloud-mcp-test-*` resources of a real account and removes them. It runs only
   on a maintainer machine and refuses to run in CI. See `docs/live-smoke.md`.
   (#405)
 - Research record 0011 lists the iCloud behaviors that the code assumes, with
   the results of a live run on 2026-12-22, and marks the unmeasured ones. (#392)
-
 - A [privacy policy](docs/privacy.md) states what the software reads, where the
   data goes, and how to withdraw access. The MCPB manifest links to it and to the
   Apple privacy policy.
