@@ -62,16 +62,18 @@ The probe changes the order of the issue as the desk research comment asks:
 The first full run failed on every online request before the request was sent,
 minutes after the App ID was registered. For some time after that, requests that
 pass at other times returned status 401. The table counts the direct REST reads
-of each read-only run. It leaves out the request for 101 playlists, which Apple
-refuses with status 400.
+of each read-only run, 8 per run. It leaves out the request for 101 playlists,
+which Apple refuses with status 400. Times are in UTC.
 
 | Read-only runs on 2026-12-22 | Status 401 |
 |------------------------------|------------|
-| One run, about 14:50 | 5 of 10 |
-| Four runs, from about 16:55 | 1 of 40 |
-| Three runs, about 19:00 | 0 of 30 |
+| One run at 14:41 | 0 of 8 |
+| One run at 14:51 | 4 of 8 |
+| Four runs from 15:52 to 15:58 | 1 of 32 |
+| Three runs from 17:59 to 18:02 | 0 of 24 |
 
-The second write run followed at 19:03. Only its DELETE returned 401.
+The first write run, at 14:41, also got 401 on 2 of these 8 reads. The second
+write run started at 18:03. Only its DELETE returned 401.
 
 The decrease fits a new App ID that becomes known to the Apple servers over some
 hours. The cause is not proven. The helper reports a 401 as an error and does not
