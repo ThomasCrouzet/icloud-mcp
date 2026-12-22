@@ -212,6 +212,34 @@ call returns `outcome_unknown` with reason `unconfirmed`. The local file may
 already hold the restored text. The server does not repeat the write. Read the
 item with `get_drive_item`, and restore again only with its new `modified`.
 
+After the replace call, the helper reads the state of the file again in the same
+coordination, and that state decides. A file is proven unchanged only when its
+inode, size, modification date, and change date equal the values from before
+the call.
+
+- The replace call fails and the file is proven unchanged: the call returns
+  `internal_error` with reason `file_error`, and the file keeps its text.
+- The replace call fails and the file changed, or its state cannot be read: the
+  call returns `outcome_unknown` with reason `unconfirmed`.
+- The replace call returns without an error and the file did not change: the
+  call returns `outcome_unknown`, never a success. One case is a success: the
+  file already holds exactly the text of the version, so there was nothing to
+  change. A version with the same text, or with the same modification date as
+  the file, is therefore no false alarm.
+
+A file that macOS does not report as an iCloud item has nothing to upload. The
+expected cases are a Mac with iCloud Drive turned off or signed out, and a name
+that iCloud does not sync, such as `*.nosync`. No signed-out Mac was tested. A
+restore of such a file still writes the text. Then the wait runs for the full
+120 seconds, the helper holds the single change slot for that time (see below),
+and the call ends as `outcome_unknown` with reason `unconfirmed`. The restored
+text is already in the file, and no upload follows, so the upload part of the
+unknown outcome does not apply. Read the item with `get_drive_item` to see the
+result. The helper does not skip this wait for such a file. The system can give
+the same answer for "not an iCloud item" and for "unknown", and only an explicit
+answer ends the wait at once. The live check on a real Drive file shows whether
+a Drive file reports an iCloud item.
+
 The 120 second wait sits inside longer deadlines, so the inner layer reports
 the real result first:
 
@@ -233,17 +261,26 @@ A helper that is older than the server answers `validation` with reason
 version of the server. The server does not retry such a call.
 
 What the upload wait proves, and what it does not. The helper reads
-`ubiquitousItemIsUploaded` of the file. Apple documents the key as "true if
-this item's data has been uploaded to iCloud storage"
-(`NSURLUbiquitousItemIsUploadedKey`, Foundation). The documentation does not
-tie the flag to the content of one change. Right after the replace, the flag
-can still hold its value from before the restore, and the wait can end early.
-No Apple documentation names a signal that says "this content was uploaded", so
-the server does not claim one. A state that cannot be read, or that has no
-value, is never a confirmed upload: the wait keeps polling and ends as
-`outcome_unknown`. Only an explicit answer that the file is not an iCloud item
-skips the wait. The live check of a restore on a real iCloud Drive file covers
-this limit.
+`ubiquitousItemIsUploaded` of the file. Apple documents the key
+(`NSURLUbiquitousItemIsUploadedKey`, Foundation) as "a Boolean value that
+indicates whether the system uploads the item's data to iCloud storage", and
+says the value "is `true` if the system uploads this item to iCloud; otherwise,
+`false`" (Apple Developer Documentation, read 2026-12-22,
+https://developer.apple.com/documentation/foundation/urlresourcekey/ubiquitousitemisuploadedkey).
+The flag belongs to the item. It does not belong to one change. Right after the
+replace, the flag can still hold its value from before the restore, and the
+wait can end early. So the server does not claim that the flag proves the
+upload of the restored content.
+
+The same Apple page says not to poll this key inside a coordination block, and
+to use `NSMetadataQuery` or an `NSFilePresenter` delegate to be notified when
+the status changes. The helper polls outside any coordination block. A later
+version could wait with `NSMetadataQuery`. The page ties that notification to
+the status of the item, and it names no signal for the content of one change,
+so the limit stays. A state that cannot be read, or that has no value, is never
+a confirmed upload: the wait keeps polling and ends as `outcome_unknown`. Only an
+explicit answer that the file is not an iCloud item skips the wait. The live
+check of a restore on a real iCloud Drive file covers this limit.
 
 Every other Drive tool keeps the 25 second tool deadline. The server has no
 tool to resolve a conflicted file and no tool to delete a version.
@@ -279,7 +316,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
 | `validation` | `unknown_op` | The helper app is older than the server and does not know the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
-| `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds, or it was cancelled or failed after the file was replaced. Read the item before any retry. |
+| `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left the file unchanged. Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |

@@ -155,7 +155,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
-| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch, or `restore_drive_file_version` did not see the upload confirmed in 120 seconds, or was cancelled or failed after it replaced the file. Read the item again before a retry. |
+| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch, or `restore_drive_file_version` did not see the upload confirmed in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or was cancelled or failed after it replaced the file, or its replace failed on a changed file, or returned and left the file unchanged. Read the item again before a retry. |
 | `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
 ## Photos

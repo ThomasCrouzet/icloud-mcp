@@ -654,18 +654,31 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// `uploadUnconfirmed`. A transient error is normal here: the probe saw
     /// one before the upload landed.
     ///
-    /// Known limit (F6): Apple documents `ubiquitousItemIsUploaded` as "true if
-    /// this item's data has been uploaded to iCloud storage". No Apple
-    /// documentation ties the flag to the content of one change, so right after
-    /// the replace the flag can still hold its value from before the restore
-    /// and the wait can end early. This code does not claim more than the flag
-    /// states. The live check of the restore covers it. Apple also says to poll
-    /// this key outside a coordination block, as this wait does.
+    /// Known limit (F6, N10): Apple documents `ubiquitousItemIsUploadedKey` as
+    /// "a Boolean value that indicates whether the system uploads the item's
+    /// data to iCloud storage", and says the value is true "if the system
+    /// uploads this item to iCloud" (read 2026-12-22,
+    /// https://developer.apple.com/documentation/foundation/urlresourcekey/ubiquitousitemisuploadedkey).
+    /// The flag belongs to the item, not to one change. Right after the replace
+    /// it can still hold its value from before the restore, and the wait can
+    /// end early. This code does not claim more than the flag states. The live
+    /// check of the restore covers it.
     ///
-    /// On the macOS of the test Mac, a file outside iCloud reports no
-    /// `isUbiquitousItem` value (nil, not false). That is not an explicit
-    /// answer, so such a file ends as `uploadUnconfirmed`. A file in iCloud
-    /// Drive reports true.
+    /// The same page says not to poll the key inside a coordination block, and
+    /// to use `NSMetadataQuery` or an `NSFilePresenter` delegate to be told
+    /// when the status changes. This wait polls outside any coordination
+    /// block. `NSMetadataQuery` is the documented way a later version could
+    /// wait. The page names no signal for the content of one change, so that
+    /// would not remove the limit.
+    ///
+    /// A file that macOS does not report as an iCloud item reports no
+    /// `isUbiquitousItem` value (nil, not false) on the test Mac. That is not
+    /// an explicit answer, so such a file waits the full `seconds` (120 s for a
+    /// restore), holds the single change slot of the helper, and ends as
+    /// `uploadUnconfirmed`, with the restored text already in the file. The
+    /// `false` of `FileManager.isUbiquitousItem(at:)` is no shortcut, because
+    /// it can also mean "unknown". A file in iCloud Drive is expected to report
+    /// true, and the live check on a real Drive file decides.
     private func waitForUpload(_ url: URL, seconds: TimeInterval) throws {
         let deadline = Date().addingTimeInterval(seconds)
         while true {

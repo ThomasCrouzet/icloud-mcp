@@ -183,3 +183,44 @@ this note states the code. Measurements are not changed.
   names a signal for the new content. `docs/drive.md` states this limit, and the
   live check covers it. A restore holds the single change slot of the helper for
   up to 135 seconds, and a helper older than the server answers `unknown_op`.
+
+## Second correction after the follow-up review of #345 (2026-12-22)
+
+The text above stays as accepted. This note states the code, and it replaces the
+Apple wording of the first correction.
+
+- **State decides after the replace.** The helper reads the state of the file
+  again after the replace call, in the same coordination. A throw does not mean
+  "unchanged": Apple documents an in-place overwrite and names no state after a
+  failure. A file is proven unchanged only with the same inode, size,
+  modification date, and change date. A throw on a proven unchanged file stays a
+  plain `internal_error` with reason `file_error`. A throw on a changed file, or
+  on a file that cannot be read, is `outcome_unknown`. A call that returns
+  without an error and leaves the file unchanged is `outcome_unknown` too, and
+  never a success. The one exception is a file that already holds exactly the
+  text of the version: the restore had nothing to change, so it is a success.
+  This replaces the sentence "every failure reaches the caller as
+  `outcome_unknown`" in the first correction, which left out the replace call
+  itself.
+- **A file that is not an iCloud item.** A file that macOS does not report as an
+  iCloud item waits the full 120 seconds, holds the single change slot of the
+  helper for that time, and ends as `outcome_unknown` with reason `unconfirmed`.
+  The text of the version is already in the file. The helper takes no shortcut
+  on `FileManager.isUbiquitousItem(at:) == false`, because that answer can also
+  mean "unknown". The live check on a real Drive file decides whether to change
+  this.
+- **Apple wording (replaces the quotation in the first correction).** Apple
+  documents `NSURLUbiquitousItemIsUploadedKey` as "a Boolean value that
+  indicates whether the system uploads the item's data to iCloud storage", and
+  says the value is true "if the system uploads this item to iCloud; otherwise,
+  false" (read 2026-12-22,
+  https://developer.apple.com/documentation/foundation/urlresourcekey/ubiquitousitemisuploadedkey).
+  The same page says to wait for an upload with `NSMetadataQuery` or an
+  `NSFilePresenter` delegate, and not to poll the key inside a coordination
+  block. So the statement "no Apple documentation names a signal" is withdrawn:
+  Apple names `NSMetadataQuery` to be notified of a status change. That change
+  is a change of the status of the item, and the page names no signal for the
+  content of one change. The flag stays item-level, and the limit in
+  `docs/drive.md` stays. The helper polls outside any coordination block. The
+  implementation does not change: a later version can wait with
+  `NSMetadataQuery`.
