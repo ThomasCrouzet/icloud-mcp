@@ -1871,6 +1871,146 @@ class HelperMutationTests(unittest.TestCase):
             template, "on_arm must not hold the linux-amd64 checksum or archive URL"
         )
 
+    def test_cask_template_with_blank_lines_and_spaces_in_the_linux_blocks_passes(self):
+        # Normal whitespace handling: trailing blanks, extra blank lines, and a
+        # different indentation inside a block do not change the lines.
+        template = self.template.replace(
+            '      sha256 "@SHA256_LINUX_ARM64@"\n',
+            '\n\n        sha256 "@SHA256_LINUX_ARM64@"   \n\n',
+            1,
+        ).replace('      url "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-linux-amd64', '\turl "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-linux-amd64', 1)
+        self.assertNotEqual(template, self.template)
+        status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+        self.assertEqual(status, 0, output)
+
+    def test_cask_template_with_a_stanza_order_swapped_in_a_block_passes(self):
+        arm = self.template.index("    on_arm do\n")
+        intel = self.template.index("    on_intel do\n")
+        block = self.template[arm:intel]
+        lines = block.splitlines(keepends=True)
+        swapped = lines[0] + lines[3] + lines[2] + lines[1] + lines[4]
+        template = self.template[:arm] + swapped + self.template[intel:]
+        self.assertNotEqual(template, self.template)
+        status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+        self.assertEqual(status, 0, output)
+
+    ARM_SHA = '      sha256 "@SHA256_LINUX_ARM64@"\n'
+    ARM_URL = (
+        '      url "https://github.com/ThomasCrouzet/icloud-mcp/releases/download/'
+        'v#{version}/icloud-mcp-v#{version}-linux-arm64.tar.gz"\n'
+    )
+
+    def test_cask_template_with_a_comment_that_hides_the_wrong_archive(self):
+        # The reviewer's reproduction (m29): the placeholder and the URL of
+        # the right archive stand in comments, the real lines name the macOS
+        # archive with a checksum that exists. Homebrew would install a macOS
+        # binary on Linux arm64.
+        darwin_url = self.ARM_URL.replace("linux-arm64", "darwin-arm64")
+        template = self.template.replace(
+            self.ARM_SHA + "\n" + self.ARM_URL,
+            "      # " + self.ARM_SHA.lstrip()
+            + '      sha256 "@SHA256_DARWIN_ARM64@"\n'
+            + "      # " + self.ARM_URL.lstrip()
+            + darwin_url,
+            1,
+        )
+        self.assertNotEqual(template, self.template)
+        self.assertPairingRejected(
+            template,
+            "on_linux holds a line that the cask must not have: "
+            "'# sha256 \"@SHA256_LINUX_ARM64@\"'",
+        )
+
+    def test_cask_template_with_other_lines_in_the_linux_blocks(self):
+        intel_url = self.ARM_URL.replace("linux-arm64", "linux-amd64")
+        cases = {
+            "a comment": (self.ARM_URL, self.ARM_URL + "      # note\n", "# note"),
+            "a trailing comment": (
+                self.ARM_SHA, self.ARM_SHA.rstrip("\n") + " # note\n",
+                'sha256 "@SHA256_LINUX_ARM64@" # note',
+            ),
+            "a comment with the real url": (
+                self.ARM_URL, "      # " + self.ARM_URL.lstrip() + self.ARM_URL.replace("linux-arm64", "darwin-arm64"),
+                "# url \"https://github.com/ThomasCrouzet/icloud-mcp/releases/download/v#{version}/icloud-mcp-v#{version}-linux-arm64.tar.gz\"",
+            ),
+            "a foreign host": (
+                self.ARM_URL, self.ARM_URL.replace("github.com/ThomasCrouzet/icloud-mcp", "evil.example/x"),
+                "evil.example/x",
+            ),
+            "a suffix after the archive": (
+                self.ARM_URL, self.ARM_URL.replace('.tar.gz"', '.tar.gz.evil"'), ".tar.gz.evil",
+            ),
+            "a zero checksum with the placeholder in a comment": (
+                self.ARM_SHA, '      sha256 "' + "0" * 64 + '"\n      # sha256 "@SHA256_LINUX_ARM64@"\n',
+                "0" * 64,
+            ),
+            "an =begin block": (
+                self.ARM_URL, "=begin\n" + self.ARM_URL + "=end\n", "=begin",
+            ),
+            "a binary stanza": (self.ARM_URL, self.ARM_URL + '      binary "other"\n', 'binary "other"'),
+            "a second url": (self.ARM_URL, self.ARM_URL + intel_url, "linux-amd64.tar.gz"),
+            "a second sha256": (
+                self.ARM_SHA, self.ARM_SHA + '      sha256 "@SHA256_LINUX_AMD64@"\n', '"@SHA256_LINUX_AMD64@"'
+            ),
+            "an artifact stanza (T7)": (
+                self.ARM_URL, self.ARM_URL + '      artifact "icloud-mcp", target: "/tmp/x"\n', "artifact"
+            ),
+            "a postflight stanza (T8)": (
+                self.ARM_URL,
+                self.ARM_URL + '      postflight do\n        system "true"\n      end\n',
+                "postflight",
+            ),
+        }
+        for name, (old, new, fragment) in cases.items():
+            with self.subTest(name=name):
+                self.assertIn(old, self.template)
+                template = self.template.replace(old, new, 1)
+                self.assertNotEqual(template, self.template)
+                self.assertPairingRejected(template, "on_linux holds a line that the cask must not have: ")
+                status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+                self.assertIn(fragment, output)
+
+    def test_cask_template_with_other_lines_in_on_linux_outside_the_blocks(self):
+        cases = {
+            "a comment before the blocks": ("  on_linux do\n", "  on_linux do\n    # note\n", "# note"),
+            "a comment between the blocks": ("    on_intel do\n", "    # note\n    on_intel do\n", "# note"),
+            "an =begin block": ("    on_intel do\n", "=begin\n    on_intel do\n", "=begin"),
+            "a stanza after the blocks": (
+                "    end\n  end\n\n  name", '    end\n    binary "other"\n  end\n\n  name', 'binary "other"'
+            ),
+            "a postflight after the blocks": (
+                "    end\n  end\n\n  name",
+                '    end\n    postflight do\n      system "true"\n    end\n  end\n\n  name',
+                "postflight",
+            ),
+            "a stanza before the blocks": ("  on_linux do\n", '  on_linux do\n    sha256 "@SHA256_DARWIN_ARM64@"\n', "@SHA256_DARWIN_ARM64@"),
+        }
+        for name, (old, new, fragment) in cases.items():
+            with self.subTest(name=name):
+                self.assertIn(old, self.template)
+                template = self.template.replace(old, new, 1)
+                self.assertPairingRejected(template, "on_linux holds a line that the cask must not have: ")
+                status, output = self.run_guard(None, None, extra={guard.CASK_TEMPLATE: template})
+                self.assertIn(fragment, output)
+
+    def test_cask_template_with_a_duplicate_on_arm_block(self):
+        # The pairing check alone must refuse it (#417, mutation u6).
+        block = (
+            "    on_arm do\n" + self.ARM_SHA + "\n" + self.ARM_URL + "    end\n"
+        )
+        self.assertIn(block, self.template)
+        self.assertPairingRejected(
+            self.template.replace(block, block + block, 1),
+            "on_linux must hold exactly one on_arm block",
+        )
+
+    def test_cask_template_with_a_duplicate_sha256_line_in_a_cpu_block(self):
+        # The pairing check alone must refuse it (#417, mutation u8).
+        self.assertPairingRejected(
+            self.template.replace(self.ARM_SHA, self.ARM_SHA + self.ARM_SHA, 1),
+            'on_arm must hold exactly one \'sha256 "@SHA256_LINUX_ARM64@"\' for linux-arm64',
+        )
+
     def test_cask_template_without_the_linux_block(self):
         start = self.template.index("  on_linux do\n")
         end = self.template.index("  end\n", self.template.index("on_intel do")) + len("  end\n")

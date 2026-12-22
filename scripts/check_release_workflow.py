@@ -73,7 +73,9 @@ Checks:
     full commit SHA is a repository setting, not a rule of this guard. The cask template
     keeps the app and binary stanzas, the bare macos symbol, and the livecheck.
     The helper app, its uninstall stanza, its caveats, and the macOS
-    requirements stay inside on_macos. on_linux holds only the two archives.
+    requirements stay inside on_macos. on_linux holds the on_arm and on_intel
+    blocks, each with its own checksum line and archive line, and no other line:
+    a comment, an =begin block, or an extra stanza is refused.
     Dependabot: a pull_request run uses the workflow file of the pull request,
     so a job that runs dependabot/fetch-metadata with a write token skips the
     updates of that action, and .github/dependabot.yml keeps that action out of
@@ -1251,6 +1253,7 @@ def check_hygiene_command(root, errors):
 CASK_ARCHIVE_URL = (
     "releases/download/v#{version}/icloud-mcp-v#{version}-%s.tar.gz"
 )
+CASK_URL_PREFIX = "https://github.com/ThomasCrouzet/icloud-mcp/"
 CASK_CHECKSUMS = {
     "darwin-arm64": "@SHA256_DARWIN_ARM64@",
     "linux-amd64": "@SHA256_LINUX_AMD64@",
@@ -1310,6 +1313,44 @@ def check_cask_linux_pairing(linux, errors):
             )
 
 
+def check_cask_linux_lines(linux, errors):
+    """Refuse every line of on_linux that the two CPU blocks do not need (#417).
+
+    The lines are compared after the normal whitespace handling: the edges of a
+    line are cut and a blank line is dropped. A comment, an =begin block, an extra stanza, a second block, and any other
+    line are not blank, so each one is refused. Each CPU block holds its
+    checksum line and its archive line, in any order, and nothing else.
+    """
+    blocks = {}
+    for opener, target, _ in CASK_LINUX_CPUS:
+        blocks[f"{opener} do"] = sorted(
+            (
+                f'sha256 "{CASK_CHECKSUMS[target]}"',
+                f'url "{CASK_URL_PREFIX}{CASK_ARCHIVE_URL % target}"',
+            )
+        )
+    lines = [line.strip() for line in linux.splitlines() if line.strip()]
+    seen = set()
+    index = 0
+    while index < len(lines):
+        body = lines[index + 1 : index + 3]
+        if (
+            lines[index] in blocks
+            and lines[index] not in seen
+            and len(body) == 2
+            and sorted(body) == blocks[lines[index]]
+            and lines[index + 3 : index + 4] == ["end"]
+        ):
+            seen.add(lines[index])
+            index += 4
+            continue
+        errors.append(
+            f"{CASK_TEMPLATE}: on_linux holds a line that the cask must not have: "
+            f"{lines[index]!r}"
+        )
+        index += 1
+
+
 def check_cask_template(root, errors):
     path = root / CASK_TEMPLATE
     try:
@@ -1347,6 +1388,7 @@ def check_cask_template(root, errors):
             errors.append(f"{CASK_TEMPLATE}: on_linux must choose the archive with on_arm and on_intel")
         else:
             check_cask_linux_pairing(linux, errors)
+        check_cask_linux_lines(linux, errors)
         for stanza in CASK_MACOS_ONLY:
             if stanza in linux:
                 errors.append(
