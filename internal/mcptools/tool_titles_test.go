@@ -7,9 +7,11 @@ import (
 	"testing"
 )
 
-// TestEveryToolHasTitle reads tools/list of the full preset, which registers
-// all 67 tools, and checks that each tool declares a unique title. A host shows
-// the title instead of the raw name when it asks the user to approve a call.
+// TestEveryToolHasTitle reads tools/list of the full preset and checks that each
+// tool declares a unique title. The full preset lists 67 tools. It is not every
+// tool: the seven Music tools join no preset, so 74 tools exist with them on.
+// A host shows the title instead of the raw name when it asks the user to
+// approve a call.
 func TestEveryToolHasTitle(t *testing.T) {
 	s := presetToolListServer(t, "full")
 	response, err := json.Marshal(s.HandleMessage(context.Background(),
