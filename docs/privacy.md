@@ -24,7 +24,7 @@ notifications.
 
 | Domain | Data |
 |--------|------|
-| Calendar | Calendars and events, with titles, dates, locations, map coordinates, notes, links, alarms, and recurrence. It reports that an event has organizer or attendee data, and never returns the addresses |
+| Calendar | Calendars and events, with titles, dates, locations, map coordinates, notes, links, alarms, and recurrence. It reports that an event carries organizer or attendee metadata, and never returns the addresses |
 | Contacts | Contact groups and cards, with names, organizations, phone numbers, email and postal addresses, birthdays and other dates, notes, links, social and messaging profiles, related names, and photos |
 | Mail | Mailbox names, message metadata, message text, attachments, and drafts |
 | Reminders | Lists and reminders, with titles, dates, notes, links, locations, alarms, and recurrence |
@@ -51,8 +51,8 @@ permission allows.
   contact Apple to check the signature of the app.
 - **People you interact with.** If you enable Mail send, a message goes to the
   recipients that the call names and that your allowlist permits. When a call
-  changes or deletes an event that has organizer or attendee data, iCloud can
-  notify those people.
+  changes or deletes an event that carries organizer or attendee metadata, iCloud
+  can notify those people.
 
 The software itself sends your data to no other destination. The maintainer does
 not sell or share it, because the maintainer does not receive it.
@@ -63,10 +63,11 @@ not sell or share it, because the maintainer does not receive it.
   Keychain, in the Linux Secret Service, or in a file that only you can read. See
   [credential storage](setup.md#credential-storage).
 - **Host file.** The setup command can write the configuration file of your host.
-  Setup writes your Apple Account email address, the type of password store, the
-  permissions and switches, and your time zone. With Mail, it can also write your
-  Mail address, the Drafts mailbox name, and the recipients that you allow. It
-  does not write the password. Setup keeps a backup of the previous file next to
+  Setup writes your Apple Account email address, the permissions, the read-only
+  and domain switches, and the password source, which includes the path of a
+  password file. It also writes your time zone when it has one. With Mail, it can
+  also write your Mail address, the Drafts mailbox name, and the recipients that
+  you allow. It does not write the password. Setup keeps a backup of the previous file next to
   it, with all of its previous content.
 - **MCPB bundle settings.** If you install the bundle, your host stores the
   settings that you enter, with the passwords. The bundle marks the passwords as

@@ -237,6 +237,36 @@ func TestExportRefusesABadReply(t *testing.T) {
 	}
 }
 
+func TestExportRefusesALocation(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpExportAsset] = Export{
+		Asset:    Asset{ID: "A/1", Location: &Location{Latitude: 45.7, Longitude: 4.8}},
+		MIMEType: "image/jpeg", Bytes: 2, Width: 1, Height: 1,
+		ImageBase64: base64.StdEncoding.EncodeToString([]byte{0xFF, 0xD8}),
+	}
+	_, err := newClient(helper).Export(context.Background(), "A/1", 0)
+	if typed := helperclient.AsError(err); typed == nil || typed.Code != helperclient.CodeProtocolError {
+		t.Fatalf("error = %v, want protocol_error", err)
+	}
+}
+
+// The change is already applied when the reply arrives, so an error would
+// report a completed change as failed.
+func TestUpdateFlagsDropsALocation(t *testing.T) {
+	helper := newFakeHelper()
+	favorite := true
+	helper.replies[OpUpdateAsset] = AssetResult{Asset: Asset{
+		ID: "A/1", Favorite: true, Location: &Location{Latitude: 45.7, Longitude: 4.8},
+	}}
+	asset, err := newClient(helper).UpdateFlags(context.Background(), UpdateArgs{ID: "A/1", Favorite: &favorite})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if asset.Location != nil || !asset.Favorite {
+		t.Fatalf("asset = %+v, want the change without a location", asset)
+	}
+}
+
 func TestExportBoundsTheEncodedImage(t *testing.T) {
 	for _, extra := range []int{0, 1} {
 		helper := newFakeHelper()

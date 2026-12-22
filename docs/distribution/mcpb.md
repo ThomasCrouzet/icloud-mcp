@@ -163,7 +163,7 @@ python3 scripts/mcpb.py build \
 
 `verify` prints one JSON object. It checks the entry set, manifest fields,
 version equality with `server.json`, executable mode, one platform, path and
-credential rules, and the extracted binary. It requires the three helper
+credential rules, and the extracted binary. It requires the four helper
 switches in a macOS manifest and rejects them in any other one. It runs
 `-version` and requires the reported version to equal the manifest version. A
 failure prints a JSON error and exits with status 1. Use `--no-exec` on a host

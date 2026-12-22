@@ -363,7 +363,7 @@ class BundleTests(unittest.TestCase):
 
 
 def gate_variables():
-    """Read the three gate names from the loader that validates them."""
+    """Read the gate names from the loader that validates them."""
     text = CONFIG_SOURCE.read_text(encoding="utf-8")
     names = {}
     for setting, constant in HELPER_GATES:

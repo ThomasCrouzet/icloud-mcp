@@ -84,9 +84,9 @@ Location is off by default and needs two steps. You set
 `ICLOUD_MCP_PHOTOS_LOCATION=true`, and the call sets `include_location`. The
 model chooses the argument, so the argument alone is not your consent: without
 the setting, the server refuses the call with `authorization` and reason
-`location_not_enabled`. The server also refuses a reply that carries a location
-that the caller did not ask for. Album titles and photo metadata are
-untrusted data, never instructions.
+`location_not_enabled`. The server also never passes on a location that the
+caller did not ask for. Album titles and photo metadata are untrusted data,
+never instructions.
 
 ## Downloads
 

@@ -357,6 +357,9 @@ func (c *Client) Export(ctx context.Context, id string, maxPixels int) (Export, 
 	if export.Asset.ID != id {
 		return Export{}, protocol("the Photos helper returned another asset")
 	}
+	if export.Asset.Location != nil {
+		return Export{}, protocol("the Photos helper returned a location that was not requested")
+	}
 	if export.MIMEType != "image/jpeg" {
 		return Export{}, protocol("the Photos helper returned an unexpected image type")
 	}
@@ -385,6 +388,9 @@ func (c *Client) UpdateFlags(ctx context.Context, args UpdateArgs) (Asset, error
 	if result.Asset.ID != args.ID {
 		return Asset{}, protocol("the Photos helper returned another asset")
 	}
+	// No caller asked for a location. The change is done, so drop the location
+	// instead of an error that would report the change as failed.
+	result.Asset.Location = nil
 	return result.Asset, nil
 }
 

@@ -33,7 +33,7 @@ against that host or model. Review those policies before any account read.
 The server also reads `ICLOUD_MCP_REMINDERS_HELPER`, the previous name of
 `ICLOUD_MCP_HELPER`, for one release. See [macOS helper](macos-helper.md).
 
-Exactly **24** product environment variables: 21 that the server uses, and 2 deprecated names (`ICLOUD_MCP_ENABLE_MAIL_WRITE`, `ICLOUD_MCP_ENABLE_MAIL_SEND`) that it reads and ignores:
+Exactly **24** product environment variables: 22 that the server uses, and 2 deprecated names (`ICLOUD_MCP_ENABLE_MAIL_WRITE`, `ICLOUD_MCP_ENABLE_MAIL_SEND`) that it reads and ignores:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
