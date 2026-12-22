@@ -38,12 +38,31 @@ public final class MapsBudget: @unchecked Sendable {
         self.now = now
     }
 
-    private static let origin = ContinuousClock.now
+    /// The clock of the production budget. It is a `ContinuousClock`: this
+    /// clock keeps counting while the Mac sleeps and ignores the wall clock.
+    /// `SuspendingClock` and the system uptime stop during sleep, so old calls
+    /// would not leave the window while the Mac sleeps.
+    ///
+    /// Limit of the tests: no unit test can prove the sleep behavior, because a
+    /// test cannot put the Mac to sleep and every other test injects its own
+    /// clock. The tests prove three smaller things: the type of this clock,
+    /// that `continuousSeconds()` reads this clock, and (in the Go contract
+    /// test of `internal/maps`) that this file names no other clock source.
+    /// "Counts while the Mac sleeps" rests on the Apple documentation of
+    /// `ContinuousClock` and on the live check on a Mac that sleeps.
+    static let productionClock = ContinuousClock()
 
-    /// Seconds since the first use of the budget clock. `ContinuousClock`
-    /// keeps counting while the Mac sleeps and ignores the wall clock.
+    /// The first reading of `productionClock`, the zero of the budget scale.
+    static let origin = productionClock.now
+
+    /// Seconds since the first use of the budget clock.
     @Sendable public static func continuousSeconds() -> TimeInterval {
-        let elapsed = origin.duration(to: ContinuousClock.now).components
+        seconds(on: productionClock, since: origin)
+    }
+
+    /// The seconds that `clock` counted since `origin`.
+    static func seconds<C: Clock>(on clock: C, since origin: C.Instant) -> TimeInterval where C.Duration == Duration {
+        let elapsed = origin.duration(to: clock.now).components
         return TimeInterval(elapsed.seconds) + TimeInterval(elapsed.attoseconds) / 1e18
     }
 

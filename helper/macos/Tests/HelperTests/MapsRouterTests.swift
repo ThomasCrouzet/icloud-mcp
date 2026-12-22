@@ -539,6 +539,30 @@ final class MapsRouterTests: XCTestCase {
         XCTAssertEqual(budget.reserve(), .granted, "code 5 must not start a cool-down")
     }
 
+    /// Code 5 is `no_direction` for directions only. A geocode, a reverse
+    /// geocode, and a search with code 5 are `upstream`, and `details` holds
+    /// the domain and the code 5. Parent decision of 2026-12-22.
+    func testCodeFiveOnAPlaceCallIsUpstreamNotNoDirection() {
+        let calls: [(String, Request)] = [
+            ("geocode", request(.geocode, [("address", .string("x"))])),
+            ("reverse", request(.reverseGeocode, [("latitude", .number(45.75)), ("longitude", .number(4.85))])),
+            ("search", request(.searchPlaces, [("text", .string("x")), ("latitude", .number(45.75)), ("longitude", .number(4.85))])),
+        ]
+        for (name, call) in calls {
+            let service = FakeMapsService()
+            service.failures = [mapKitError(5, "No route")]
+            let (router, _, budget, _) = make(service)
+            let error = failure(router, call)
+            XCTAssertEqual(error?.code, .unavailable, name)
+            XCTAssertNotEqual(error?.reason, ErrorReason.noDirection, "\(name): code 5 is no_direction for directions only")
+            XCTAssertEqual(error?.reason, ErrorReason.upstream, name)
+            XCTAssertEqual(error?.details["domain"], "MKErrorDomain", name)
+            XCTAssertEqual(error?.details["code"], "5", name)
+            XCTAssertNil(error?.retryAfterSeconds, name)
+            XCTAssertEqual(budget.reserve(), .granted, "\(name): code 5 must not start a cool-down")
+        }
+    }
+
     /// Decision of 2026-12-22: a throttle looks like code 4 and no local check
     /// proves it. The twelfth call, which spends the budget, is refused as a
     /// rate limit when it fails with code 4, even though its own call was inside
@@ -699,6 +723,31 @@ final class MapsRouterTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(second - first, 0.19)
         XCTAssertLessThan(second - first, 5)
         XCTAssertLessThan(first, 3600 * 24 * 365, "the clock counts from the first use, not from 1970")
+    }
+
+    /// The production clock is a `ContinuousClock`, and the default reading
+    /// comes from it. A `SuspendingClock` or a wall clock as the default fails
+    /// here. What this test cannot prove: that the clock keeps counting while
+    /// the Mac sleeps. A test cannot put the Mac to sleep, and every other test
+    /// injects its clock, so that part rests on the Apple documentation of
+    /// `ContinuousClock` and on the live check on a Mac that sleeps.
+    func testTheProductionBudgetClockIsTheContinuousClock() {
+        XCTAssertTrue(
+            type(of: MapsBudget.productionClock) == ContinuousClock.self,
+            "the budget clock is \(type(of: MapsBudget.productionClock)), not ContinuousClock"
+        )
+        let direct = MapsBudget.seconds(on: MapsBudget.productionClock, since: MapsBudget.origin)
+        let fromDefault = MapsBudget.continuousSeconds()
+        XCTAssertEqual(fromDefault, direct, accuracy: 0.05, "the default reading does not come from the production clock")
+        XCTAssertGreaterThanOrEqual(fromDefault, direct)
+    }
+
+    /// The reading is in whole and fractional seconds of the clock it gets.
+    func testTheClockReadingCountsSecondsAndFractions() {
+        let clock = ContinuousClock()
+        let origin = clock.now.advanced(by: .seconds(-90) + .milliseconds(-500))
+        let seconds = MapsBudget.seconds(on: clock, since: origin)
+        XCTAssertEqual(seconds, 90.5, accuracy: 0.05)
     }
 
     /// The cap of one request counts real seconds. A request with two

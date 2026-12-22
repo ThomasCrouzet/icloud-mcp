@@ -50,3 +50,52 @@ func TestBoundsEqualTheHelperLimits(t *testing.T) {
 		}
 	}
 }
+
+// swiftCode returns the source of a Swift file without its comments.
+func swiftCode(t *testing.T, path string) string {
+	t.Helper()
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return regexp.MustCompile(`(?m)//.*$`).ReplaceAllString(string(source), "")
+}
+
+// TestTheBudgetClockIsTheContinuousClockInTheSource pins the clock of the Maps
+// budget in the source. A unit test cannot put the Mac to sleep, so no Swift
+// test proves that the clock keeps counting during sleep: every Swift test
+// injects its own clock. This test fails when the budget file names a clock
+// that stops during sleep (SuspendingClock, the system uptime, a dispatch or
+// mach tick) or a wall clock (Date, CFAbsoluteTime), and when the default of
+// the router is not the budget clock. It checks the text, not the behavior.
+// The behavior rests on the Apple documentation of ContinuousClock and on the
+// live check on a Mac that sleeps.
+func TestTheBudgetClockIsTheContinuousClockInTheSource(t *testing.T) {
+	budget := swiftCode(t, "../../helper/macos/Sources/MapsDomain/MapsBudget.swift")
+	if !regexp.MustCompile(`static let productionClock = ContinuousClock\(\)`).MatchString(budget) {
+		t.Error("MapsBudget.swift does not declare the production clock as ContinuousClock()")
+	}
+	for _, word := range []string{
+		"SuspendingClock", "systemUptime", "uptimeNanoseconds", "DispatchTime",
+		"mach_absolute_time", "clock_gettime", "CLOCK_UPTIME_RAW", "ProcessInfo",
+		"Date(", "Date.", "CFAbsoluteTime", "CACurrentMediaTime", "timeIntervalSince1970",
+	} {
+		if regexp.MustCompile(`\b` + regexp.QuoteMeta(word)).MatchString(budget) {
+			t.Errorf("MapsBudget.swift uses %q: the budget clock must be ContinuousClock only", word)
+		}
+	}
+	if n := len(regexp.MustCompile(`\bContinuousClock\b`).FindAllString(budget, -1)); n != 1 {
+		t.Errorf("MapsBudget.swift names ContinuousClock %d times, want 1 (the production clock)", n)
+	}
+	if !regexp.MustCompile(`seconds\(on: productionClock, since: origin\)`).MatchString(budget) {
+		t.Error("continuousSeconds() does not read the production clock")
+	}
+	router := swiftCode(t, "../../helper/macos/Sources/MapsDomain/MapsRouter.swift")
+	if !regexp.MustCompile(`monotonic: @escaping @Sendable \(\) -> TimeInterval = MapsBudget\.continuousSeconds`).MatchString(router) {
+		t.Error("MapsRouter.swift: the default request clock is not MapsBudget.continuousSeconds")
+	}
+	domain := swiftCode(t, "../../helper/macos/Sources/MapsDomain/MapsDomain.swift")
+	if !regexp.MustCompile(`budget: MapsBudget = MapsBudget\(\)`).MatchString(domain) {
+		t.Error("MapsDomain.swift: the default budget is not MapsBudget() with its production clock")
+	}
+}
