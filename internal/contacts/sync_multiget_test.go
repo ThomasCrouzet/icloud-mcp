@@ -32,6 +32,8 @@ const (
 	multigetHuge       multigetMode = "huge"
 	multigetRedirect   multigetMode = "redirect"
 	multigetBadETag    multigetMode = "bad-etag"
+	multigetUnauth     multigetMode = "unauthorized"
+	multigetThrottled  multigetMode = "throttled"
 )
 
 // multigetFixture serves an address book whose sync report names count cards
@@ -118,6 +120,10 @@ func (f *multigetFixture) Do(req *http.Request) (*http.Response, error) {
 		return httpResponse(req, http.StatusForbidden, "", nil), nil
 	case multigetNotAllowed:
 		return httpResponse(req, http.StatusNotImplemented, "", nil), nil
+	case multigetUnauth:
+		return httpResponse(req, http.StatusUnauthorized, "", nil), nil
+	case multigetThrottled:
+		return httpResponse(req, http.StatusTooManyRequests, "", nil), nil
 	case multigetOmitsHalf:
 		return httpResponse(req, http.StatusMultiStatus, multi(rows[:len(rows)/2]...), nil), nil
 	case multigetNoData:
@@ -294,6 +300,24 @@ func TestContactChangesMultigetReportsAGoneCardAsDeleted(t *testing.T) {
 	}
 	if got := f.count("GET", ""); got != 0 {
 		t.Fatalf("GET count = %d, want 0", got)
+	}
+}
+
+// A refusal of the multiget (403, 501) falls back to GET, because the GET path
+// still works. A 401 or a 429 is not a refusal of the REPORT: it says that the
+// credential or the rate limit blocks every request. The fallback must not hide
+// it, and it must not send 25 more requests into the same refusal.
+func TestContactChangesDoNotHideAuthenticationOrRateLimitBehindTheGETFallback(t *testing.T) {
+	cases := map[multigetMode]Code{multigetUnauth: CodeAuthentication, multigetThrottled: CodeRateLimited}
+	for mode, code := range cases {
+		t.Run(string(mode), func(t *testing.T) {
+			f := newMultigetFixture(25, mode)
+			_, err := f.read(t)
+			requireCode(t, err, code)
+			if got := f.count("GET", ""); got != 0 {
+				t.Fatalf("GET count = %d, want 0 after a 401 or 429 on the multiget", got)
+			}
+		})
 	}
 }
 
