@@ -28,8 +28,11 @@ type Deps struct {
 	// required only when its capability is effective.
 	DriveService  DriveService
 	PhotosService PhotosService
-	Audit         *security.AuditLogger
-	Redactor      *security.Redactor
+	// MapsService talks to the Maps domain of the same helper. Each call
+	// sends its query to Apple: see decision 0011.
+	MapsService MapsService
+	Audit       *security.AuditLogger
+	Redactor    *security.Redactor
 
 	// DefaultLocation is the timezone used to interpret start/end values
 	// supplied without an explicit RFC3339 offset (ICLOUD_MCP_DEFAULT_TZ).
@@ -120,6 +123,10 @@ type CapabilityPlan struct {
 	driveDelete bool
 	photosRead  bool
 	photosWrite bool
+
+	// mapsRead holds the four Maps tools. They write nothing, so global
+	// read-only never clears it.
+	mapsRead bool
 }
 
 // NewCapabilityPlanFromConfig builds the plan from an effective capability
@@ -175,6 +182,7 @@ func NewCapabilityPlanFromConfig(readOnly bool, set config.CapabilitySet) Capabi
 		driveDelete: set.DriveDelete && set.DriveRead,
 		photosRead:  set.PhotosRead,
 		photosWrite: set.PhotosWrite && set.PhotosRead,
+		mapsRead:    set.MapsRead,
 	}
 }
 
@@ -323,6 +331,12 @@ func (p CapabilityPlan) PhotosReadEnabled() bool { return p.photosRead }
 // PhotosWriteEnabled reports whether the Photos write tools are effective.
 func (p CapabilityPlan) PhotosWriteEnabled() bool { return p.photosWrite }
 
+// MapsReadEnabled reports whether the four Maps tools are effective.
+func (p CapabilityPlan) MapsReadEnabled() bool { return p.mapsRead }
+
+// MapsEnabled reports whether any Maps capability is effective.
+func (p CapabilityPlan) MapsEnabled() bool { return p.mapsRead }
+
 // PhotosEnabled reports whether any Photos capability is effective.
 func (p CapabilityPlan) PhotosEnabled() bool {
 	return p.photosRead || p.photosWrite
@@ -411,6 +425,9 @@ func (p CapabilityPlan) RegisteredTools() []string {
 	}
 	if p.photosWrite {
 		names = append(names, photosWriteToolNames()...)
+	}
+	if p.mapsRead {
+		names = append(names, mapsReadToolNames()...)
 	}
 	names = append(names, "icloud_capabilities")
 	sort.Strings(names)
@@ -535,6 +552,9 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	if plan.PhotosEnabled() && isNilDependency(deps.PhotosService) {
 		panic("mcptools: Photos tools are enabled but Photos service is nil")
 	}
+	if plan.MapsEnabled() && isNilDependency(deps.MapsService) {
+		panic("mcptools: Maps tools are enabled but Maps service is nil")
+	}
 	mutationsEnabled := plan.CalendarWritesEnabled() || plan.ContactsWritesEnabled() ||
 		plan.MailMutationsEnabled() || plan.MailTrashEnabled() || plan.MailSendEnabled() || plan.MailDraftsEnabled() ||
 		plan.RemindersWritesEnabled() ||
@@ -567,6 +587,9 @@ func RegisterUnified(s *server.MCPServer, deps Deps, plan CapabilityPlan) []stri
 	}
 	if plan.PhotosEnabled() {
 		registered = append(registered, registerPhotos(s, deps, plan)...)
+	}
+	if plan.MapsEnabled() {
+		registered = append(registered, registerMaps(s, deps, plan)...)
 	}
 	s.AddTool(newICloudCapabilitiesTool(plan), icloudCapabilitiesHandler(deps, plan))
 	registered = append(registered, "icloud_capabilities")

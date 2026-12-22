@@ -16,10 +16,16 @@ public struct DriveDomain: DomainHandling {
     ]
 
     private let router: DriveRouter
+    private let restoreBudget: TimeInterval
 
     public var name: String { DriveDomain.domainName }
 
-    public init(store: any DriveStore, context: DomainContext) {
+    public init(
+        store: any DriveStore,
+        context: DomainContext,
+        restoreBudget: TimeInterval = Limits.restoreWorkBudgetSeconds
+    ) {
+        self.restoreBudget = restoreBudget
         router = DriveRouter(store: store, context: context)
     }
 
@@ -38,8 +44,10 @@ public struct DriveDomain: DomainHandling {
     /// person at the Mac answers the iCloud Drive prompt.
     public func isInteractive(_ op: RequestOp) -> Bool { op == .requestAccess }
 
-    /// A restore waits for the upload, so it runs under the long work budget.
-    public func isLongRunning(_ op: RequestOp) -> Bool { op == .restoreVersion }
+    /// A restore waits for the upload, so it gets its own longer work budget.
+    public func workBudget(_ op: RequestOp) -> TimeInterval? {
+        op == .restoreVersion ? restoreBudget : nil
+    }
 
     public func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         guard DriveDomain.operations.contains(request.op) else {

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -53,10 +54,12 @@ type response struct {
 }
 
 type wireError struct {
-	Code                string `json:"code"`
-	Reason              string `json:"reason,omitempty"`
-	Message             string `json:"message,omitempty"`
-	CurrentLastModified string `json:"current_last_modified,omitempty"`
+	Code                string            `json:"code"`
+	Reason              string            `json:"reason,omitempty"`
+	Message             string            `json:"message,omitempty"`
+	CurrentLastModified string            `json:"current_last_modified,omitempty"`
+	RetryAfterSeconds   int               `json:"retry_after_seconds,omitempty"`
+	Details             map[string]string `json:"details,omitempty"`
 }
 
 // emptyArgs encodes as {} for operations without arguments.
@@ -138,6 +141,16 @@ func NewAuthorizeClient(domain string) *Client {
 		Verifier:        machelper.NewVerifier(),
 		RequestAccess:   true,
 		ExchangeTimeout: RequestAccessTimeout,
+	})
+}
+
+// NewDefaultClientWithExchange is NewDefaultClient with a longer bound for one
+// request and its response. A domain whose helper call can take longer than
+// the default bound uses it.
+func NewDefaultClientWithExchange(domain string, exchange time.Duration) *Client {
+	return NewClient(Options{
+		Domain: domain, Launcher: machelper.NewLauncher(), Verifier: machelper.NewVerifier(),
+		ExchangeTimeout: exchange,
 	})
 }
 
@@ -414,6 +427,8 @@ func helperError(wire *wireError) error {
 		code = CodePayloadTooLarge
 	case "timeout":
 		code = CodeTimeout
+	case "rate_limited":
+		code = CodeRateLimited
 	}
 	reason := wire.Reason
 	if !validReason(reason) {
@@ -427,10 +442,36 @@ func helperError(wire *wireError) error {
 	if code == CodeConflict && (ValidTimestamp(wire.CurrentLastModified) || ValidNanoTimestamp(wire.CurrentLastModified)) {
 		typed.CurrentLastModified = wire.CurrentLastModified
 	}
-	if code == CodeTimeout || code == CodeUnavailable {
+	if code == CodeTimeout || code == CodeUnavailable || code == CodeRateLimited {
 		typed.Retryable = true
 	}
+	if code == CodeRateLimited && wire.RetryAfterSeconds >= 1 && wire.RetryAfterSeconds <= MaxRetryAfterSeconds {
+		typed.RetryAfterSeconds = wire.RetryAfterSeconds
+	}
+	if code == CodeUnavailable {
+		typed.Details = upstreamDetails(wire.Details)
+	}
 	return typed
+}
+
+// upstreamDetails keeps the error domain and the error code of an upstream
+// failure, and only when both are short machine values. A caller value never
+// passes: the helper names a domain from a fixed list and a code made of
+// digits, or the word call_timeout.
+func upstreamDetails(wire map[string]string) map[string]string {
+	domain, code := wire["domain"], wire["code"]
+	switch domain {
+	case "MKErrorDomain", "kCLErrorDomain", "NSURLErrorDomain", "other", "helper":
+	default:
+		return nil
+	}
+	if code != "call_timeout" {
+		digits := strings.TrimPrefix(code, "-")
+		if digits == "" || len(digits) > 6 || strings.Trim(digits, "0123456789") != "" {
+			return nil
+		}
+	}
+	return map[string]string{"domain": domain, "code": code}
 }
 
 // validReason accepts a stable lower-case reason string of at most 64 bytes.

@@ -73,6 +73,11 @@ export const seo = {
     description:
       'Search and export the Photos library of a Mac from an MCP host, and change favorites and albums. icloud-mcp uses PhotoKit through a signed helper app.',
   },
+  maps: {
+    title: 'Apple Maps MCP tools',
+    description:
+      'Get travel times, places, and addresses from an MCP host on macOS 14 or later. Each call sends its query to Apple through a signed helper app. Off by default.',
+  },
   security: {
     description:
       'How icloud-mcp limits risk: fixed iCloud destinations, TLS 1.2 or later, secret redaction, a signed helper boundary, audit records, and read-only defaults.',

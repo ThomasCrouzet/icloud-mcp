@@ -30,7 +30,7 @@ against that host or model. Review those policies before any account read.
 
 ## Configuration reference
 
-Exactly **23** product environment variables:
+Exactly **24** product environment variables: 22 that the server uses, and 2 deprecated names (`ICLOUD_MCP_ENABLE_MAIL_WRITE`, `ICLOUD_MCP_ENABLE_MAIL_SEND`) that it reads and ignores:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -54,6 +54,7 @@ Exactly **23** product environment variables:
 | `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS` | none | Required with `mail.send`. Use exact addresses or literal `*`. Literal `*` causes a boot warning. Use exact addresses when possible. |
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Reminders reads on macOS 14 or later through the local helper. Writes require `reminders.write` or `reminders.delete`. Needs no Apple ID variable. See [Reminders](reminders.md). |
 | `ICLOUD_MCP_ENABLE_DRIVE` | `false` | iCloud Drive reads on macOS 14 or later through the local helper. Writes and deletes require `drive.write` or `drive.delete`. Needs no Apple ID variable. See [Drive](drive.md). |
+| `ICLOUD_MCP_ENABLE_MAPS` | `false` | Maps tools on macOS 14 or later through the local helper. Each call sends its addresses, coordinates, or search text to Apple. With a permission list, also name `maps.read`. Needs no grant and no Apple ID variable. No preset sets it. See [Maps](maps.md). |
 | `ICLOUD_MCP_ENABLE_PHOTOS` | `false` | Photos reads on macOS 14 or later through the local helper. Changes require `photos.write`. Needs no Apple ID variable. See [Photos](photos.md). |
 | `ICLOUD_MCP_HELPER` | none | Optional absolute path of the macOS helper app, `IcloudMcpHelper.app`. Without it the server searches the folder of its binary, `/Applications`, and `~/Applications`. Must name an `.app` bundle. See [macOS helper](macos-helper.md). |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | none | Drafts mailbox for `create_draft`. The server uses it only when no mailbox has SPECIAL-USE `\Drafts`. Set `Drafts` for iCloud. Requires `mail.drafts`. |
@@ -101,14 +102,14 @@ duplicate, empty, or malformed entries fail before network access.
 `mail.mailboxes.write`, `mail.mailboxes.delete`,
 `reminders.read`, `reminders.write`, `reminders.delete`, `reminders.lists`,
 `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`,
-`photos.read`, and `photos.write`.
+`photos.read`, `photos.write`, and `maps.read`.
 `calendar.collections` adds `create_calendar` and `update_calendar`, and
 `calendar.collections.delete` adds `delete_calendar`. Both need
 `calendar.read`. Neither token is implied by `calendar.write` or
 `calendar.delete`: a write permission names existing calendars, and creating a
 calendar is outside such a name.
 `drive.write` and `drive.delete` need `drive.read`, and `photos.write` needs
-`photos.read`. Each Drive or Photos token needs its domain switch.
+`photos.read`. Each Drive, Photos, or Maps token needs its domain switch.
 The attachment and draft tokens need `mail.read`. `mail.attachments.send` also
 needs `mail.send`. Both mailbox tokens need `mail.read` and the Mail domain
 switch. The deprecated `ICLOUD_MCP_ENABLE_MAIL_WRITE` is ignored.
@@ -152,8 +153,8 @@ stderr. The default format is `json`.
 
 ## Permissions and tools
 
-There are 29 permissions. Each one adds the tools or the effect of one row.
-The server registers 8 tools with the default read-only profile, and 70 when
+There are 30 permissions. Each one adds the tools or the effect of one row.
+The server registers 8 tools with the default read-only profile, and 74 when
 explicit permissions and domain gates enable every capability.
 `icloud_capabilities` is always present. It shows the enabled domains and
 tools, and it makes no account request. A disabled tool does not exist for the
@@ -190,6 +191,7 @@ host: the server does not put it in the tool list.
 | `drive.delete` | `delete_drive_item`. Needs `drive.read` | Yes |
 | `photos.read` | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | Yes |
 | `photos.write` | `update_photo`, `create_photo_album`, `add_photos_to_album`. Needs `photos.read` | Yes |
+| `maps.read` | `get_travel_time`, `search_places`, `geocode_address`, `reverse_geocode`. Sends the query to Apple | No |
 
 The "Resource scope" column shows the permissions that you can also use as an
 action in `ICLOUD_MCP_RESOURCE_SCOPES`. The other permissions have no scope
@@ -197,8 +199,8 @@ action of their own. A scope limits a permission. It never grants one.
 
 A permission is not sufficient for an optional domain. The domain switch must
 also be on: `ICLOUD_MCP_ENABLE_CONTACTS`, `ICLOUD_MCP_ENABLE_MAIL`,
-`ICLOUD_MCP_ENABLE_REMINDERS`, `ICLOUD_MCP_ENABLE_DRIVE`, or
-`ICLOUD_MCP_ENABLE_PHOTOS`. A preset of `icloud-mcp setup` sets the switches
+`ICLOUD_MCP_ENABLE_REMINDERS`, `ICLOUD_MCP_ENABLE_DRIVE`,
+`ICLOUD_MCP_ENABLE_PHOTOS`, or `ICLOUD_MCP_ENABLE_MAPS`. A preset of `icloud-mcp setup` sets the switches
 for you. See [presets](setup.md#presets).
 
 ## Supported profiles
@@ -310,14 +312,14 @@ It does not apply MCP resource filtering to these discovery probes.
 It never submits SMTP, verifies recipient delivery, or makes account changes.
 It prints no identities, passwords, secret paths, or resource names.
 
-Reminders, iCloud Drive, and Photos are checked locally when their gate and a
-permission enable them. Doctor asks the installed helper for its status, which
+Reminders, iCloud Drive, Photos, and Maps are checked locally when their gate and a
+permission enable them. The Maps check reads the status only and sends no query to Apple. Doctor asks the installed helper for its status, which
 proves that the app is present, that its signature is accepted, and that the
 privacy grant exists. That exchange changes nothing, and a disabled domain is
 never probed. A missing helper, a refused signature, or a missing grant makes
 doctor exit 1. On a platform other than macOS these domains report `unavailable`
 with reason `not_darwin`, not ready, and the text report adds the next steps:
-disable Reminders, iCloud Drive and Photos, or use a setup preset that leaves
+disable Reminders, iCloud Drive, Photos and Maps, or use a setup preset that leaves
 them out. The JSON report carries the reason and keeps its shape. The JSON
 report lists every capability
 token under `capabilities`, and each helper entry adds `helperVersion`,
@@ -430,7 +432,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 23 product variables.
+for all 24 product variables.
 
 ## Effect confirmation
 

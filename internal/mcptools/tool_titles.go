@@ -82,6 +82,11 @@ var toolTitles = map[string]string{
 	"update_photo":        "Update photo",
 	"create_photo_album":  "Create photo album",
 	"add_photos_to_album": "Add photos to album",
+
+	"get_travel_time": "Get travel time",
+	"search_places":   "Search places",
+	"geocode_address": "Geocode address",
+	"reverse_geocode": "Reverse geocode",
 }
 
 // newTool builds a tool with its title from toolTitles. Every tool definition

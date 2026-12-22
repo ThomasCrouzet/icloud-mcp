@@ -16,9 +16,9 @@ hides every prompt from a configuration without a read domain, and it hides
 | Prompt | Needs at least one of | Tools it can name |
 |---|---|---|
 | `daily_brief` | Calendar read, Reminders read, Mail read | `search_events`, `search_reminders`, `search_messages`, `list_mailboxes` |
-| `plan_week` | Calendar read | `search_events`, `find_free_slots` |
+| `plan_week` | Calendar read | `search_events`, `find_free_slots`, and `get_travel_time` with `maps.read` |
 | `triage_inbox` | Mail read | `search_messages`, `list_mailboxes`, `get_message` |
-| `schedule_meeting` | Calendar read | `search_events`, `find_free_slots`, `list_calendars`, `create_event` with `calendar.write` |
+| `schedule_meeting` | Calendar read | `search_events`, `find_free_slots`, `list_calendars`, `create_event` with `calendar.write`, and `get_travel_time` with `maps.read` |
 | `capture_task` | `reminders.write` | `list_reminder_lists`, `create_reminder` |
 
 `daily_brief` follows the domains that are on. With Calendar read and Mail read
@@ -48,6 +48,11 @@ The recipe calls `search_events` for the range, then `find_free_slots` for the
 same range with one-hour slots and the 09:00 to 18:00 working hours. The model
 gives one line for each day.
 
+When this process registers the Maps tools, the recipe adds one optional step:
+`get_travel_time` between two events at different places. That step sends the
+addresses to Apple, and the recipe says so and lets you skip it. Without the
+Maps tools the recipe is unchanged.
+
 ### `triage_inbox`
 
 Sorts recent unread mail into suggested actions. It changes nothing.
@@ -67,6 +72,11 @@ today, and the default length is 30 minutes.
 
 The recipe calls `search_events` and `find_free_slots` for the day, then it
 drafts the meeting in the first free slot that suits.
+
+When this process registers the Maps tools, the recipe adds one optional step:
+`get_travel_time` from the place of the event before the slot to the meeting
+place. That step sends the addresses to Apple, and the recipe says so and lets
+you skip it.
 
 - With `calendar.write`, the recipe shows the draft as `create_event` fields and
   asks for your confirmation before the call. The model calls `create_event`

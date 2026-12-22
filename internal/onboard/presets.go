@@ -41,6 +41,9 @@ type Preset struct {
 	// Drive and Photos set their domain gates on macOS.
 	Drive  bool
 	Photos bool
+	// Maps sets the Maps gate. No shipped preset sets it: each Maps call
+	// sends text to Apple, so only the custom token list turns it on.
+	Maps bool
 	// ReadOnly sets ICLOUD_MCP_READ_ONLY, which removes every effect.
 	ReadOnly bool
 }
@@ -72,7 +75,7 @@ var presetTable = []Preset{
 	},
 	{
 		Name:    "full",
-		Summary: "Every capability token, including every delete and Mail send.",
+		Summary: "Every capability token except maps.read, including every delete and Mail send.",
 		Permissions: []string{
 			"calendar.read", "calendar.write", "calendar.delete", "calendar.schedule",
 			"calendar.collections", "calendar.collections.delete",
@@ -163,6 +166,11 @@ func (p Preset) DriveGate(goos string) bool {
 // environment for this platform.
 func (p Preset) PhotosGate(goos string) bool {
 	return p.gate("photos.", p.Photos, goos)
+}
+
+// MapsGate reports whether ICLOUD_MCP_ENABLE_MAPS belongs in the environment.
+func (p Preset) MapsGate(goos string) bool {
+	return p.gate("maps.", p.Maps, goos)
 }
 
 // gate reports whether a domain gate belongs in the environment: the preset

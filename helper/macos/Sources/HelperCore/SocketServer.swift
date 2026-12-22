@@ -12,8 +12,6 @@ public struct ServerConfig: Sendable {
     public var writeTimeout: TimeInterval
     public var workTimeout: TimeInterval
     public var requestAccessTimeout: TimeInterval
-    /// Work cap of a request that waits for an upload.
-    public var longWorkTimeout: TimeInterval
     public var maxRequestBytes: Int
     public var maxResponseBytes: Int
     public var maxConnections: Int
@@ -30,7 +28,6 @@ public struct ServerConfig: Sendable {
         writeTimeout: TimeInterval = Limits.writeTimeoutSeconds,
         workTimeout: TimeInterval = Limits.eventKitBudgetSeconds,
         requestAccessTimeout: TimeInterval = Limits.requestAccessBudgetSeconds,
-        longWorkTimeout: TimeInterval = Limits.restoreWorkBudgetSeconds,
         maxRequestBytes: Int = Limits.maxRequestBytes,
         maxResponseBytes: Int = Limits.maxResponseBytes,
         maxConnections: Int = Limits.maxConcurrentConnections,
@@ -44,7 +41,6 @@ public struct ServerConfig: Sendable {
         self.writeTimeout = writeTimeout
         self.workTimeout = workTimeout
         self.requestAccessTimeout = requestAccessTimeout
-        self.longWorkTimeout = longWorkTimeout
         self.maxRequestBytes = maxRequestBytes
         self.maxResponseBytes = maxResponseBytes
         self.maxConnections = maxConnections
@@ -393,10 +389,8 @@ public final class SocketServer: @unchecked Sendable {
         let budget: TimeInterval
         if handler.isInteractive(request) {
             budget = config.requestAccessTimeout
-        } else if handler.isLongRunning(request) {
-            budget = config.longWorkTimeout
         } else {
-            budget = config.workTimeout
+            budget = handler.workBudget(request) ?? config.workTimeout
         }
         return runBounded(request, budget: budget)
     }
