@@ -71,6 +71,13 @@ public enum ErrorReason {
     /// The library did not confirm a change in time. The change can still
     /// land, so the client answers outcome_unknown for a mutation.
     public static let changeUnconfirmed = "change_unconfirmed"
+    /// A version_id that resolves to no version of any file the helper checked.
+    public static let versionNotFound = "version_not_found"
+    /// A version_id that belongs to another file than the path.
+    public static let versionNotForItem = "version_not_for_item"
+    /// A restore of the version that is already the current content.
+    public static let versionIsCurrent = "version_is_current"
+    public static let versionIsConflict = "version_is_conflict"
 }
 
 public struct HelperError: Error, Sendable, Equatable {

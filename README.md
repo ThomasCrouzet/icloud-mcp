@@ -72,7 +72,7 @@ See the [macOS helper guide](docs/macos-helper.md).
 | [Contacts](docs/carddav-compatibility.md#contacts-tools) | 12 | macOS, Linux | "Find the phone number of Alex Martin." |
 | [Mail](docs/mail-compatibility.md#mail-tools) | 16 | macOS, Linux | "Show unread messages from this week." "Draft a reply to this message." |
 | [Reminders](docs/reminders.md) | 9 | macOS 14 or later | "Add a reminder to call the bank." |
-| [iCloud Drive](docs/drive.md) | 9 | macOS 14 or later | "Read the file /Reports/q3.txt." |
+| [iCloud Drive](docs/drive.md) | 12 | macOS 14 or later | "Read the file /Reports/q3.txt." |
 | [Photos](docs/photos.md) | 7 | macOS 14 or later | "List my favorite photos from May." |
 | [Change notifications](docs/change-notifications.md) | None | macOS, Linux | The host learns that a calendar or a mailbox changed. |
 | [Prompts](docs/prompts.md) | None | macOS, Linux | Five MCP prompts, listed as commands by hosts that show prompts. |
@@ -85,13 +85,13 @@ Calendar uses CalDAV, Contacts uses CardDAV, and Mail uses IMAP and SMTP. The Ma
 
 <a id="configuration"></a><a id="mcp-tools"></a>
 
-Reads are the default. No switch, flag, or missing setting grants an effect. The server registers **8 tools with the default read-only profile**, and **67 when explicit permissions and domain gates enable every capability**. A disabled tool does not exist for the host. A wrong setting stops the server at start, before any network access.
+Reads are the default. No switch, flag, or missing setting grants an effect. The server registers **8 tools with the default read-only profile**, and **70 when explicit permissions and domain gates enable every capability**. A disabled tool does not exist for the host. A wrong setting stops the server at start, before any network access.
 
 | Preset | What it enables | Tools on macOS | Tools elsewhere |
 |---|---|---|---|
 | `read-only` (default) | Calendar and Contacts reads, plus Mail read after you confirm an iCloud Mail address | 14 (19 with Mail) | 14 (19 with Mail) |
-| `assistant` | The reads above, plus event create and update and Mail drafts; on macOS also Reminders reads and writes, iCloud Drive reads, and Photos reads | 29 (36 with Mail) | 16 (23 with Mail) |
-| `full` | Every effect, including each delete and Mail send. Select it only with an explicit decision | 67 | 42 |
+| `assistant` | The reads above, plus event create and update and Mail drafts; on macOS also Reminders reads and writes, iCloud Drive reads, and Photos reads | 31 (38 with Mail) | 16 (23 with Mail) |
+| `full` | Every effect, including each delete and Mail send. Select it only with an explicit decision | 70 | 42 |
 | `custom` | The exact permissions you name in `--permissions` | depends | depends |
 
 `ICLOUD_MCP_PERMISSIONS` holds a list from the **29 permissions**. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.

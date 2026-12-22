@@ -91,7 +91,7 @@ public struct RequestRouter: RequestHandling {
         // compiler asks for a decision when an operation is added.
         case .status, .requestAccess,
              .listItems, .readFile, .createFolder, .writeFile, .moveItem,
-             .downloadItem, .evictItem,
+             .downloadItem, .evictItem, .listVersions, .readVersion, .restoreVersion,
              .listAlbums, .searchAssets, .getAsset, .exportAsset, .updateAsset,
              .createAlbum, .addToAlbum:
             throw HelperError.internalFailure("unreachable operation")

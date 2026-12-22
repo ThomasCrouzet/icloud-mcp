@@ -95,6 +95,38 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
         return try item(at: path)
     }
 
+    var versionList = DriveVersionList(versions: [], truncated: false)
+    var versionTextValue: DriveText?
+    var restoreResult: DriveRestore?
+    var versionDelay: TimeInterval = 0
+    private(set) var lastVersionCall: (path: String, versionID: String, modified: String?, wait: TimeInterval?)?
+
+    func versions(at path: DrivePath, limit: Int) throws -> DriveVersionList {
+        note("versions")
+        if versionDelay > 0 { Thread.sleep(forTimeInterval: versionDelay) }
+        if let failure { throw failure }
+        return versionList
+    }
+
+    func versionText(at path: DrivePath, versionID: String, maxBytes: Int) throws -> DriveText {
+        note("versionText")
+        lastVersionCall = (path.absolute, versionID, nil, nil)
+        if let failure { throw failure }
+        guard let versionTextValue else { throw DriveStoreError.versionNotFound }
+        return versionTextValue
+    }
+
+    func restoreVersion(
+        at path: DrivePath, versionID: String, ifModified: String, uploadWait: TimeInterval
+    ) throws -> DriveRestore {
+        note("restoreVersion")
+        lastVersionCall = (path.absolute, versionID, ifModified, uploadWait)
+        if versionDelay > 0 { Thread.sleep(forTimeInterval: versionDelay) }
+        if let failure { throw failure }
+        guard let restoreResult else { throw DriveStoreError.versionNotFound }
+        return restoreResult
+    }
+
     private func note(_ name: String) {
         lock.lock()
         calls.append(name)

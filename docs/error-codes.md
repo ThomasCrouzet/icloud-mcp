@@ -146,12 +146,16 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `unavailable` | `not_downloaded` | The file is in iCloud only. Run `download_drive_item`, then read it again. |
 | `unavailable` | `not_text` | The file is binary, not UTF-8, or corrupt. |
 | `conflict` | `already_exists` | The item exists, and a replace needs the `modified` token from `get_drive_item`. |
-| `conflict` | `stale` | The item changed since it was read. Read it again and retry with its new `modified`. |
+| `conflict` | `stale` | The item changed since it was read. Read it again and retry with its new `modified`. A restore of a file version follows the same rule. |
+| `not_found` | `version_not_found` | The `version_id` of a file version tool matches no version of the file. List the versions again. An empty list is not a fault: a normal write creates no version. |
+| `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
+| `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
+| `validation` | `unknown_op` | The helper app is older than the server. Update `IcloudMcpHelper.app`. |
 | `not_found` | `missing` | The item or its parent folder does not exist. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
-| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch. Read the item again before a retry. |
+| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch, or `restore_drive_file_version` did not see the upload confirmed in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or was cancelled or failed after it replaced the file, or its replace failed on a changed file, or returned and left the content as it was and not equal to the version. Read the item again before a retry. |
 | `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
 ## Photos

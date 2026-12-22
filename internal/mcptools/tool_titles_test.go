@@ -8,7 +8,7 @@ import (
 )
 
 // TestEveryToolHasTitle reads tools/list of the full preset, which registers
-// all 67 tools, and checks that each tool declares a unique title. A host shows
+// all 70 tools, and checks that each tool declares a unique title. A host shows
 // the title instead of the raw name when it asks the user to approve a call.
 func TestEveryToolHasTitle(t *testing.T) {
 	s := presetToolListServer(t, "full")
@@ -28,8 +28,8 @@ func TestEveryToolHasTitle(t *testing.T) {
 	if err := json.Unmarshal(response, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if len(decoded.Result.Tools) != 67 {
-		t.Fatalf("full preset lists %d tools, want 67", len(decoded.Result.Tools))
+	if len(decoded.Result.Tools) != 70 {
+		t.Fatalf("full preset lists %d tools, want 70", len(decoded.Result.Tools))
 	}
 	var noTitle []string
 	titles := map[string]string{}

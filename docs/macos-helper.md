@@ -135,8 +135,10 @@ use System Settings, Privacy and Security.
 
 ## Slow requests and recovery
 
-The helper gives each request a work budget: 10 seconds, or 95 seconds for
-`request_access`. When the budget ends, the helper replies `timeout` with
+The helper gives each request a work budget: 10 seconds, 95 seconds for
+`request_access`, or 135 seconds for `restore_version` (the restore of a Drive
+file version, with an upload wait of 120 seconds). A restore holds the single
+change slot for that time, so other helper changes get `busy` until it ends. When the budget ends, the helper replies `timeout` with
 reason `work_timeout` and stops waiting. The client reports a read as
 `timeout` and a change as `outcome_unknown`. It never repeats a change. Read
 the item again before a new change.
@@ -166,6 +168,14 @@ replies, writes one line to standard error, and exits with status 4. The next
 tool call finds no socket and starts a new helper. You do not need to stop the
 helper by hand. A change that was late at the exit can have been made or not:
 it already returned `outcome_unknown`.
+
+## Older helper and new tools
+
+The server and the helper app ship together. A helper app older than the server
+does not know a newer operation, and answers `validation` with reason
+`unknown_op`. The three file version tools (`list_drive_file_versions`,
+`read_drive_file_version`, `restore_drive_file_version`) need the helper of the
+same release. Update `IcloudMcpHelper.app` when a call returns `unknown_op`.
 
 ## Upgrade from IcloudMcpReminders.app
 

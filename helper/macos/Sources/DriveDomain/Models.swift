@@ -144,6 +144,58 @@ public struct DriveText: Sendable, Equatable {
     }
 }
 
+/// One row of a version list. `versionID` is the standard base64 of the
+/// archived persistent identifier. It is opaque to every caller.
+public struct DriveVersion: Sendable, Equatable {
+    public var versionID: String
+    public var modified: DriveModified
+    /// False when a read downloads the version first.
+    public var local: Bool
+    /// Read only. The helper never resolves a conflict.
+    public var conflict: Bool
+    public var current: Bool
+
+    public init(versionID: String, modified: DriveModified, local: Bool, conflict: Bool, current: Bool) {
+        self.versionID = versionID
+        self.modified = modified
+        self.local = local
+        self.conflict = conflict
+        self.current = current
+    }
+
+    public var json: JSONValue {
+        var object = JSONObject()
+        object["version_id"] = .string(versionID)
+        object["modified"] = .string(modified.text)
+        object["local"] = .bool(local)
+        object["conflict"] = .bool(conflict)
+        object["current"] = .bool(current)
+        return .object(object)
+    }
+}
+
+/// The versions that exist for one file, cut at the row bound.
+public struct DriveVersionList: Sendable, Equatable {
+    public var versions: [DriveVersion]
+    public var truncated: Bool
+
+    public init(versions: [DriveVersion], truncated: Bool) {
+        self.versions = versions
+        self.truncated = truncated
+    }
+}
+
+/// The file after a restore, and the size of the restored content.
+public struct DriveRestore: Sendable, Equatable {
+    public var item: DriveItem
+    public var bytes: Int
+
+    public init(item: DriveItem, bytes: Int) {
+        self.item = item
+        self.bytes = bytes
+    }
+}
+
 /// Failures of the Drive store, mapped to protocol errors by the router.
 public enum DriveStoreError: Error, Sendable, Equatable {
     case rootUnavailable
@@ -162,6 +214,19 @@ public enum DriveStoreError: Error, Sendable, Equatable {
     case notDownloaded
     case notUbiquitous
     case notText
+    /// The version_id resolves to no version of the file.
+    case versionNotFound
+    /// The version_id belongs to another file.
+    case versionNotForItem
+    /// The version is the current content, so a restore changes nothing.
+    case versionIsCurrent
+    case versionIsConflict
+    /// The restore replaced the file, but the helper could not finish the
+    /// steps after the replace. The file changed, so the outcome is unknown.
+    case restoreResultUnknown
+    /// The restore replaced the file, but the upload was not confirmed in the
+    /// bound. The change can still land.
+    case uploadUnconfirmed
     case failed(String)
 }
 
@@ -187,4 +252,15 @@ public protocol DriveStore: Sendable {
     func remove(at path: DrivePath, recursive: Bool) throws
     func download(at path: DrivePath) throws -> DriveItem
     func evict(at path: DrivePath) throws -> DriveItem
+    /// The versions that exist for one file: the current file first, then the
+    /// others, newest first, at most `limit` rows in all.
+    func versions(at path: DrivePath, limit: Int) throws -> DriveVersionList
+    /// The UTF-8 text of one version, bounded by `maxBytes`.
+    func versionText(at path: DrivePath, versionID: String, maxBytes: Int) throws -> DriveText
+    /// Replaces the current content with one version, only when the current
+    /// modification token equals `ifModified`, then waits at most `uploadWait`
+    /// seconds for the upload.
+    func restoreVersion(
+        at path: DrivePath, versionID: String, ifModified: String, uploadWait: TimeInterval
+    ) throws -> DriveRestore
 }

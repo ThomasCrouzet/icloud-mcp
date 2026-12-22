@@ -98,6 +98,8 @@ var confirmTargetCases = map[string]confirmTargetCase{
 	"update_reminder": {args: map[string]any{"id": "reminder-1"}, want: []string{`id="reminder-1"`}},
 	"update_reminder_list": {args: map[string]any{"id": "L9", "title": "Renamed"},
 		want: []string{`id="L9"`, `title="Renamed"`}},
+	"restore_drive_file_version": {args: map[string]any{"path": "/Docs/a.txt", "version_id": "QUJDREVGRw==", "modified": "2026-12-10T20:00:00.123456789Z"},
+		want: []string{`path="/Docs/a.txt"`, `version_id="QUJDREVGRw=="`}},
 	"write_drive_file": {args: map[string]any{"path": "/Notes/todo.txt"}, want: []string{`path="/Notes/todo.txt"`}},
 }
 
