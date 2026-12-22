@@ -930,4 +930,156 @@ final class FileDriveVersionStoreTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - N3, N7, N9: the state of the file decides after the replace
+
+    private func otherVersion(of f: Fixture) throws -> NSFileVersion {
+        try XCTUnwrap(NSFileVersion.otherVersionsOfItem(at: f.url)?.first)
+    }
+
+    private func mapped(_ error: DriveStoreError) -> HelperError {
+        DriveRouter.helperError(error)
+    }
+
+    /// N3. A replace that throws with the file proven untouched keeps the
+    /// plain failure. Nothing changed, so the caller may retry after a read.
+    func testAReplaceThatFailsWithTheFileUntouchedKeepsThePlainError() throws {
+        let f = try fixture()
+        store.versionSystem.replace = { _, _ in throw ScriptFailure() }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .failed("the version could not be restored"))
+        }
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "NEWER")
+        XCTAssertEqual(try store.item(at: f.path).modified?.text, f.token)
+        let answer = mapped(.failed("the version could not be restored"))
+        XCTAssertEqual(answer.code, .internalError)
+        XCTAssertEqual(answer.reason, ErrorReason.fileError)
+    }
+
+    /// N7. The replace writes part of the file in place and then throws. The
+    /// file changed, so the outcome is unknown and never a plain failure.
+    func testAReplaceThatFailsAfterAChangeIsAnUnknownOutcome() throws {
+        let f = try fixture()
+        store.versionSystem.replace = { _, url in
+            try "HALF".write(to: url, atomically: false, encoding: .utf8)
+            throw ScriptFailure()
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "HALF")
+        let answer = mapped(.restoreResultUnknown)
+        XCTAssertEqual(answer.code, .timeout)
+        XCTAssertEqual(answer.reason, ErrorReason.changeUnconfirmed)
+    }
+
+    /// N7. A change that keeps the size and the modification date is still a
+    /// change: the change date of the file moves.
+    func testAThrowAfterAChangeWithTheSameSizeAndDateIsAnUnknownOutcome() throws {
+        let f = try fixture()
+        var info = stat()
+        XCTAssertEqual(stat(f.url.path, &info), 0)
+        let mtime = info.st_mtimespec
+        store.versionSystem.replace = { _, url in
+            try "OLDER".write(to: url, atomically: false, encoding: .utf8)
+            var times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), mtime]
+            XCTAssertEqual(utimensat(AT_FDCWD, url.path, &times, 0), 0)
+            throw ScriptFailure()
+        }
+        XCTAssertEqual(try store.item(at: f.path).modified?.text, f.token)
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+        XCTAssertEqual(try store.item(at: f.path).modified?.text, f.token, "the date did not move")
+    }
+
+    /// N7. A state that cannot be read after the throw is not proof of an
+    /// unchanged file.
+    func testAThrowThatLeavesNoReadableFileIsAnUnknownOutcome() throws {
+        let f = try fixture()
+        store.versionSystem.replace = { _, url in
+            try FileManager.default.removeItem(at: url)
+            throw ScriptFailure()
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+    }
+
+    /// N9. The replace returns without an error and the file did not change.
+    /// The restore never reports a success, and it never waits for an upload.
+    func testAReplaceThatReturnsAndChangesNothingIsAnUnknownOutcome() throws {
+        let f = try fixture()
+        let script = UploadScript { _ in UploadState(isUbiquitousItem: true, isUploaded: true) }
+        useUpload(script)
+        store.versionSystem.replace = { _, _ in }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "NEWER")
+        XCTAssertEqual(script.count, 0, "no upload wait for a file that did not change")
+    }
+
+    private func restoreOfAVersionWithTheSameText(
+        replace: @escaping (NSFileVersion, URL) throws -> Void
+    ) throws {
+        let source = root.appendingPathComponent("same-source.txt")
+        try "NEWER".write(to: source, atomically: true, encoding: .utf8)
+        let f = try fixture(versionSource: source)
+        store.versionSystem.replace = replace
+        let result = try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )
+        XCTAssertEqual(result.item.path, "/a.txt")
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "NEWER")
+    }
+
+    /// N9, no false alarm. The version holds the text that the file holds
+    /// already. A replace that has nothing to change is a success.
+    func testARestoreOfAVersionWithTheSameTextIsASuccessWhenTheReplaceChangesNothing() throws {
+        try restoreOfAVersionWithTheSameText { _, _ in }
+    }
+
+    func testARestoreOfAVersionWithTheSameTextIsASuccessWithTheRealReplace() throws {
+        try restoreOfAVersionWithTheSameText(replace: VersionSystem().replace)
+    }
+
+    /// N9, no false alarm. A restore that lands the text of the version with
+    /// the modification date that the file had before is a success: the text
+    /// changed.
+    func testARestoreThatKeepsTheDateOfTheFileIsASuccess() throws {
+        let f = try fixture()
+        var info = stat()
+        XCTAssertEqual(stat(f.url.path, &info), 0)
+        let mtime = info.st_mtimespec
+        store.versionSystem.replace = { version, url in
+            try Data(contentsOf: version.url).write(to: url)
+            var times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), mtime]
+            XCTAssertEqual(utimensat(AT_FDCWD, url.path, &times, 0), 0)
+        }
+        let result = try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )
+        XCTAssertEqual(result.item.modified?.text, f.token, "the date equals the date before")
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+    }
+
+    /// N3. The production default of the replace is the system call: it puts
+    /// the text of the version into the file.
+    func testTheDefaultReplaceRestoresTheTextOfTheVersion() throws {
+        let f = try fixture()
+        let version = try otherVersion(of: f)
+        try VersionSystem().replace(version, f.url)
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+    }
 }

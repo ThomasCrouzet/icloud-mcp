@@ -593,10 +593,42 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             guard modified.text == ifModified else {
                 throw DriveStoreError.stale(current: modified.text)
             }
+            // Rule (N7, N9): the state of the file decides, never the result of
+            // the system call alone. Apple documents an in-place overwrite and
+            // names no state after a throw. The state is read again here, in
+            // the same coordination, so no other writer can change it between
+            // the call and the read.
+            //
+            // "Unchanged" is proven only when the file has the same inode, size,
+            // modification date, and change date as before. The change date
+            // moves on every write, so a change that keeps size and date is
+            // still found.
+            //   - The call threw: a proven unchanged file keeps the plain
+            //     failure, and the caller may retry. A changed file, or a
+            //     state that cannot be read, is an unknown outcome.
+            //   - The call returned: a changed file is a success. A file in the
+            //     same state is a success only when its bytes already equal the
+            //     version, because then the restore had nothing to change. This
+            //     keeps a version with the same text or the same date from
+            //     becoming a false alarm. Any other unchanged file is an
+            //     unknown outcome, and the upload wait never runs for it.
+            let before = FileState(path: url.path)
+            var replaceFailed = false
             do {
-                _ = try resolved.version.replaceItem(at: url, options: [])
+                try self.versionSystem.replace(resolved.version, url)
             } catch {
-                throw DriveStoreError.failed("the version could not be restored")
+                replaceFailed = true
+            }
+            let after = FileState(path: url.path)
+            let provenUnchanged = before != nil && before == after
+            if replaceFailed {
+                if provenUnchanged { throw DriveStoreError.failed("the version could not be restored") }
+                throw DriveStoreError.restoreResultUnknown
+            }
+            if after == nil { throw DriveStoreError.restoreResultUnknown }
+            if provenUnchanged,
+               !FileManager.default.contentsEqual(atPath: url.path, andPath: resolved.version.url.path) {
+                throw DriveStoreError.restoreResultUnknown
             }
         }
         // The file changed on this Mac. From here every failure is an unknown
@@ -851,6 +883,30 @@ private final class CoordinatorBox: @unchecked Sendable {
     }
 }
 
+/// What `lstat` reports about one file, without a cache and without following
+/// a final symbolic link. Two equal states are the proof that a file did not
+/// change. The change date cannot be set by a caller and moves on every write.
+struct FileState: Equatable {
+    var inode: UInt64
+    var size: Int64
+    var modifiedSeconds: Int
+    var modifiedNanoseconds: Int
+    var changedSeconds: Int
+    var changedNanoseconds: Int
+
+    /// Nil when the path cannot be read.
+    init?(path: String) {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        inode = UInt64(info.st_ino)
+        size = Int64(info.st_size)
+        modifiedSeconds = Int(info.st_mtimespec.tv_sec)
+        modifiedNanoseconds = Int(info.st_mtimespec.tv_nsec)
+        changedSeconds = Int(info.st_ctimespec.tv_sec)
+        changedNanoseconds = Int(info.st_ctimespec.tv_nsec)
+    }
+}
+
 /// The iCloud upload state of one file, as the system reports it. A value is
 /// nil when the system did not report it.
 struct UploadState: Equatable {
@@ -867,6 +923,12 @@ struct VersionSystem {
     /// Asks iCloud to download the body of a version.
     var startDownload: (URL) throws -> Void = {
         try FileManager.default.startDownloadingUbiquitousItem(at: $0)
+    }
+    /// Replaces the file with the body of a version, in place. Production
+    /// keeps the system call. The result of the call is not used: the state
+    /// of the file decides.
+    var replace: (NSFileVersion, URL) throws -> Void = { version, url in
+        _ = try version.replaceItem(at: url, options: [])
     }
     /// Opens the body of a version for reading.
     var openBody: (URL) throws -> FileHandle = { try FileHandle(forReadingFrom: $0) }
