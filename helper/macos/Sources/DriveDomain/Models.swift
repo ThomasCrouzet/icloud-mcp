@@ -220,6 +220,10 @@ public enum DriveStoreError: Error, Sendable, Equatable {
     case versionNotForItem
     /// The version is the current content, so a restore changes nothing.
     case versionIsCurrent
+    case versionIsConflict
+    /// The restore replaced the file, but the helper could not finish the
+    /// steps after the replace. The file changed, so the outcome is unknown.
+    case restoreResultUnknown
     /// The restore replaced the file, but the upload was not confirmed in the
     /// bound. The change can still land.
     case uploadUnconfirmed

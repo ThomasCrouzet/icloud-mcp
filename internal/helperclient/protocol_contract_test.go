@@ -166,3 +166,49 @@ func TestPhotosAndDriveNeverReportTheEventKitReason(t *testing.T) {
 		}
 	}
 }
+
+// TestTheVersionReasonsMatchTheHelper keeps the reasons of the file version
+// tools equal on both sides. A restore refuses a conflict version with its own
+// reason, so a client that renames it alone breaks the documented contract.
+func TestTheVersionReasonsMatchTheHelper(t *testing.T) {
+	reasons := swiftReasons(t)
+	for name, value := range map[string]string{
+		"drive.ReasonVersionNotFound":   drive.ReasonVersionNotFound,
+		"drive.ReasonVersionNotForItem": drive.ReasonVersionNotForItem,
+		"drive.ReasonVersionIsCurrent":  drive.ReasonVersionIsCurrent,
+		"drive.ReasonVersionIsConflict": drive.ReasonVersionIsConflict,
+	} {
+		if !reasons[value] {
+			t.Errorf("%s is %q, but the helper declares no such reason; one side changed alone", name, value)
+		}
+	}
+}
+
+// TestRestoreLimitsMatchTheHelper keeps the restore deadlines of the Go client
+// equal to the values of the Swift helper. The upload wait and the helper work
+// budget sit inside the connector exchange: a side that changes alone lets an
+// outer layer end the call while an inner one still waits.
+func TestRestoreLimitsMatchTheHelper(t *testing.T) {
+	source, err := os.ReadFile("../../helper/macos/Sources/HelperCore/Limits.swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seconds := func(name string) int {
+		pattern := regexp.MustCompile(`(?m)^[ \t]*public static let ` + name + `: TimeInterval = ([0-9]+)$`)
+		match := pattern.FindSubmatch(source)
+		if match == nil {
+			t.Fatalf("Limits.swift declares no TimeInterval %s", name)
+		}
+		value, err := strconv.Atoi(string(match[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	if got, want := seconds("restoreUploadWaitSeconds"), int(drive.RestoreUploadWait.Seconds()); got != want {
+		t.Errorf("the helper waits %d s for an upload, drive.RestoreUploadWait is %d s", got, want)
+	}
+	if got, want := seconds("restoreWorkBudgetSeconds"), int(drive.RestoreHelperBudget.Seconds()); got != want {
+		t.Errorf("the helper work budget is %d s, drive.RestoreHelperBudget is %d s", got, want)
+	}
+}

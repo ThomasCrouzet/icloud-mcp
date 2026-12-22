@@ -149,3 +149,37 @@ Reopen one part of this decision when one of these holds:
 - [Apple Developer Documentation, NSFileVersion](https://developer.apple.com/documentation/foundation/nsfileversion), read 2026-12-10.
 - [iCloud Drive](../drive.md).
 - Issue #345, the implementation.
+
+## Corrections after the review of #345 (2026-12-22)
+
+The text above stays as accepted. The code differs from it in four places, and
+this note states the code. Measurements are not changed.
+
+- **Resolving a `version_id` (replaces the `version(itemAt:forPersistentIdentifier:)`
+  wording).** The helper does not call that API and runs no decoder on caller
+  input. It archives the `persistentIdentifier` of each version of the target
+  file, encodes the archive as base64, and compares the caller's string with
+  those strings byte for byte. A value that matches no version of the target
+  file starts a sibling check: the helper looks at the visible regular files of
+  the same folder, at most 64 of them, with the same comparison. A match there
+  is `validation` with reason `version_not_for_item`. No match is `not_found`
+  with reason `version_not_found`. A version of a file in another folder, or of
+  a file past the 64 checked, also returns `version_not_found`. So
+  `version_not_found` can stand for a version of another file.
+- **Audit record (replaces the `version_id` and byte count wording).** The
+  restore writes one mutation audit record with the path and the outcome
+  (`success`, `denied`, `error`, or `outcome_unknown`). It holds no `version_id` and
+  no byte count, and no content.
+- **Conflict versions.** A restore refuses a conflict version before any
+  download or write, with `validation` and reason `version_is_conflict`. List
+  and read still show it with `conflict: true`. This keeps Q5 as a no-go: the
+  tool never uses a conflict version as content.
+- **After the replace.** Once the helper replaced the file, every failure
+  reaches the caller as `outcome_unknown`: a timeout, a cancel, an unconfirmed
+  upload, and a failure to read the item. A state of the upload that cannot be
+  read is never a confirmed upload, and only an explicit answer that the file
+  is not an iCloud item skips the wait. The flag `ubiquitousItemIsUploaded` can
+  still hold its value from before the restore, and no Apple documentation
+  names a signal for the new content. `docs/drive.md` states this limit, and the
+  live check covers it. A restore holds the single change slot of the helper for
+  up to 135 seconds, and a helper older than the server answers `unknown_op`.

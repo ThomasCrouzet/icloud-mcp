@@ -74,6 +74,7 @@ public enum ErrorReason {
     public static let versionNotForItem = "version_not_for_item"
     /// A restore of the version that is already the current content.
     public static let versionIsCurrent = "version_is_current"
+    public static let versionIsConflict = "version_is_conflict"
 }
 
 public struct HelperError: Error, Sendable, Equatable {

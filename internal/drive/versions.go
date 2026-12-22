@@ -48,6 +48,13 @@ const (
 	ReasonVersionNotFound = "version_not_found"
 	// ReasonVersionNotForItem marks a version_id that belongs to another file.
 	ReasonVersionNotForItem = "version_not_for_item"
+	// ReasonVersionIsCurrent marks a restore of the current content, with
+	// code validation. Nothing changes.
+	ReasonVersionIsCurrent = "version_is_current"
+	// ReasonVersionIsConflict marks a restore of a conflict version, with code
+	// validation. ADR 0013 ships no conflict resolution, so the helper refuses
+	// before any write. List and read still show the version.
+	ReasonVersionIsConflict = "version_is_conflict"
 )
 
 // Version is one row of a version list. The saving computer is not part of

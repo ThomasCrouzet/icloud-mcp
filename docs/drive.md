@@ -185,7 +185,16 @@ only. The helper looks the value up among the versions of the named file. A
 value that matches no version of the file returns `not_found` with reason
 `version_not_found`. A value that belongs to another file returns `validation`
 with reason `version_not_for_item`. A value that names the current file returns
-`validation` with reason `version_is_current`.
+`validation` with reason `version_is_current`. A restore of a conflict version
+returns `validation` with reason `version_is_conflict` before any write. List
+and read still show a conflict version, with `conflict: true`, because ADR 0013
+ships no conflict resolution.
+
+The helper matches a `version_id` against the versions of the named file. When
+nothing matches, it checks at most 64 visible files of the same folder. A
+`version_id` of a file outside that check, or of a file in another folder,
+therefore returns `version_not_found`, and `version_not_found` can stand for a
+version of another file.
 
 The path rules of this page apply to all three tools: a path through a symbolic
 link is refused, and the root is not a file. Resource scopes apply to all
@@ -212,6 +221,29 @@ the real result first:
 | Helper work budget | 135 s |
 | Connector exchange | 140 s |
 | Tool deadline of the restore | 150 s |
+
+A restore holds the single change slot of the helper for up to 135 seconds. In
+that time the helper refuses each other change that goes through the same
+helper, with `unavailable` and reason `busy`. Each server process starts its
+own helper, so only the changes of this server process wait. Reads continue.
+Wait for the restore to end before the next write.
+
+A helper that is older than the server answers `validation` with reason
+`unknown_op` to the three version tools. Update `IcloudMcpHelper.app` to the
+version of the server. The server does not retry such a call.
+
+What the upload wait proves, and what it does not. The helper reads
+`ubiquitousItemIsUploaded` of the file. Apple documents the key as "true if
+this item's data has been uploaded to iCloud storage"
+(`NSURLUbiquitousItemIsUploadedKey`, Foundation). The documentation does not
+tie the flag to the content of one change. Right after the replace, the flag
+can still hold its value from before the restore, and the wait can end early.
+No Apple documentation names a signal that says "this content was uploaded", so
+the server does not claim one. A state that cannot be read, or that has no
+value, is never a confirmed upload: the wait keeps polling and ends as
+`outcome_unknown`. Only an explicit answer that the file is not an iCloud item
+skips the wait. The live check of a restore on a real iCloud Drive file covers
+this limit.
 
 Every other Drive tool keeps the 25 second tool deadline. The server has no
 tool to resolve a conflicted file and no tool to delete a version.
@@ -245,7 +277,9 @@ Drive uses the public codes and adds `details.reason`. See
 | `conflict` | `already_exists`, `stale` | Read the item again. Retry a replace only with its new `modified`. |
 | `not_found` | `version_not_found` | The `version_id` matches no version. List the versions again. |
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
-| `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds. Read the item before any retry. |
+| `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
+| `validation` | `unknown_op` | The helper app is older than the server and does not know the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
+| `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds, or it was cancelled or failed after the file was replaced. Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |

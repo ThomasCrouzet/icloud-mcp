@@ -375,6 +375,10 @@ final class FileDriveVersionStoreTests: XCTestCase {
             .appendingPathComponent("drive-versions-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         store = FileDriveStore(root: root)
+        // A temporary folder is not an iCloud item, and the system then reports
+        // no value for isUbiquitousItem. A restore test says explicitly that
+        // the file is not an iCloud item, unless it tests the upload wait.
+        store.versionSystem.uploadState = { _ in UploadState(isUbiquitousItem: false, isUploaded: nil) }
     }
 
     override func tearDownWithError() throws {
@@ -526,5 +530,404 @@ final class FileDriveVersionStoreTests: XCTestCase {
             XCTAssertEqual(($0 as? HelperError)?.reason, ErrorReason.workTimeout)
         }
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "kept")
+    }
+
+    // MARK: - Data loss, upload wait, and download seams
+
+    /// One file with a restorable earlier version. The file holds `NEWER` and
+    /// the version holds `OLD`.
+    private struct Fixture {
+        let path: DrivePath
+        let url: URL
+        let versionID: String
+        let token: String
+    }
+
+    private func addVersion(to url: URL, contents source: URL? = nil) throws {
+        _ = try NSFileVersion.addOfItem(at: url, withContentsOf: source ?? url, options: [])
+    }
+
+    private func fixture(versionSource: URL? = nil) throws -> Fixture {
+        let path = try DrivePath.parse("/a.txt")
+        _ = try store.writeFile(at: path, content: "OLD", ifModified: nil)
+        let url = root.appendingPathComponent("a.txt")
+        try addVersion(to: url, contents: versionSource)
+        let id = try XCTUnwrap(store.versions(at: path, limit: 50).versions.first { !$0.current }).versionID
+        _ = try store.writeFile(at: path, content: "NEWER", ifModified: try store.item(at: path).modified?.text)
+        let token = try XCTUnwrap(try store.item(at: path).modified?.text)
+        return Fixture(path: path, url: url, versionID: id, token: token)
+    }
+
+    /// F1. Another writer changes the file after the caller read the token,
+    /// inside the coordination. The stale check has to run there, so the
+    /// restore refuses and the other writer's text stays.
+    func testAChangeInsideTheCoordinationIsStaleAndKeepsTheOtherWritersText() throws {
+        let f = try fixture()
+        store.writeCheckHook = {
+            try "CHANGED-BY-OTHER-WRITER".write(to: f.url, atomically: false, encoding: .utf8)
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            guard case .stale? = $0 as? DriveStoreError else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "CHANGED-BY-OTHER-WRITER")
+    }
+
+    /// F10 probe kept as a test: the target becomes a symbolic link inside the
+    /// coordination, and the file behind it carries the same modification time.
+    func testASwapToASymlinkInsideTheCoordinationLeavesTheOutsideFileAlone() throws {
+        let f = try fixture()
+        var info = stat()
+        XCTAssertEqual(stat(f.url.path, &info), 0)
+        let outside = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("outside-\(UUID().uuidString).txt")
+        try "OUTSIDE-ORIGINAL".write(to: outside, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        let mtime = info.st_mtimespec
+        store.writeCheckHook = {
+            try FileManager.default.removeItem(at: f.url)
+            try FileManager.default.createSymbolicLink(at: f.url, withDestinationURL: outside)
+            var times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), mtime]
+            XCTAssertEqual(utimensat(AT_FDCWD, outside.path, &times, 0), 0)
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        ))
+        XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8), "OUTSIDE-ORIGINAL")
+    }
+
+    /// Counts the polls of the upload state and answers from a script.
+    private final class UploadScript: @unchecked Sendable {
+        private let lock = NSLock()
+        private var polls = 0
+        private let answer: (Int) throws -> UploadState
+        init(_ answer: @escaping (Int) throws -> UploadState) { self.answer = answer }
+        var count: Int { lock.lock(); defer { lock.unlock() }; return polls }
+        func next() throws -> UploadState {
+            lock.lock()
+            polls += 1
+            let n = polls
+            lock.unlock()
+            return try answer(n)
+        }
+    }
+
+    private struct ScriptFailure: Error {}
+
+    private func useUpload(_ script: UploadScript) {
+        store.versionSystem.uploadState = { _ in try script.next() }
+        store.versionSystem.pollIntervalSeconds = 0.02
+    }
+
+    /// F2, S2. A file that iCloud has not uploaded ends as an unconfirmed
+    /// upload, after the replace. The text of the version is in the file.
+    func testARestoreOfAFileThatIsNotUploadedEndsUnconfirmedAfterTheReplace() throws {
+        let f = try fixture()
+        let script = UploadScript { _ in UploadState(isUbiquitousItem: true, isUploaded: false) }
+        useUpload(script)
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 0.3
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .uploadUnconfirmed)
+        }
+        XCTAssertGreaterThan(script.count, 2, "the wait polled the upload state")
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+    }
+
+    /// F2, S2. The wait ends as soon as iCloud reports the upload.
+    func testTheWaitEndsWhenTheUploadIsConfirmed() throws {
+        let f = try fixture()
+        let script = UploadScript { n in UploadState(isUbiquitousItem: true, isUploaded: n >= 3) }
+        useUpload(script)
+        let result = try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 5
+        )
+        XCTAssertEqual(script.count, 3)
+        XCTAssertEqual(result.item.path, "/a.txt")
+        XCTAssertEqual(result.bytes, 3)
+    }
+
+    /// F2, S9. A cancel after the replace ends the wait as a work timeout, so
+    /// the client answers outcome_unknown. The change stays in place.
+    func testACancelDuringTheUploadWaitEndsAsAWorkTimeout() throws {
+        let f = try fixture()
+        let cancellation = WorkCancellation()
+        let script = UploadScript { n in
+            if n == 2 { cancellation.cancel() }
+            return UploadState(isUbiquitousItem: true, isUploaded: false)
+        }
+        useUpload(script)
+        XCTAssertThrowsError(try cancellation.run {
+            try store.restoreVersion(at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 3)
+        }) {
+            XCTAssertEqual(($0 as? HelperError)?.code, .timeout)
+            XCTAssertEqual(($0 as? HelperError)?.reason, ErrorReason.workTimeout)
+        }
+        XCTAssertLessThan(script.count, 10, "the cancel stopped the wait")
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+    }
+
+    /// F2, S8. A version that is not on this Mac is downloaded before the
+    /// read, and the read then returns its text.
+    func testAnEvictedVersionIsDownloadedBeforeItIsRead() throws {
+        let f = try fixture()
+        var downloaded: [URL] = []
+        store.versionSystem.hasLocalContents = { _ in !downloaded.isEmpty }
+        store.versionSystem.startDownload = { downloaded.append($0) }
+        store.versionSystem.pollIntervalSeconds = 0.02
+        let text = try store.versionText(at: f.path, versionID: f.versionID, maxBytes: 100)
+        XCTAssertEqual(downloaded.count, 1, "one download request")
+        XCTAssertEqual(text.content, "OLD")
+    }
+
+    func testAnEvictedVersionIsDownloadedBeforeARestore() throws {
+        let f = try fixture()
+        var downloaded: [URL] = []
+        store.versionSystem.hasLocalContents = { _ in !downloaded.isEmpty }
+        store.versionSystem.startDownload = { downloaded.append($0) }
+        store.versionSystem.pollIntervalSeconds = 0.02
+        _ = try store.restoreVersion(at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1)
+        XCTAssertEqual(downloaded.count, 1)
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+    }
+
+    func testADownloadThatNeverLandsIsNotDownloadedAndChangesNothing() throws {
+        let f = try fixture()
+        var requests = 0
+        store.versionSystem.hasLocalContents = { _ in false }
+        store.versionSystem.startDownload = { _ in requests += 1 }
+        store.versionSystem.downloadWaitSeconds = 0.2
+        store.versionSystem.pollIntervalSeconds = 0.02
+        XCTAssertThrowsError(try store.versionText(at: f.path, versionID: f.versionID, maxBytes: 100)) {
+            XCTAssertEqual($0 as? DriveStoreError, .notDownloaded)
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .notDownloaded)
+        }
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "NEWER")
+    }
+
+    func testADownloadThatCannotStartIsNotDownloaded() throws {
+        let f = try fixture()
+        store.versionSystem.hasLocalContents = { _ in false }
+        store.versionSystem.startDownload = { _ in throw ScriptFailure() }
+        XCTAssertThrowsError(try store.versionText(at: f.path, versionID: f.versionID, maxBytes: 100)) {
+            XCTAssertEqual($0 as? DriveStoreError, .notDownloaded)
+        }
+    }
+
+    /// A pipe that holds `count` bytes and stays open for `holdSeconds`. A read
+    /// that asks for the end of the file blocks until the pipe closes; a
+    /// bounded read returns as soon as it has its bytes.
+    private final class HeldPipe: @unchecked Sendable {
+        let readEnd: Int32
+        private let writeEnd: Int32
+        private let lock = NSLock()
+        private let release = DispatchSemaphore(value: 0)
+        private var closedByWriter = false
+        init(count: Int, holdSeconds: Double) {
+            var ends: [Int32] = [0, 0]
+            precondition(pipe(&ends) == 0)
+            readEnd = ends[0]
+            writeEnd = ends[1]
+            let payload = [UInt8](repeating: UInt8(ascii: "a"), count: count)
+            let descriptor = writeEnd
+            Thread.detachNewThread { [self] in
+                payload.withUnsafeBytes { buffer in
+                    var offset = 0
+                    while offset < buffer.count {
+                        let n = write(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
+                        if n <= 0 { break }
+                        offset += n
+                    }
+                }
+                _ = release.wait(timeout: .now() + holdSeconds)
+                lock.lock()
+                closedByWriter = true
+                lock.unlock()
+                close(descriptor)
+            }
+        }
+        var writerClosed: Bool { lock.lock(); defer { lock.unlock() }; return closedByWriter }
+        func finish() { release.signal() }
+    }
+
+    /// F2, S6. A version above the bound is read with a bounded read: the read
+    /// returns while the source still has more bytes and is still open. A
+    /// whole-file read would wait for the end, and would pass the size of the
+    /// version to the process memory. The reply is cut and flagged.
+    func testAVersionAboveTheBoundIsReadWithABoundedRead() throws {
+        let source = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("big-\(UUID().uuidString).txt")
+        try String(repeating: "a", count: 300_000).write(to: source, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let f = try fixture(versionSource: source)
+        let held = HeldPipe(count: 300_000, holdSeconds: 6)
+        defer { held.finish() }
+        store.versionSystem.openBody = { _ in
+            FileHandle(fileDescriptor: held.readEnd, closeOnDealloc: true)
+        }
+        let maxBytes = 262_144
+        let text = try store.versionText(at: f.path, versionID: f.versionID, maxBytes: maxBytes)
+        XCTAssertFalse(held.writerClosed, "the read waited for the end of the source")
+        XCTAssertTrue(text.truncated)
+        XCTAssertEqual(text.bytes, maxBytes)
+        XCTAssertEqual(text.content.utf8.count, maxBytes)
+        XCTAssertEqual(text.size, 300_000)
+    }
+
+    func testAVersionIsTruncatedOnlyAboveTheBound() throws {
+        let source = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("edge-\(UUID().uuidString).txt")
+        try String(repeating: "b", count: 100).write(to: source, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let f = try fixture(versionSource: source)
+        let atBound = try store.versionText(at: f.path, versionID: f.versionID, maxBytes: 100)
+        XCTAssertFalse(atBound.truncated)
+        XCTAssertEqual(atBound.bytes, 100)
+        let below = try store.versionText(at: f.path, versionID: f.versionID, maxBytes: 99)
+        XCTAssertTrue(below.truncated)
+        XCTAssertEqual(below.bytes, 99)
+    }
+
+    // MARK: - P1: an upload state that cannot be read is never an upload
+
+    /// P1. The state read fails on every poll. The wait must keep polling and
+    /// end as an unconfirmed upload, never as a confirmed restore.
+    func testAnUploadStateThatCannotBeReadIsNeverAConfirmedUpload() throws {
+        let f = try fixture()
+        let script = UploadScript { _ in throw ScriptFailure() }
+        useUpload(script)
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 0.3
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .uploadUnconfirmed)
+        }
+        XCTAssertGreaterThan(script.count, 2, "a failed read keeps the wait polling")
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+    }
+
+    func testAMissingIsUbiquitousValueIsNeverAConfirmedUpload() throws {
+        let f = try fixture()
+        let script = UploadScript { _ in UploadState(isUbiquitousItem: nil, isUploaded: true) }
+        useUpload(script)
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 0.3
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .uploadUnconfirmed)
+        }
+        XCTAssertGreaterThan(script.count, 2)
+    }
+
+    func testAMissingUploadedValueOnAnICloudItemIsNeverAConfirmedUpload() throws {
+        let f = try fixture()
+        let script = UploadScript { _ in UploadState(isUbiquitousItem: true, isUploaded: nil) }
+        useUpload(script)
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 0.3
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .uploadUnconfirmed)
+        }
+    }
+
+    func testAFailedReadThatRecoversEndsConfirmedOnTheFirstGoodRead() throws {
+        let f = try fixture()
+        let script = UploadScript { n in
+            if n < 3 { throw ScriptFailure() }
+            return UploadState(isUbiquitousItem: true, isUploaded: true)
+        }
+        useUpload(script)
+        _ = try store.restoreVersion(at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 5)
+        XCTAssertEqual(script.count, 3)
+    }
+
+    /// Only an explicit answer that the file is not an iCloud item skips the
+    /// wait.
+    func testAnExplicitNotUbiquitousAnswerSkipsTheWait() throws {
+        let f = try fixture()
+        let script = UploadScript { _ in UploadState(isUbiquitousItem: false, isUploaded: nil) }
+        useUpload(script)
+        _ = try store.restoreVersion(at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 5)
+        XCTAssertEqual(script.count, 1)
+    }
+
+    // MARK: - After the replace, every failure is an unknown outcome
+
+    /// The file is gone when the helper reads the result. The file changed, so
+    /// the failure has to reach the caller as the timeout code with the
+    /// change_unconfirmed reason, which the client turns into outcome_unknown.
+    func testAnItemReadFailureAfterTheWaitIsAnUnknownOutcome() throws {
+        let f = try fixture()
+        store.versionSystem.uploadState = { [url = f.url] _ in
+            try FileManager.default.removeItem(at: url)
+            return UploadState(isUbiquitousItem: true, isUploaded: true)
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+        let mapped = DriveRouter.helperError(.restoreResultUnknown)
+        XCTAssertEqual(mapped.code, .timeout)
+        XCTAssertEqual(mapped.reason, ErrorReason.changeUnconfirmed)
+    }
+
+    func testTheUploadTimeoutAfterTheReplaceMapsToTheTimeoutCode() {
+        let mapped = DriveRouter.helperError(.uploadUnconfirmed)
+        XCTAssertEqual(mapped.code, .timeout)
+        XCTAssertEqual(mapped.reason, ErrorReason.changeUnconfirmed)
+    }
+
+    // MARK: - F7: a restore refuses a conflict version before any write
+
+    func testARestoreRefusesAConflictVersionAndChangesNothing() throws {
+        let f = try fixture()
+        store.versionSystem.isConflict = { _ in true }
+        var writes = 0
+        store.writeCheckHook = { writes += 1 }
+        let script = UploadScript { _ in UploadState(isUbiquitousItem: false, isUploaded: nil) }
+        useUpload(script)
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .versionIsConflict)
+        }
+        XCTAssertEqual(writes, 0, "the refusal came before the coordinated write")
+        XCTAssertEqual(script.count, 0)
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "NEWER")
+        let mapped = DriveRouter.helperError(.versionIsConflict)
+        XCTAssertEqual(mapped.code, .validation)
+        XCTAssertEqual(mapped.reason, ErrorReason.versionIsConflict)
+    }
+
+    func testAConflictVersionStaysVisibleToListAndRead() throws {
+        let f = try fixture()
+        store.versionSystem.isConflict = { _ in true }
+        let rows = try store.versions(at: f.path, limit: 50).versions
+        XCTAssertTrue(rows.allSatisfy(\.conflict))
+        XCTAssertEqual(try store.versionText(at: f.path, versionID: f.versionID, maxBytes: 100).content, "OLD")
+    }
+
+    /// P1 against the real system call. A file outside iCloud makes the system
+    /// report no isUbiquitousItem value on this macOS. That is not an explicit
+    /// "not an iCloud item", so a restore there ends unconfirmed.
+    func testTheRealSystemStateOfAFileOutsideICloudIsNotAConfirmedUpload() throws {
+        let f = try fixture()
+        let real = VersionSystem()
+        let state = try real.uploadState(f.url)
+        XCTAssertNotEqual(state.isUbiquitousItem, true)
+        store.versionSystem.uploadState = real.uploadState
+        store.versionSystem.pollIntervalSeconds = 0.02
+        if state.isUbiquitousItem == nil {
+            XCTAssertThrowsError(try store.restoreVersion(
+                at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 0.2
+            )) {
+                XCTAssertEqual($0 as? DriveStoreError, .uploadUnconfirmed)
+            }
+        }
     }
 }

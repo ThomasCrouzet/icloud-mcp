@@ -456,6 +456,19 @@ public struct DriveRouter: Sendable {
                 ErrorReason.versionIsCurrent,
                 "the version is the current content; pick another version"
             )
+        case .versionIsConflict:
+            return .validation(
+                ErrorReason.versionIsConflict,
+                "the version is a conflict version; a restore never uses it, so the file stays as it is"
+            )
+        case .restoreResultUnknown:
+            // The file was replaced, but the helper could not finish the
+            // steps after the replace. The timeout code makes the client
+            // answer outcome_unknown for a mutation.
+            return .timeout(
+                ErrorReason.changeUnconfirmed,
+                "the restore replaced the file, but the helper could not read the result; read the file again before a retry"
+            )
         case .uploadUnconfirmed:
             // The helper stops waiting but cannot cancel the change, so it
             // reports the timeout code. The client turns that into

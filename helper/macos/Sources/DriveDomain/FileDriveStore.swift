@@ -25,6 +25,12 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// the caller's read and the write. Production code leaves it nil.
     var writeCheckHook: (() throws -> Void)?
 
+    /// Test seam: the system calls behind the version tools. Production code
+    /// keeps the defaults, so a test can only replace what the temporary
+    /// folder cannot produce, such as an iCloud upload state or a version that
+    /// is not on this Mac.
+    var versionSystem = VersionSystem()
+
     public init(root: URL = FileDriveStore.defaultRoot) {
         let standardized = root.standardizedFileURL
         self.root = standardized
@@ -463,7 +469,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             // caller can pass it to a restore as `modified`.
             rows.append(DriveVersion(
                 versionID: id, modified: modified,
-                local: current.hasLocalContents, conflict: current.isConflict, current: true
+                local: current.hasLocalContents, conflict: versionSystem.isConflict(current), current: true
             ))
         }
         let others = (NSFileVersion.otherVersionsOfItem(at: target.url) ?? [])
@@ -473,7 +479,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
                 }
                 return (date, DriveVersion(
                     versionID: id, modified: Self.modified(of: date),
-                    local: version.hasLocalContents, conflict: version.isConflict, current: false
+                    local: version.hasLocalContents, conflict: versionSystem.isConflict(version), current: false
                 ))
             }
             .sorted { lhs, rhs in
@@ -510,17 +516,17 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
 
     /// Waits until the body of a version is on this Mac, or the bound ends.
     private func ensureLocal(_ version: NSFileVersion) throws {
-        guard !version.hasLocalContents else { return }
+        guard !versionSystem.hasLocalContents(version) else { return }
         do {
-            try FileManager.default.startDownloadingUbiquitousItem(at: version.url)
+            try versionSystem.startDownload(version.url)
         } catch {
             throw DriveStoreError.notDownloaded
         }
-        let deadline = Date().addingTimeInterval(Self.versionDownloadWaitSeconds)
+        let deadline = Date().addingTimeInterval(versionSystem.downloadWaitSeconds)
         while Date() < deadline {
             try Self.checkNotCancelled(WorkCancellation.current)
-            if version.hasLocalContents { return }
-            Thread.sleep(forTimeInterval: Self.pollIntervalSeconds)
+            if versionSystem.hasLocalContents(version) { return }
+            Thread.sleep(forTimeInterval: versionSystem.pollIntervalSeconds)
         }
         throw DriveStoreError.notDownloaded
     }
@@ -537,7 +543,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         let read = try coordinatedRead(bodyURL) { url in
             let handle: FileHandle
             do {
-                handle = try FileHandle(forReadingFrom: url)
+                handle = try self.versionSystem.openBody(url)
             } catch {
                 throw DriveStoreError.versionNotFound
             }
@@ -571,6 +577,9 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         let target = try versionTarget(path)
         let resolved = try resolve(versionID, for: target.url)
         if resolved.current { throw DriveStoreError.versionIsCurrent }
+        // ADR 0013 ships no conflict resolution. A conflict version is shown by
+        // list and read, and a restore refuses it before any download or write.
+        if versionSystem.isConflict(resolved.version) { throw DriveStoreError.versionIsConflict }
         try ensureLocal(resolved.version)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: resolved.version.url.path)[.size] as? Int) ?? 0
         // The stale check runs inside the coordination, on the nanosecond
@@ -590,29 +599,50 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
                 throw DriveStoreError.failed("the version could not be restored")
             }
         }
-        // The file changed on this Mac. From here a failure is an unknown
-        // outcome, so the wait never repeats the write.
-        try waitForUpload(target.url, seconds: uploadWait)
-        return DriveRestore(item: try item(at: path), bytes: bytes)
+        // The file changed on this Mac. From here every failure is an unknown
+        // outcome, and the helper never repeats the write.
+        do {
+            try waitForUpload(target.url, seconds: uploadWait)
+            return DriveRestore(item: try item(at: path), bytes: bytes)
+        } catch DriveStoreError.uploadUnconfirmed {
+            throw DriveStoreError.uploadUnconfirmed
+        } catch let error as HelperError where error.code == .timeout {
+            // A cancel or a work timeout reaches the caller as a timeout.
+            throw error
+        } catch {
+            throw DriveStoreError.restoreResultUnknown
+        }
     }
 
     /// Polls the upload state of one file until iCloud reports it uploaded.
-    /// A transient upload error keeps the wait going: the probe saw one before
-    /// the upload landed. A file that is not an iCloud item has no upload.
+    ///
+    /// Only an explicit `isUbiquitousItem == false` skips the wait: such a file
+    /// has no upload. A state that cannot be read, or that lacks a value, is
+    /// never a confirmed upload, so the wait keeps polling and ends as
+    /// `uploadUnconfirmed`. A transient error is normal here: the probe saw
+    /// one before the upload landed.
+    ///
+    /// Known limit (F6): Apple documents `ubiquitousItemIsUploaded` as "true if
+    /// this item's data has been uploaded to iCloud storage". No Apple
+    /// documentation ties the flag to the content of one change, so right after
+    /// the replace the flag can still hold its value from before the restore
+    /// and the wait can end early. This code does not claim more than the flag
+    /// states. The live check of the restore covers it. Apple also says to poll
+    /// this key outside a coordination block, as this wait does.
+    ///
+    /// On the macOS of the test Mac, a file outside iCloud reports no
+    /// `isUbiquitousItem` value (nil, not false). That is not an explicit
+    /// answer, so such a file ends as `uploadUnconfirmed`. A file in iCloud
+    /// Drive reports true.
     private func waitForUpload(_ url: URL, seconds: TimeInterval) throws {
-        let keys: Set<URLResourceKey> = [
-            .isUbiquitousItemKey, .ubiquitousItemIsUploadedKey,
-        ]
         let deadline = Date().addingTimeInterval(seconds)
         while true {
             try Self.checkNotCancelled(WorkCancellation.current)
-            var fresh = url
-            fresh.removeAllCachedResourceValues()
-            let values = try? fresh.resourceValues(forKeys: keys)
-            if values?.isUbiquitousItem != true { return }
-            if values?.ubiquitousItemIsUploaded == true { return }
+            let state = try? versionSystem.uploadState(url)
+            if state?.isUbiquitousItem == false { return }
+            if state?.isUbiquitousItem == true, state?.isUploaded == true { return }
             if Date() >= deadline { throw DriveStoreError.uploadUnconfirmed }
-            Thread.sleep(forTimeInterval: Self.pollIntervalSeconds)
+            Thread.sleep(forTimeInterval: versionSystem.pollIntervalSeconds)
         }
     }
 
@@ -819,4 +849,39 @@ private final class CoordinatorBox: @unchecked Sendable {
     init(_ coordinator: NSFileCoordinator) {
         self.coordinator = coordinator
     }
+}
+
+/// The iCloud upload state of one file, as the system reports it. A value is
+/// nil when the system did not report it.
+struct UploadState: Equatable {
+    var isUbiquitousItem: Bool?
+    var isUploaded: Bool?
+}
+
+/// The system calls behind the version tools. See `versionSystem`.
+struct VersionSystem {
+    /// True when the body of a version is on this Mac.
+    var hasLocalContents: (NSFileVersion) -> Bool = { $0.hasLocalContents }
+    /// True when a version is an unresolved conflict version.
+    var isConflict: (NSFileVersion) -> Bool = { $0.isConflict }
+    /// Asks iCloud to download the body of a version.
+    var startDownload: (URL) throws -> Void = {
+        try FileManager.default.startDownloadingUbiquitousItem(at: $0)
+    }
+    /// Opens the body of a version for reading.
+    var openBody: (URL) throws -> FileHandle = { try FileHandle(forReadingFrom: $0) }
+    /// Reads the upload state of a file without a cached value.
+    var uploadState: (URL) throws -> UploadState = { url in
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        let values = try fresh.resourceValues(forKeys: [
+            .isUbiquitousItemKey, .ubiquitousItemIsUploadedKey,
+        ])
+        return UploadState(
+            isUbiquitousItem: values.isUbiquitousItem,
+            isUploaded: values.ubiquitousItemIsUploaded
+        )
+    }
+    var downloadWaitSeconds: TimeInterval = FileDriveStore.versionDownloadWaitSeconds
+    var pollIntervalSeconds: TimeInterval = FileDriveStore.pollIntervalSeconds
 }
