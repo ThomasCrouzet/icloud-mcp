@@ -734,6 +734,10 @@ final class FileDriveVersionStoreTests: XCTestCase {
             precondition(pipe(&ends) == 0)
             readEnd = ends[0]
             writeEnd = ends[1]
+            // The reader closes its end after the bounded read. A write that is
+            // still in progress then fails with EPIPE and does not stop the
+            // test process with SIGPIPE.
+            precondition(fcntl(ends[1], F_SETNOSIGPIPE, 1) == 0)
             let payload = [UInt8](repeating: UInt8(ascii: "a"), count: count)
             let descriptor = writeEnd
             Thread.detachNewThread { [self] in
