@@ -24,6 +24,10 @@ import (
 // stop it. The run name is logged before the first create. Run with -v, so that
 // go test prints that line at once: after a SIGKILL, the resources whose name
 // starts with icloud-mcp-test- are the leftovers to delete by hand.
+//
+// A go test timeout is a panic, and it runs no cleanup: keep the default
+// -timeout (10m) or a longer one. A signal sent only to the go test process does
+// not reach this binary: send it to the process group.
 func TestLiveSmoke(t *testing.T) {
 	lookup, err := livesmoke.ConfigLookup(os.Getenv)
 	if err != nil {

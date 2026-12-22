@@ -71,8 +71,12 @@ func TestInterruptedRunCleansUpAndSurvivesASecondSignal(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer readEnd.Close()
-			proc, err := os.StartProcess(os.Args[0], []string{os.Args[0], "-test.run=^TestSignalHelperProcess$", "-test.count=1"}, &os.ProcAttr{
+			defer func() { _ = readEnd.Close() }()
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			proc, err := os.StartProcess(binary, []string{binary, "-test.run=^TestSignalHelperProcess$", "-test.count=1"}, &os.ProcAttr{
 				Env:   append(os.Environ(), signalHelperVariable+"=1"),
 				Files: []*os.File{nil, writeEnd, os.Stderr},
 			})

@@ -1,12 +1,14 @@
 package livesmoke
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // The guard below is a tripwire. It catches the usual ways to wire the smoke
@@ -23,13 +25,38 @@ type guardRule struct {
 	re   *regexp.Regexp
 }
 
+// space is any gap that the rules accept between two tokens: the Go \s class
+// (space, tab, new line, form feed, carriage return), a vertical tab, and the
+// no-break space.
+const space = `[\s\x{0b}\x{a0}]*`
+
+// rule builds a case-insensitive rule. Each "~" of the pattern stands for
+// space.
+func rule(name, pattern string) guardRule {
+	return guardRule{name, regexp.MustCompile(`(?i)` + strings.ReplaceAll(pattern, "~", space))}
+}
+
 var guardRules = []guardRule{
-	{"the suite name", regexp.MustCompile(`(?i)live[ _-]?smoke`)},
-	{"an iCloud credential variable", regexp.MustCompile(`(?i)icloud_(password|mail_password|email|mail_address|app_pw|app_password|mcp_credential_source)`)},
-	{"a secret named for iCloud", regexp.MustCompile(`(?i)secrets\s*\.\s*[a-z0-9_-]*icloud`)},
-	{"a secret read by bracket syntax", regexp.MustCompile(`(?i)secrets\s*\[`)},
-	{"the whole secrets context", regexp.MustCompile(`(?i)tojson\(\s*secrets|\$\{\{\s*secrets\s*\}\}|\(\s*secrets\s*[,)]|\(\s*[^()]*,\s*secrets\s*\)`)},
-	{"secrets: inherit", regexp.MustCompile(`(?i)secrets\s*:\s*["']?inherit`)},
+	rule("the suite name", `live[ _-]?smoke`),
+	rule("an iCloud credential variable", `icloud_(password|mail_password|email|mail_address|app_pw|app_password|mcp_credential_source)`),
+	rule("a secret named for iCloud", `secrets~\.~[a-z0-9_-]*icloud`),
+	rule("a secret read by bracket syntax", `secrets~\[`),
+	rule("every secret by star", `secrets~\.~\*`),
+	rule("the whole secrets context", `tojson~\(~secrets|\$\{\{~secrets~\}\}|\(~secrets~[,)]|\(~[^()]*,~secrets~\)`),
+	rule("secrets: inherit", `secrets~:~["']?inherit`),
+}
+
+// encodingViolation names the rule that a file breaks when it is not plain
+// UTF-8 text. GitHub reads UTF-8 and the rules above read bytes, so a file in
+// another encoding (UTF-16 has NUL bytes) would pass them all unread.
+func encodingViolation(data []byte) string {
+	switch {
+	case bytes.IndexByte(data, 0) >= 0:
+		return "a NUL byte, so the rules cannot read the file"
+	case !utf8.Valid(data):
+		return "text that is not valid UTF-8, so the rules cannot read the file"
+	}
+	return ""
 }
 
 // smokeGuardViolations lists "<file>: <rule>" for each rule that a file under
@@ -49,9 +76,12 @@ func smokeGuardViolations(t *testing.T, root string) (violations []string, files
 		}
 		files++
 		relative, _ := filepath.Rel(root, path)
-		for _, rule := range guardRules {
-			if rule.re.Match(data) {
-				violations = append(violations, filepath.ToSlash(relative)+": "+rule.name)
+		if text := encodingViolation(data); text != "" {
+			violations = append(violations, filepath.ToSlash(relative)+": "+text)
+		}
+		for _, r := range guardRules {
+			if r.re.Match(data) {
+				violations = append(violations, filepath.ToSlash(relative)+": "+r.name)
 			}
 		}
 		return nil
@@ -97,6 +127,25 @@ var bypasses = map[string]struct{ file, text string }{
 	"composite action, yaml":    {".github/actions/zz/action.yaml", "runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo ${{ secrets['ICLOUD_APP_PW'] }}\n"},
 	"script in .github":         {".github/scripts/zz.sh", "#!/bin/sh\nexport ICLOUD_PASSWORD=x\n"},
 	"credential source":         {".github/workflows/zz.yml", "env:\n  ICLOUD_MCP_CREDENTIAL_SOURCE: file:/tmp/x\n"},
+
+	"every secret by star":              {".github/workflows/zz.yml", "env:\n  X: ${{ secrets.* }}\n"},
+	"every secret by star, no spaces":   {".github/workflows/zz.yml", "env:\n  X: ${{secrets.*}}\n"},
+	"every secret by star, spaced dot":  {".github/workflows/zz.yml", "env:\n  X: ${{ SECRETS . * }}\n"},
+	"every secret by star, a new line":  {".github/workflows/zz.yml", "env:\n  X: ${{\n    secrets\n    .\n    *\n  }}\n"},
+	"every secret by star, tab":         {".github/workflows/zz.yml", "env:\n  X: ${{\tsecrets\t.\t*\t}}\n"},
+	"join of every secret":              {".github/workflows/zz.yml", "env:\n  X: ${{ join(secrets.*, ',') }}\n"},
+	"join of every secret, case":        {".github/workflows/zz.yml", "env:\n  X: ${{ JOIN( Secrets.* , ',' ) }}\n"},
+	"toJSON of secrets, space before (": {".github/workflows/zz.yml", "env:\n  ALL: ${{ toJSON (secrets) }}\n"},
+	"toJSON of secrets, upper case":     {".github/workflows/zz.yml", "env:\n  ALL: ${{ TOJSON(SECRETS) }}\n"},
+	"toJSON of secrets, new line":       {".github/workflows/zz.yml", "env:\n  ALL: ${{ toJSON(\n    secrets\n  ) }}\n"},
+	"toJSON of secrets, no break space": {".github/workflows/zz.yml", "env:\n  ALL: ${{ toJSON(\u00a0secrets\u00a0) }}\n"},
+	"the bare context, upper case":      {".github/workflows/zz.yml", "env:\n  ALL: ${{SECRETS}}\n"},
+	"the bare context, new lines":       {".github/workflows/zz.yml", "env:\n  ALL: ${{\n    secrets\n  }}\n"},
+	"UTF-16 file with the suite name":   {".github/workflows/zz.yml", "\xff\xfer\x00u\x00n\x00:\x00 \x00l\x00i\x00v\x00e\x00s\x00m\x00o\x00k\x00e\x00\n\x00"},
+	"UTF-16 file without a BOM":         {".github/workflows/zz.yml", "r\x00u\x00n\x00:\x00 \x00m\x00a\x00k\x00e\x00\n\x00"},
+	"a NUL byte in a text file":         {".github/workflows/zz.yml", "name: x\x00\njobs: {}\n"},
+	"not valid UTF-8":                   {".github/workflows/zz.yml", "name: caf\xe9\njobs: {}\n"},
+	"not valid UTF-8, in an action":     {".github/actions/zz/action.yaml", "runs:\n  using: composite\n  steps: \xc3\x28\n"},
 }
 
 func TestWorkflowGuardCatchesEveryBypass(t *testing.T) {
@@ -162,5 +211,24 @@ jobs:
 	}
 	if violations, files := smokeGuardViolations(t, root); len(violations) != 0 || files != 1 {
 		t.Fatalf("the guard blocks a legitimate workflow: %v", violations)
+	}
+}
+
+// Valid UTF-8 that is not ASCII, a BOM, and a star outside the secrets context
+// are not violations.
+func TestWorkflowGuardKeepsValidTextGreen(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"bom.yml":     "\ufeffname: caf\u00e9\non: push\n",
+		"unicode.yml": "# \u65e5\u672c\u8a9e, \u00fc, and an emoji \U0001F600 in a comment\nname: x\n",
+		"star.yml":    "on:\n  push:\n    branches: ['*']\nenv:\n  ALL: ${{ github.* }} ${{ needs.* }} ${{ vars.* }}\n  KEY: ${{ secrets.GITHUB_TOKEN }}\n",
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if violations, count := smokeGuardViolations(t, root); len(violations) != 0 || count != len(files) {
+		t.Fatalf("the guard blocks valid text: %v (%d files)", violations, count)
 	}
 }

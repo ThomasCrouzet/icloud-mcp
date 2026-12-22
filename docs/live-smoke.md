@@ -38,8 +38,9 @@ by 8 hexadecimal characters. All steps of one run share that name.
 ## Cleanup
 
 The run name is logged before the first create. The cleanup runs after every
-run, also after a failed step, a panic, and SIGINT, SIGTERM, or SIGHUP. A second
-signal does not stop it. It uses a fresh context with its own 90 second limit.
+run, also after a failed step, a panic in a step, and SIGINT, SIGTERM, or SIGHUP.
+A second signal does not stop it. Three events end a run without the cleanup:
+see [What stops a run without cleanup](#what-stops-a-run-without-cleanup). It uses a fresh context with its own 90 second limit.
 It deletes by the run name:
 
 - the calendar, with its events, found by the run name if the create answer was
@@ -58,6 +59,45 @@ first address book, and the mailboxes for the name that the log printed, or for
 `icloud-mcp-test-`, and delete only those resources by hand. This is why the run
 needs `-v`: without it, `go test` prints the run name only at the end, and the
 test fails at once.
+
+### What stops a run without cleanup
+
+Three events end the run before the cleanup:
+
+- **A `go test` timeout.** When the `-timeout` limit ends, the test binary
+  panics. A panic from the timer does not run the deferred cleanup. The suite
+  stops by itself: 4 minutes for the steps, then at most 90 seconds for the
+  cleanup. Do not pass `-timeout`. The default is 10 minutes and is long enough.
+  If you pass it, use 10 minutes or more. A shorter limit can kill the run
+  with a resource still on the account.
+- **A panic that the suite does not catch** (a panic in another goroutine, or
+  `os.Exit`). The suite recovers a panic of its own steps. It cannot recover
+  one that it does not run.
+- **A signal that does not reach the test binary.** `go test` starts the test
+  binary as a child process. A signal sent only to the `go test` process (for
+  example `kill <pid of go test>`) ends `go test`. The test binary does not get
+  the signal. It keeps running without its parent, and its output goes nowhere.
+  Ctrl-C and a closed terminal send the signal to the whole foreground process
+  group, so they reach the binary and start the cleanup. To stop the run from
+  another terminal, send the signal to the group:
+  `kill -TERM -- "-$(ps -o pgid= -p <pid of go test> | tr -d ' ')"`. Start the
+  run from an interactive shell, so that it has its own process group. After a
+  signal to the group, `go test` can exit before the report. The cleanup still
+  runs, but the `PASS cleanup` lines may not appear. Check the account.
+
+After any of these events, or after any run that you did not see end, look for
+what is left. The run name is the first line of the log. It is the name of the
+resources, so you find them by that exact name:
+
+- Calendar: a calendar named `icloud-mcp-test-<8 hex>`. Delete the calendar. Its
+  events go with it.
+- Contacts: in the first address book, a card with that name. Its UID is the
+  same name.
+- Mail: a mailbox with that name.
+
+If you lost the name, search for `icloud-mcp-test-` in the three places and
+delete only the resources that have that prefix and a name of 8 hexadecimal
+characters after it. Never delete a resource by any other name.
 
 ## Run it locally
 
@@ -88,6 +128,9 @@ variable and never a value, when:
 - `ICLOUD_EMAIL` or `ICLOUD_MCP_CREDENTIAL_SOURCE` is missing;
 - `ICLOUD_PASSWORD` or `ICLOUD_MAIL_PASSWORD` is set. Unset them and use the
   credential source.
+
+The Go suite does not check `SSL_CERT_FILE`, `SSL_CERT_DIR`, or `SSLKEYLOGFILE`.
+Do not set them for this run.
 
 Without the `livesmoke` build tag, the test is not compiled. `go test ./...`
 never runs it.

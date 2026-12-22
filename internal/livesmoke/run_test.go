@@ -310,6 +310,60 @@ func (l lostCreate) CreateCalendar(ctx context.Context, nc *icloud.NewCalendar) 
 	return "", context.DeadlineExceeded
 }
 
+// A create can apply on the server and lose its answer (a timeout, a cut
+// connection). The cleanup must then delete the card and the mailbox, as it
+// does for the calendar. These tests fail when a cleanup is skipped after a
+// create error that is not a conflict.
+type lostCard struct{ fakeContacts }
+
+func (l lostCard) CreateContact(ctx context.Context, in *contacts.CreateContactInput) (contacts.CreateResult, error) {
+	_, _ = l.fakeContacts.CreateContact(ctx, in)
+	return contacts.CreateResult{}, context.DeadlineExceeded
+}
+
+type lostMailbox struct{ fakeMail }
+
+func (l lostMailbox) CreateMailbox(ctx context.Context, in mail.CreateMailboxInput) (mail.CreateMailboxResult, error) {
+	_, _ = l.fakeMail.CreateMailbox(ctx, in)
+	return mail.CreateMailboxResult{}, context.DeadlineExceeded
+}
+
+func TestRunDeletesACardWhoseCreateAnswerWasLost(t *testing.T) {
+	account := newFakeAccount()
+	before := account.state()
+	id := "icloud-mcp-test-0dd0dd01"
+	services := account.services()
+	services.Contacts = lostCard{fakeContacts{a: account}}
+	report := Run(context.Background(), services, id)
+	if _, ok := account.cards[id]; ok {
+		t.Fatalf("card %s survived a create with an unknown outcome:\n%s", id, report)
+	}
+	if !strings.Contains(report.String(), "PASS cleanup contact card "+id) {
+		t.Fatalf("the cleanup of the card is not reported:\n%s", report)
+	}
+	if got := account.state(); got != before {
+		t.Fatalf("the run changed the account:\n%s", got)
+	}
+}
+
+func TestRunDeletesAMailboxWhoseCreateAnswerWasLost(t *testing.T) {
+	account := newFakeAccount()
+	before := account.state()
+	id := "icloud-mcp-test-0dd0dd02"
+	services := account.services()
+	services.Mail = lostMailbox{fakeMail{a: account}}
+	report := Run(context.Background(), services, id)
+	if account.mailboxes[id] {
+		t.Fatalf("mailbox %s survived a create with an unknown outcome:\n%s", id, report)
+	}
+	if !strings.Contains(report.String(), "PASS cleanup mailbox "+id) {
+		t.Fatalf("the cleanup of the mailbox is not reported:\n%s", report)
+	}
+	if got := account.state(); got != before {
+		t.Fatalf("the run changed the account:\n%s", got)
+	}
+}
+
 func TestRunWithoutClientsFailsEveryDomain(t *testing.T) {
 	report := Run(context.Background(), Services{}, NewRunID())
 	text := report.String()
