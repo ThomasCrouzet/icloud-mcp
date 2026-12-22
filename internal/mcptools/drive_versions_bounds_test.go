@@ -102,3 +102,25 @@ func TestRestoreDescriptionNamesTheConflictRefusalAndTheHelperBlock(t *testing.T
 	}
 	t.Fatal("restore_drive_file_version is not registered")
 }
+
+// GN2. The restore description names every way that the outcome is unknown,
+// so a caller does not read a cancel or a failure after the replace as a
+// plain failure.
+func TestRestoreDescriptionNamesEveryUnknownOutcome(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
+	for _, registered := range fixture.server.ListTools() {
+		if registered.Tool.Name != "restore_drive_file_version" {
+			continue
+		}
+		for _, phrase := range []string{
+			"On a timeout, a cancel, or a failure after the replace the result is outcome_unknown",
+			"read the file before any retry",
+		} {
+			if !strings.Contains(registered.Tool.Description, phrase) {
+				t.Fatalf("restore description omits %q: %s", phrase, registered.Tool.Description)
+			}
+		}
+		return
+	}
+	t.Fatal("restore_drive_file_version is not registered")
+}

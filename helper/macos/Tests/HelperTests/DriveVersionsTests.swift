@@ -1082,4 +1082,74 @@ final class FileDriveVersionStoreTests: XCTestCase {
         try VersionSystem().replace(version, f.url)
         XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
     }
+
+    // MARK: - N1, N2, N4, N5, N6: the refusal order and the production defaults
+
+    /// N1. A conflict version is refused before any download, even when the
+    /// body is not on this Mac. The count of download requests stays 0.
+    func testAConflictVersionIsRefusedBeforeAnyDownload() throws {
+        let f = try fixture()
+        var downloads = 0
+        var writes = 0
+        store.versionSystem.hasLocalContents = { _ in false }
+        store.versionSystem.isConflict = { _ in true }
+        store.versionSystem.startDownload = { _ in downloads += 1 }
+        store.versionSystem.downloadWaitSeconds = 0.2
+        store.versionSystem.pollIntervalSeconds = 0.02
+        store.writeCheckHook = { writes += 1 }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .versionIsConflict)
+        }
+        XCTAssertEqual(downloads, 0, "no download for a version that the restore refuses")
+        XCTAssertEqual(writes, 0)
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "NEWER")
+    }
+
+    /// N6. The production default of the download request is the system call.
+    /// A file outside iCloud is no ubiquitous item, so the system refuses the
+    /// request. A default that does nothing would not throw.
+    func testTheDefaultDownloadRequestIsRefusedForAFileOutsideICloud() throws {
+        let f = try fixture()
+        XCTAssertThrowsError(try VersionSystem().startDownload(f.url))
+        // With the default request, a version that is not local ends at once
+        // as not downloaded, and the file stays as it was.
+        store.versionSystem.hasLocalContents = { _ in false }
+        store.versionSystem.downloadWaitSeconds = 30
+        store.versionSystem.pollIntervalSeconds = 0.02
+        let started = Date()
+        XCTAssertThrowsError(try store.versionText(at: f.path, versionID: f.versionID, maxBytes: 100)) {
+            XCTAssertEqual($0 as? DriveStoreError, .notDownloaded)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5, "the request failed, so the wait never ran")
+    }
+
+    /// N2, N4, N5. The defaults that a local file can observe. A version that
+    /// `addOfItem` makes is local and not a conflict, and the upload state of a
+    /// file outside iCloud has no value. A default of `hasLocalContents` that
+    /// is always true, a default of `isConflict` that is always false, and a
+    /// stale cache in the default upload state cannot be seen without iCloud:
+    /// they need a version that is not local, a conflict version, and an item
+    /// whose upload state changes. This test pins what a local file shows.
+    func testTheDefaultsAreTheSystemCallsWhereALocalFileShowsThem() throws {
+        let f = try fixture()
+        let version = try otherVersion(of: f)
+        let real = VersionSystem()
+        XCTAssertEqual(real.hasLocalContents(version), version.hasLocalContents)
+        XCTAssertTrue(real.hasLocalContents(version))
+        XCTAssertEqual(real.isConflict(version), version.isConflict)
+        XCTAssertFalse(real.isConflict(version))
+        let handle = try real.openBody(f.url)
+        defer { try? handle.close() }
+        XCTAssertEqual(try handle.readToEnd(), Data("NEWER".utf8))
+        XCTAssertThrowsError(try real.openBody(root.appendingPathComponent("missing.txt")))
+        XCTAssertEqual(real.downloadWaitSeconds, FileDriveStore.versionDownloadWaitSeconds)
+        XCTAssertEqual(real.pollIntervalSeconds, FileDriveStore.pollIntervalSeconds)
+        let first = try real.uploadState(f.url)
+        try "TOUCHED".write(to: f.url, atomically: false, encoding: .utf8)
+        let second = try real.uploadState(f.url)
+        XCTAssertEqual(first, second)
+        XCTAssertNotEqual(first.isUbiquitousItem, true)
+    }
 }
