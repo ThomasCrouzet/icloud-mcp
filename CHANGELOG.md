@@ -44,8 +44,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `icloud-mcp-test-*` resources of a real account and removes them. It runs only
   on a maintainer machine and refuses to run in CI. See `docs/live-smoke.md`.
   (#405)
-- Research record 0011 lists the iCloud behaviors that the code assumes and
-  marks the unmeasured ones. (#392)
+- Research record 0011 lists the iCloud behaviors that the code assumes, with
+  the results of a live run on 2026-12-22, and marks the unmeasured ones. (#392)
 
 ### Changed
 
@@ -54,6 +54,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `addressbook-multiget` REPORT when the sync report has no card data. It falls
   back to one GET per card when the server refuses the REPORT or omits cards.
   (#386)
+- The `get_calendar_changes` description states that a deleted UID comes from the
+  resource name and can differ from the event UID. (#392)
 - The macOS helper starts when the client enables a domain that the helper does
   not serve, and refuses only that domain. The error tells the user to install
   the helper from the same release. A failed launch now names an older helper as

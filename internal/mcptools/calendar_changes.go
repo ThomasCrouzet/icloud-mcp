@@ -24,12 +24,12 @@ import (
 func newGetCalendarChangesTool() mcp.Tool {
 	return newTool("get_calendar_changes",
 		mcp.WithOutputSchema[calendarChangesResponse](),
-		mcp.WithDescription("Lists events changed in one calendar since sync_token, with deleted UIDs. Without sync_token, it returns a baseline token and no items. A page holds at most 200 items. A page with continuation instead of syncToken has more: send continuation back with the same calendar until a page returns syncToken."),
+		mcp.WithDescription("Lists events changed in one calendar since sync_token, with deleted UIDs. These come from resource names and can differ from event UIDs. Without sync_token, it returns a baseline token and no items. A page holds up to 200 items. If it has continuation instead of syncToken, send continuation back with the same calendar until a page returns syncToken."),
 		mcp.WithReadOnlyHintAnnotation(true),
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithDestructiveHintAnnotation(false),
 		mcp.WithString("calendar", mcp.Required(), mcp.MaxLength(1024), mcp.Description("Calendar path from list_calendars; max 1024 UTF-8 bytes")),
-		mcp.WithString("sync_token", mcp.MaxLength(icloud.MaxSyncTokenLen), mcp.Description("syncToken from an earlier call, either baseline or changes. Omit it for a baseline. A token expires when the server restarts: call again without it. Do not combine it with continuation.")),
+		mcp.WithString("sync_token", mcp.MaxLength(icloud.MaxSyncTokenLen), mcp.Description("syncToken from an earlier call, either baseline or changes. A token expires when the server restarts: call again without it. Do not combine it with continuation.")),
 		mcp.WithString("continuation", mcp.MaxLength(icloud.MaxSyncContinuationLen), mcp.Description("continuation from a truncated page. Send it alone to read the next page of the same change set; do not combine it with sync_token.")),
 	)
 }

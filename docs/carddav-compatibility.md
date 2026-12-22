@@ -199,8 +199,8 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
   the request did not name, a resource twice, a resource outside the address
   book, or an invalid ETag fails the read with `protocol_error`. A multiget row
   or a GET that answers 404 marks the resource deleted. A resource beyond that
-  count is counted in `unresolved`. No dated live run shows that iCloud answers
-  the multiget. See
+  count is counted in `unresolved`. In the live run of 2026-12-22, iCloud left
+  out the card data of 3 changed cards, and one multiget returned all 3. See
   [research record 0011](research/0011-assumed-icloud-behaviors-20261221.md).
 - A changed card that does not decode does not stop the read. This covers
   inline `address-data` and a body from the bounded GET: an invalid vCard, an

@@ -1,7 +1,7 @@
 # 0012 Apple Music domain: playlists and catalog search
 
-- Status: proposed. The live probe of 2026-12-22 answered Q1 and parts of Q2 and
-  Q3. Q4, Q5, and Q6 are not verified.
+- Status: proposed. The live probe of 2026-12-22 answered Q1 and
+  parts of Q2, Q3, Q4, and Q6. Q5 is not verified.
 - Issue: #340. Implementation: #344.
 - Scope: one helper domain, two permission tokens, five read tools, two write
   tools, one resource scope, one new network effect. No new credential.
@@ -15,27 +15,27 @@ The implementation was written against the public MusicKit interface and the
 Apple Music API documentation, and tested with fakes. The live probe of
 2026-12-22 used a separate signed app with the same App ID, not this helper.
 [Research 0012](../research/0012-musickit-probe.md) holds the full record,
-with an open question on intermittent status 401 replies.
+with the status 401 replies of the first hours.
 
 | Question | Decision | Decisive evidence |
 |----------|----------|-------------------|
 | Q1. Signing and provisioning: authorization `authorized` after one prompt, no profile first, notarization accepted. | Go. | Verified on 2026-12-22: authorized after one prompt, Developer ID signed, notarized, without a provisioning profile. |
-| Q2. Reads: library songs, albums, playlists, recently played, catalog search. | Partly verified. | The library, recently played, and catalog search reads returned data. Some requests failed with status 401 at times, and the cause is not proven. |
+| Q2. Reads: library songs, albums, playlists, recently played, catalog search. | Partly verified. | The library, recently played, and catalog search reads returned data. Some requests returned status 401 in the first hours after the App ID was registered, and the cause is not proven. |
 | Q3. Writes: create a playlist, add catalog songs, add a song to the library. | Playlist writes verified. The library add was not run. | Create returned 201 and add returned 204, each confirmed by a read back through `MusicDataRequest`. The SDK marks the MusicKit playlist write calls unavailable on macOS. |
-| Q4. Rename, remove a track, delete a playlist. | No public path expected. Not verified. | The Apple Music API documents no call for these on a library playlist. The one DELETE on a test playlist returned 401 while other requests also got 401 at times, so it proves nothing. |
+| Q4. Rename, remove a track, delete a playlist. | No public path. DELETE verified; rename and remove a track not run. | The Apple Music API documents no call for these on a library playlist. DELETE on a test playlist returned 401 while every other request of the run passed, and the playlist was still there 30 seconds later. |
 | Q5. Errors: no subscription, denied, revoked. | Not verified | The code keeps one reason for each: `subscription_required`, `tcc_denied`, `tcc_restricted`, `tcc_not_determined`. |
-| Q6. Network process and tokens. | Not verified | The design keeps both tokens inside the helper. The probe measures the process with a positive control. |
+| Q6. Network process and tokens. | Process verified; token path not verified. | The process that calls `MusicDataRequest` sent the traffic itself. The design keeps both tokens inside the helper. |
 
 ## Writes with a public path and writes without
 
 | Write | Public path | Shipped |
 |-------|-------------|---------|
-| Create a library playlist, with optional catalog songs | `POST /v1/me/library/playlists` through `MusicDataRequest` | Yes, `create_music_playlist`, if Q3 is a go |
-| Add catalog songs to a library playlist | `POST /v1/me/library/playlists/{id}/tracks` through `MusicDataRequest` | Yes, `add_tracks_to_music_playlist`, if Q3 is a go |
+| Create a library playlist, with optional catalog songs | `POST /v1/me/library/playlists` through `MusicDataRequest` | Yes, `create_music_playlist` |
+| Add catalog songs to a library playlist | `POST /v1/me/library/playlists/{id}/tracks` through `MusicDataRequest` | Yes, `add_tracks_to_music_playlist` |
 | Add a song to the library | `POST /v1/me/library` | No. It is not a playlist write and the issue does not ask for it. |
 | Rename a playlist | None documented | No |
 | Remove a track from a playlist | None documented | No |
-| Delete a playlist | None documented. The probe records the status of one DELETE. | No |
+| Delete a playlist | None documented. DELETE returned 401. | No |
 | Reorder tracks | None documented | No |
 
 A playlist cannot be deleted by API. The server cannot undo a write, so the

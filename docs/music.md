@@ -9,7 +9,7 @@ tool takes one as an argument.
 
 Status: the domain is **proposed**. The live probe of issue #340 ran on
 2026-12-22. Some limits and behaviors now have a measured answer; the open
-questions, including an intermittent status 401, are in
+questions, and the status 401 replies of the first hours, are in
 [the research record](research/0012-musickit-probe.md). See
 [decision 0012](decisions/0012-apple-music-domain.md).
 

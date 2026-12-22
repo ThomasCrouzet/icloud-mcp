@@ -2,32 +2,35 @@
 
 Record for issue #392, with the CardDAV multiget question of issue #386. It
 lists each iCloud behavior that the code assumes, and the evidence that the
-repository holds for it. This record is a draft. **The probe has not run
-against a live account yet.** Every row without a cited run stays
-`not verified` until a maintainer fills in the result section from a real run.
+repository holds for it. The probe ran once against a live account on
+2026-12-22. Section 5 holds the results. A row that the run did not measure
+stays `not verified`.
 
 - Record date: 2026-12-21.
-- Status: draft. No live result is recorded here.
+- Live run: 2026-12-22, one account, 43 requests, no error.
+- Status: recorded, with the limits that section 5 states.
 - Probe: one program that is kept outside the repository. This page states its
   method and its limits. The program text is not part of the repository.
 - Test data: only resources that the probe creates, named `icloud-mcp-test-`
   followed by 8 hexadecimal characters. See section 4.
 - Sanitization: this page holds no name, identifier, address, token, or account
-  value. A measured value will appear only as a status code, a count, or a
+  value. A measured value appears only as a status code, a count, or a
   boolean.
 
 ## 1. Rows and evidence
 
+The evidence column shows what the repository held before the live run.
+
 | # | Assumption | Code that depends on it | Evidence in this repository | Status |
 |---|------------|-------------------------|-----------------------------|--------|
-| 1 | iCloud ignores `DAV:limit` in a sync report and never answers 507 | `internal/icloud/sync.go` | [CalDAV compatibility](../caldav-compatibility.md) states it. No dated run backs the statement. | not verified |
-| 2a | An expired sync token is 403 with `valid-sync-token` for CalDAV | `internal/icloud/sync.go` | [CalDAV compatibility](../caldav-compatibility.md) states it. No dated run backs the statement. See section 3. | not verified |
-| 2b | An expired sync token is 412 with `valid-sync-token` for CardDAV | `internal/contacts/sync.go` | [CalDAV compatibility](../caldav-compatibility.md) (incremental sync) states that the CardDAV server returns 412. [CardDAV compatibility](../carddav-compatibility.md) states that the client accepts 403 or 412. No dated run shows the status. See section 3. | not verified |
-| 3 | The name of a deleted calendar resource is always the UID plus `.ics` | `internal/icloud/sync.go` | [CalDAV compatibility](../caldav-compatibility.md) states that this server writes `<uid>.ics`. No dated run backs it, and a resource that another client wrote is not covered. | not verified |
-| 4 | A CardDAV sync report can leave out the card data | `internal/contacts/sync.go` | [CardDAV compatibility](../carddav-compatibility.md) describes the fallback. No dated run shows that iCloud omits the data. | not verified |
-| 5 | IMAP accepts the local part of the address as the login name | `internal/mail/imapadapter/session.go` | [Probe 0005](0005-icloud-imap-probe-20261205.md) section 2 records one successful `LOGIN` with the configured address and no rejected attempt. It does not show which name form iCloud accepts. The code comment says iCloud often rejects the local part, which is the opposite assumption. | not verified |
-| 6 | A MODSEQ value can guard a flag write | `internal/mail/imapadapter/condstore.go` | [Probe 0005](0005-icloud-imap-probe-20261205.md) section 12 (2026-12-05): `UID STORE` with `UNCHANGEDSINCE` returned `OK` with the response code `MODIFIED` when the message MODSEQ was above the guard, and `UID FETCH` returned a MODSEQ in the same session. [Decision 0007](../decisions/0007-imap-threads-and-idle.md) defers cross-session use. | recorded for one session by probe 0005; across sessions not verified |
-| 7 | iCloud answers an `addressbook-multiget` with `address-data` for several cards in one REPORT (#386) | `internal/contacts/sync.go` (after the #386 change) | None. No record states that iCloud answers a multiget. | not verified |
+| 1 | iCloud ignores `DAV:limit` in a sync report and never answers 507 | `internal/icloud/sync.go` | [CalDAV compatibility](../caldav-compatibility.md) states it. No dated run backs the statement. | measured, see section 5 |
+| 2a | An expired sync token is 403 with `valid-sync-token` for CalDAV | `internal/icloud/sync.go` | [CalDAV compatibility](../caldav-compatibility.md) states it. No dated run backs the statement. See section 3. | measured for an unknown token, not for an expired token |
+| 2b | An expired sync token is 412 with `valid-sync-token` for CardDAV | `internal/contacts/sync.go` | [CalDAV compatibility](../caldav-compatibility.md) (incremental sync) states that the CardDAV server returns 412. [CardDAV compatibility](../carddav-compatibility.md) states that the client accepts 403 or 412. No dated run shows the status. See section 3. | measured for an unknown token, not for an expired token |
+| 3 | The name of a deleted calendar resource is always the UID plus `.ics` | `internal/icloud/sync.go` | [CalDAV compatibility](../caldav-compatibility.md) states that this server writes `<uid>.ics`. No dated run backs it, and a resource that another client wrote is not covered. | refuted: the name is not always the UID |
+| 4 | A CardDAV sync report can leave out the card data | `internal/contacts/sync.go` | [CardDAV compatibility](../carddav-compatibility.md) describes the fallback. No dated run shows that iCloud omits the data. | measured, see section 5 |
+| 5 | IMAP accepts the local part of the address as the login name | `internal/mail/imapadapter/session.go` | [Probe 0005](0005-icloud-imap-probe-20261205.md) section 2 records one successful `LOGIN` with the configured address and no rejected attempt. It does not show which name form iCloud accepts. The code comment says iCloud often rejects the local part, which is the opposite assumption. | measured for one account |
+| 6 | A MODSEQ value can guard a flag write | `internal/mail/imapadapter/condstore.go` | [Probe 0005](0005-icloud-imap-probe-20261205.md) section 12 (2026-12-05): `UID STORE` with `UNCHANGEDSINCE` returned `OK` with the response code `MODIFIED` when the message MODSEQ was above the guard, and `UID FETCH` returned a MODSEQ in the same session. [Decision 0007](../decisions/0007-imap-threads-and-idle.md) defers cross-session use. | recorded for one session by probe 0005 and by the live run; a guard across sessions is not verified |
+| 7 | iCloud answers an `addressbook-multiget` with `address-data` for several cards in one REPORT (#386) | `internal/contacts/sync.go` (after the #386 change) | None. No record states that iCloud answers a multiget. | measured with 3 cards |
 | 8 | A search of the live smoke suite by UID or name returns only the matching card, so the suite reads no other card | `internal/livesmoke` (the contacts step) | None. [Live smoke suite](../live-smoke.md) states it. If iCloud ignores the filter, other cards pass through memory and are never printed or stored. | not verified |
 
 Row 8 has no probe measurement. The probe never searches by UID or name. A
@@ -120,7 +123,7 @@ The probe therefore sends forged tokens. What each one can and cannot prove:
 | A malformed token | Whether the server validates the format before it looks the token up. | Anything about expiry. |
 | A token from a second test calendar | That a token is bound to its collection and that a foreign token is refused with the same error. | Anything about expiry. |
 
-The honest label for rows 2a and 2b after a live run is therefore "measured
+The honest label for rows 2a and 2b is therefore "measured
 for an unknown token, not measured for an expired token". Two follow-ups can
 close the gap. A maintainer can keep one long-lived scratch calendar for a
 documented number of days and replay its old token. That breaks the rule that a
@@ -140,19 +143,30 @@ the number it left. A passing run reports no leftovers. The resources are:
 
 ## 5. Results
 
-Not recorded. A maintainer fills this section from the `ROW` lines of the live
-run, then changes the status of each row in this page and in the
-[compatibility matrix](../compatibility-matrix.md). A row keeps `not verified`
-until its result is here.
+One run on 2026-12-22. It removed the 6 resources that it created: 2 calendars,
+3 cards, and 1 mailbox. It left none.
 
 | Row | Result | Date |
 |-----|--------|------|
-| 1 | not verified | |
-| 2a | not verified | |
-| 2b | not verified | |
-| 3 | not verified | |
-| 4 | not verified | |
-| 5 | not verified | |
-| 6 | recorded for one session by probe 0005. A new measurement is not verified. | |
-| 7 | not verified | |
+| 1 | The REPORT asked for a limit of 2 in a calendar with 5 events. The server returned 207 with all 5 members and a sync token. No 507 appeared. | 2026-12-22 |
+| 2a | A forged token, a malformed token, and a token of another calendar each returned 403 with `valid-sync-token`. A natural expiry was not produced. | 2026-12-22 |
+| 2b | A forged token and a malformed token each returned 412 with `valid-sync-token`. A natural expiry was not produced. | 2026-12-22 |
+| 3 | The server accepted an event under a resource name that is not its UID (201). After the two deletions, the sync report listed both with a 404, each under its own resource name. The name is therefore not always the UID. | 2026-12-22 |
+| 4 | The REPORT asked for `getetag` and `address-data`. The server returned 207 with the 3 test cards and no card data for any of them. | 2026-12-22 |
+| 5 | The server accepted the local part at the first LOGIN. The full address was not tried. One account does not show that every account accepts it. | 2026-12-22 |
+| 6 | A STORE with a stale `UNCHANGEDSINCE` returned `OK` with `MODIFIED`. A STORE with the current MODSEQ set the flag, and the MODSEQ increased. In a second session, SELECT gave no `HIGHESTMODSEQ` and no `NOMODSEQ`, and FETCH returned a MODSEQ. A guard value from an earlier session was not tested. | 2026-12-22 |
+| 7 | One multiget returned 207 with all 3 cards, each with card data and an ETag, at Depth 1 and at Depth 0. When one href of the request did not exist, the server returned the 2 other cards and a 404 for that href. The limit of 25 cards in one call was not tested live. | 2026-12-22 |
 | 8 | not verified | |
+
+### What the results change
+
+- Row 3: `get_calendar_changes` takes the UID of a deleted event from the
+  resource name. For an event that a client stored under another name, the value
+  in `deletedUids` is that name and not the UID. The sync report holds nothing
+  else that identifies the event, so the client cannot detect the case. The tool
+  description and [CalDAV compatibility](../caldav-compatibility.md) state the
+  limit.
+- Row 4 and row 7: the multiget of #386 is the normal path on iCloud, because
+  the sync report holds no card data.
+- Row 5: the client tries the local part first and then the full address once.
+  The result does not change that order.
