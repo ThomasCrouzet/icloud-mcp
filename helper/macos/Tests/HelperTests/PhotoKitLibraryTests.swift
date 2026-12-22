@@ -5,7 +5,7 @@ import XCTest
 @testable import PhotosDomain
 
 /// Fake of the PhotoKit add backend. It never touches Photos.
-final class FakePhotoAddBackend: PhotoAddBackend, @unchecked Sendable {
+final class FakePhotoChangeBackend: PhotoChangeBackend, @unchecked Sendable {
     var assetExists = true
     var albumState: (album: PhotoAlbum, allowsChanges: Bool)? = (
         PhotoAlbum(id: "ALBUM/1", title: "Trips", kind: .album, count: 3),
@@ -15,13 +15,22 @@ final class FakePhotoAddBackend: PhotoAddBackend, @unchecked Sendable {
     /// Returns false in the change block, like a nil change request.
     var changeRequestCreated = true
     var member = true
+    /// Returns false in the flags change block, like an asset that vanished.
+    var flagsRequestCreated = true
+    /// The placeholder identifier of the album creation. Nil: no placeholder.
+    var createdAlbumID: String?
     /// Runs after the last read of the add, before the change request.
     var afterReads: (() -> Void)?
+    /// Runs after the asset read of updateFlags, before the change request.
+    var afterAssetRead: (() -> Void)?
+    private(set) var flagsRequests: [String] = []
+    private(set) var createdTitles: [String] = []
     private(set) var calls: [String] = []
     private let lock = NSLock()
 
     func assetExists(_ id: String) -> Bool {
         note("assetExists")
+        defer { afterAssetRead?() }
         return assetExists
     }
 
@@ -40,6 +49,22 @@ final class FakePhotoAddBackend: PhotoAddBackend, @unchecked Sendable {
     func addInChangeBlock(assetID: String, albumID: String) -> Bool {
         note("addInChangeBlock")
         return changeRequestCreated
+    }
+
+    func setFlagsInChangeBlock(assetID: String, favorite: Bool?, hidden: Bool?) -> Bool {
+        note("setFlagsInChangeBlock")
+        lock.lock()
+        flagsRequests.append("\(assetID) favorite=\(String(describing: favorite)) hidden=\(String(describing: hidden))")
+        lock.unlock()
+        return flagsRequestCreated
+    }
+
+    func createAlbumInChangeBlock(title: String) -> String? {
+        note("createAlbumInChangeBlock")
+        lock.lock()
+        createdTitles.append(title)
+        lock.unlock()
+        return createdAlbumID
     }
 
     func isMember(assetID: String, albumID: String) -> Bool {
@@ -130,7 +155,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     }
 
     /// A stand-in for PHAssetCollection. It never touches Photos.
-    private struct FakeCollection: AlbumSource {
+    fileprivate struct FakeCollection: AlbumSource {
         var localIdentifier = "C/1"
         var localizedTitle: String? = "Family"
         var assetCollectionType: PHAssetCollectionType = .album
@@ -141,23 +166,23 @@ final class PhotoKitLibraryTests: XCTestCase {
         func canPerform(_ editOperation: PHCollectionEditOperation) -> Bool { addAllowed }
     }
 
-    /// PhotoKitAddBackend.albumState builds its album from the collection by
+    /// PhotoKitChangeBackend.albumState builds its album from the collection by
     /// the shared mapping. A state that hard-codes the kind to album would
     /// let the shared album pass the refusal of addAsset.
-    func testTheAddBackendStateCarriesTheSharedKind() {
-        let shared = PhotoKitAddBackend.state(of: FakeCollection())
+    func testTheChangeBackendStateCarriesTheSharedKind() {
+        let shared = PhotoKitChangeBackend.state(of: FakeCollection())
         XCTAssertEqual(shared.album.kind, .sharedAlbum)
         XCTAssertEqual(shared.album.id, "C/1")
         XCTAssertEqual(shared.album.count, 3)
         XCTAssertFalse(shared.allowsChanges)
 
-        let personal = PhotoKitAddBackend.state(of: FakeCollection(
+        let personal = PhotoKitChangeBackend.state(of: FakeCollection(
             assetCollectionSubtype: .albumRegular, addAllowed: true
         ))
         XCTAssertEqual(personal.album.kind, .album)
         XCTAssertTrue(personal.allowsChanges)
 
-        let smart = PhotoKitAddBackend.state(of: FakeCollection(
+        let smart = PhotoKitChangeBackend.state(of: FakeCollection(
             assetCollectionType: .smartAlbum, assetCollectionSubtype: .smartAlbumFavorites
         ))
         XCTAssertEqual(smart.album.kind, .smartAlbum)
@@ -166,8 +191,8 @@ final class PhotoKitLibraryTests: XCTestCase {
     /// The album state of the real backend feeds addAsset. A shared album
     /// is refused even when the fake PhotoKit answers canPerform with true.
     func testASharedCollectionIsRefusedThroughTheBackendState() {
-        let backend = FakePhotoAddBackend()
-        backend.albumState = PhotoKitAddBackend.state(of: FakeCollection(addAllowed: true))
+        let backend = FakePhotoChangeBackend()
+        backend.albumState = PhotoKitChangeBackend.state(of: FakeCollection(addAllowed: true))
         XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "C/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .sharedAlbumReadOnly)
         }
@@ -175,7 +200,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     }
 
     func testAbandonedAddStopsBeforeTheChangeRequest() {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { true })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .abandoned)
         }
@@ -184,7 +209,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     }
 
     func testAddAbandonedAfterTheReadsStopsBeforeTheChangeRequest() {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         var abandoned = false
         backend.afterReads = { abandoned = true }
         XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { abandoned })) { error in
@@ -194,8 +219,150 @@ final class PhotoKitLibraryTests: XCTestCase {
         XCTAssertEqual(backend.count("performChanges"), 0)
     }
 
+    // MARK: updateFlags and createAlbum through the change backend
+
+    func testAbandonedUpdateFlagsStopsBeforeTheChangeRequest() {
+        let backend = FakePhotoChangeBackend()
+        XCTAssertThrowsError(try makeLibrary(backend).updateFlags(id: "ASSET/1", favorite: true, hidden: nil, abandoned: { true })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .abandoned)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 0)
+        XCTAssertEqual(backend.count("setFlagsInChangeBlock"), 0)
+    }
+
+    /// The abandon signal flips after the asset read. A check placed before
+    /// that read would not see it, and the change request would run.
+    func testUpdateFlagsAbandonedAfterTheReadStopsBeforeTheChangeRequest() {
+        let backend = FakePhotoChangeBackend()
+        var abandoned = false
+        backend.afterAssetRead = { abandoned = true }
+        XCTAssertThrowsError(try makeLibrary(backend).updateFlags(id: "ASSET/1", favorite: true, hidden: nil, abandoned: { abandoned })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .abandoned)
+        }
+        XCTAssertEqual(backend.count("assetExists"), 1, "updateFlags did not reach its read")
+        XCTAssertEqual(backend.count("performChanges"), 0)
+        XCTAssertEqual(backend.count("setFlagsInChangeBlock"), 0)
+    }
+
+    func testUpdateFlagsOfAMissingAssetIsReportedBeforeTheAbandonCheck() {
+        let backend = FakePhotoChangeBackend()
+        backend.assetExists = false
+        XCTAssertThrowsError(try makeLibrary(backend).updateFlags(id: "ASSET/1", favorite: true, hidden: nil, abandoned: { true })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .assetMissing)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 0)
+    }
+
+    func testUpdateFlagsWithoutAFlagMakesNoRead() {
+        let backend = FakePhotoChangeBackend()
+        XCTAssertThrowsError(try makeLibrary(backend).updateFlags(id: "ASSET/1", favorite: nil, hidden: nil, abandoned: { false })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .failed("no flag to change"))
+        }
+        XCTAssertEqual(backend.count("assetExists"), 0)
+        XCTAssertEqual(backend.count("performChanges"), 0)
+    }
+
+    /// The change request runs once, with the flags of the call. An asset
+    /// that vanishes in the change block is a missing asset.
+    func testUpdateFlagsAsksTheBackendOnceForTheFlagsOfTheCall() {
+        let backend = FakePhotoChangeBackend()
+        backend.flagsRequestCreated = false
+        XCTAssertThrowsError(try makeLibrary(backend).updateFlags(id: "ASSET/1", favorite: true, hidden: false, abandoned: { false })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .assetMissing)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 1)
+        XCTAssertEqual(backend.flagsRequests, ["ASSET/1 favorite=Optional(true) hidden=Optional(false)"])
+    }
+
+    func testAbandonedCreateAlbumStopsBeforeTheChangeRequest() {
+        let backend = FakePhotoChangeBackend()
+        XCTAssertThrowsError(try makeLibrary(backend).createAlbum(title: "Trips", abandoned: { true })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .abandoned)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 0)
+        XCTAssertEqual(backend.count("createAlbumInChangeBlock"), 0)
+    }
+
+    /// One request carries the title of the call. Without a placeholder the
+    /// album stays unconfirmed, so a caller never creates a second one.
+    func testCreateAlbumAsksTheBackendOnceForTheTitleOfTheCall() {
+        let backend = FakePhotoChangeBackend()
+        XCTAssertThrowsError(try makeLibrary(backend).createAlbum(title: "Trips", abandoned: { false })) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .unconfirmed)
+        }
+        XCTAssertEqual(backend.count("performChanges"), 1)
+        XCTAssertEqual(backend.createdTitles, ["Trips"])
+    }
+
+    // MARK: Album enumeration and backend state glue
+
+    /// The enumeration walks the user albums first, then the smart albums.
+    func testTheAlbumTypesRunInListingOrder() {
+        var types: [PHAssetCollectionType] = []
+        let rows = PhotoKitLibrary.collectAlbums(limit: 10, kind: nil) { type, visit in
+            types.append(type)
+            let collection = type == .album
+                ? FakeCollection(localIdentifier: "A/1", assetCollectionSubtype: .albumRegular)
+                : FakeCollection(localIdentifier: "S/1", assetCollectionType: .smartAlbum, assetCollectionSubtype: .smartAlbumFavorites)
+            _ = visit(collection)
+        }
+        XCTAssertEqual(types, [.album, .smartAlbum])
+        XCTAssertEqual(rows.map(\.id), ["A/1", "S/1"])
+    }
+
+    func testTheAlbumEnumerationAppliesTheKindBeforeTheLimitAndStopsWhenFull() {
+        var visited = 0
+        let rows = PhotoKitLibrary.collectAlbums(limit: 1, kind: .sharedAlbum) { type, visit in
+            let collections: [FakeCollection] = type == .album
+                ? [
+                    FakeCollection(localIdentifier: "A/1", assetCollectionSubtype: .albumRegular),
+                    FakeCollection(localIdentifier: "SHARED/1"),
+                    FakeCollection(localIdentifier: "SHARED/2"),
+                    FakeCollection(localIdentifier: "SHARED/3"),
+                ]
+                : [FakeCollection(localIdentifier: "S/1", assetCollectionType: .smartAlbum, assetCollectionSubtype: .smartAlbumFavorites)]
+            for collection in collections {
+                visited += 1
+                if !visit(collection) { return }
+            }
+        }
+        XCTAssertEqual(rows.map(\.id), ["SHARED/1"])
+        XCTAssertEqual(rows.first?.kind, .sharedAlbum)
+        // SHARED/2 meets a full collector and stops the walk of the user albums.
+        // The smart album walk starts, meets the full collector, and stops too.
+        XCTAssertEqual(visited, 4)
+    }
+
+    /// The album state of the real backend maps the collection that it finds
+    /// through `state(of:)`. A state built another way would drop the shared
+    /// kind and let the shared album pass the refusal of addAsset. The lookup
+    /// of the real PHAssetCollection needs PhotoKit and stays a live check.
+    func testTheBackendAlbumStateMapsTheFoundCollectionByTheSharedMapping() {
+        var asked: [String] = []
+        let found = PhotoKitChangeBackend.albumState(id: "C/1") { id -> FakeCollection? in
+            asked.append(id)
+            return FakeCollection(addAllowed: true)
+        }
+        XCTAssertEqual(asked, ["C/1"])
+        XCTAssertEqual(found?.album.kind, .sharedAlbum)
+        XCTAssertEqual(found?.album.title, "Family")
+        XCTAssertEqual(found?.album.count, 3)
+        XCTAssertEqual(found?.allowsChanges, true)
+
+        let smart = PhotoKitChangeBackend.albumState(id: "S/1") { _ -> FakeCollection? in
+            FakeCollection(assetCollectionType: .smartAlbum, assetCollectionSubtype: .smartAlbumFavorites)
+        }
+        XCTAssertEqual(smart?.album.kind, .smartAlbum)
+        XCTAssertEqual(smart?.allowsChanges, false)
+    }
+
+    func testTheBackendAlbumStateOfAMissingCollectionIsNil() {
+        let found = PhotoKitChangeBackend.albumState(id: "GONE") { _ -> FakeCollection? in nil }
+        XCTAssertNil(found)
+    }
+
     func testAddThatIsNotAbandonedMakesOneChangeRequest() throws {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         _ = try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })
         XCTAssertEqual(backend.count("performChanges"), 1)
     }
@@ -206,7 +373,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     }
 
     func testAddToASharedAlbumIsRefusedBeforeAnyChangeRequest() {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         backend.albumState = (
             PhotoAlbum(id: "SHARED/1", title: "icloud-mcp-test-1", kind: .sharedAlbum, count: 1),
             false
@@ -220,7 +387,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     }
 
     func testASharedAlbumStaysReadOnlyEvenWhenPhotoKitAllowsTheAdd() {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         backend.albumState = (
             PhotoAlbum(id: "SHARED/1", title: "Family", kind: .sharedAlbum, count: 1),
             true
@@ -232,7 +399,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     }
 
     func testAPersonalAlbumThatRefusesChangesKeepsItsOwnReason() {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         backend.albumState = (PhotoAlbum(id: "ALBUM/1", title: "Trips", kind: .album, count: 3), false)
         XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .failed("the album does not allow changes"))
@@ -240,12 +407,12 @@ final class PhotoKitLibraryTests: XCTestCase {
         XCTAssertEqual(backend.count("performChanges"), 0)
     }
 
-    private func makeLibrary(_ backend: FakePhotoAddBackend) -> PhotoKitLibrary {
-        PhotoKitLibrary(requestTimeout: 1, addBackend: backend)
+    private func makeLibrary(_ backend: FakePhotoChangeBackend) -> PhotoKitLibrary {
+        PhotoKitLibrary(requestTimeout: 1, changeBackend: backend)
     }
 
     func testNilChangeRequestIsAnError() {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         backend.changeRequestCreated = false
         XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .failed("the album does not allow changes"))
@@ -254,7 +421,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     }
 
     func testAcceptedChangeWithoutTheAssetIsUnconfirmed() {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         backend.member = false
         XCTAssertThrowsError(try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })) { error in
             XCTAssertEqual(error as? PhotoStoreError, .unconfirmed)
@@ -264,7 +431,7 @@ final class PhotoKitLibraryTests: XCTestCase {
     }
 
     func testAddConfirmsMembershipWithAReadBack() throws {
-        let backend = FakePhotoAddBackend()
+        let backend = FakePhotoChangeBackend()
         let album = try makeLibrary(backend).addAsset(id: "ASSET/1", toAlbum: "ALBUM/1", abandoned: { false })
         XCTAssertEqual(album.id, "ALBUM/1")
         XCTAssertEqual(album.title, "Trips")

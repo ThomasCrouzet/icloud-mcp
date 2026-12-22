@@ -16,17 +16,17 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     private let requestTimeout: TimeInterval
     /// Bound of one encoded JPEG.
     private let maxJPEGBytes = 128 * 1024
-    /// PhotoKit calls of the album add path. Tests replace this seam.
-    private let addBackend: any PhotoAddBackend
+    /// PhotoKit calls of the three writes. Tests replace this seam.
+    private let changeBackend: any PhotoChangeBackend
 
     public init(requestTimeout: TimeInterval = 8) {
         self.requestTimeout = requestTimeout
-        self.addBackend = PhotoKitAddBackend(requestTimeout: requestTimeout)
+        self.changeBackend = PhotoKitChangeBackend(requestTimeout: requestTimeout)
     }
 
-    init(requestTimeout: TimeInterval = 8, addBackend: any PhotoAddBackend) {
+    init(requestTimeout: TimeInterval = 8, changeBackend: any PhotoChangeBackend) {
         self.requestTimeout = requestTimeout
-        self.addBackend = addBackend
+        self.changeBackend = changeBackend
     }
 
     // MARK: - Authorization
@@ -47,16 +47,35 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     // MARK: - Reads
 
     public func albums(limit: Int, kind: PhotoAlbum.Kind?) throws -> [PhotoAlbum] {
-        var collector = AlbumCollector(limit: limit, kind: kind)
-        let types: [PHAssetCollectionType] = [.album, .smartAlbum]
-        for type in types {
+        Self.collectAlbums(limit: limit, kind: kind) { type, visit in
             let fetch = PHAssetCollection.fetchAssetCollections(with: type, subtype: .any, options: nil)
-            fetch.enumerateObjects { collection, _, stop in
-                guard !collector.isFull else {
-                    stop.pointee = true
-                    return
+            // enumerateObjects ends before it returns, so `visit` never escapes.
+            withoutActuallyEscaping(visit) { visit in
+                fetch.enumerateObjects { collection, _, stop in
+                    if !visit(collection) { stop.pointee = true }
                 }
-                collector.offer(Self.album(collection))
+            }
+        }
+    }
+
+    /// The collection types of a listing, in listing order: user albums first.
+    static let albumTypes: [PHAssetCollectionType] = [.album, .smartAlbum]
+
+    /// Walks the types in `albumTypes` order. `enumerate` calls `visit` once
+    /// per collection of one type and stops when `visit` answers false, which
+    /// it does once the collector is full. PhotoKit supplies `enumerate`, and
+    /// the tests supply a fake, so the order and the stop run without a fetch.
+    static func collectAlbums(
+        limit: Int,
+        kind: PhotoAlbum.Kind?,
+        enumerate: (PHAssetCollectionType, (any AlbumSource) -> Bool) -> Void
+    ) -> [PhotoAlbum] {
+        var collector = AlbumCollector(limit: limit, kind: kind)
+        for type in albumTypes {
+            enumerate(type) { collection in
+                guard !collector.isFull else { return false }
+                collector.offer(album(collection))
+                return true
             }
         }
         return collector.rows
@@ -192,13 +211,15 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         guard favorite != nil || hidden != nil else {
             throw PhotoStoreError.failed("no flag to change")
         }
-        guard let asset = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
+        guard changeBackend.assetExists(id) else { throw PhotoStoreError.assetMissing }
+        let backend = changeBackend
+        let changed = ChangeFlag()
         try Self.beforeChange(abandoned)
-        try performChanges {
-            let request = PHAssetChangeRequest(for: asset)
-            if let favorite { request.isFavorite = favorite }
-            if let hidden { request.isHidden = hidden }
+        try backend.performChanges {
+            changed.set(backend.setFlagsInChangeBlock(assetID: id, favorite: favorite, hidden: hidden))
         }
+        // The asset vanished between the read and the change block.
+        guard changed.value else { throw PhotoStoreError.assetMissing }
         guard let updated = Self.asset(id: id) else { throw PhotoStoreError.assetMissing }
         return Self.record(updated, includeLocation: false)
     }
@@ -207,10 +228,12 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         // The change request names the album that this call created, so a
         // second album with the same title can never answer for it.
         let box = PlaceholderBox()
+        let backend = changeBackend
         try Self.beforeChange(abandoned)
-        try performChanges {
-            let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
-            box.set(identifier: request.placeholderForCreatedAssetCollection.localIdentifier)
+        try backend.performChanges {
+            if let identifier = backend.createAlbumInChangeBlock(title: title) {
+                box.set(identifier: identifier)
+            }
         }
         guard let identifier = box.identifier else {
             throw PhotoStoreError.unconfirmed
@@ -224,8 +247,8 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     }
 
     public func addAsset(id: String, toAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum {
-        guard addBackend.assetExists(id) else { throw PhotoStoreError.assetMissing }
-        guard let target = addBackend.albumState(albumID) else {
+        guard changeBackend.assetExists(id) else { throw PhotoStoreError.assetMissing }
+        guard let target = changeBackend.albumState(albumID) else {
             throw PhotoStoreError.albumMissing
         }
         // A shared album refuses before any change request, and before the
@@ -237,7 +260,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             throw PhotoStoreError.failed("the album does not allow changes")
         }
         let added = ChangeFlag()
-        let backend = addBackend
+        let backend = changeBackend
         try Self.beforeChange(abandoned)
         try backend.performChanges {
             added.set(backend.addInChangeBlock(assetID: id, albumID: albumID))
@@ -245,11 +268,11 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         guard added.value else {
             throw PhotoStoreError.failed("the album does not allow changes")
         }
-        guard addBackend.isMember(assetID: id, albumID: albumID) else {
+        guard changeBackend.isMember(assetID: id, albumID: albumID) else {
             throw PhotoStoreError.unconfirmed
         }
         // Read the album again so the count reflects the add.
-        return addBackend.albumState(albumID)?.album ?? target.album
+        return changeBackend.albumState(albumID)?.album ?? target.album
     }
 
     // MARK: - PhotoKit helpers
@@ -258,23 +281,6 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     /// abandoned must not change the library: its caller already got a timeout.
     static func beforeChange(_ abandoned: () -> Bool) throws {
         guard !abandoned() else { throw PhotoStoreError.abandoned }
-    }
-
-    private func performChanges(_ changes: @escaping () -> Void) throws {
-        let box = FailureBox()
-        let done = DispatchSemaphore(value: 0)
-        PHPhotoLibrary.shared().performChanges(changes) { success, error in
-            box.set(success: success, error: error)
-            done.signal()
-        }
-        guard done.wait(timeout: .now() + requestTimeout) == .success else {
-            // PhotoKit cannot cancel a change that it accepted, so the change
-            // can still commit. The caller must read back before any retry.
-            throw PhotoStoreError.unconfirmed
-        }
-        if let message = box.failure() {
-            throw PhotoStoreError.failed(message)
-        }
     }
 
     private static func asset(id: String) -> PHAsset? {
@@ -374,9 +380,12 @@ protocol AlbumSource {
 
 extension PHAssetCollection: AlbumSource {}
 
-/// PhotoKit operations of the album add path. The protocol is internal so
-/// tests inject a fake and never touch real photos.
-protocol PhotoAddBackend: Sendable {
+/// PhotoKit operations of the three Photos writes: the flags of an asset, a
+/// new album, and an album add. Every change request of the library goes
+/// through `performChanges`, so a test sees each request and the order of the
+/// abandon check. The protocol is internal so tests inject a fake and never
+/// touch real photos.
+protocol PhotoChangeBackend: Sendable {
     func assetExists(_ id: String) -> Bool
     func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)?
     func performChanges(_ changes: @escaping () -> Void) throws
@@ -384,10 +393,14 @@ protocol PhotoAddBackend: Sendable {
     func addInChangeBlock(assetID: String, albumID: String) -> Bool
     /// Reads back whether the album contains the asset.
     func isMember(assetID: String, albumID: String) -> Bool
+    /// Sets the flags in the change block. Returns false when the asset is gone.
+    func setFlagsInChangeBlock(assetID: String, favorite: Bool?, hidden: Bool?) -> Bool
+    /// Requests a new album in the change block and returns its placeholder identifier.
+    func createAlbumInChangeBlock(title: String) -> String?
 }
 
-/// PhotoKit default of the album add backend.
-struct PhotoKitAddBackend: PhotoAddBackend {
+/// PhotoKit default of the change backend.
+struct PhotoKitChangeBackend: PhotoChangeBackend {
     let requestTimeout: TimeInterval
 
     func assetExists(_ id: String) -> Bool {
@@ -396,8 +409,18 @@ struct PhotoKitAddBackend: PhotoAddBackend {
     }
 
     func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)? {
-        guard let collection = Self.collection(id: id) else { return nil }
-        return Self.state(of: collection)
+        Self.albumState(id: id, find: Self.collection(id:))
+    }
+
+    /// The state of the collection that `find` returns, built by `state(of:)`.
+    /// PhotoKit supplies `find`, and the tests supply a fake collection, so a
+    /// state built another way fails a test. The real fetch stays a live check.
+    static func albumState<Collection: AlbumSource>(
+        id: String,
+        find: (String) -> Collection?
+    ) -> (album: PhotoAlbum, allowsChanges: Bool)? {
+        guard let collection = find(id) else { return nil }
+        return state(of: collection)
     }
 
     /// The album and the add permission of one collection. The album comes
@@ -415,6 +438,8 @@ struct PhotoKitAddBackend: PhotoAddBackend {
             done.signal()
         }
         guard done.wait(timeout: .now() + requestTimeout) == .success else {
+            // PhotoKit cannot cancel a change that it accepted, so the change
+            // can still commit. The caller must read back before any retry.
             throw PhotoStoreError.unconfirmed
         }
         if let message = box.failure() {
@@ -430,6 +455,21 @@ struct PhotoKitAddBackend: PhotoAddBackend {
         }
         request.addAssets([asset] as NSArray)
         return true
+    }
+
+    func setFlagsInChangeBlock(assetID: String, favorite: Bool?, hidden: Bool?) -> Bool {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject else {
+            return false
+        }
+        let request = PHAssetChangeRequest(for: asset)
+        if let favorite { request.isFavorite = favorite }
+        if let hidden { request.isHidden = hidden }
+        return true
+    }
+
+    func createAlbumInChangeBlock(title: String) -> String? {
+        PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: title)
+            .placeholderForCreatedAssetCollection.localIdentifier
     }
 
     func isMember(assetID: String, albumID: String) -> Bool {
