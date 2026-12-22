@@ -113,7 +113,7 @@ func newSearchPhotosTool() mcp.Tool {
 			"favorite":         map[string]any{"type": "boolean", "description": "Optional favorite filter"},
 			"limit":            map[string]any{"type": "integer", "minimum": 1, "maximum": photos.MaxSearchLimit, "default": photos.DefaultSearchLimit, "description": "Maximum assets; default 50, maximum 200"},
 			"offset":           map[string]any{"type": "integer", "minimum": 0, "maximum": photos.MaxOffset, "default": 0, "description": "Cursor from next_offset"},
-			"include_location": map[string]any{"type": "boolean", "default": false, "description": "Include latitude and longitude; off by default because it is sensitive"},
+			"include_location": map[string]any{"type": "boolean", "default": false, "description": "Include latitude and longitude; needs ICLOUD_MCP_PHOTOS_LOCATION=true, and is off by default because it is sensitive"},
 		}), mcp.WithOutputSchema[photosSearchResponse]())
 }
 
@@ -122,7 +122,7 @@ func newGetPhotoMetadataTool() mcp.Tool {
 		"Returns the metadata of one photo or video: creation and modification date, media type, flags, pixel size, duration, and optionally the location."+photosUntrusted,
 		true, false, true, photosSchema([]string{"id"}, map[string]any{
 			"id":               photosIdentifierProperty("Asset identifier from search_photos"),
-			"include_location": map[string]any{"type": "boolean", "default": false, "description": "Include latitude and longitude; off by default because it is sensitive"},
+			"include_location": map[string]any{"type": "boolean", "default": false, "description": "Include latitude and longitude; needs ICLOUD_MCP_PHOTOS_LOCATION=true, and is off by default because it is sensitive"},
 		}), mcp.WithOutputSchema[photoAssetResponse]())
 }
 
@@ -218,6 +218,15 @@ func photosOutOfScope(red *security.Redactor, context string) *mcp.CallToolResul
 	return photosErrorResult(red, context, &photos.Error{
 		Code: photos.CodeAuthorization, Reason: "out_of_scope",
 		Message: "the album is outside the configured resource scope",
+	})
+}
+
+// photosLocationRefused refuses a location request that the operator did not
+// allow. The model chooses the argument, so the argument is not a consent.
+func photosLocationRefused(red *security.Redactor, context string) *mcp.CallToolResult {
+	return photosErrorResult(red, context, &photos.Error{
+		Code: photos.CodeAuthorization, Reason: "location_not_enabled",
+		Message: "photo location is off; the user can set ICLOUD_MCP_PHOTOS_LOCATION=true, or call again without include_location",
 	})
 }
 
@@ -395,6 +404,9 @@ func searchPhotosHandler(deps Deps) server.ToolHandlerFunc {
 			return photosValidation(deps.Redactor, err.Error()), nil
 		}
 		search.IncludeLocation = includeLocation != nil && *includeLocation
+		if search.IncludeLocation && !deps.PhotosLocation {
+			return photosLocationRefused(deps.Redactor, "searching photos"), nil
+		}
 		if search.Limit, err = contactsOptionalInt(contactsRawArgs(args), "limit", photos.DefaultSearchLimit, 1, photos.MaxSearchLimit); err != nil {
 			return photosValidation(deps.Redactor, err.Error()), nil
 		}
@@ -440,6 +452,9 @@ func getPhotoMetadataHandler(deps Deps) server.ToolHandlerFunc {
 		includeLocation, err := args.boolean("include_location")
 		if err != nil {
 			return photosValidation(deps.Redactor, err.Error()), nil
+		}
+		if includeLocation != nil && *includeLocation && !deps.PhotosLocation {
+			return photosLocationRefused(deps.Redactor, "reading photo metadata"), nil
 		}
 		if err := photosContextError(ctx); err != nil {
 			return photosErrorResult(deps.Redactor, "reading photo metadata", err), nil

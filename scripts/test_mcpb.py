@@ -24,13 +24,14 @@ import mcpb  # noqa: E402
 
 VERSION = "0.5.1"
 CONFIG_SOURCE = Path(__file__).resolve().parent.parent / "internal" / "config" / "config.go"
-# The three macOS helper domains, as the manifest setting and the constant that
+# The macOS helper settings, as the manifest setting and the constant that
 # holds their environment variable in internal/config. The bundle must expose
 # each switch, because the server refuses a helper capability without it.
 HELPER_GATES = (
     ("enable_reminders", "enableRemindersEnvVar"),
     ("enable_drive", "enableDriveEnvVar"),
     ("enable_photos", "enablePhotosEnvVar"),
+    ("photos_location", "photosLocationEnvVar"),
 )
 HELPER_WORDS = ("Reminders", "Drive", "Photos")
 
@@ -374,7 +375,7 @@ def gate_variables():
 
 
 class HelperGateTests(unittest.TestCase):
-    """A darwin bundle must offer the three helper switches, others must not."""
+    """A darwin bundle must offer every helper switch, others must not."""
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -410,6 +411,7 @@ class HelperGateTests(unittest.TestCase):
                 "ICLOUD_MCP_ENABLE_DRIVE",
                 "ICLOUD_MCP_ENABLE_PHOTOS",
                 "ICLOUD_MCP_ENABLE_REMINDERS",
+                "ICLOUD_MCP_PHOTOS_LOCATION",
             ],
         )
         manifest = mcpb.manifest_for("darwin/arm64", f"v{VERSION}")

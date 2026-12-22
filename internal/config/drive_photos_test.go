@@ -132,7 +132,7 @@ func TestWriteTokensNeedTheirReadToken(t *testing.T) {
 }
 
 func TestInvalidGateValueFailsAtBoot(t *testing.T) {
-	for _, key := range []string{enableDriveEnvVar, enablePhotosEnvVar} {
+	for _, key := range []string{enableDriveEnvVar, enablePhotosEnvVar, photosLocationEnvVar} {
 		if _, err := LoadFrom(drivePhotosValues(map[string]string{key: "yes"})); err == nil {
 			t.Fatalf("%s=yes must fail", key)
 		}
@@ -213,5 +213,20 @@ func TestDriveAndPhotosScopes(t *testing.T) {
 	}
 	if _, restricted := unrestricted.Drive(ResourceDriveRead); restricted {
 		t.Fatal("* must impose no restriction")
+	}
+}
+
+func TestPhotosLocationIsOffUnlessTheOperatorSetsIt(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "true": true} {
+		cfg, err := LoadFrom(drivePhotosValues(map[string]string{
+			enablePhotosEnvVar:   "true",
+			photosLocationEnvVar: value,
+		}))
+		if err != nil {
+			t.Fatalf("%q: %v", value, err)
+		}
+		if cfg.PhotosLocation != want {
+			t.Errorf("%q: PhotosLocation = %v, want %v", value, cfg.PhotosLocation, want)
+		}
 	}
 }

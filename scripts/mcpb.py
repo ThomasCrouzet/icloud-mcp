@@ -46,7 +46,8 @@ MAX_BUNDLE_MEMBER_BYTES = 64 * 1024 * 1024
 VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z.-]+)?$")
 PLATFORM_NAMES = {"linux": "linux", "darwin": "darwin", "windows": "win32"}
 
-# The three macOS helper domains. The signed helper app serves them, and the
+# The switches of the three macOS helper domains, and the photo location
+# switch. The signed helper app serves the domains, and the
 # server refuses a helper capability unless the matching switch is true, so a
 # bundle that carries the app must offer the switch. A bundle without the app
 # must offer none of them.
@@ -72,6 +73,13 @@ HELPER_GATES = (
         "Enable Photos",
         "true turns on Photos on macOS 14 or later. Run "
         '"icloud-mcp helper authorize" once at a terminal first.',
+    ),
+    (
+        "photos_location",
+        "ICLOUD_MCP_PHOTOS_LOCATION",
+        "Allow photo location",
+        "true lets the Photos tools return the latitude and longitude of a "
+        "photo to your AI app and its model. Leave it false to refuse.",
     ),
 )
 HELPER_DESCRIPTION = (

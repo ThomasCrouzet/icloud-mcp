@@ -173,6 +173,7 @@ surface.
 | `validation` | `shared_album_read_only` | The album is an iCloud Shared Album (kind `shared_album`). It is read only, and the helper refuses before any change request. Retry cannot work. Use a personal album. |
 | `unavailable` | `helper_filter_unsupported` | `list_photo_albums` got a `kind` filter, and the installed helper is older than the filter. The client sets this reason itself. Not retryable until the helper is updated. Install the current `IcloudMcpHelper.app`, or list without `kind`. |
 | `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or the tool cannot prove the album of one asset. |
+| `authorization` | `location_not_enabled` | The call sets `include_location`, but `ICLOUD_MCP_PHOTOS_LOCATION` is not `true`. |
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |

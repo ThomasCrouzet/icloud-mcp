@@ -24,12 +24,12 @@ notifications.
 
 | Domain | Data |
 |--------|------|
-| Calendar | Calendars and events, with titles, dates, locations, map coordinates, notes, links, alarms, and recurrence. It reports that an event has an organizer or attendees, and never returns their addresses |
+| Calendar | Calendars and events, with titles, dates, locations, map coordinates, notes, links, alarms, and recurrence. It reports that an event has organizer or attendee data, and never returns the addresses |
 | Contacts | Contact groups and cards, with names, organizations, phone numbers, email and postal addresses, birthdays and other dates, notes, links, social and messaging profiles, related names, and photos |
 | Mail | Mailbox names, message metadata, message text, attachments, and drafts |
 | Reminders | Lists and reminders, with titles, dates, notes, links, locations, alarms, and recurrence |
 | iCloud Drive | File and folder names, metadata, text content, and earlier versions |
-| Photos | Albums, photo and video metadata, and small JPEG copies. The latitude and longitude of an item only when a call sets `include_location` |
+| Photos | Albums, photo and video metadata, and small JPEG copies. The latitude and longitude of an item only when you set `ICLOUD_MCP_PHOTOS_LOCATION` and a call asks for them |
 
 Calendar reads are on by default. The default preset of the setup command also
 turns on Contacts reads, and Mail reads after you confirm an iCloud Mail address.
@@ -51,8 +51,8 @@ permission allows.
   contact Apple to check the signature of the app.
 - **People you interact with.** If you enable Mail send, a message goes to the
   recipients that the call names and that your allowlist permits. When a call
-  changes or deletes an event that has an organizer or attendees, iCloud can
-  notify them.
+  changes or deletes an event that has organizer or attendee data, iCloud can
+  notify those people.
 
 The software itself sends your data to no other destination. The maintainer does
 not sell or share it, because the maintainer does not receive it.
@@ -63,8 +63,9 @@ not sell or share it, because the maintainer does not receive it.
   Keychain, in the Linux Secret Service, or in a file that only you can read. See
   [credential storage](setup.md#credential-storage).
 - **Host file.** The setup command can write the configuration file of your host.
-  Setup writes your Apple Account email address, permissions, and time zone. With
-  Mail, it also writes your Mail address and the recipients that you allow. It
+  Setup writes your Apple Account email address, the type of password store, the
+  permissions and switches, and your time zone. With Mail, it can also write your
+  Mail address, the Drafts mailbox name, and the recipients that you allow. It
   does not write the password. Setup keeps a backup of the previous file next to
   it, with all of its previous content.
 - **MCPB bundle settings.** If you install the bundle, your host stores the
@@ -98,6 +99,8 @@ not sell or share it, because the maintainer does not receive it.
 - **Withdraw access to Calendar, Contacts, and Mail.** Revoke each
   app-specific password that you created for the server at
   [appleid.apple.com](https://appleid.apple.com). Mail can use a separate one.
+- **Stop photo location.** Remove `ICLOUD_MCP_PHOTOS_LOCATION`, or set it to
+  `false`, and restart the server.
 - **Withdraw access to Reminders, iCloud Drive, and Photos.** Remove the grant in
   System Settings, Privacy and Security.
 - **Delete the stored password.** Delete the item

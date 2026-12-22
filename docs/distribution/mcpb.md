@@ -95,12 +95,13 @@ environment variable:
 | `enable_reminders` | `ICLOUD_MCP_ENABLE_REMINDERS` | No |
 | `enable_drive` | `ICLOUD_MCP_ENABLE_DRIVE` | No |
 | `enable_photos` | `ICLOUD_MCP_ENABLE_PHOTOS` | No |
+| `photos_location` | `ICLOUD_MCP_PHOTOS_LOCATION` | No |
 
 The server ignores `enable_mail_write` and `enable_mail_send`. Leave them
 empty. A set value logs one warning at start. Use `mail.mutate`, `mail.trash`,
 and `mail.send` in `permissions`. The next major release removes both settings.
 
-The last three settings are in the macOS bundle only. Each one defaults to
+The last four settings are in the macOS bundle only. Each one defaults to
 `false`. A capability needs its switch: `reminders.read` in `Capability list`
 stops the server at startup unless `Enable Reminders` is `true`. The Linux
 bundles declare no helper setting and do not name the helper domains, because

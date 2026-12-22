@@ -290,6 +290,7 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		RemindersService: remindersService,
 		DriveService:     driveService,
 		PhotosService:    photosService,
+		PhotosLocation:   cfg.PhotosLocation,
 		Audit:            audit,
 		Redactor:         red,
 		DefaultLocation:  cfg.DefaultLocation,

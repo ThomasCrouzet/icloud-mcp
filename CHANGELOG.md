@@ -49,6 +49,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Photo location needs your consent.** `search_photos` and
+  `get_photo_metadata` refuse `include_location` with reason
+  `location_not_enabled` unless you set `ICLOUD_MCP_PHOTOS_LOCATION=true`. In
+  1.14.0 the argument alone was enough, and the access prompt did not name the
+  location. If you use photo location, add the variable.
 - The Photos and Reminders access prompts of the macOS helper state that results
   go to your AI app, which can send them to its AI model. The Photos prompt also
   names the hidden flag and the location of photos.

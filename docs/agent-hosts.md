@@ -33,7 +33,7 @@ against that host or model. Review those policies before any account read.
 The server also reads `ICLOUD_MCP_REMINDERS_HELPER`, the previous name of
 `ICLOUD_MCP_HELPER`, for one release. See [macOS helper](macos-helper.md).
 
-Exactly **23** product environment variables: 21 that the server uses, and 2 deprecated names (`ICLOUD_MCP_ENABLE_MAIL_WRITE`, `ICLOUD_MCP_ENABLE_MAIL_SEND`) that it reads and ignores:
+Exactly **24** product environment variables: 21 that the server uses, and 2 deprecated names (`ICLOUD_MCP_ENABLE_MAIL_WRITE`, `ICLOUD_MCP_ENABLE_MAIL_SEND`) that it reads and ignores:
 
 | Variable | Default | Contract |
 |----------|---------|----------|
@@ -58,6 +58,7 @@ Exactly **23** product environment variables: 21 that the server uses, and 2 dep
 | `ICLOUD_MCP_ENABLE_REMINDERS` | `false` | Reminders reads on macOS 14 or later through the local helper. Writes require `reminders.write` or `reminders.delete`. Needs no Apple ID variable. See [Reminders](reminders.md). |
 | `ICLOUD_MCP_ENABLE_DRIVE` | `false` | iCloud Drive reads on macOS 14 or later through the local helper. Writes and deletes require `drive.write` or `drive.delete`. Needs no Apple ID variable. See [Drive](drive.md). |
 | `ICLOUD_MCP_ENABLE_PHOTOS` | `false` | Photos reads on macOS 14 or later through the local helper. Changes require `photos.write`. Needs no Apple ID variable. See [Photos](photos.md). |
+| `ICLOUD_MCP_PHOTOS_LOCATION` | `false` | Lets the Photos tools return the latitude and longitude of an item when a call sets `include_location`. Without it, the server refuses that call. |
 | `ICLOUD_MCP_HELPER` | none | Optional absolute path of the macOS helper app, `IcloudMcpHelper.app`. Without it the server searches the folder of its binary, `/Applications`, and `~/Applications`. Must name an `.app` bundle. See [macOS helper](macos-helper.md). |
 | `ICLOUD_MCP_DRAFTS_MAILBOX` | none | Drafts mailbox for `create_draft`. The server uses it only when no mailbox has SPECIAL-USE `\Drafts`. Set `Drafts` for iCloud. Requires `mail.drafts`. |
 
@@ -433,7 +434,7 @@ ICLOUD_MCP_ENABLE_CONTACTS: "false"
 
 An unquoted YAML boolean becomes a host-side boolean. Some hosts reject it
 before the server starts. See the [configuration reference](#configuration-reference)
-for all 23 product variables.
+for all 24 product variables.
 
 ## Effect confirmation
 

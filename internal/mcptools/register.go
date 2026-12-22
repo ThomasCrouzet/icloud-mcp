@@ -28,8 +28,11 @@ type Deps struct {
 	// required only when its capability is effective.
 	DriveService  DriveService
 	PhotosService PhotosService
-	Audit         *security.AuditLogger
-	Redactor      *security.Redactor
+	// PhotosLocation lets search_photos and get_photo_metadata return a
+	// location (ICLOUD_MCP_PHOTOS_LOCATION). The zero value refuses it.
+	PhotosLocation bool
+	Audit          *security.AuditLogger
+	Redactor       *security.Redactor
 
 	// DefaultLocation is the timezone used to interpret start/end values
 	// supplied without an explicit RFC3339 offset (ICLOUD_MCP_DEFAULT_TZ).

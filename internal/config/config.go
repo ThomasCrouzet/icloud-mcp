@@ -59,6 +59,7 @@ const (
 	enableRemindersEnvVar       = "ICLOUD_MCP_ENABLE_REMINDERS"
 	enableDriveEnvVar           = "ICLOUD_MCP_ENABLE_DRIVE"
 	enablePhotosEnvVar          = "ICLOUD_MCP_ENABLE_PHOTOS"
+	photosLocationEnvVar        = "ICLOUD_MCP_PHOTOS_LOCATION"
 	enableMailEnvVar            = "ICLOUD_MCP_ENABLE_MAIL"
 	enableMailWriteEnvVar       = "ICLOUD_MCP_ENABLE_MAIL_WRITE"
 	enableMailSendEnvVar        = "ICLOUD_MCP_ENABLE_MAIL_SEND"
@@ -627,6 +628,11 @@ type Config struct {
 	// session through the same helper.
 	EnablePhotos bool
 
+	// PhotosLocation is ICLOUD_MCP_PHOTOS_LOCATION. The model chooses the
+	// include_location argument, so only this switch records that the operator
+	// agrees to return the location of a photo. The default is false.
+	PhotosLocation bool
+
 	// DeprecatedVariables names each deprecated variable that the
 	// environment sets, in a fixed order. It never holds a value, so the
 	// startup warning can name the variables without an account value.
@@ -677,6 +683,10 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		return nil, err
 	}
 	enablePhotos, err := parseBool(enablePhotosEnvVar, lookup(enablePhotosEnvVar))
+	if err != nil {
+		return nil, err
+	}
+	photosLocation, err := parseBool(photosLocationEnvVar, lookup(photosLocationEnvVar))
 	if err != nil {
 		return nil, err
 	}
@@ -813,6 +823,7 @@ func LoadFrom(lookup func(string) string) (*Config, error) {
 		EnableReminders:       enableReminders,
 		EnableDrive:           enableDrive,
 		EnablePhotos:          enablePhotos,
+		PhotosLocation:        photosLocation,
 		EnableWatcher:         enableWatcher,
 		DeprecatedVariables:   deprecated,
 	}

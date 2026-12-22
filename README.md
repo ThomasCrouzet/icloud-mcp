@@ -96,7 +96,7 @@ Reads are the default. No switch, flag, or missing setting grants an effect. The
 
 `ICLOUD_MCP_PERMISSIONS` holds a list from the **29 permissions**. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.
 
-The server reads exactly **23 product environment variables**. The [configuration reference](docs/agent-hosts.md#configuration-reference) describes each one, and [`.env.example`](.env.example) lists them. See also the [presets](docs/setup.md#presets) and the [tools of each permission](docs/agent-hosts.md#permissions-and-tools).
+The server reads exactly **24 product environment variables**. The [configuration reference](docs/agent-hosts.md#configuration-reference) describes each one, and [`.env.example`](.env.example) lists them. See also the [presets](docs/setup.md#presets) and the [tools of each permission](docs/agent-hosts.md#permissions-and-tools).
 
 ## Privacy and security
 
