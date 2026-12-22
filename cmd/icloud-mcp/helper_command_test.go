@@ -151,6 +151,9 @@ func TestHelperAuthorizeAcceptsMapsWithoutAGrant(t *testing.T) {
 		domains := helperDomains()
 		for i := range domains {
 			authorization := "full_access"
+			if domains[i].name == musicDomain {
+				authorization = "authorized"
+			}
 			if answer, ok := answers[domains[i].name]; ok {
 				authorization = answer
 			}
@@ -187,11 +190,47 @@ func TestHelperAuthorizeAcceptsMapsWithoutAGrant(t *testing.T) {
 	if code := runHelperAuthorize(context.Background(), failing, &failureOut, &failureErr); code != 1 || !strings.Contains(failureOut.String(), `"reason": "helper_not_found"`) {
 		t.Fatalf("a Maps failure: exit = %d, stdout = %s", code, failureOut.String())
 	}
-	for _, name := range []string{machelper.DomainReminders, driveDomain, photosDomain} {
+	for _, name := range []string{machelper.DomainReminders, driveDomain, photosDomain, musicDomain} {
 		code, _, stderr := run(map[string]string{mapsDomain: "not_required", name: "not_required"})
 		if code != 1 || !strings.Contains(stderr, name+" access is not granted") {
 			t.Fatalf("%s: exit = %d, stderr = %q", name, code, stderr)
 		}
+	}
+}
+
+// TestHelperAuthorizeUsesTheMusicGrant proves that Apple Music succeeds with
+// its own grant value, that every other value fails, and that the Music value
+// is no grant for another domain.
+func TestHelperAuthorizeUsesTheMusicGrant(t *testing.T) {
+	cases := []struct {
+		domain, authorization string
+		want                  int
+	}{
+		{musicDomain, "authorized", 0},
+		{musicDomain, "denied", 1},
+		{musicDomain, "restricted", 1},
+		{musicDomain, "not_determined", 1},
+		{musicDomain, "not_required", 1},
+		{musicDomain, "", 1},
+		{machelper.DomainReminders, "authorized", 1},
+		{driveDomain, "authorized", 1},
+		{photosDomain, "authorized", 1},
+		{mapsDomain, "authorized", 1},
+	}
+	for _, c := range cases {
+		t.Run(c.domain+"/"+c.authorization, func(t *testing.T) {
+			var status reminders.Status
+			status.Authorization = c.authorization
+			domain := testDomain(&fakeAuthorizer{status: status}, true)
+			domain.name = c.domain
+			var stdout, stderr bytes.Buffer
+			if code := runHelperAuthorize(context.Background(), domain, &stdout, &stderr); code != c.want {
+				t.Fatalf("exit = %d, want %d, stderr = %q", code, c.want, stderr.String())
+			}
+			if refused := strings.Contains(stderr.String(), "access is not granted"); refused != (c.want != 0) {
+				t.Fatalf("stderr = %q", stderr.String())
+			}
+		})
 	}
 }
 

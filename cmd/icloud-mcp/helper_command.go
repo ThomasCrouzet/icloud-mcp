@@ -215,7 +215,8 @@ type helperFailure struct {
 
 // runHelperAuthorize starts the helper with --request-access, waits for the
 // answer, and prints the final status as JSON. It exits 0 only with full
-// access, or for Maps, which has no grant and shows no dialog.
+// access, with the Apple Music grant for Music, or for Maps, which has no grant
+// and shows no dialog.
 func runHelperAuthorize(ctx context.Context, domain helperDomain, stdout, stderr io.Writer) int {
 	if !domain.supported() {
 		_, _ = fmt.Fprintf(stderr, "icloud-mcp helper authorize: the %s domain needs macOS 14 or later with the signed helper; this build cannot run it\n", domain.name)
@@ -228,9 +229,13 @@ func runHelperAuthorize(ctx context.Context, domain helperDomain, stdout, stderr
 		defer closer.Close()
 	}
 	granted := reminders.AuthorizationFullAccess
-	if domain.name == mapsDomain {
+	switch domain.name {
+	case mapsDomain:
 		granted = maps.AuthorizationNotRequired
-	} else {
+	case musicDomain:
+		granted = music.AuthorizationAuthorized
+	}
+	if domain.name != mapsDomain {
 		_, _ = fmt.Fprintln(stderr, helperAuthorizeWaiting)
 	}
 	status, err := client.RequestAccess(ctx)
