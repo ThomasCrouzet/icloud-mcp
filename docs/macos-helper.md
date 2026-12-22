@@ -148,6 +148,12 @@ the budget ends, so the call returns. A coordination that was still blocked
 makes no change. A write that was already inside the file write can land, so
 the caller keeps `outcome_unknown`.
 
+A Reminders, iCloud Drive, or Photos change that starts late does not run. The
+helper checks the abandon signal right before the change request. For a Photos
+change this is after the reads of the call (the asset and the album) and
+immediately before the PhotoKit change request. When the signal is set, the
+helper makes no change and replies `timeout` with reason `work_timeout`.
+
 A request that still runs after its reply is a late request. While a late
 change runs, the helper refuses each other change with `unavailable` and
 reason `busy`. Reads continue. The helper does not exit on idle while a late
@@ -198,6 +204,10 @@ domain and exits 1 when one of them is not ready.
 - `protocol_error` with reason `helper_version_mismatch`: the client and the
   helper speak different protocol versions. Install the helper from the same
   release as the binary.
+- `unavailable` with reason `helper_filter_unsupported`: `list_photo_albums`
+  got a `kind` filter, and the installed helper is older than the filter. The
+  client sets this reason, and a retry cannot clear it. Install the helper from
+  the same release as the binary, or list without `kind`.
 - `authorization` with reason `tcc_not_determined`: nobody answered the prompt
   yet. Run the authorize command again.
 - `authorization` with reason `tcc_denied`: the grant is off in System Settings,

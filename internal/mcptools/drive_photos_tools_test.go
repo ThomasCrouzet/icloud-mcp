@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -139,6 +141,9 @@ type fakePhotos struct {
 	assets  []photos.Asset
 	albums  []photos.Album
 	lastArg photos.SearchArgs
+	// lastKind and lastLimit hold the arguments of the last album listing.
+	lastKind  string
+	lastLimit int
 }
 
 func (f *fakePhotos) record(name string) {
@@ -158,12 +163,27 @@ func (f *fakePhotos) Status(context.Context) (photos.Status, error) {
 	return photos.Status{HelperVersion: "1", MacOSVersion: "14", Authorization: "full_access"}, f.fail
 }
 
-func (f *fakePhotos) ListAlbums(context.Context, int) (photos.AlbumsResult, error) {
+func (f *fakePhotos) ListAlbums(_ context.Context, limit int, kind string) (photos.AlbumsResult, error) {
 	f.record("list_albums")
+	f.mu.Lock()
+	f.lastKind, f.lastLimit = kind, limit
+	f.mu.Unlock()
 	if f.fail != nil {
 		return photos.AlbumsResult{}, f.fail
 	}
-	return photos.AlbumsResult{Albums: f.albums}, nil
+	// Like the helper: the kind filter runs first, then the limit, and a cut
+	// row sets truncated.
+	rows := make([]photos.Album, 0, len(f.albums))
+	for _, album := range f.albums {
+		if kind == "" || album.Kind == kind {
+			rows = append(rows, album)
+		}
+	}
+	truncated := len(rows) > limit
+	if truncated {
+		rows = rows[:limit]
+	}
+	return photos.AlbumsResult{Albums: rows, Truncated: truncated}, nil
 }
 
 func (f *fakePhotos) Search(_ context.Context, args photos.SearchArgs) (photos.SearchResult, error) {
@@ -732,6 +752,339 @@ func TestPhotosAlbumScopeGuardsAddToAlbum(t *testing.T) {
 	// A new album is outside every album scope, so the scope refuses it.
 	created := fixture.call(t, "create_photo_album", map[string]any{"title": "Trips"})
 	if payload := created.errorPayload(t); payload.Details["reason"] != "out_of_scope" {
+		t.Fatalf("payload = %+v", payload)
+	}
+}
+
+func TestPhotosListReportsTheSharedAlbumKind(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	count := int64(2)
+	fixture.photos.albums = []photos.Album{
+		{ID: "ALBUM/1", Title: "Trips", Kind: photos.KindAlbum, Count: &count},
+		{ID: "SHARED/1", Title: "Family", Kind: photos.KindSharedAlbum, Count: &count},
+	}
+	listed := fixture.call(t, "list_photo_albums", map[string]any{})
+	if listed.result == nil || listed.result.IsError {
+		t.Fatalf("list failed: %+v", listed.result)
+	}
+	text := resultText(t, listed.result)
+	if !strings.Contains(text, `"kind":"shared_album"`) {
+		t.Fatalf("result = %s", text)
+	}
+	for _, forbidden := range []string{"owner", "subscriber", "role", "participant"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("the listing must not name %q: %s", forbidden, text)
+		}
+	}
+	if fixture.photos.lastKind != "" {
+		t.Fatalf("kind = %q, want none", fixture.photos.lastKind)
+	}
+}
+
+func TestPhotosListPassesTheKindFilter(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	for _, kind := range []string{"album", "smart_album", "shared_album"} {
+		listed := fixture.call(t, "list_photo_albums", map[string]any{"kind": kind, "limit": 5})
+		if listed.result == nil || listed.result.IsError {
+			t.Fatalf("%s: list failed: %+v", kind, listed.result)
+		}
+		if fixture.photos.lastKind != kind || fixture.photos.lastLimit != 5 {
+			t.Fatalf("%s: service got kind %q limit %d", kind, fixture.photos.lastKind, fixture.photos.lastLimit)
+		}
+	}
+}
+
+func TestPhotosListRefusesABadKindBeforeTheHelper(t *testing.T) {
+	// The input schema refuses a value outside the enum at the protocol layer.
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	for _, kind := range []any{"shared", "", "ALBUM", 3, true} {
+		call := fixture.call(t, "list_photo_albums", map[string]any{"kind": kind})
+		if call.result == nil || !call.result.IsError {
+			t.Fatalf("kind %v: result = %+v, want an error", kind, call.result)
+		}
+	}
+	// The handler checks the value again, so a caller without schema
+	// validation gets the same refusal.
+	fake := &fakePhotos{}
+	handler := listPhotoAlbumsHandler(Deps{PhotosService: fake, Redactor: security.NewRedactor("x")})
+	for _, kind := range []any{"shared", "", "ALBUM", 3} {
+		req := mcp.CallToolRequest{}
+		req.Params.Name = "list_photo_albums"
+		req.Params.Arguments = map[string]any{"kind": kind}
+		res, err := handler(context.Background(), req)
+		if err != nil || res == nil || !res.IsError {
+			t.Fatalf("kind %v: res = %+v, err = %v", kind, res, err)
+		}
+		var payload toolErrorPayload
+		_ = json.Unmarshal([]byte(resultText(t, res)), &payload)
+		if payload.Code != "validation" {
+			t.Fatalf("kind %v: payload = %+v", kind, payload)
+		}
+	}
+	if fixture.photos.Count() != 0 || fake.Count() != 0 {
+		t.Fatalf("the service ran for a bad kind: %d, %d", fixture.photos.Count(), fake.Count())
+	}
+}
+
+func TestPhotosListKeepsTheKindUnderAnAlbumScope(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=SHARED/1")
+	fixture.photos.albums = []photos.Album{
+		{ID: "ALBUM/1", Title: "Trips", Kind: photos.KindAlbum},
+		{ID: "SHARED/1", Title: "Family", Kind: photos.KindSharedAlbum},
+	}
+	listed := fixture.call(t, "list_photo_albums", map[string]any{"kind": "shared_album"})
+	text := resultText(t, listed.result)
+	if !strings.Contains(text, "SHARED/1") || strings.Contains(text, "ALBUM/1") {
+		t.Fatalf("result = %s", text)
+	}
+}
+
+// photosAlbumRows returns n album rows with the identifiers ALBUM/1 to ALBUM/n.
+func photosAlbumRows(n int) []photos.Album {
+	rows := make([]photos.Album, 0, n)
+	for i := 1; i <= n; i++ {
+		rows = append(rows, photos.Album{ID: fmt.Sprintf("ALBUM/%d", i), Title: fmt.Sprintf("Album %d", i), Kind: photos.KindAlbum})
+	}
+	return rows
+}
+
+type photosAlbumList struct {
+	Count     int            `json:"count"`
+	Albums    []photos.Album `json:"albums"`
+	Truncated bool           `json:"truncated"`
+}
+
+func listPhotoAlbumsFor(t *testing.T, fixture *drivePhotosFixture, args map[string]any) photosAlbumList {
+	t.Helper()
+	call := fixture.call(t, "list_photo_albums", args)
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("list failed: %+v", call.result)
+	}
+	var list photosAlbumList
+	if err := json.Unmarshal([]byte(resultText(t, call.result)), &list); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	return list
+}
+
+func albumIDs(list photosAlbumList) []string {
+	ids := make([]string, 0, len(list.Albums))
+	for _, album := range list.Albums {
+		ids = append(ids, album.ID)
+	}
+	return ids
+}
+
+// The reproduction of #426: the scope names B, the helper lists A then B, and
+// the call asks for one album.
+func TestPhotosListAppliesTheScopeBeforeTheLimit(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=B")
+	fixture.photos.albums = []photos.Album{
+		{ID: "A", Title: "A", Kind: photos.KindAlbum},
+		{ID: "B", Title: "B", Kind: photos.KindAlbum},
+	}
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": 1})
+	if got := albumIDs(list); !slices.Equal(got, []string{"B"}) || list.Count != 1 {
+		t.Fatalf("albums = %v, count = %d, want [B]", got, list.Count)
+	}
+	if list.Truncated {
+		t.Fatal("truncated is true, but the only allowed album is in the reply")
+	}
+	if fixture.photos.lastLimit != photos.MaxAlbums {
+		t.Fatalf("helper limit = %d, want the helper maximum %d", fixture.photos.lastLimit, photos.MaxAlbums)
+	}
+}
+
+func TestPhotosListScopeTruncationIsHonest(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=ALBUM/2,ALBUM/3,ALBUM/4")
+	fixture.photos.albums = photosAlbumRows(5)
+	cases := []struct {
+		limit     int
+		want      []string
+		truncated bool
+	}{
+		{limit: 1, want: []string{"ALBUM/2"}, truncated: true},
+		{limit: 2, want: []string{"ALBUM/2", "ALBUM/3"}, truncated: true},
+		{limit: 3, want: []string{"ALBUM/2", "ALBUM/3", "ALBUM/4"}, truncated: false},
+		{limit: 10, want: []string{"ALBUM/2", "ALBUM/3", "ALBUM/4"}, truncated: false},
+	}
+	for _, tc := range cases {
+		list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": tc.limit})
+		if got := albumIDs(list); !slices.Equal(got, tc.want) || list.Count != len(tc.want) || list.Truncated != tc.truncated {
+			t.Errorf("limit %d: albums = %v, count = %d, truncated = %v, want %v, %v",
+				tc.limit, got, list.Count, list.Truncated, tc.want, tc.truncated)
+		}
+	}
+}
+
+// With a scope, the helper maximum can still cut the library before an
+// allowed album. The reply says so.
+func TestPhotosListScopeReportsTheHelperMaximum(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=ALBUM/1")
+	fixture.photos.albums = photosAlbumRows(photos.MaxAlbums + 1)
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": 5})
+	if got := albumIDs(list); !slices.Equal(got, []string{"ALBUM/1"}) {
+		t.Fatalf("albums = %v", got)
+	}
+	if !list.Truncated {
+		t.Fatal("truncated is false, but the helper stopped at its maximum")
+	}
+}
+
+func TestPhotosListNeverShowsAnAlbumOutsideTheScope(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=B,GONE")
+	fixture.photos.albums = []photos.Album{
+		{ID: "A", Kind: photos.KindAlbum}, {ID: "B", Kind: photos.KindAlbum}, {ID: "C", Kind: photos.KindAlbum},
+	}
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{})
+	if got := albumIDs(list); !slices.Equal(got, []string{"B"}) {
+		t.Fatalf("albums = %v, want [B]", got)
+	}
+}
+
+func TestPhotosListWithoutAScopeKeepsTheRequest(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.albums = photosAlbumRows(3)
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": 2, "kind": "album"})
+	if fixture.photos.lastLimit != 2 || fixture.photos.lastKind != "album" {
+		t.Fatalf("helper request = limit %d, kind %q, want 2 and album", fixture.photos.lastLimit, fixture.photos.lastKind)
+	}
+	if got := albumIDs(list); !slices.Equal(got, []string{"ALBUM/1", "ALBUM/2"}) || !list.Truncated {
+		t.Fatalf("albums = %v, truncated = %v", got, list.Truncated)
+	}
+}
+
+func TestPhotosListScopeKeepsTheKindFilterAtTheHelper(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "photos.read=SHARED/2")
+	fixture.photos.albums = []photos.Album{
+		{ID: "SHARED/1", Kind: photos.KindSharedAlbum}, {ID: "SHARED/2", Kind: photos.KindSharedAlbum},
+	}
+	list := listPhotoAlbumsFor(t, fixture, map[string]any{"limit": 1, "kind": "shared_album"})
+	if got := albumIDs(list); !slices.Equal(got, []string{"SHARED/2"}) || list.Truncated {
+		t.Fatalf("albums = %v, truncated = %v", got, list.Truncated)
+	}
+	if fixture.photos.lastKind != "shared_album" || fixture.photos.lastLimit != photos.MaxAlbums {
+		t.Fatalf("helper request = limit %d, kind %q", fixture.photos.lastLimit, fixture.photos.lastKind)
+	}
+}
+
+func TestPhotosAddToASharedAlbumIsAValidationError(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.fail = &photos.Error{
+		Code: photos.CodeValidation, Reason: photos.ReasonSharedAlbumReadOnly,
+		Message: "a shared album is read only",
+	}
+	call := fixture.call(t, "add_photos_to_album", map[string]any{"id": "ASSET/1", "album_id": "SHARED/1"})
+	payload := call.errorPayload(t)
+	if payload.Code != "validation" || payload.Details["reason"] != "shared_album_read_only" || payload.Retryable {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if !strings.Contains(fixture.audit.String(), `"status":"error"`) {
+		t.Fatalf("audit = %s", fixture.audit.String())
+	}
+}
+
+// photosKindEnum returns the enum of the property kind in one wire schema.
+func photosKindEnum(t *testing.T, tool map[string]any, schema string) []string {
+	t.Helper()
+	root, _ := tool[schema].(map[string]any)
+	properties, _ := root["properties"].(map[string]any)
+	if schema == "outputSchema" {
+		// The output schema lists the album row under albums.items.
+		albums, _ := properties["albums"].(map[string]any)
+		items, _ := albums["items"].(map[string]any)
+		if reference, ok := items["$ref"].(string); ok {
+			definitions, _ := root["$defs"].(map[string]any)
+			items, _ = definitions[strings.TrimPrefix(reference, "#/$defs/")].(map[string]any)
+		}
+		properties, _ = items["properties"].(map[string]any)
+	}
+	kind, _ := properties["kind"].(map[string]any)
+	var kinds []string
+	values, _ := kind["enum"].([]any)
+	for _, value := range values {
+		text, _ := value.(string)
+		kinds = append(kinds, text)
+	}
+	return kinds
+}
+
+// TestPhotosListSchemasListEveryAlbumKind pins the enum of kind in the input
+// schema of list_photo_albums. The handler checks the filter again, so a
+// removed input enum would leave every behavior test green. The output schema
+// has no enum.
+func TestPhotosListSchemasListEveryAlbumKind(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	registered, ok := fixture.server.ListTools()["list_photo_albums"]
+	if !ok {
+		t.Fatal("list_photo_albums is not registered")
+	}
+	wire := contractWireTool(t, registered.Tool)
+	got := photosKindEnum(t, wire, "inputSchema")
+	if strings.Join(got, ",") != strings.Join(photos.AlbumKinds, ",") {
+		t.Errorf("inputSchema kind enum = %v, want %v", got, photos.AlbumKinds)
+	}
+	// The output kind is a plain string: see TestPhotosListOutputSchemaAcceptsAnUnknownKind.
+	if got := photosKindEnum(t, wire, "outputSchema"); len(got) != 0 {
+		t.Errorf("outputSchema kind enum = %v, want none", got)
+	}
+}
+
+// TestPhotosListOutputSchemaAcceptsAnUnknownKind keeps the output kind a plain
+// string. A newer helper can report a kind that this build does not know, and
+// a client that validates structuredContent must not refuse the whole list.
+func TestPhotosListOutputSchemaAcceptsAnUnknownKind(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.albums = []photos.Album{
+		{ID: "A/1", Title: "Trips", Kind: "album"},
+		{ID: "X/1", Title: "Moments", Kind: "moment_album"},
+	}
+	call := fixture.call(t, "list_photo_albums", map[string]any{})
+	if call.result == nil || call.result.IsError {
+		t.Fatalf("call failed: %+v", call.result)
+	}
+	registered := fixture.server.ListTools()["list_photo_albums"]
+	writeSchemaValidate(t, registered.Tool, call.result)
+
+	wire := contractWireTool(t, registered.Tool)
+	output, _ := wire["outputSchema"].(map[string]any)
+	if kinds := photosKindEnum(t, wire, "outputSchema"); len(kinds) != 0 {
+		t.Fatalf("the output kind has an enum %v, want a plain string", kinds)
+	}
+	description := photosKindDescription(output)
+	for _, kind := range photos.AlbumKinds {
+		if !strings.Contains(description, kind) {
+			t.Errorf("the output kind description %q does not name %q", description, kind)
+		}
+	}
+}
+
+func photosKindDescription(output map[string]any) string {
+	properties, _ := output["properties"].(map[string]any)
+	albums, _ := properties["albums"].(map[string]any)
+	items, _ := albums["items"].(map[string]any)
+	if ref, ok := items["$ref"].(string); ok {
+		definitions, _ := output["$defs"].(map[string]any)
+		items, _ = definitions[strings.TrimPrefix(ref, "#/$defs/")].(map[string]any)
+	}
+	itemProperties, _ := items["properties"].(map[string]any)
+	kind, _ := itemProperties["kind"].(map[string]any)
+	description, _ := kind["description"].(string)
+	return description
+}
+
+// TestPhotosOlderHelperRefusalIsNotRetryable keeps the retry flag of the
+// older-helper refusal in the tool payload. An agent that retries an error
+// that only a helper update clears wastes calls.
+func TestPhotosOlderHelperRefusalIsNotRetryable(t *testing.T) {
+	fixture := newDrivePhotosFixture(t, allPhotosCapabilities(), "")
+	fixture.photos.fail = &photos.Error{
+		Code: photos.CodeUnavailable, Reason: "helper_filter_unsupported",
+		Message: "the installed macOS helper does not support the kind filter", Retryable: false,
+	}
+	call := fixture.call(t, "list_photo_albums", map[string]any{"kind": "shared_album"})
+	payload := call.errorPayload(t)
+	if payload.Code != "unavailable" || payload.Details["reason"] != "helper_filter_unsupported" || payload.Retryable {
 		t.Fatalf("payload = %+v", payload)
 	}
 }

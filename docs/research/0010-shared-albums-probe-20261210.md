@@ -57,7 +57,7 @@ Test the five questions of issue #342:
 |----------|--------|----------------------|
 | Q1 | Go, with the kind of today: `album` | The `.album` and `.any` fetch returned 5 albums, and all 5 were shared. The test album came back with subtype `albumCloudShared` and kind `album` (sections 4 and 6). |
 | Q2 | Go | One asset in the album, with dates, media type, and pixel size. A 512 px request returned a 10,342-byte JPEG with network access off (section 5). |
-| Q3 | Go for a refusal, no-go for a write | `canPerform` was false for all 7 edit operations. The helper code refuses an add with `album_does_not_allow_changes`, and it does not check the count after a reported success. The add case was skipped, so the refusal was not executed (section 6). |
+| Q3 | Go for a refusal, no-go for a write | `canPerform` was false for all 7 edit operations. The helper code refuses an add with `album_does_not_allow_changes`, and it does not check the count after a reported success. The add case was skipped, so the refusal was not executed. Section 6 holds a correction of 2026-12-22. |
 | Q4 | No-go | No public property names an owner, a subscriber, a participant, or a role (section 7). |
 | Q5 | Go | The identifier passes the scope validator and matches by exact string equality, and an album scope restricts the listing as it does for a personal album (section 8). |
 
@@ -113,6 +113,13 @@ does not prove that a shared album asset that iCloud holds only can be
 downloaded without network access.
 
 ## 6. Q3: writes
+
+Correction, 2026-12-22: the refusal that this section describes carried the
+message `the album does not allow changes` under reason `photokit_error`. No
+reason named `album_does_not_allow_changes` existed in the helper. The missing
+read-back after an add was closed in release 1.12.2 (#354). Issue #346
+replaced the refusal of a shared album with reason `shared_album_read_only`.
+The measurements below stay as recorded on 2026-12-10.
 
 `canPerform` returned false for every value of `PHCollectionEditOperation`:
 

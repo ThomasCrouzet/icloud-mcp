@@ -54,6 +54,10 @@ public struct PhotoAlbum: Sendable, Equatable {
     public enum Kind: String, Sendable, Equatable {
         case album
         case smartAlbum = "smart_album"
+        /// An iCloud Shared Album (PhotoKit subtype albumCloudShared). It is
+        /// read only. PhotoKit names no owner, subscriber, or role for it, so
+        /// no field of this type holds one.
+        case sharedAlbum = "shared_album"
     }
 
     public var id: String
@@ -226,10 +230,39 @@ public enum PhotoStoreError: Error, Sendable, Equatable {
     case assetNotLocal
     case notAnImage
     case tooLarge
+    /// The target is an iCloud Shared Album, which the helper never changes.
+    case sharedAlbumReadOnly
+    /// The server stopped waiting for the request before its change request,
+    /// so the library was not changed.
+    case abandoned
     /// The library did not confirm a change in time, so the change can still
     /// land. The client reports outcome_unknown, not a failure.
     case unconfirmed
     case failed(String)
+}
+
+/// Collects the rows of one album listing. The kind filter runs before the
+/// limit, so rows of another kind never use a place of the limit. The PhotoKit
+/// enumeration feeds this type, and the tests feed it directly.
+struct AlbumCollector {
+    let limit: Int
+    let kind: PhotoAlbum.Kind?
+    private(set) var rows: [PhotoAlbum] = []
+
+    init(limit: Int, kind: PhotoAlbum.Kind?) {
+        self.limit = limit
+        self.kind = kind
+    }
+
+    /// True when the next row cannot find a place.
+    var isFull: Bool { rows.count >= limit }
+
+    /// Keeps the row when it has the wanted kind and a place is left.
+    mutating func offer(_ row: PhotoAlbum) {
+        guard !isFull else { return }
+        if let kind, row.kind != kind { return }
+        rows.append(row)
+    }
 }
 
 /// The PhotoKit surface behind a protocol, so the router tests use a fake
@@ -237,11 +270,16 @@ public enum PhotoStoreError: Error, Sendable, Equatable {
 public protocol PhotoLibrary: Sendable {
     func authorizationStatus() -> PhotoAuthorization
     func requestAccess(timeout: TimeInterval) -> PhotoAuthorization
-    func albums(limit: Int) throws -> [PhotoAlbum]
+    /// Lists albums, optionally only one kind. The filter applies before
+    /// the limit, so a filtered listing is not cut by rows of other kinds.
+    func albums(limit: Int, kind: PhotoAlbum.Kind?) throws -> [PhotoAlbum]
     func assets(_ query: PhotoQuery) throws -> PhotoSearchResult
     func asset(id: String, includeLocation: Bool) throws -> PhotoAsset
     func jpeg(id: String, maxPixels: Int) throws -> PhotoExport
-    func updateFlags(id: String, favorite: Bool?, hidden: Bool?) throws -> PhotoAsset
-    func createAlbum(title: String) throws -> PhotoAlbum
-    func addAsset(id: String, toAlbum albumID: String) throws -> PhotoAlbum
+    /// The three writes check `abandoned` after their reads and immediately
+    /// before the change request. They throw `PhotoStoreError.abandoned` and
+    /// change nothing when it is true.
+    func updateFlags(id: String, favorite: Bool?, hidden: Bool?, abandoned: () -> Bool) throws -> PhotoAsset
+    func createAlbum(title: String, abandoned: () -> Bool) throws -> PhotoAlbum
+    func addAsset(id: String, toAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum
 }

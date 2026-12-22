@@ -55,7 +55,7 @@ func TestHelperOutputSchemasAcceptSparseAndFullResults(t *testing.T) {
 		{"drive_empty", mcp.WithOutputSchema[driveListResponse](), driveListResponse{Path: "/", Items: []drive.Item{}}},
 		{"drive_mixed", mcp.WithOutputSchema[driveListResponse](), driveListResponse{Path: "/", Count: 2, Items: []drive.Item{{Kind: "folder"}, {Kind: "file", Size: &size, Modified: &stamp}}, Truncated: true, NextAfter: "b"}},
 		{"albums_empty", mcp.WithOutputSchema[photosAlbumsResponse](), photosAlbumsResponse{Albums: []photos.Album{}}},
-		{"albums_no_count", mcp.WithOutputSchema[photosAlbumsResponse](), photosAlbumsResponse{Count: 1, Albums: []photos.Album{{ID: "a"}}}},
+		{"albums_no_count", mcp.WithOutputSchema[photosAlbumsResponse](), photosAlbumsResponse{Count: 1, Albums: []photos.Album{{ID: "a", Kind: photos.KindAlbum}}}},
 		{"photos_empty", mcp.WithOutputSchema[photosSearchResponse](), photosSearchResponse{Assets: []photos.Asset{}}},
 		{"photos_mixed", mcp.WithOutputSchema[photosSearchResponse](), photosSearchResponse{Count: 2, Assets: []photos.Asset{{ID: "a"}, fullAsset}, Truncated: true, NextOffset: &offset}},
 		{"photo_export", mcp.WithOutputSchema[photoExportMetadata](), photoExportMetadata{Asset: fullAsset, MIMEType: "image/jpeg"}},

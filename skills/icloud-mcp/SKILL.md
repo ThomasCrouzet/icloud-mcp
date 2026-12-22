@@ -47,6 +47,11 @@ Reminders are enabled.
 `calendar_capabilities` describes the Calendar wire formats. It makes no account
 request.
 
+`list_photo_albums` marks an iCloud Shared Album with kind `shared_album`, and
+its `kind` argument keeps one kind. A shared album is read only:
+`add_photos_to_album` refuses it with `validation` and reason
+`shared_album_read_only`. Do not retry. No tool names an owner or a subscriber.
+
 ## Permissions
 
 - The default is read-only. No switch grants an effect.
