@@ -19,10 +19,18 @@ import (
 // The credential comes from ICLOUD_MCP_CREDENTIAL_SOURCE, as for the server.
 // The test never reads, prints, or logs it. Every failure line carries a step
 // name and an error code, never an error message.
+//
+// SIGINT, SIGTERM, and SIGHUP start the cleanup, and a second signal does not
+// stop it. The run name is logged before the first create. Run with -v, so that
+// go test prints that line at once: after a SIGKILL, the resources whose name
+// starts with icloud-mcp-test- are the leftovers to delete by hand.
 func TestLiveSmoke(t *testing.T) {
 	lookup, err := livesmoke.ConfigLookup(os.Getenv)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !testing.Verbose() {
+		t.Fatal("run with -v: the run name must show before the first create, so that a killed run can be cleaned by hand")
 	}
 	cfg, err := config.LoadFrom(lookup)
 	if err != nil {
@@ -35,11 +43,11 @@ func TestLiveSmoke(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	report := livesmoke.Run(ctx, livesmoke.Services{
+	report := livesmoke.RunLocal(ctx, livesmoke.Services{
 		Calendar: newCalendarClient(cfg),
 		Contacts: contactsService,
 		Mail:     mailService,
-	}, livesmoke.NewRunID())
+	}, livesmoke.NewRunID(), t.Logf)
 	t.Log("\n" + report.String())
 	if report.Failed() != 0 {
 		t.Fatalf("live smoke failed: %d failed steps or leftovers; the lines above name each one", report.Failed())

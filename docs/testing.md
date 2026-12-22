@@ -564,6 +564,7 @@ Package coverage floors are:
 | `internal/synctoken` | 87% |
 | `internal/config` | 85% |
 | `internal/reminders` | 85% |
+| `internal/livesmoke` | 85% |
 | `internal/machelper` | 82% |
 | `internal/security` | 80% |
 | `internal/helperclient` | 79% |
@@ -572,7 +573,6 @@ Package coverage floors are:
 | `internal/mcptools` | 75% |
 | `internal/onboard` | 72% |
 | `internal/drive` | 66% |
-| `internal/livesmoke` | 25% |
 | `internal/contacts` | 65% |
 | `internal/mail` | 65% |
 | `internal/mail/imapadapter` | 60% |
@@ -580,9 +580,8 @@ Package coverage floors are:
 
 `internal/reminders/reminderstest` has no floor: it holds the fake helper, and
 its code runs only inside the tests of other packages.
-`internal/livesmoke` has a low floor on purpose: the tests of `internal/mcptools`
-run its suite body against fake servers, and a coverage profile counts only the
-statements that a package's own tests reach.
+`internal/livesmoke` has its own fakes in `run_test.go` and a subprocess test
+for signals, so its floor is high (the package measures about 90%).
 `scripts/check_coverage.sh` fails when a package under `cmd/` or `internal/`
 has no floor and no reason. A floor counts the statements of the package
 itself, not of its subpackages.

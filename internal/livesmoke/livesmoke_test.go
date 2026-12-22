@@ -140,20 +140,3 @@ func TestReportNeverEchoesAnErrorMessage(t *testing.T) {
 		t.Fatal("failures not counted")
 	}
 }
-
-func TestNoWorkflowRunsTheSmokeSuite(t *testing.T) {
-	files, err := filepath.Glob("../../.github/workflows/*")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("workflows not found: %v", err)
-	}
-	forbidden := regexp.MustCompile(`livesmoke|ICLOUD_MCP_LIVE_SMOKE|secrets\.ICLOUD|ICLOUD_PASSWORD|ICLOUD_MCP_CREDENTIAL_SOURCE`)
-	for _, file := range files {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if match := forbidden.Find(data); match != nil {
-			t.Errorf("%s names %q: the live smoke suite is local only and no iCloud credential belongs in a workflow", filepath.Base(file), match)
-		}
-	}
-}

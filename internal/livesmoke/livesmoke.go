@@ -206,6 +206,24 @@ func withStatus(text string, status int) string {
 	return fmt.Sprintf("%s http=%d", text, status)
 }
 
+// refused reports that the server answered a create with a conflict. The
+// resource then exists under that name and the run did not create it, so the
+// cleanup must leave it alone.
+func refused(err error) bool {
+	var calendarErr *icloud.Error
+	var contactsErr *contacts.Error
+	var mailErr *mail.Error
+	switch {
+	case errors.As(err, &calendarErr):
+		return calendarErr.Code == icloud.CodeConflict
+	case errors.As(err, &contactsErr):
+		return contactsErr.Code == contacts.CodeConflict
+	case errors.As(err, &mailErr):
+		return mailErr.Code == mail.CodeConflict
+	}
+	return false
+}
+
 func isGone(err error) bool {
 	var calendarErr *icloud.Error
 	var contactsErr *contacts.Error
@@ -233,7 +251,9 @@ type runner struct {
 }
 
 // register queues a cleanup before its resource exists, so that an ambiguous
-// create is still cleaned. The cleanup deletes by the exact name of the run.
+// create (a timeout, a signal, a lost answer) is still cleaned. The cleanup
+// deletes by the exact name of the run. A create that the server refused with
+// a conflict cancels its cleanup: that resource is not ours.
 func (r *runner) register(label string, run func(ctx context.Context) error) *cleanup {
 	c := &cleanup{label: label, run: run}
 	r.cleanups = append(r.cleanups, c)
@@ -307,6 +327,7 @@ func (r *runner) calendar(ctx context.Context, api Calendar, name string) {
 	var err error
 	path, err = api.CreateCalendar(ctx, &icloud.NewCalendar{Name: name})
 	if !r.report.record("calendar create", err) {
+		calendarCleanup.done = refused(err)
 		return
 	}
 	list, err := api.ListCalendars(ctx)
@@ -371,6 +392,7 @@ func (r *runner) contacts(ctx context.Context, api contacts.Service, name string
 	})
 	created, err := api.CreateContact(ctx, &contacts.CreateContactInput{AddressBook: book, DisplayName: name, ClientUID: name})
 	if !r.report.record("contacts card create", err) {
+		cardCleanup.done = refused(err)
 		return
 	}
 	etag = created.ETag
@@ -407,6 +429,7 @@ func (r *runner) mail(ctx context.Context, api mail.Service, name string) {
 	})
 	_, err := api.CreateMailbox(ctx, mail.CreateMailboxInput{Name: name})
 	if !r.report.record("mail test mailbox create", err) {
+		mailboxCleanup.done = refused(err)
 		return
 	}
 	list, err := api.ListMailboxes(ctx)
