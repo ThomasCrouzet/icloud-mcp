@@ -10,18 +10,21 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 This release adds three tools for the earlier versions of an iCloud Drive file,
 installs the Linux archives with Homebrew, and adds a privacy policy. A caller
-that depends on the earlier behavior must check two changes: the Photos tools
-refuse `include_location` unless you set `ICLOUD_MCP_PHOTOS_LOCATION=true`, and
-`list_photo_albums` returns the kind `shared_album` for a shared album. Install
-the helper app from the same release as the binary.
+that depends on the earlier behavior must check these Photos changes: the tools
+refuse `include_location` unless you set `ICLOUD_MCP_PHOTOS_LOCATION=true`,
+`list_photo_albums` returns the kind `shared_album` for a shared album and
+applies an album scope before `limit`, and `add_photos_to_album` refuses a shared
+album with `validation` in place of `internal_error`. Install the helper app from
+the same release as the binary.
 
 ### Added
 
-- The 9 Reminders tools, the 9 iCloud Drive tools, and the 7 Photos tools
-  declare an output schema and return their result in `structuredContent`. The
-  text copy does not change. `export_photo_jpeg` still returns the JPEG as image
-  content only. The tool list of the `full` preset grows by about 15 percent.
-  Contributed by chenxiaokeng666-prog. (#419, #420, #421)
+- All Reminders, iCloud Drive, and Photos tools declare an output schema and
+  return their result in `structuredContent`. The text copy does not change.
+  `export_photo_jpeg` still returns the JPEG as image content only. The tool
+  list of the `full` preset on macOS grows by about 19 percent in bytes, which
+  includes the three new tools. Contributed by chenxiaokeng666-prog. (#419,
+  #420, #421)
 - The notes of each GitHub Release link to the `docs/` folder at the release
   tag. The release job refuses notes without the link. Contributed by
   aniket-r2Dev2. (#422)
@@ -69,7 +72,8 @@ the helper app from the same release as the binary.
 - Update `go-imap` to `v2.0.0-beta.10` and `mcp-go` to `v1.10.0`. (#408, #409)
 - `get_contact_changes` reads up to 25 changed cards with one
   `addressbook-multiget` REPORT when the sync report has no card data. It falls
-  back to one GET per card when the server refuses the REPORT or omits cards.
+  back to one GET per card when the server refuses the REPORT or omits cards. An
+  HTTP 401 or 429 answer returns its error without the fallback.
   (#386)
 - The `get_calendar_changes` description states that a deleted UID comes from the
   resource name and can differ from the event UID. (#392)

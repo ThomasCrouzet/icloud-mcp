@@ -250,6 +250,7 @@ Apple wording of the first correction.
   read 2026-12-22). A run on macOS 27.3.1 confirmed it: `a.txt` became `a.tmp`,
   and an existing `a.tmp` lost its text without an error. Probe 0009 used one
   extension only, so it did not show this. The helper now refuses such a
-  version with `validation` and reason `version_type_differs` before any write.
-  A difference of case only is accepted, because the system then keeps the
-  name. List and read do not change, so a caller can still get the text.
+  version with `validation` and reason `version_type_differs` before any
+  download or write. A difference of case only is accepted, because the system
+  then keeps the name. List and read do not change, so a caller can still get
+  the text.

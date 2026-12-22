@@ -953,6 +953,35 @@ final class FileDriveVersionStoreTests: XCTestCase {
         XCTAssertEqual(mapped.reason, ErrorReason.versionTypeDiffers)
     }
 
+    /// A version with another extension is refused before any download, even
+    /// when the body is not on this Mac.
+    func testAVersionWithAnotherNameExtensionIsRefusedBeforeAnyDownload() throws {
+        let url = root.appendingPathComponent("a.txt")
+        let old = root.appendingPathComponent("old.md")
+        try "OLD".write(to: old, atomically: true, encoding: .utf8)
+        try "NEWER".write(to: url, atomically: true, encoding: .utf8)
+        do {
+            _ = try NSFileVersion.addOfItem(at: url, withContentsOf: old, options: [])
+        } catch {
+            throw XCTSkip("this volume keeps no file versions: \(error)")
+        }
+        let path = try DrivePath.parse("/a.txt")
+        let row = try XCTUnwrap(try store.versions(at: path, limit: 50).versions.first { !$0.current })
+        let token = try XCTUnwrap(try store.item(at: path).modified?.text)
+        var downloads = 0
+        store.versionSystem.hasLocalContents = { _ in false }
+        store.versionSystem.startDownload = { _ in downloads += 1 }
+        store.versionSystem.downloadWaitSeconds = 0.2
+        store.versionSystem.pollIntervalSeconds = 0.02
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: path, versionID: row.versionID, ifModified: token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .versionTypeDiffers)
+        }
+        XCTAssertEqual(downloads, 0, "no download for a version that the restore refuses")
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "NEWER")
+    }
+
     /// The system call keeps the name when only the case differs.
     func testARestoreAcceptsANameExtensionInAnotherCase() throws {
         let url = root.appendingPathComponent("a.txt")
