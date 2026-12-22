@@ -21,7 +21,6 @@ export const sidebar = [
       { slug: 'reminders' },
       { slug: 'drive' },
       { slug: 'photos' },
-      { slug: 'maps' },
       { slug: 'change-notifications' },
       { slug: 'prompts' },
       { slug: 'agent-skill' },

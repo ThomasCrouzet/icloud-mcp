@@ -88,6 +88,13 @@ known community paths use the main Apple Account password or reverse-engineered
 protocols. The project uses no AppleScript or Apple Events, even for an app
 with an official scripting dictionary.
 
+## Maps and Apple Music decision record
+
+[Decision 0011](decisions/0011-maps-domain.md) and
+[decision 0012](decisions/0012-apple-music-no-go.md) record why the product has no
+Maps domain and no Apple Music domain. The reason is the Apple Developer Program
+License Agreement. No release contained either domain.
+
 ## Windows decision record
 
 The reasoned no-go is recorded in

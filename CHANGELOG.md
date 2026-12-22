@@ -16,12 +16,6 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The notes of each GitHub Release link to the `docs/` folder at the release
   tag. The release job refuses notes without the link. Contributed by
   aniket-r2Dev2. (#422)
-- Maps domain: `get_travel_time`, `search_places`, `geocode_address`, and
-  `reverse_geocode`, through the signed macOS helper and MapKit. It is off by
-  default and no preset enables it: set `ICLOUD_MCP_ENABLE_MAPS=true` and name
-  `maps.read`. Each call sends its addresses, coordinates, or search text to
-  Apple. The helper allows 12 MapKit calls in any 60 s window. A refused call
-  returns `rate_limited` with `retry_after_seconds`. (#343)
 - `list_drive_file_versions` and `read_drive_file_version` list and read the
   earlier versions of an iCloud Drive file. `restore_drive_file_version`
   replaces the current text with an earlier version. It refuses a conflict
@@ -38,6 +32,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (#405)
 - Research record 0011 lists the iCloud behaviors that the code assumes, with
   the results of a live run on 2026-12-22, and marks the unmeasured ones. (#392)
+
+### Not included
+
+- No Maps domain and no Apple Music domain, because of the Apple Developer
+  Program License Agreement. Maps was built after 1.14.0 and removed before a
+  release. Apple Music was built on a branch and never merged. The agreement does
+  not let an app surface map data without the Apple map, and the Maps tools
+  returned text only. For Apple Music, it does not say that an app can give
+  playlist data to an AI model. See decisions 0011 and 0012. (#343, #344)
 
 ### Changed
 

@@ -2,9 +2,7 @@
 
 The macOS helper is one signed app, `IcloudMcpHelper.app`. It serves every
 domain that needs a macOS privacy grant: Reminders, iCloud Drive, and Photos.
-It also serves Maps, which needs no grant and is the one domain that sends
-data to Apple. A user installs one app, and macOS asks for one grant per
-domain that needs one.
+A user installs one app, and macOS asks for one grant per domain.
 
 The helper works only on macOS 14 or later, in the logged-in user session of
 the Mac that runs `icloud-mcp`. It needs no Apple ID email or app-specific
@@ -74,8 +72,7 @@ On Linux and Windows the helper domains stay unavailable:
 
    The command prints the status of each domain as JSON. It exits 0 only when
    Reminders, iCloud Drive, and Photos, or the one that you name, report
-   `full_access`. Maps has no grant: it reports `not_required`, shows no
-   dialog, and does not change the exit status when the helper answers.
+   `full_access`.
    It waits up to 120 seconds, so the person at the Mac has time to answer.
    While it waits, it prints one line on stderr and asks for an answer. If
    nobody answers, the dialog can stay open; answer it, then run the command
@@ -94,22 +91,19 @@ On Linux and Windows the helper domains stay unavailable:
    domain. It never asks for access.
 
 5. Configure the server for the domain you want. See [Reminders](reminders.md),
-   [iCloud Drive](drive.md), [Photos](photos.md), and [Maps](maps.md) for the
-   tools and limits of each domain.
+   [iCloud Drive](drive.md), and [Photos](photos.md) for the tools and limits
+   of each domain.
 
 `icloud-mcp reminders authorize` still works and prints a deprecation line on
 stderr. Use `icloud-mcp helper authorize reminders` instead.
 
-The helper serves four domains. Three have their own grant, and Maps has none:
+The helper serves three domains, each with its own grant:
 
 | Domain | Gate | Grant |
 |--------|------|-------|
 | Reminders | `ICLOUD_MCP_ENABLE_REMINDERS` | Prompt of the authorize command |
 | iCloud Drive | `ICLOUD_MCP_ENABLE_DRIVE` | Prompt of the authorize command |
 | Photos | `ICLOUD_MCP_ENABLE_PHOTOS` | Prompt of the authorize command |
-| Maps | `ICLOUD_MCP_ENABLE_MAPS` | None. `helper status` and `helper authorize` report `not_required` |
-
-Maps tools send data to Apple: each `get_travel_time`, `search_places`, `geocode_address`, and `reverse_geocode` call sends its addresses, coordinates, or search text to Apple's Maps service, which answers through the signed helper, and the server process opens no network connection of its own. The other three domains read local data. See [Maps](maps.md).
 
 The helper app is not sandboxed, so its `Info.plist` carries the usage strings
 that macOS shows, and the entitlement file holds no App Sandbox key.
@@ -214,9 +208,9 @@ domain and exits 1 when one of them is not ready.
   socket did not appear in time. The first launch of a quarantined copy waits
   for the confirmation to open the app. Accept it. If the command still fails,
   run `icloud-mcp helper authorize reminders` again. A helper from an older
-  release also fails this way for a domain that it does not serve, for example
-  Maps: it exits with status 2 at start. Install the helper from the same
-  release as the binary.
+  release also fails this way for a domain that it does not serve: it
+  exits with status 2 at start. Install the helper from the same release as
+  the binary.
 - `validation` with reason `unknown_domain` or `unknown_op`: the installed
   helper is older than the binary. Install the helper from the same release.
 - `unavailable` with reason `helper_identity_mismatch`: the client refuses the

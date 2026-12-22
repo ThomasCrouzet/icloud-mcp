@@ -66,7 +66,6 @@ const (
 	CodeUnavailable     Code = "unavailable"
 	CodePayloadTooLarge Code = "payload_too_large"
 	CodeTimeout         Code = "timeout"
-	CodeRateLimited     Code = "rate_limited"
 	CodeProtocolError   Code = "protocol_error"
 	CodeOutcomeUnknown  Code = "outcome_unknown"
 	CodeInternal        Code = "internal_error"
@@ -100,14 +99,6 @@ type Error struct {
 
 	// FromHelper is true when the helper produced the error.
 	FromHelper bool
-
-	// RetryAfterSeconds is the wait before a retry, from 1 to 60. Only a
-	// rate_limited error carries it. Zero means no delay was given.
-	RetryAfterSeconds int
-
-	// Details holds the short machine values of an upstream failure: the
-	// error domain and the error code. It never holds a caller value.
-	Details map[string]string
 }
 
 func (e *Error) Error() string {

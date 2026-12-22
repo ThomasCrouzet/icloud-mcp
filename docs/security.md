@@ -208,9 +208,7 @@ one Unix socket. These darwin-only exceptions apply, in `internal/machelper`:
   no reply, for every operation, `request_access` included. Then the helper
   refuses a wrong token. One request per connection, at most 2 MiB in and
   1 MiB out. The request frame holds the largest write after JSON escaping.
-  The Reminders, iCloud Drive, and Photos domains send no network request.
-  The Maps domain does: each Maps call sends its query to Apple through
-  MapKit. Maps tools send data to Apple: each `get_travel_time`, `search_places`, `geocode_address`, and `reverse_geocode` call sends its addresses, coordinates, or search text to Apple's Maps service, which answers through the signed helper, and the server process opens no network connection of its own. See [Maps](maps.md).
+  No network request leaves the Mac.
 - A tokens-only permission list for a helper domain needs no Apple ID
   credential, so no iCloud secret is in that process.
 

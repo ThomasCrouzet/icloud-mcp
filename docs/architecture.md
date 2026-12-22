@@ -25,8 +25,6 @@ The protocol boundary is narrow:
   to a separate signed helper app, `IcloudMcpHelper.app`. The helper owns
   EventKit, PhotoKit, the iCloud Drive folder access, and the macOS privacy
   grants.
-- Maps, on macOS only and off by default, uses the same socket. The helper
-  calls Apple MapKit for it. Maps tools send data to Apple: each `get_travel_time`, `search_places`, `geocode_address`, and `reverse_geocode` call sends its addresses, coordinates, or search text to Apple's Maps service, which answers through the signed helper, and the server process opens no network connection of its own. See [Maps](maps.md).
 
 The server does not use a private Apple API or browser automation. The Go
 process does not link a local Apple framework or read a synced database. It
@@ -45,7 +43,7 @@ It does not use a plugin or runtime-downloaded code.
 
 ## Boot and lifecycle
 
-1. `config.Load` reads and validates the 24 environment variables (22 in use, 2 deprecated and ignored). It resolves
+1. `config.Load` reads and validates the 23 environment variables. It resolves
    boot-only `file://` identity and password values.
 2. Each secret file must be a regular file of 4 KiB or less. Its mode must be
    0600 or stricter.
@@ -119,10 +117,9 @@ not change a successful discovery cache.
 | `internal/machelper` | macOS helper machine: app discovery, LaunchServices start, private socket and token, peer code-signature check, bounded socket client, shared error codes; darwin launcher and peer files, and a non-darwin stub |
 | `internal/reminders` | Reminders domain of the helper: operations, arguments, bounds, and result checks |
 | `internal/reminders/reminderstest` | Test support only: a fake Reminders helper on a real Unix socket, a fake launcher, and a fake peer verifier |
-| `internal/helperclient` | Shared helper wire client for the Reminders, Drive, Photos, and Maps domains: request line, response decoder, retry and outcome rules |
+| `internal/helperclient` | Shared helper wire client for the Reminders, Drive, and Photos domains: request line, response decoder, retry and outcome rules |
 | `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
 | `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |
-| `internal/maps` | Maps wire client, argument bounds, the 12-call budget constants, and the error table; the helper owns MapKit and the budget. It opens no network connection |
 | `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |
 | `internal/health` | Optional loopback-only `/healthz` and `/status` with version, domain enablement, and multi-domain rate limits |
 
@@ -153,10 +150,9 @@ The following table groups the complete surface:
 | iCloud Drive delete | none | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | none |
 | Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album` |
-| Maps read | `get_travel_time`, `search_places`, `geocode_address`, `reverse_geocode` | none |
 
 Default registration has eight tools: seven Calendar read tools and the global
-capability tool. An explicit operator profile enables all 74 tools. Without a
+capability tool. An explicit operator profile enables all 70 tools. Without a
 permission list, the domain switches grant read tools only. Calendar, Contacts,
 and Mail permissions without the attachment, draft, mailbox, and calendar
 collection tokens reach 33 tools. Disabled
@@ -172,7 +168,7 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **74** tools. Disabled tools are absent from
+The server exposes at most **70** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
@@ -201,11 +197,9 @@ The server exposes at most **74** tools. Disabled tools are absent from
 | iCloud Drive delete | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` |
 | Photos write | `update_photo`, `create_photo_album`, `add_photos_to_album` |
-| Maps read | `get_travel_time`, `search_places`, `geocode_address`, `reverse_geocode` |
 
 The default surface has eight read-only tools. The complete surface has exactly
-74 tools with explicit permissions and domain gates. No setup preset enables
-Maps, so the `full` preset lists 70.
+70 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 
@@ -336,12 +330,6 @@ request, so the client starts a new helper and sends the request once more. A
 create, update, or delete
 that loses its reply after dispatch returns `outcome_unknown` and is never
 repeated.
-
-The other helper domains read local data and make no network request. Maps is
-the one exception. Maps tools send data to Apple: each `get_travel_time`, `search_places`, `geocode_address`, and `reverse_geocode` call sends its addresses, coordinates, or search text to Apple's Maps service, which answers through the signed helper, and the server process opens no network connection of its own. The Maps path is
-`tool -> 25 s context -> Maps client -> helper -> MapKit`. The helper keeps
-the budget of 12 calls in 60 s, and the 25 s tool timeout ends a slow call
-first. See [Maps](maps.md#deadlines) for the full deadline chain.
 
 A request that passes its work budget becomes a late request. The helper stops
 with exit status 4 when a late request runs for 10 times its budget, or when
@@ -554,7 +542,6 @@ responses in each session.
 | Calendar | Search range: 366 days. Results: 400 total, 2,500 per calendar, and 10,000 materialized across calendars. Recurrence: 2,000 expansions, 100k steps per series, and 250k steps per search. Rate: 60 reads and 20 writes per minute. Concurrency: 4 reads and 2 writes. |
 | Contacts | 100 books. 100 summaries. 2000 cards scanned. Rate: 60 reads and 20 writes per minute. Concurrency: 4. |
 | Mail | Rate: 60 reads, 20 mutations, and 20 sends per minute. Semaphores: 2 reads, 1 mutation, and 1 send. No mutation or send retry. |
-| Maps | 12 MapKit calls in any 60 s window for each helper process, and a retry uses the budget. One MapKit call 30 s. Search text 256 bytes, address 512 bytes, radius 50 km, 25 places, departure 7 days ahead. See [Maps](maps.md#bounds) |
 | Reminders | 500 lists. Search: 200 results (default 50), 50 list ids, 256-byte text, 366-day due range. Title 1,024 bytes, notes 32 KiB, url 2,048 bytes. Helper request 2 MiB, reply 1 MiB, exchange 15 s, EventKit work 10 s, idle exit 60 s. No rate limiter: no network request leaves the Mac. |
 | Writes | No automatic replay of Calendar PUT/DELETE, Contacts writes, IMAP mutations, SMTP, or Reminders writes after dispatch. Ambiguous outcomes use `outcome_unknown`. |
 

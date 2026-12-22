@@ -83,7 +83,7 @@ func TestHelperDomainsCoverEveryMacDomain(t *testing.T) {
 	for _, domain := range helperDomains() {
 		names[domain.name] = true
 	}
-	for _, want := range []string{"reminders", "drive", "photos", "maps"} {
+	for _, want := range []string{"reminders", "drive", "photos"} {
 		if !names[want] {
 			t.Fatalf("the helper command omits the %s domain: %v", want, names)
 		}
@@ -139,58 +139,6 @@ func TestHelperAuthorizeOutsideDarwinFails(t *testing.T) {
 		}
 		if code := runHelperCommand([]string{"status"}, &stdout, &stderr); code == 0 {
 			t.Fatal("status succeeded on a non-darwin build")
-		}
-	}
-}
-
-// TestHelperAuthorizeAcceptsMapsWithoutAGrant proves that the authorize command
-// for every domain exits 0 when Maps, which has no grant, answers not_required.
-// The same answer from a domain that needs a grant stays a failure.
-func TestHelperAuthorizeAcceptsMapsWithoutAGrant(t *testing.T) {
-	run := func(answers map[string]string) (int, string, string) {
-		domains := helperDomains()
-		for i := range domains {
-			authorization := "full_access"
-			if answer, ok := answers[domains[i].name]; ok {
-				authorization = answer
-			}
-			client := &fakeAuthorizer{status: reminders.Status{Authorization: authorization}}
-			domains[i].supported = func() bool { return true }
-			domains[i].newAuthorizeClient = func() helperClient { return client }
-		}
-		var stdout, stderr bytes.Buffer
-		code := runHelperDomains(context.Background(), "authorize", domains, &stdout, &stderr)
-		return code, stdout.String(), stderr.String()
-	}
-	code, stdout, stderr := run(map[string]string{mapsDomain: "not_required"})
-	if code != 0 || strings.Contains(stderr, "not granted") {
-		t.Fatalf("exit = %d, stderr = %q", code, stderr)
-	}
-	if !strings.Contains(stdout, `"authorization": "not_required"`) {
-		t.Fatalf("stdout omits the Maps status: %s", stdout)
-	}
-	if got, want := strings.Count(stderr, helperAuthorizeWaiting), len(helperDomains())-1; got != want {
-		t.Fatalf("dialog hints = %d, want %d: Maps shows no dialog", got, want)
-	}
-	decoder := json.NewDecoder(strings.NewReader(stdout))
-	for _, domain := range helperDomains() {
-		var document struct {
-			Domain string `json:"domain"`
-		}
-		if err := decoder.Decode(&document); err != nil || document.Domain != domain.name {
-			t.Fatalf("status document = %+v, error = %v, want domain %s", document, err, domain.name)
-		}
-	}
-	failing := testDomain(&fakeAuthorizer{err: &reminders.Error{Code: reminders.CodeUnavailable, Reason: reminders.ReasonHelperNotFound, Message: "missing"}}, true)
-	failing.name = mapsDomain
-	var failureOut, failureErr bytes.Buffer
-	if code := runHelperAuthorize(context.Background(), failing, &failureOut, &failureErr); code != 1 || !strings.Contains(failureOut.String(), `"reason": "helper_not_found"`) {
-		t.Fatalf("a Maps failure: exit = %d, stdout = %s", code, failureOut.String())
-	}
-	for _, name := range []string{machelper.DomainReminders, driveDomain, photosDomain} {
-		code, _, stderr := run(map[string]string{mapsDomain: "not_required", name: "not_required"})
-		if code != 1 || !strings.Contains(stderr, name+" access is not granted") {
-			t.Fatalf("%s: exit = %d, stderr = %q", name, code, stderr)
 		}
 	}
 }

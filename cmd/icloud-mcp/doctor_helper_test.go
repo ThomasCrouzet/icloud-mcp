@@ -147,7 +147,7 @@ func TestDoctorSkipsDisabledHelperDomains(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"reminders", "drive", "photos", "maps"} {
+	for _, name := range []string{"reminders", "drive", "photos"} {
 		entry, ok := doctorFindDomain(report, name)
 		if !ok {
 			t.Fatalf("json report has no %s entry", name)
@@ -257,11 +257,10 @@ func TestDoctorNotDarwinMessageNamesTheNextSteps(t *testing.T) {
 	}
 	for _, want := range []string{
 		"this build cannot run the macOS helper app",
-		"Disable Reminders, iCloud Drive, Photos and Maps, or use a setup preset that leaves them out",
+		"Disable Reminders, iCloud Drive and Photos, or use a setup preset that leaves them out",
 		"ICLOUD_MCP_ENABLE_REMINDERS",
 		"ICLOUD_MCP_ENABLE_DRIVE",
 		"ICLOUD_MCP_ENABLE_PHOTOS",
-		"ICLOUD_MCP_ENABLE_MAPS",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("report omits the next step %q: %s", want, out.String())
@@ -357,33 +356,5 @@ func TestDoctorLaunchGetsTheHelperStatusBudget(t *testing.T) {
 	}
 	if !strings.Contains(message, "30 s") {
 		t.Fatalf("doctor launch failure message = %q, want the effective bound", message)
-	}
-}
-
-// TestDoctorProbesMapsOnlyWhenItsGateIsOn proves that doctor reads the status
-// of the Maps domain only for a configuration that grants maps.read, and that
-// the status needs no grant and sends nothing to Apple.
-func TestDoctorProbesMapsOnlyWhenItsGateIsOn(t *testing.T) {
-	doctorHelperStub(t, map[string]doctorDomain{
-		"maps": {Domain: "maps", Status: "ready", HelperVersion: "1.9.0", Authorization: "not_required"},
-	})
-	cfg, err := config.LoadFrom(func(key string) string {
-		return map[string]string{
-			"ICLOUD_MCP_EMAIL": "owner@example.invalid", "ICLOUD_MCP_ENABLE_MAPS": "true",
-			"ICLOUD_MCP_PERMISSIONS": "maps.read", "ICLOUD_MCP_READ_ONLY": "true",
-		}[key]
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if got := runDoctorWithProbe(cfg, "text", &out, doctorDisabledDomainProbe); got != 0 {
-		t.Fatalf("exit = %d, want 0; %s", got, out.String())
-	}
-	if !strings.Contains(out.String(), "maps: ready") || !strings.Contains(out.String(), "authorization=not_required") {
-		t.Fatalf("report omits the Maps line: %s", out.String())
-	}
-	if !doctorHelperAuthorized("maps", "not_required") || doctorHelperAuthorized("maps", "denied") {
-		t.Fatal("the Maps domain is ready only with the not_required status")
 	}
 }

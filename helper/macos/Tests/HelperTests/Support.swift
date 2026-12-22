@@ -406,10 +406,7 @@ func object(_ pairs: [(String, JSONValue)]) -> JSONObject {
 
 /// The domain modules of a test helper with a Drive store, so the socket tests
 /// drive the real Drive router.
-func makeDriveRegistry(
-    _ store: any DriveStore,
-    restoreBudget: TimeInterval = Limits.restoreWorkBudgetSeconds
-) -> DomainRegistry {
+func makeDriveRegistry(_ store: any DriveStore) -> DomainRegistry {
     DomainRegistry(
         handlers: [
             RemindersDomain(
@@ -427,8 +424,7 @@ func makeDriveRegistry(
                     helperVersion: "test",
                     macOSVersion: "14.0.0",
                     allowRequestAccess: false
-                ),
-                restoreBudget: restoreBudget
+                )
             ),
         ],
         enabled: [RemindersDomain.domainName, DriveDomain.domainName]

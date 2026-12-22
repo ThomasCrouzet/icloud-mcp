@@ -45,8 +45,5 @@ func (p CapabilityPlan) enabledDomainNames() []string {
 	if p.PhotosEnabled() {
 		domains = append(domains, "Photos")
 	}
-	if p.MapsEnabled() {
-		domains = append(domains, "Maps")
-	}
 	return domains
 }

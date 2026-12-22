@@ -29,7 +29,6 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/health"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	maildomain "github.com/ThomasCrouzet/icloud-mcp/internal/mail"
-	"github.com/ThomasCrouzet/icloud-mcp/internal/maps"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/mcptools"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
@@ -279,17 +278,6 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 			defer closer.Close()
 		}
 	}
-	// The Maps client starts no helper here. The first tool call starts the
-	// helper, and MapKit sends the query to Apple (decision 0011). The server
-	// process opens no network connection of its own.
-	var mapsService mcptools.MapsService
-	if plan.MapsEnabled() {
-		client := newMapsService()
-		mapsService = client
-		if closer, ok := client.(interface{ Close() }); ok {
-			defer closer.Close()
-		}
-	}
 
 	// 5. MCP server.
 	s := newMCPServer(red, plan, resourceSubscriptionOptions(cfg)...)
@@ -302,7 +290,6 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		RemindersService: remindersService,
 		DriveService:     driveService,
 		PhotosService:    photosService,
-		MapsService:      mapsService,
 		Audit:            audit,
 		Redactor:         red,
 		DefaultLocation:  cfg.DefaultLocation,
@@ -346,9 +333,6 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if plan.PhotosEnabled() {
 			domains["photos"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
-		if plan.MapsEnabled() {
-			domains["maps"] = health.DomainStatus{Status: startupDomainStatus(true)}
-		}
 		if changeWatcher != nil {
 			domains["watcher"] = health.DomainStatus{Status: startupDomainStatus(true)}
 		}
@@ -378,9 +362,6 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		if plan.PhotosEnabled() {
 			macOnly = append(macOnly, "photos")
 		}
-		if plan.MapsEnabled() {
-			macOnly = append(macOnly, "maps")
-		}
 		if len(macOnly) > 0 {
 			slog.Warn("granted domains work on macOS only: their tools stay listed and each call returns unavailable with reason not_darwin", "domains", macOnly, "platform", startupGOOS)
 		}
@@ -396,7 +377,6 @@ func runServer(cfg *config.Config, auditFormat security.AuditFormat, healthAddr 
 		"remindersEnabled", plan.RemindersEnabled(),
 		"driveEnabled", plan.DriveEnabled(),
 		"photosEnabled", plan.PhotosEnabled(),
-		"mapsEnabled", plan.MapsEnabled(),
 		"healthcheckActive", healthEnabled,
 		"toolCount", plan.ToolCount(),
 	)
@@ -636,15 +616,11 @@ func allCapabilities() config.CapabilitySet {
 		RemindersLists: true, RemindersListsDelete: true,
 		DriveRead: true, DriveWrite: true, DriveDelete: true,
 		PhotosRead: true, PhotosWrite: true,
-		MapsRead: true,
 	}
 }
 
 // newDriveService builds the production iCloud Drive client. Tests replace it.
 var newDriveService = func() mcptools.DriveService { return drive.NewDefaultClient() }
-
-// newMapsService builds the production Maps client. Tests replace it.
-var newMapsService = func() mcptools.MapsService { return maps.NewDefaultClient() }
 
 // newPhotosService builds the production Photos client. Tests replace it.
 var newPhotosService = func() mcptools.PhotosService { return photos.NewDefaultClient() }
