@@ -190,8 +190,18 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
   `HTTP/1.1 404 Not Found` and no data, so a deletion reports the resource name
   and no UID.
 - When the server omits `address-data`, the client resolves up to 25 changed
-  resources with one bounded GET each. A GET that answers 404 marks the resource
-  deleted. A resource beyond that count is counted in `unresolved`.
+  resources. With two or more, it sends one `addressbook-multiget` REPORT
+  (RFC 6352 section 8.7) for them under the 32 MiB response limit and the
+  address-book redirect rule. A card that the answer omits, a card without
+  `address-data`, a refused REPORT (any status except 207, 401, and 429), an
+  answer above the response limit, and an answer that does not parse are read
+  with one bounded GET each, as before. A response that names a resource that
+  the request did not name, a resource twice, a resource outside the address
+  book, or an invalid ETag fails the read with `protocol_error`. A multiget row
+  or a GET that answers 404 marks the resource deleted. A resource beyond that
+  count is counted in `unresolved`. No dated live run shows that iCloud answers
+  the multiget. See
+  [research record 0011](research/0011-assumed-icloud-behaviors-20261221.md).
 - A changed card that does not decode does not stop the read. This covers
   inline `address-data` and a body from the bounded GET: an invalid vCard, an
   unsupported version, or a missing or invalid UID. The change reports the

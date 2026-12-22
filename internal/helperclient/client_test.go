@@ -466,3 +466,28 @@ func TestDefaultClientsKeepTheToolLaunchBounds(t *testing.T) {
 		}
 	}
 }
+
+// TestAnOlderHelperTellsTheUserToUpdateIt covers a helper that knows neither
+// the domain nor, for a domain with new operations, the operation. The
+// envelope refuses an unknown operation before the domain, so both reasons
+// carry the same next action.
+func TestAnOlderHelperTellsTheUserToUpdateIt(t *testing.T) {
+	for _, reason := range []string{"unknown_domain", "unknown_op"} {
+		for _, mutation := range []bool{false, true} {
+			tripper := &fakeTripper{reply: func(map[string]any) ([]byte, error) {
+				return failureLine("validation", reason), nil
+			}}
+			client, _ := newTestClient(t, tripper)
+			err := client.Call(context.Background(), "status", nil, mutation, nil)
+			typed := AsError(err)
+			if typed == nil || typed.Code != CodeValidation || typed.Reason != reason || typed.Retryable {
+				t.Fatalf("%s: error = %#v", reason, err)
+			}
+			for _, want := range []string{"does not serve", "IcloudMcpHelper.app", "same release"} {
+				if !strings.Contains(typed.Message, want) {
+					t.Errorf("%s: message %q omits %q", reason, typed.Message, want)
+				}
+			}
+		}
+	}
+}

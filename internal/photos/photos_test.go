@@ -326,10 +326,10 @@ func TestListAlbumsBoundsTheResult(t *testing.T) {
 	helper.replies[OpListAlbums] = AlbumsResult{Albums: []Album{
 		{ID: "A/1", Title: "One"}, {ID: "A/2", Title: "Two"},
 	}}
-	if _, err := newClient(helper).ListAlbums(context.Background(), 1); err == nil {
+	if _, err := newClient(helper).ListAlbums(context.Background(), 1, ""); err == nil {
 		t.Fatal("a result above the limit must fail")
 	}
-	if _, err := newClient(helper).ListAlbums(context.Background(), 0); err != nil {
+	if _, err := newClient(helper).ListAlbums(context.Background(), 0, ""); err != nil {
 		t.Fatalf("an unlimited listing must pass: %v", err)
 	}
 }
@@ -388,5 +388,156 @@ func TestMomentTextIsUTCWithMilliseconds(t *testing.T) {
 	}
 	if got := momentText(time.Time{}); got != "" {
 		t.Fatalf("a zero moment must be absent, got %q", got)
+	}
+}
+
+func TestListAlbumsSendsTheKindFilterOnlyWhenSet(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpListAlbums] = AlbumsResult{Albums: []Album{
+		{ID: "S/1", Title: "Family", Kind: KindSharedAlbum},
+	}}
+	client := newClient(helper)
+	result, err := client.ListAlbums(context.Background(), 10, KindSharedAlbum)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(result.Albums) != 1 || result.Albums[0].Kind != "shared_album" {
+		t.Fatalf("albums = %+v", result.Albums)
+	}
+	args, _ := helper.last()["args"].(map[string]any)
+	if args["kind"] != "shared_album" || args["limit"] != float64(10) {
+		t.Fatalf("args = %v", args)
+	}
+	if _, err := client.ListAlbums(context.Background(), 10, ""); err != nil {
+		t.Fatalf("list without a filter: %v", err)
+	}
+	args, _ = helper.last()["args"].(map[string]any)
+	if _, present := args["kind"]; present {
+		t.Fatalf("an empty filter must not reach the helper: %v", args)
+	}
+}
+
+func TestListAlbumsRefusesAnUnknownKindBeforeTheHelper(t *testing.T) {
+	helper := newFakeHelper()
+	for _, kind := range []string{"shared", "Shared_Album", "albums", " album"} {
+		_, err := newClient(helper).ListAlbums(context.Background(), 10, kind)
+		typed := AsError(err)
+		if typed == nil || typed.Code != CodeValidation {
+			t.Fatalf("kind %q: err = %v, want validation", kind, err)
+		}
+	}
+	if helper.last() != nil {
+		t.Fatal("a refused kind must not reach the helper")
+	}
+}
+
+func TestListAlbumsKindFilterWithAnOlderHelper(t *testing.T) {
+	// A helper before the filter rejects the field kind.
+	helper := newFakeHelper()
+	helper.failures[OpListAlbums] = map[string]any{
+		"code": "validation", "reason": "unknown_field", "message": "unknown field: kind",
+	}
+	client := newClient(helper)
+	_, err := client.ListAlbums(context.Background(), 10, KindSharedAlbum)
+	typed := AsError(err)
+	// The reason is its own: helper_version_mismatch stays the reason of a
+	// protocol version problem with code protocol_error.
+	if typed == nil || typed.Code != CodeUnavailable || typed.Reason != "helper_filter_unsupported" {
+		t.Fatalf("err = %v, want unavailable/helper_filter_unsupported", err)
+	}
+	// A retry cannot clear it. helperclient.Unavailable sets Retryable, so
+	// the client must clear it again.
+	if typed.Retryable {
+		t.Fatal("the older-helper refusal must not be retryable")
+	}
+	if strings.Contains(typed.Message, "unknown field") || !strings.Contains(typed.Message, "kind filter") {
+		t.Fatalf("message = %q", typed.Message)
+	}
+	// The same refusal without a filter stays a plain helper error.
+	_, err = client.ListAlbums(context.Background(), 10, "")
+	typed = AsError(err)
+	if typed == nil || typed.Code != CodeValidation || typed.Reason != "unknown_field" {
+		t.Fatalf("err = %v, want validation/unknown_field", err)
+	}
+	// Another validation failure with a filter is not rewritten.
+	helper.failures[OpListAlbums] = map[string]any{
+		"code": "validation", "reason": "invalid_field", "message": "limit must be between 1 and 500",
+	}
+	_, err = client.ListAlbums(context.Background(), 10, KindAlbum)
+	typed = AsError(err)
+	if typed == nil || typed.Code != CodeValidation || typed.Reason != "invalid_field" {
+		t.Fatalf("err = %v, want validation/invalid_field", err)
+	}
+}
+
+// TestListAlbumsKindFilterRewriteNeedsAValidationCode keeps the older-helper
+// rewrite to the one refusal that an older helper gives: code validation. The
+// same reason under another code is a different failure and stays as it is.
+func TestListAlbumsKindFilterRewriteNeedsAValidationCode(t *testing.T) {
+	for _, code := range []string{"internal_error", "authorization", "not_found"} {
+		helper := newFakeHelper()
+		helper.failures[OpListAlbums] = map[string]any{
+			"code": code, "reason": "unknown_field", "message": "unknown field: kind",
+		}
+		_, err := newClient(helper).ListAlbums(context.Background(), 10, KindSharedAlbum)
+		typed := AsError(err)
+		if typed == nil || string(typed.Code) != code || typed.Reason != "unknown_field" {
+			t.Fatalf("code %s: err = %v, want the helper error unchanged", code, err)
+		}
+	}
+}
+
+func TestListAlbumsRefusesARowOfAnotherKind(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpListAlbums] = AlbumsResult{Albums: []Album{
+		{ID: "S/1", Kind: KindSharedAlbum}, {ID: "A/1", Kind: KindAlbum},
+	}}
+	_, err := newClient(helper).ListAlbums(context.Background(), 10, KindSharedAlbum)
+	typed := AsError(err)
+	if typed == nil || typed.Code != CodeProtocolError {
+		t.Fatalf("err = %v, want protocol_error", err)
+	}
+}
+
+// A newer helper can report a kind that this build does not know. Without a
+// filter the row passes through. With a filter, a row of another kind stays a
+// protocol error, the unknown kind included.
+func TestListAlbumsPassesAnUnknownKindWithoutAFilter(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpListAlbums] = AlbumsResult{Albums: []Album{
+		{ID: "A/1", Kind: KindAlbum}, {ID: "X/1", Kind: "moment_album"},
+	}}
+	result, err := newClient(helper).ListAlbums(context.Background(), 10, "")
+	if err != nil {
+		t.Fatalf("err = %v, want the rows unchanged", err)
+	}
+	if len(result.Albums) != 2 || result.Albums[1].Kind != "moment_album" {
+		t.Fatalf("albums = %+v", result.Albums)
+	}
+}
+
+func TestListAlbumsRefusesAnUnknownKindUnderAFilter(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpListAlbums] = AlbumsResult{Albums: []Album{{ID: "X/1", Kind: "moment_album"}}}
+	_, err := newClient(helper).ListAlbums(context.Background(), 10, KindSharedAlbum)
+	typed := AsError(err)
+	if typed == nil || typed.Code != CodeProtocolError {
+		t.Fatalf("err = %v, want protocol_error", err)
+	}
+}
+
+func TestAddToASharedAlbumKeepsTheHelperRefusal(t *testing.T) {
+	helper := newFakeHelper()
+	helper.failures[OpAddToAlbum] = map[string]any{
+		"code": "validation", "reason": ReasonSharedAlbumReadOnly,
+		"message": "a shared album is read only",
+	}
+	_, err := newClient(helper).AddToAlbum(context.Background(), "A/1", "S/1")
+	typed := AsError(err)
+	if typed == nil || typed.Code != CodeValidation || typed.Reason != "shared_album_read_only" {
+		t.Fatalf("err = %v, want validation/shared_album_read_only", err)
+	}
+	if typed.Retryable {
+		t.Fatal("a shared album refusal cannot succeed on a retry")
 	}
 }

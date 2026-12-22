@@ -18,7 +18,7 @@ import (
 // PhotosService is the Photos helper client. *photos.Client implements it.
 type PhotosService interface {
 	Status(ctx context.Context) (photos.Status, error)
-	ListAlbums(ctx context.Context, limit int) (photos.AlbumsResult, error)
+	ListAlbums(ctx context.Context, limit int, kind string) (photos.AlbumsResult, error)
 	Search(ctx context.Context, args photos.SearchArgs) (photos.SearchResult, error)
 	Asset(ctx context.Context, id string, includeLocation bool) (photos.Asset, error)
 	Export(ctx context.Context, id string, maxPixels int) (photos.Export, error)
@@ -95,9 +95,10 @@ func photosTool(name, description string, readOnly, destructive, idempotent bool
 
 func newListPhotoAlbumsTool() mcp.Tool {
 	return photosTool("list_photo_albums",
-		"Lists the albums and smart albums of the local Photos library through the signed helper, with identifier, title, and estimated count."+photosUntrusted,
+		"Lists the albums, smart albums, and iCloud Shared Albums of the local Photos library through the signed helper, with identifier, title, kind, and estimated count. Kind is album, smart_album, or shared_album. A shared album is read only, and no owner or subscriber is reported."+photosUntrusted,
 		true, false, true, photosSchema(nil, map[string]any{
 			"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": photos.MaxAlbums, "default": photos.MaxAlbums, "description": "Maximum albums; maximum 500"},
+			"kind":  map[string]any{"type": "string", "enum": photos.AlbumKinds, "description": "List only this kind: album, smart_album, or shared_album. Needs a current helper."},
 		}), mcp.WithOutputSchema[photosAlbumsResponse]())
 }
 
@@ -154,7 +155,7 @@ func newCreatePhotoAlbumTool() mcp.Tool {
 
 func newAddPhotosToAlbumTool() mcp.Tool {
 	return photosTool("add_photos_to_album",
-		"Adds one photo or video to one album. It needs full Photos access and the photos.write token. Shared albums stay read only.",
+		"Adds one photo or video to one album. It needs full Photos access and the photos.write token. A shared album is read only: the tool refuses it with the code validation and the reason shared_album_read_only.",
 		false, false, true, photosSchema([]string{"id", "album_id"}, map[string]any{
 			"id":       photosIdentifierProperty("Asset identifier from search_photos"),
 			"album_id": photosIdentifierProperty("Album identifier from list_photo_albums"),
@@ -306,7 +307,7 @@ func photosAssetToolScope(deps Deps, action, context string) *mcp.CallToolResult
 
 func listPhotoAlbumsHandler(deps Deps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		args, err := parseRemindersArgs(req, "limit")
+		args, err := parseRemindersArgs(req, "limit", "kind")
 		if err != nil {
 			return photosValidation(deps.Redactor, err.Error()), nil
 		}
@@ -314,10 +315,25 @@ func listPhotoAlbumsHandler(deps Deps) server.ToolHandlerFunc {
 		if err != nil {
 			return photosValidation(deps.Redactor, err.Error()), nil
 		}
+		kind, present, err := args.string("kind")
+		if err != nil {
+			return photosValidation(deps.Redactor, err.Error()), nil
+		}
+		if present && !photos.ValidAlbumKind(kind) {
+			return photosValidation(deps.Redactor, "kind must be album, smart_album, or shared_album"), nil
+		}
 		if err := photosContextError(ctx); err != nil {
 			return photosErrorResult(deps.Redactor, "listing photo albums", err), nil
 		}
-		result, err := deps.PhotosService.ListAlbums(ctx, limit)
+		// Under a scope the helper cannot know the allowed albums. Ask for the
+		// helper maximum, keep the allowed rows, and only then apply the limit,
+		// so the first rows of the library cannot hide an allowed album.
+		_, scoped := photosScoped(deps, config.ResourcePhotosRead)
+		requested := limit
+		if scoped {
+			requested = photos.MaxAlbums
+		}
+		result, err := deps.PhotosService.ListAlbums(ctx, requested, kind)
 		if err != nil {
 			return photosErrorResult(deps.Redactor, "listing photo albums", err), nil
 		}
@@ -327,8 +343,13 @@ func listPhotoAlbumsHandler(deps Deps) server.ToolHandlerFunc {
 				albums = append(albums, album)
 			}
 		}
+		truncated := result.Truncated
+		if scoped && len(albums) > limit {
+			albums = albums[:limit]
+			truncated = true
+		}
 		return writeJSON(deps.Redactor, photosAlbumsResponse{
-			Count: len(albums), Albums: albums, Truncated: result.Truncated,
+			Count: len(albums), Albums: albums, Truncated: truncated,
 		}), nil
 	}
 }

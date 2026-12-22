@@ -57,8 +57,10 @@ floors="
 ./internal/machelper 82
 ./internal/helperclient 79
 ./internal/photos 79
+./internal/maps 82
 ./internal/onboard 72
 ./internal/drive 66
+./internal/livesmoke 85
 "
 
 # Packages without a floor, one reason each.

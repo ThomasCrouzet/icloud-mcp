@@ -14,9 +14,8 @@ func FuzzRedactor(f *testing.F) {
 		if len(secret) < 4 {
 			return
 		}
-		// Secrets that are substrings of the redaction token cannot be
-		// fully eliminated without looping forever (e.g. "REDA").
-		if strings.Contains(redactToken, secret) {
+		// NewRedactor ignores a secret with a line break.
+		if strings.ContainsAny(secret, "\n\r") {
 			return
 		}
 		r := NewRedactor(secret)

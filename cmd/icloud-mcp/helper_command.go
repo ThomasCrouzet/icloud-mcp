@@ -10,6 +10,7 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/drive"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/machelper"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/maps"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/reminders"
 )
@@ -108,6 +109,15 @@ func helperDomains() []helperDomain {
 			},
 			newAuthorizeClient: func() helperClient { return photos.NewAuthorizeClient() },
 		},
+		{
+			name:      mapsDomain,
+			supported: helperclient.Supported,
+			newClient: func(openTimeout time.Duration) helperClient {
+				return maps.NewClient(statusClientOptions(openTimeout))
+			},
+			// Maps has no grant to request, so authorize reports status.
+			newAuthorizeClient: func() helperClient { return maps.NewDefaultClient() },
+		},
 	}
 }
 
@@ -116,6 +126,7 @@ func helperDomains() []helperDomain {
 const (
 	driveDomain  = "drive"
 	photosDomain = "photos"
+	mapsDomain   = "maps"
 )
 
 // runHelperCommand runs "icloud-mcp helper <subcommand> [domain]". It needs no
@@ -194,7 +205,7 @@ type helperFailure struct {
 
 // runHelperAuthorize starts the helper with --request-access, waits for the
 // answer, and prints the final status as JSON. It exits 0 only with full
-// access.
+// access, or for Maps, which has no grant and shows no dialog.
 func runHelperAuthorize(ctx context.Context, domain helperDomain, stdout, stderr io.Writer) int {
 	if !domain.supported() {
 		_, _ = fmt.Fprintf(stderr, "icloud-mcp helper authorize: the %s domain needs macOS 14 or later with the signed helper; this build cannot run it\n", domain.name)
@@ -206,7 +217,12 @@ func runHelperAuthorize(ctx context.Context, domain helperDomain, stdout, stderr
 	if closer, ok := client.(interface{ Close() }); ok {
 		defer closer.Close()
 	}
-	_, _ = fmt.Fprintln(stderr, helperAuthorizeWaiting)
+	granted := reminders.AuthorizationFullAccess
+	if domain.name == mapsDomain {
+		granted = maps.AuthorizationNotRequired
+	} else {
+		_, _ = fmt.Fprintln(stderr, helperAuthorizeWaiting)
+	}
 	status, err := client.RequestAccess(ctx)
 	if err != nil {
 		encoder := json.NewEncoder(stdout)
@@ -222,7 +238,7 @@ func runHelperAuthorize(ctx context.Context, domain helperDomain, stdout, stderr
 	encoder := json.NewEncoder(stdout)
 	encoder.SetIndent("", "  ")
 	_ = encoder.Encode(helperStatusOutput{Domain: domain.name, Status: status})
-	if status.Authorization != reminders.AuthorizationFullAccess {
+	if status.Authorization != granted {
 		_, _ = fmt.Fprintf(stderr, "icloud-mcp helper authorize: %s access is not granted; check System Settings, Privacy and Security\n", domain.name)
 		return 1
 	}

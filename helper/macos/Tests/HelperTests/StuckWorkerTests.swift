@@ -77,6 +77,23 @@ final class HangingDriveStore: DriveStore, @unchecked Sendable {
         hang()
         throw DriveStoreError.notFound
     }
+
+    func versions(at path: DrivePath, limit: Int) throws -> DriveVersionList {
+        hang()
+        throw DriveStoreError.notFound
+    }
+
+    func versionText(at path: DrivePath, versionID: String, maxBytes: Int) throws -> DriveText {
+        hang()
+        throw DriveStoreError.notFound
+    }
+
+    func restoreVersion(
+        at path: DrivePath, versionID: String, ifModified: String, uploadWait: TimeInterval
+    ) throws -> DriveRestore {
+        hang()
+        throw DriveStoreError.notFound
+    }
 }
 
 /// Holds a coordinated write on one URL until the test releases it, so a

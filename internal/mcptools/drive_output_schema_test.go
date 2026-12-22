@@ -36,6 +36,10 @@ func TestDriveToolsDeclareAndValidateOutputSchema(t *testing.T) {
 		},
 	}
 
+	fake.versions = drive.VersionList{Versions: []drive.Version{{VersionID: "QUJD", Modified: mod, Local: true, Current: true}}}
+	fake.versionText = fake.text
+	fake.restored = drive.RestoreResult{Item: fake.items[0], Bytes: 5}
+
 	plan := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		DriveRead:   true,
 		DriveWrite:  true,
@@ -48,8 +52,8 @@ func TestDriveToolsDeclareAndValidateOutputSchema(t *testing.T) {
 
 	s := server.NewMCPServer("test", "0.0.0", server.WithToolCapabilities(true))
 	names := registerDrive(s, deps, plan)
-	if len(names) != 9 {
-		t.Fatalf("registered %d Drive tools, want 9", len(names))
+	if len(names) != 12 {
+		t.Fatalf("registered %d Drive tools, want 12", len(names))
 	}
 
 	tools := s.ListTools()
@@ -78,6 +82,9 @@ func TestDriveToolsDeclareAndValidateOutputSchema(t *testing.T) {
 		{"move_drive_item", map[string]any{"from": "/Reports/note.txt", "to": "/Reports/moved.txt"}},
 		{"evict_drive_item", map[string]any{"path": "/Reports/moved.txt"}},
 		{"delete_drive_item", map[string]any{"path": "/Reports/moved.txt", "confirm_name": "moved.txt"}},
+		{"list_drive_file_versions", map[string]any{"path": "/Reports/note.txt"}},
+		{"read_drive_file_version", map[string]any{"path": "/Reports/note.txt", "version_id": "QUJDREVGRw=="}},
+		{"restore_drive_file_version", map[string]any{"path": "/Reports/note.txt", "version_id": "QUJDREVGRw==", "modified": "2026-12-10T20:00:00.123456789Z"}},
 	}
 
 	for _, tc := range cases {

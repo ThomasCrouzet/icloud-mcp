@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_docs  # noqa: E402
 
 ENV_EXAMPLE = (
+    "# It recognizes only the 6 product variables below.\n"
     "ICLOUD_EMAIL=\n"
     "ICLOUD_MCP_READ_ONLY=true\n"
     "ICLOUD_MCP_PERMISSIONS=\n"
@@ -232,6 +233,35 @@ body:
       label: icloud-mcp -doctor output
       description: Paste the redacted output of icloud-mcp -doctor.
 """
+QUICKSTART_HOSTS = (
+    "claude-code",
+    "claude-desktop",
+    "codex",
+    "cursor",
+    "generic",
+    "hermes",
+    "vscode",
+    "zed",
+)
+QUICKSTART_INSTALL = """The cask links `icloud-mcp` into `/opt/homebrew/bin`. On Linux, the same
+command installs `icloud-mcp` alone, starting with the release after v1.14.0.
+Without Homebrew, or with an earlier release on Linux, install a release archive
+instead. See [install methods](../quickstart.md#install-methods). The examples below use
+`/opt/homebrew/bin/icloud-mcp` as the binary path."""
+QUICKSTART_PAGE = """# Quickstart for {host}
+
+## 1. Install
+
+On macOS arm64, use Homebrew:
+
+```bash
+brew install --cask thomascrouzet/tap/icloud-mcp
+```
+
+{paragraph}
+
+## 2. Create the credential
+"""
 SERVER = {
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
     "name": "io.github.example/fixture",
@@ -272,6 +302,12 @@ def make_repo(root):
     (root / "SECURITY.md").write_text(SECURITY, encoding="utf-8")
     (root / ".dockerignore").write_text(DOCKERIGNORE, encoding="utf-8")
     (root / "CONTRIBUTING.md").write_text(CONTRIBUTING, encoding="utf-8")
+    (root / "docs" / "quickstart.md").write_text("# Quickstart\n\n## Install methods\n", encoding="utf-8")
+    (root / "docs" / "quickstart").mkdir()
+    for host in QUICKSTART_HOSTS:
+        (root / "docs" / "quickstart" / f"{host}.md").write_text(
+            QUICKSTART_PAGE.format(host=host, paragraph=QUICKSTART_INSTALL), encoding="utf-8"
+        )
     (root / "internal" / "icloud").mkdir()
     (root / "internal" / "icloud" / "fuzz_test.go").write_text(
         ICLOUD_FUZZ_MORE, encoding="utf-8"
@@ -326,7 +362,9 @@ class CheckDocsTest(unittest.TestCase):
         # The fixture gains one deprecated key in every source of the inventory.
         key = "ICLOUD_MCP_ENABLE_MAIL_SEND"
         (self.root / ".env.example").write_text(
-            ENV_EXAMPLE + f"# {env_comment}\n{key}=\n", encoding="utf-8"
+            ENV_EXAMPLE.replace("only the 6 product", "only the 7 product")
+            + f"# {env_comment}\n{key}=\n",
+            encoding="utf-8",
         )
         go = self.root / "internal" / "config" / "config.go"
         go.write_text(
@@ -359,6 +397,16 @@ class CheckDocsTest(unittest.TestCase):
             "Legacy compatibility gate for send_message.", "Ignored. Use the `mail.*` permissions."
         )
         self.assertFails("ICLOUD_MCP_ENABLE_MAIL_SEND must say")
+
+    def test_env_example_header_with_a_wrong_count_fails(self):
+        text = ENV_EXAMPLE.replace("only the 6 product", "only the 5 product")
+        (self.root / ".env.example").write_text(text, encoding="utf-8")
+        self.assertFails(".env.example states 5 product variables, source has 6")
+
+    def test_env_example_header_that_states_no_count_fails(self):
+        text = ENV_EXAMPLE.replace("It recognizes only the 6 product variables below.", "Variables follow.")
+        (self.root / ".env.example").write_text(text, encoding="utf-8")
+        self.assertFails(".env.example does not state the environment variable count")
 
     def test_stated_count_mismatch_fails(self):
         text = README.replace("exactly **6 product", "exactly **7 product")
@@ -702,6 +750,50 @@ class CheckDocsTest(unittest.TestCase):
 
     def test_notice_heading_punctuation_passes(self):
         self.write_notices("x/sys v0.51.0", "x/sys (v0.51.0).")
+        self.assertEqual(check_docs.main([str(self.root)]), 0)
+
+    def write_quickstart(self, host, paragraph):
+        (self.root / "docs" / "quickstart" / f"{host}.md").write_text(
+            QUICKSTART_PAGE.format(host=host, paragraph=paragraph), encoding="utf-8"
+        )
+
+    def test_quickstart_install_paragraph_that_drifts_in_one_file_fails(self):
+        self.write_quickstart(
+            "zed", QUICKSTART_INSTALL.replace("starting with the release after v1.14.0", "now")
+        )
+        self.assertFails(
+            "docs/quickstart/zed.md: the Linux install paragraph differs from "
+            "docs/quickstart/claude-code.md"
+        )
+
+    def test_quickstart_install_paragraph_that_drifts_by_one_character_fails(self):
+        self.write_quickstart("codex", QUICKSTART_INSTALL.replace("alone,", "alone;"))
+        self.assertFails("docs/quickstart/codex.md: the Linux install paragraph differs")
+
+    def test_quickstart_install_paragraph_that_wraps_differently_fails(self):
+        self.write_quickstart("cursor", QUICKSTART_INSTALL.replace("On Linux, the same\n", "On Linux,\nthe same "))
+        self.assertFails("docs/quickstart/cursor.md: the Linux install paragraph differs")
+
+    def test_quickstart_install_paragraph_that_drifts_in_the_first_file_fails(self):
+        self.write_quickstart("claude-code", QUICKSTART_INSTALL.replace("alone", "only"))
+        self.assertFails("the Linux install paragraph differs")
+
+    def test_quickstart_without_the_install_paragraph_fails(self):
+        self.write_quickstart("hermes", "Install with brew.")
+        self.assertFails("docs/quickstart/hermes.md: no Linux install paragraph")
+
+    def test_missing_quickstart_file_fails(self):
+        (self.root / "docs" / "quickstart" / "vscode.md").unlink()
+        self.assertFails("cannot read docs/quickstart/vscode.md")
+
+    def test_quickstart_paragraph_with_other_trailing_blanks_passes(self):
+        self.write_quickstart("generic", QUICKSTART_INSTALL)
+        (self.root / "docs" / "quickstart" / "generic.md").write_text(
+            QUICKSTART_PAGE.format(host="generic", paragraph=QUICKSTART_INSTALL).replace(
+                "\n\n## 2.", "\n\n\n\n## 2."
+            ),
+            encoding="utf-8",
+        )
         self.assertEqual(check_docs.main([str(self.root)]), 0)
 
     def test_changelog_without_version_fails(self):

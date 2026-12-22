@@ -14,7 +14,7 @@ The MCP result sets `isError` to `true`:
 
 These field names are stable: `code`, `message`, `retryable`,
 `retry_after_seconds`, `reconciliation`, and optional `details`. Calendar,
-Contacts, Mail, and Reminders use the same public codes.
+Contacts, Mail, Reminders, and Maps use the same public codes.
 
 ## Codes and agent policy
 
@@ -111,14 +111,14 @@ Reminders errors use the public codes above and add `details.reason`. A
 | `unavailable` | `insecure_socket_dir` | The per-user temporary directory is not available, the socket directory or token file is not a 0700 directory or 0600 file of the current user, or a file already exists at the new socket path. Check `getconf DARWIN_USER_TEMP_DIR`, remove `<user temp dir>/icloud-mcp-helper-<uid>/` when no server runs, and try again. |
 | `unavailable` | `busy` | An earlier create, update, or delete still runs in the helper, also after it ran past the helper time limit. The helper runs one write at a time and refused this write before it ran it. Retry later. |
 | `unavailable` | `dev_helper_not_pinned` | A development build has no valid `ICLOUD_MCP_DEV_HELPER_CDHASH`. Set it to the helper cdhash, see [Development builds](macos-helper.md#development-builds). |
-| `unavailable` | `launch_failed` | LaunchServices did not start the helper, or its socket did not appear in time: 5 seconds for a tool call, the whole authorize budget for `icloud-mcp helper authorize`. The first launch of a copy downloaded from the Internet waits for the macOS confirmation, so accept it and run the authorize command again. Check that the user session is logged in. |
+| `unavailable` | `launch_failed` | LaunchServices did not start the helper, or its socket did not appear in time: 5 seconds for a tool call, the whole authorize budget for `icloud-mcp helper authorize`. The first launch of a copy downloaded from the Internet waits for the macOS confirmation, so accept it and run the authorize command again. Check that the user session is logged in. A helper from an older release can also exit at start: install the helper from the same release as the binary. |
 | `unavailable` | `helper_unreachable`, `helper_closed`, `bad_token` | The helper is not running, closed the connection without a reply to a read, or has another session token. For an unreachable helper or a token mismatch, the client already started a new helper and tried once more. Retry later. A write that lost its reply after dispatch returns `outcome_unknown` instead. |
-| `authorization` | `tcc_not_determined`, `tcc_denied`, `tcc_restricted`, `tcc_write_only` | The helper has no full access for the domain. Reminders, iCloud Drive, and Photos each need their own grant: run `icloud-mcp helper authorize` at the Mac, which asks for every domain, or name one. System Settings, Privacy and Security also changes an answer. |
+| `authorization` | `tcc_not_determined`, `tcc_denied`, `tcc_restricted`, `tcc_write_only` | The helper has no full access for the domain. Reminders, iCloud Drive, and Photos each need their own grant: run `icloud-mcp helper authorize` at the Mac, which asks for these three domains, or name one. System Settings, Privacy and Security also changes an answer. |
 | `authorization` | `out_of_scope` | The list is outside `ICLOUD_MCP_RESOURCE_SCOPES`. The server refused the call before the helper. |
 | `authorization` | `list_read_only` | The list does not allow changes. |
 | `authorization` | `not_allowed` | The helper got `request_access` without `--request-access`. Use the authorize command. |
 | `authorization` | `domain_not_enabled` | The request names a domain that the launching client did not enable. The helper refuses it before the domain runs. |
-| `validation` | `unknown_domain` | The request names a domain that this helper build does not serve. Install the helper from the same release as the binary. |
+| `validation` | `unknown_domain`, `unknown_op` | The request names a domain or an operation that this helper build does not serve. Install the helper from the same release as the binary. |
 | `conflict` | `stale` | `if_last_modified` does not match, or another write took part in the save. The reminder stays as EventKit stored it. Re-read it, then retry with its new `last_modified`. |
 | `not_found` | `missing`, `list_missing` | The reminder or list does not exist, for example after a full sync. |
 | `validation` | `list_exists` | Another list of the same source uses this title. Choose another title. |
@@ -146,12 +146,16 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `unavailable` | `not_downloaded` | The file is in iCloud only. Run `download_drive_item`, then read it again. |
 | `unavailable` | `not_text` | The file is binary, not UTF-8, or corrupt. |
 | `conflict` | `already_exists` | The item exists, and a replace needs the `modified` token from `get_drive_item`. |
-| `conflict` | `stale` | The item changed since it was read. Read it again and retry with its new `modified`. |
+| `conflict` | `stale` | The item changed since it was read. Read it again and retry with its new `modified`. A restore of a file version follows the same rule. |
+| `not_found` | `version_not_found` | The `version_id` of a file version tool matches no version of the file. List the versions again. An empty list is not a fault: a normal write creates no version. |
+| `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
+| `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
+| `validation` | `unknown_op` | The helper app is older than the server. Update `IcloudMcpHelper.app`. |
 | `not_found` | `missing` | The item or its parent folder does not exist. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
-| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch. Read the item again before a retry. |
+| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch, or `restore_drive_file_version` did not see the upload confirmed in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or was cancelled or failed after it replaced the file, or its replace failed on a changed file, or returned and left the content as it was and not equal to the version. Read the item again before a retry. |
 | `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
 ## Photos
@@ -166,12 +170,32 @@ surface.
 | `authorization` | `tcc_not_determined` | Run `icloud-mcp helper authorize photos` at the Mac. |
 | `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
 | `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
+| `validation` | `shared_album_read_only` | The album is an iCloud Shared Album (kind `shared_album`). It is read only, and the helper refuses before any change request. Retry cannot work. Use a personal album. |
+| `unavailable` | `helper_filter_unsupported` | `list_photo_albums` got a `kind` filter, and the installed helper is older than the filter. The client sets this reason itself. Not retryable until the helper is updated. Install the current `IcloudMcpHelper.app`, or list without `kind`. |
 | `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or the tool cannot prove the album of one asset. |
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
-| `internal_error` | `photokit_error` | A PhotoKit call failed, or an album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
+| `internal_error` | `photokit_error` | A PhotoKit call failed, or a non-shared album refused a change. A smart album, and a legacy album that PhotoKit marks read only, give this reason, not `shared_album_read_only`. Report it with redacted logs. Read the album or photo before a retry. |
+
+## Maps
+
+Maps errors use the public codes above and add `details.reason`. See
+[Maps](maps.md) for the tool limits, the 12-call budget, and the deadlines.
+A message names a field, never its value: no address, coordinate, or search
+text appears in an error.
+
+| Code | Reason | Meaning and next action |
+|------|--------|-------------------------|
+| `unavailable` | `not_darwin`, `helper_not_found` | Maps runs on macOS only, through the signed helper. |
+| `unavailable` | `launch_failed` | A helper from an older release does not serve Maps and exits at start. Install `IcloudMcpHelper.app` from the same release as the binary. |
+| `validation` | `invalid_mode`, `invalid_coordinate`, `invalid_place`, `invalid_radius`, `invalid_limit`, `empty_text`, `invalid_departure`, `departure_too_far`, `unknown_field`, `missing_field`, `invalid_field` | Fix the argument. The departure is at most 7 days ahead. |
+| `not_found` | `no_result` | The search or the address found nothing. Change the text. |
+| `unavailable` | `no_direction` | MapKit has no route for this pair and mode (error 5 on a directions call), or error 4 on a directions call inside the budget. Error 5 on a geocode, a reverse geocode, or a search is `upstream`, not `no_direction`. Try another mode. |
+| `rate_limited` | `apple_rate_limit` | The helper budget of 12 calls in 60 s is spent, or MapKit refused a burst. Wait `retry_after_seconds` (1 to 60), then retry once. Neither the helper nor the server waits for it. |
+| `unavailable` | `upstream` | Another MapKit error. `details` holds the MapKit error domain and code only. |
+| `timeout` | `deadline` | The 25 s tool deadline ended the call. `retryable` is false. The helper may finish in the background and keep its budget spent, so a new call is safe but can meet `rate_limited`. |
 
 ## Mail doctor diagnostics
 

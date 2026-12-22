@@ -16,9 +16,10 @@ On macOS arm64, use Homebrew:
 brew install --cask thomascrouzet/tap/icloud-mcp
 ```
 
-The cask links `icloud-mcp` into `/opt/homebrew/bin`. On Linux, or without
-Homebrew, install a release archive instead. See
-[install methods](../quickstart.md#install-methods). The examples below use
+The cask links `icloud-mcp` into `/opt/homebrew/bin`. On Linux, the same
+command installs `icloud-mcp` alone, starting with the release after v1.14.0.
+Without Homebrew, or with an earlier release on Linux, install a release archive
+instead. See [install methods](../quickstart.md#install-methods). The examples below use
 `/opt/homebrew/bin/icloud-mcp` as the binary path.
 
 ## 2. Create the credential and the host block

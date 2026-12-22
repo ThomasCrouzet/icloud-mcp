@@ -40,7 +40,8 @@ leave the name out to grant all three. See [Reminders](reminders.md) and
 ## Can an agent on a Linux server read my iCloud calendar and contacts?
 
 Yes. Calendar, Contacts, and Mail work on Linux amd64 and arm64 without a
-Mac. Download the release archive, run `icloud-mcp setup`, and paste the block
+Mac. Download the release archive, or use Homebrew on Linux starting with the
+release after v1.14.0 (`brew install --cask thomascrouzet/tap/icloud-mcp`). Then run `icloud-mcp setup`, and paste the block
 into the configuration of your host. Setup stores the app-specific password in
 the Secret Service when `secret-tool` is installed, or in a file with mode
 0600.

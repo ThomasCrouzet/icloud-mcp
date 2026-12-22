@@ -149,3 +149,94 @@ Reopen one part of this decision when one of these holds:
 - [Apple Developer Documentation, NSFileVersion](https://developer.apple.com/documentation/foundation/nsfileversion), read 2026-12-10.
 - [iCloud Drive](../drive.md).
 - Issue #345, the implementation.
+
+## Corrections after the review of #345 (2026-12-22)
+
+The text above stays as accepted. The code differs from it in four places, and
+this note states the code. Measurements are not changed.
+
+- **Resolving a `version_id` (replaces the `version(itemAt:forPersistentIdentifier:)`
+  wording).** The helper does not call that API and runs no decoder on caller
+  input. It archives the `persistentIdentifier` of each version of the target
+  file, encodes the archive as base64, and compares the caller's string with
+  those strings byte for byte. A value that matches no version of the target
+  file starts a sibling check: the helper looks at the visible regular files of
+  the same folder, at most 64 of them, with the same comparison. A match there
+  is `validation` with reason `version_not_for_item`. No match is `not_found`
+  with reason `version_not_found`. A version of a file in another folder, or of
+  a file past the 64 checked, also returns `version_not_found`. So
+  `version_not_found` can stand for a version of another file.
+- **Audit record (replaces the `version_id` and byte count wording).** The
+  restore writes one mutation audit record with the path and the outcome
+  (`success`, `denied`, `error`, or `outcome_unknown`). It holds no `version_id` and
+  no byte count, and no content.
+- **Conflict versions.** A restore refuses a conflict version before any
+  download or write, with `validation` and reason `version_is_conflict`. List
+  and read still show it with `conflict: true`. This keeps Q5 as a no-go: the
+  tool never uses a conflict version as content.
+- **After the replace.** Once the helper replaced the file, every failure
+  reaches the caller as `outcome_unknown`: a timeout, a cancel, an unconfirmed
+  upload, and a failure to read the item. A state of the upload that cannot be
+  read is never a confirmed upload, and only an explicit answer that the file
+  is not an iCloud item skips the wait. The flag `ubiquitousItemIsUploaded` can
+  still hold its value from before the restore, and no Apple documentation
+  names a signal for the new content. `docs/drive.md` states this limit, and the
+  live check covers it. A restore holds the single change slot of the helper for
+  up to 135 seconds, and a helper older than the server answers `unknown_op`.
+
+## Second correction after the follow-up review of #345 (2026-12-22)
+
+The text above stays as accepted. This note states the code, and it replaces the
+Apple wording of the first correction.
+
+- **State decides after the replace.** The helper reads the state of the file
+  again after the replace call, in the same coordination. A throw does not mean
+  "unchanged": Apple documents an in-place overwrite and names no state after a
+  failure. After a throw, a file is proven unchanged only with the same inode,
+  size, modification date, and change date. A throw on a proven unchanged file
+  stays a plain `internal_error` with reason `file_error`. A throw on a changed
+  file, or on a file that cannot be read, is `outcome_unknown`. After a call
+  that returns without an error, the inode, size, and modification date decide
+  whether the file changed, and the change date is left out (see the third
+  note below). A changed file is a success. When the three are equal, the bytes
+  decide: a file that already holds exactly the text of the version is a
+  success, because the restore had nothing to change, and any other bytes are
+  `outcome_unknown`, never a success. This replaces the sentence "every failure
+  reaches the caller as `outcome_unknown`" in the first correction, which left
+  out the replace call itself.
+- **A file that is not an iCloud item.** A file that macOS does not report as an
+  iCloud item waits the full 120 seconds, holds the single change slot of the
+  helper for that time, and ends as `outcome_unknown` with reason `unconfirmed`.
+  The text of the version is already in the file. The helper takes no shortcut
+  on `FileManager.isUbiquitousItem(at:) == false`, because that answer can also
+  mean "unknown". The live check on a real Drive file decides whether to change
+  this.
+- **Apple wording (replaces the quotation in the first correction).** Apple
+  documents `NSURLUbiquitousItemIsUploadedKey` as "a Boolean value that
+  indicates whether the system uploads the item's data to iCloud storage", and
+  says the value is true "if the system uploads this item to iCloud; otherwise,
+  false" (read 2026-12-22,
+  https://developer.apple.com/documentation/foundation/urlresourcekey/ubiquitousitemisuploadedkey).
+  The same page says to wait for an upload with `NSMetadataQuery` or an
+  `NSFilePresenter` delegate, and not to poll the key inside a coordination
+  block. So the statement "no Apple documentation names a signal" is withdrawn:
+  Apple names `NSMetadataQuery` to be notified of a status change. That change
+  is a change of the status of the item, and the page names no signal for the
+  content of one change. The flag stays item-level, and the limit in
+  `docs/drive.md` stays. The helper polls outside any coordination block. The
+  implementation does not change: a later version can wait with
+  `NSMetadataQuery`.
+
+## Third correction after the third review of #345 (2026-12-22)
+
+- **The change date counts only after a throw.** The second note compared the
+  change date on both paths. A call that returned without the text of the
+  version, after another process changed only an extended attribute, then
+  counted as a success. The change date now counts only after a throw, where
+  any sign of a write must give `outcome_unknown`. After a return, the inode,
+  size, and modification date decide, and equal values send the decision to the
+  bytes. The state rule of the second note stands otherwise.
+- **The byte compare is unbounded.** The compare runs inside the coordination,
+  cannot be cancelled, and takes a time that grows with the file size. It runs
+  only when the call returned and the file shows no change. This is no change
+  for the current limits. `docs/drive.md` states it.

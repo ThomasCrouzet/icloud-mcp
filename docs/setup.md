@@ -68,8 +68,8 @@ same table. Each preset also sets the domain gates its tokens need.
 | Preset | Capability tokens | Read-only switch | Tools (macOS / other) |
 |---|---|---|---|
 | `read-only` (default) | `calendar.read` and `contacts.read`, plus `mail.read` after the Mail address confirmation | true | 14 / 14, or 19 / 19 with Mail |
-| `assistant` | `calendar.read`, `calendar.write` and `contacts.read`, the `reminders.read`, `reminders.write`, `drive.read`, and `photos.read` tokens on macOS, plus `mail.read` and `mail.drafts` after the Mail address confirmation | false | 29 / 16, or 36 / 23 with Mail |
-| `full` | every token, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, `mail.mailboxes.write`, `mail.mailboxes.delete`, `calendar.collections`, `calendar.collections.delete`, and on macOS `reminders.delete`, `reminders.lists`, `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`, `photos.read`, and `photos.write` | false | 67 / 42 |
+| `assistant` | `calendar.read`, `calendar.write` and `contacts.read`, the `reminders.read`, `reminders.write`, `drive.read`, and `photos.read` tokens on macOS, plus `mail.read` and `mail.drafts` after the Mail address confirmation | false | 31 / 16, or 38 / 23 with Mail |
+| `full` | every token except `maps.read`, including `calendar.delete`, `calendar.schedule`, `contacts.write`, `contacts.delete`, `mail.mutate`, `mail.trash`, `mail.send`, `mail.archive`, `mail.attachments.read`, `mail.attachments.send`, `mail.mailboxes.write`, `mail.mailboxes.delete`, `calendar.collections`, `calendar.collections.delete`, and on macOS `reminders.delete`, `reminders.lists`, `reminders.lists.delete`, `drive.read`, `drive.write`, `drive.delete`, `photos.read`, and `photos.write` | false | 70 / 42 |
 | `custom` | the exact tokens you name | true when no token grants an effect | depends |
 
 Many Apple IDs have no iCloud Mail address. In interactive setup, every preset
@@ -80,7 +80,7 @@ address. Name another address when it differs. Answer `none` for no Mail.
 After the answer `none`, the block carries no Mail token, no
 `ICLOUD_MAIL_ADDRESS`, and no recipient list, and `ICLOUD_MCP_ENABLE_MAIL` is
 false. Setup asks no recipient question. After the answer `none`, `full`
-registers 51 tools on macOS and 26 on other platforms. A `custom` list of Mail
+registers 54 tools on macOS and 26 on other platforms. A `custom` list of Mail
 tokens only has no capability after the answer `none`, so setup refuses it.
 `--mail-address` skips the question.
 
@@ -90,9 +90,9 @@ preset. `read-only` and `assistant` keep every Mail token out. `full` and
 In that case, setup and config print one note on standard error. The note names
 no address, and the printed block does not change.
 
-`full` grants every effect. The server keeps the global read-only switch off for
-that preset, so a mistake in a host file can change an account. Select it only
-with an explicit decision.
+`full` grants every effect except Maps. The server keeps the global read-only
+switch off for that preset, so a mistake in a host file can change an account.
+Select it only with an explicit decision.
 
 `mail.send` needs an exact recipient policy. Setup asks for the recipients. The
 generator refuses the block while `--smtp-allowed-recipients` is empty.
@@ -103,6 +103,9 @@ Shipped profile files use the same presets:
 [full](../examples/profiles/full.json).
 
 On macOS, `assistant` and `full` enable Reminders, iCloud Drive, and Photos.
+No preset enables Maps, because each Maps call sends its addresses, coordinates,
+or search text to Apple. Use the `custom` preset with `maps.read`, or set
+`ICLOUD_MCP_ENABLE_MAPS=true`. See [Maps](maps.md).
 These domains use the signed helper app and one macOS grant each. Run
 `icloud-mcp helper authorize` once at the Mac, then check the result with
 `icloud-mcp helper status`. See [macOS helper](macos-helper.md).
@@ -118,13 +121,13 @@ context on every turn. These are the serialized `tools/list` sizes, measured by
 | Default profile, without any optional domain | 8 | 16,292 |
 | Calendar, Contacts, and Mail through explicit permissions | 33 | 82,324 |
 | Preset `read-only` on macOS, Mail address confirmed | 19 | 41,196 |
-| Preset `assistant` on macOS, Mail address confirmed | 36 | 87,765 |
-| Preset `full` on macOS | 67 | 145,364 |
+| Preset `assistant` on macOS, Mail address confirmed | 38 | 90,671 |
+| Preset `full` on macOS | 70 | 150,464 |
 
 `TestSetupPageStatesTheToolListSizes` fails when a value in this table differs
 from the measured size by more than 0.2 percent.
 
-The full profile must stay below 152,632 bytes: 5 percent above its size when
+The full profile must stay below 157,987 bytes: 5 percent above its size when
 the ceiling was set. A change that adds a tool or lengthens a description past that ceiling
 fails the test, so the list cannot grow without a decision. Descriptions state
 every limit, enum, and safety rule, so the way to make the list smaller is a

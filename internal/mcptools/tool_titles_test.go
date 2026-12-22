@@ -8,7 +8,7 @@ import (
 )
 
 // TestEveryToolHasTitle reads tools/list of the full preset, which registers
-// all 67 tools, and checks that each tool declares a unique title. A host shows
+// all 70 tools, and checks that each tool declares a unique title. A host shows
 // the title instead of the raw name when it asks the user to approve a call.
 func TestEveryToolHasTitle(t *testing.T) {
 	s := presetToolListServer(t, "full")
@@ -28,8 +28,8 @@ func TestEveryToolHasTitle(t *testing.T) {
 	if err := json.Unmarshal(response, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if len(decoded.Result.Tools) != 67 {
-		t.Fatalf("full preset lists %d tools, want 67", len(decoded.Result.Tools))
+	if len(decoded.Result.Tools) != 70 {
+		t.Fatalf("full preset lists %d tools, want 70", len(decoded.Result.Tools))
 	}
 	var noTitle []string
 	titles := map[string]string{}
@@ -45,7 +45,17 @@ func TestEveryToolHasTitle(t *testing.T) {
 	if len(noTitle) > 0 {
 		t.Errorf("%d tools have no title: %v", len(noTitle), noTitle)
 	}
-	if len(toolTitles) != len(decoded.Result.Tools) {
-		t.Errorf("toolTitles has %d entries for %d tools", len(toolTitles), len(decoded.Result.Tools))
+	// The full preset leaves the Maps tools out: they send text to Apple and
+	// need their own gate. Their titles must still exist and stay unique.
+	for _, name := range mapsReadToolNames() {
+		title, ok := toolTitles[name]
+		if !ok || title == "" {
+			t.Errorf("Maps tool %s has no title", name)
+		} else if other, dup := titles[title]; dup {
+			t.Errorf("tools %s and %s share the title %q", other, name, title)
+		}
+	}
+	if want := len(decoded.Result.Tools) + len(mapsReadToolNames()); len(toolTitles) != want {
+		t.Errorf("toolTitles has %d entries for %d tools", len(toolTitles), want)
 	}
 }

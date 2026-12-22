@@ -371,6 +371,11 @@ func TestLaunchBoundsPerLaunch(t *testing.T) {
 			if !strings.Contains(message, tc.wantMessage) {
 				t.Fatalf("socket failure message = %q, want it to name %q", message, tc.wantMessage)
 			}
+			// A released helper that does not know a domain exits without
+			// a socket, and only this text can name that cause.
+			if !strings.Contains(message, "older release") || !strings.Contains(message, "same release as the binary") {
+				t.Fatalf("socket failure message = %q, want it to name an older helper", message)
+			}
 		})
 	}
 }

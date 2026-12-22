@@ -25,6 +25,9 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case moveItem = "move_item"
     case downloadItem = "download_item"
     case evictItem = "evict_item"
+    case listVersions = "list_versions"
+    case readVersion = "read_version"
+    case restoreVersion = "restore_version"
 
     // Photos operations.
     case listAlbums = "list_albums"
@@ -35,18 +38,25 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case createAlbum = "create_album"
     case addToAlbum = "add_to_album"
 
+    // Maps operations. Each one sends its text to Apple and writes nothing.
+    case travelTime = "travel_time"
+    case searchPlaces = "search_places"
+    case geocode
+    case reverseGeocode = "reverse_geocode"
+
     /// True for the operations that change user data. One mutation runs at a
     /// time in the helper.
     public var isMutation: Bool {
         switch self {
         case .create, .update, .delete,
              .createList, .updateList, .deleteList,
-             .createFolder, .writeFile, .moveItem, .evictItem,
+             .createFolder, .writeFile, .moveItem, .evictItem, .restoreVersion,
              .updateAsset, .createAlbum, .addToAlbum:
             return true
         case .status, .requestAccess, .listLists, .search, .get,
-             .listItems, .readFile, .downloadItem,
-             .listAlbums, .searchAssets, .getAsset, .exportAsset:
+             .listItems, .readFile, .downloadItem, .listVersions, .readVersion,
+             .listAlbums, .searchAssets, .getAsset, .exportAsset,
+             .travelTime, .searchPlaces, .geocode, .reverseGeocode:
             return false
         }
     }

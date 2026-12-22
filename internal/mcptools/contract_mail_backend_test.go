@@ -86,6 +86,8 @@ type contractMailBackend struct {
 	errors                                                  []string
 	// drafts lists a SPECIAL-USE Drafts mailbox, which create_draft needs.
 	drafts bool
+	// created lists the mailboxes that CREATE added and DELETE has not removed.
+	created []string
 }
 
 func (b *contractMailBackend) snapshot() map[string]any {
@@ -293,6 +295,16 @@ func (b *contractMailBackend) serveIMAP(conn net.Conn) error {
 				destination = "Archive"
 			}
 			response = "* LIST () \"/\" \"" + source + "\"\r\n* LIST () \"/\" \"" + destination + "\"\r\n* LIST () \"/\" \"Projects\"\r\n* LIST (\\Trash) \"/\" \"Trash\"\r\n* LIST (\\Sent) \"/\" \"Sent\"\r\n" + response
+			b.mu.Lock()
+			for _, name := range b.created {
+				response = "* LIST () \"/\" \"" + name + "\"\r\n" + response
+			}
+			b.mu.Unlock()
+			// A child listing names a pattern below one mailbox. No fixture
+			// mailbox has a child, so the answer holds no mailbox line.
+			if pattern := strings.Trim(f[len(f)-1], `"`); strings.HasSuffix(pattern, "/*") || strings.HasSuffix(pattern, "/%") {
+				response = tag + " OK done\r\n"
+			}
 			if b.drafts {
 				response = "* LIST (\\Drafts) \"/\" \"Drafts\"\r\n" + response
 			}
@@ -322,6 +334,19 @@ func (b *contractMailBackend) serveIMAP(conn net.Conn) error {
 		case f[1] == "CREATE" || f[1] == "RENAME" || f[1] == "DELETE":
 			b.mu.Lock()
 			b.commands = append(b.commands, "mailbox-lifecycle")
+			if len(f) > 2 && f[1] == "CREATE" {
+				b.created = append(b.created, strings.Trim(f[2], `"`))
+			}
+			if len(f) > 2 && f[1] == "DELETE" {
+				name := strings.Trim(f[2], `"`)
+				kept := b.created[:0]
+				for _, existing := range b.created {
+					if existing != name {
+						kept = append(kept, existing)
+					}
+				}
+				b.created = kept
+			}
 			b.mu.Unlock()
 		case strings.Contains(line, "UID SEARCH"):
 			count := b.messageCount

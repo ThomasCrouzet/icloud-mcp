@@ -3,8 +3,9 @@
 
 Checks:
     Environment keys: .env.example, internal/config source, and the table in
-    docs/agent-hosts.md agree on the exact key set. The README, that page, and
-    docs/architecture.md state the same count. The README has no such table.
+    docs/agent-hosts.md agree on the exact key set. The README, that page,
+    docs/architecture.md, and the header line of .env.example state the same
+    count. The README has no such table.
     If it gets one, that table must have the same key set.
     Capability tokens: every accepted ICLOUD_MCP_PERMISSIONS token and every
     resource-scope action is documented in docs/agent-hosts.md. The README
@@ -30,6 +31,9 @@ Checks:
     Release metadata: server.json and CHANGELOG.md share one version.
     Direct dependencies: the table of docs/architecture.md names each direct
     requirement of go.mod with its exact version, and states their count.
+    Quickstart install paragraph: the paragraph on the Linux install and the
+    binary path is the same text in the eight host quickstarts of
+    docs/quickstart/. A drift in one file fails the check.
     Notices: THIRD_PARTY_NOTICES.md ships in every archive. It names each
     requirement of go.mod, direct or indirect, with its exact version.
 
@@ -110,6 +114,7 @@ COUNT_PATTERNS = (
     (Path("docs/agent-hosts.md"), re.compile(r"for all (\d+) product variables")),
     (Path("docs/architecture.md"), re.compile(r"reads and validates the (\d+) environment variables")),
 )
+ENV_EXAMPLE_COUNT = re.compile(r"It recognizes only the (\d+) product variables below\.")
 README_PERMISSION_COUNT = re.compile(r"\*\*(\d+) permissions\*\*")
 DEPENDENCY_PAGE = Path("docs/architecture.md")
 GO_MOD_REQUIREMENT = re.compile(r"^(?:require )?\s*([\w.-]+\.[\w.-]+/\S+) (v\S+)", re.MULTILINE)
@@ -197,6 +202,16 @@ def check_env_inventory(root):
             raise DocsError(
                 f"{key} must say {DEPRECATED_IGNORED_TABLE!r} in the {relative} table "
                 "and above its key in .env.example"
+            )
+    # The header of .env.example states the count too. Its line is a claim to a
+    # reader who has only that file.
+    stated = ENV_EXAMPLE_COUNT.findall(read_text(root, ".env.example"))
+    if not stated:
+        raise DocsError(".env.example does not state the environment variable count")
+    for value in stated:
+        if int(value) != len(keys):
+            raise DocsError(
+                f".env.example states {value} product variables, source has {len(keys)}"
             )
     for relative, pattern in COUNT_PATTERNS:
         text = read_text(root, relative)
@@ -625,6 +640,47 @@ def check_third_party_notices(root):
     return len(required)
 
 
+QUICKSTART_DIR = "docs/quickstart"
+QUICKSTART_HOSTS = (
+    "claude-code",
+    "claude-desktop",
+    "codex",
+    "cursor",
+    "generic",
+    "hermes",
+    "vscode",
+    "zed",
+)
+QUICKSTART_INSTALL_START = "The cask links `icloud-mcp`"
+
+
+def quickstart_install_paragraph(root, relative):
+    text = read_text(root, relative)
+    for paragraph in re.split(r"\n[ \t]*\n", text):
+        if paragraph.startswith(QUICKSTART_INSTALL_START):
+            return paragraph.strip()
+    raise DocsError(f"{relative}: no Linux install paragraph (it starts with {QUICKSTART_INSTALL_START!r})")
+
+
+def check_quickstart_install_paragraphs(root):
+    """The Linux install paragraph is the same text in every host quickstart.
+
+    Eight pages repeat it, and one edit of seven of them leaves the eighth with
+    an old claim (#417). The first page is the reference.
+    """
+    reference = None
+    for host in QUICKSTART_HOSTS:
+        relative = f"{QUICKSTART_DIR}/{host}.md"
+        paragraph = quickstart_install_paragraph(root, relative)
+        if reference is None:
+            reference = (relative, paragraph)
+        elif paragraph != reference[1]:
+            raise DocsError(
+                f"{relative}: the Linux install paragraph differs from {reference[0]}"
+            )
+    return len(QUICKSTART_HOSTS)
+
+
 def check_direct_dependencies(root):
     """Keep the dependency table of docs/architecture.md equal to go.mod.
 
@@ -681,6 +737,7 @@ def main(argv=None):
         read_only_domains = check_security_policy(root)
         docker_patterns = check_docker_context(root)
         version = check_release_version(root)
+        quickstarts = check_quickstart_install_paragraphs(root)
         dependencies = check_direct_dependencies(root)
         notices = check_third_party_notices(root)
     except DocsError as exc:
@@ -694,6 +751,7 @@ def main(argv=None):
         f"{make_targets} pull request make targets, {bug_fields} bug form "
         f"fields, {fuzz} fuzz targets, {read_only_domains} read-only domains, "
         f"{docker_patterns} docker ignore patterns, version {version}, "
+        f"{quickstarts} quickstart install paragraphs, "
         f"{dependencies} direct dependencies, {notices} third-party notices"
     )
     return 0

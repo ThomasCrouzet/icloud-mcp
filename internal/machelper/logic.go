@@ -81,9 +81,13 @@ func validDomainName(value string) bool {
 	return true
 }
 
+// olderHelperHint names a cause that the client cannot see. A helper from a
+// release before a domain exits at start when a launch names that domain.
+const olderHelperHint = "; a helper from an older release can also exit at start, so install IcloudMcpHelper.app from the same release as the binary"
+
 // authorizeSocketMessage tells the person at the Mac what to do when an
 // authorize launch finds no socket.
-const authorizeSocketMessage = "macOS helper socket did not appear in time; accept the macOS confirmation to open the app, then run the authorize command again"
+const authorizeSocketMessage = "macOS helper socket did not appear in time; accept the macOS confirmation to open the app, then run the authorize command again" + olderHelperHint
 
 // Bounds returns the bound of the LaunchServices open step of this launch, the
 // bound of its socket wait, and the failure message of that wait. A zero
@@ -101,7 +105,7 @@ func (o LaunchOptions) Bounds() (open, poll time.Duration, message string) {
 	if o.OpenTimeout > 0 {
 		poll = o.OpenTimeout
 	}
-	return open, poll, fmt.Sprintf("macOS helper socket did not appear within %d s", int(poll/time.Second))
+	return open, poll, fmt.Sprintf("macOS helper socket did not appear within %d s", int(poll/time.Second)) + olderHelperHint
 }
 
 // WithOpenTimeout returns a launcher that starts its helper within the launch

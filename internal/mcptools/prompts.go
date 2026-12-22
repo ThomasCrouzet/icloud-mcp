@@ -372,7 +372,7 @@ func renderDailyBrief(plan CapabilityPlan, values promptValues) string {
 }
 
 // renderPlanWeek builds the plan text from the Calendar read tools.
-func renderPlanWeek(_ CapabilityPlan, values promptValues) string {
+func renderPlanWeek(plan CapabilityPlan, values promptValues) string {
 	start := values.get("start_date", "today")
 	days := values.get("days", "7")
 	steps := []string{
@@ -380,12 +380,22 @@ func renderPlanWeek(_ CapabilityPlan, values promptValues) string {
 			" days later, both as wall-clock values in ICLOUD_MCP_DEFAULT_TZ, and `compact` true.",
 		"Call `find_free_slots` with the same `start` and `end`, `duration_minutes` 60, `working_hours_start` 09:00, and `working_hours_end` 18:00.",
 	}
+	if plan.MapsReadEnabled() {
+		steps = append(steps, promptTravelStep("between two events with different places"))
+	}
 	var builder strings.Builder
 	builder.WriteString("Plan my next " + days + " days from " + start + ".\n")
 	builder.WriteString(numberedSteps(steps))
 	builder.WriteString("Then give one line for each day: the events it holds and its free hours.\n")
 	builder.WriteString(promptUntrustedContent + " " + promptReadsOnly)
 	return builder.String()
+}
+
+// promptTravelStep names the Maps tool. It appears only when this process
+// registers the Maps tools. The step says that the call sends text to Apple.
+func promptTravelStep(where string) string {
+	return "Optional: when two places are known, call `get_travel_time` for the trip " + where +
+		" and keep the margin it shows. This call sends the addresses to Apple's Maps service, so skip it when I ask for no outside lookup."
 }
 
 // renderTriageInbox builds the inbox triage text from the Mail read tools.
@@ -419,6 +429,9 @@ func renderScheduleMeeting(plan CapabilityPlan, values promptValues) string {
 		"Call `find_free_slots` with the same `start` and `end`, `duration_minutes` " + minutes +
 			", `working_hours_start` 09:00, and `working_hours_end` 18:00.",
 		"Draft a meeting of " + minutes + " minutes in the first free slot that suits, or in the slot I name.",
+	}
+	if plan.MapsReadEnabled() {
+		steps = append(steps, promptTravelStep("from the place of the event before the slot to the meeting place, when both are known"))
 	}
 	var builder strings.Builder
 	builder.WriteString("Schedule a meeting on " + day + ".\n")
