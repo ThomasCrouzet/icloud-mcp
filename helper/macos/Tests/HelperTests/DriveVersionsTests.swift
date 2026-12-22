@@ -1030,6 +1030,20 @@ final class FileDriveVersionStoreTests: XCTestCase {
         XCTAssertEqual(script.count, 0, "no upload wait for a file that did not change")
     }
 
+    /// N9. The replace returns without an error and the file cannot be read
+    /// afterwards. A state that cannot be read never proves a success.
+    func testAReplaceThatReturnsAndLeavesNoReadableFileIsAnUnknownOutcome() throws {
+        let f = try fixture()
+        store.versionSystem.replace = { _, url in
+            try FileManager.default.removeItem(at: url)
+        }
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+        )) {
+            XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown)
+        }
+    }
+
     private func restoreOfAVersionWithTheSameText(
         replace: @escaping (NSFileVersion, URL) throws -> Void
     ) throws {
