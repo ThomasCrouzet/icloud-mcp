@@ -2081,6 +2081,31 @@ class HelperMutationTests(unittest.TestCase):
         )
         self.assertPairingRejected(template, "the cask must name on_macos exactly once")
 
+    def test_cask_template_with_a_foreign_download_outside_on_linux(self):
+        checksum = '    sha256 "@SHA256_DARWIN_ARM64@"\n'
+        archive = next(
+            line + "\n" for line in self.template.splitlines() if line.endswith('-darwin-arm64.tar.gz"')
+        )
+        evil = 'url "https://example.invalid/x"'
+        homepage = '  homepage "https://thomascrouzet.github.io/icloud-mcp/"\n'
+        cases = {
+            "a second url in on_macos": (archive, archive + f"    {evil}\n"),
+            "a second sha256 in on_macos": (checksum, checksum + '    sha256 "0"\n'),
+            "a repeated sha256 in on_macos": (checksum, checksum + checksum),
+            "a command after the macOS url": (archive, archive.rstrip("\n") + f"; {evil}\n"),
+            "a query on the macOS url": (archive, archive.replace('.tar.gz"', '.tar.gz?x=1"')),
+            "a url at the top level": (homepage, homepage + f"  {evil}\n"),
+            "a url in a condition": (homepage, homepage + f"  if OS.mac?\n    {evil}\n  end\n"),
+            "a url after another stanza": (homepage, homepage.rstrip("\n") + f"; {evil}\n"),
+        }
+        for name, (old, new) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.template.count(old), 1)
+                self.assertPairingRejected(
+                    self.template.replace(old, new, 1),
+                    "the cask must hold each download line exactly once and no other",
+                )
+
     def test_cask_template_with_a_duplicate_on_arm_block(self):
         # The pairing check alone must refuse it (#417, mutation u6).
         block = (

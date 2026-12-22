@@ -143,6 +143,43 @@ func TestHelperAuthorizeOutsideDarwinFails(t *testing.T) {
 	}
 }
 
+// TestHelperAuthorizeAcceptsMapsWithoutAGrant proves that the authorize command
+// for every domain exits 0 when Maps, which has no grant, answers not_required.
+// The same answer from a domain that needs a grant stays a failure.
+func TestHelperAuthorizeAcceptsMapsWithoutAGrant(t *testing.T) {
+	run := func(answers map[string]string) (int, string, string) {
+		domains := helperDomains()
+		for i := range domains {
+			authorization := "full_access"
+			if answer, ok := answers[domains[i].name]; ok {
+				authorization = answer
+			}
+			client := &fakeAuthorizer{status: reminders.Status{Authorization: authorization}}
+			domains[i].supported = func() bool { return true }
+			domains[i].newAuthorizeClient = func() helperClient { return client }
+		}
+		var stdout, stderr bytes.Buffer
+		code := runHelperDomains(context.Background(), "authorize", domains, &stdout, &stderr)
+		return code, stdout.String(), stderr.String()
+	}
+	code, stdout, stderr := run(map[string]string{mapsDomain: "not_required"})
+	if code != 0 || strings.Contains(stderr, "not granted") {
+		t.Fatalf("exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, `"authorization": "not_required"`) {
+		t.Fatalf("stdout omits the Maps status: %s", stdout)
+	}
+	if got, want := strings.Count(stderr, helperAuthorizeWaiting), len(helperDomains())-1; got != want {
+		t.Fatalf("dialog hints = %d, want %d: Maps shows no dialog", got, want)
+	}
+	for _, name := range []string{machelper.DomainReminders, driveDomain, photosDomain} {
+		code, _, stderr := run(map[string]string{mapsDomain: "not_required", name: "not_required"})
+		if code != 1 || !strings.Contains(stderr, name+" access is not granted") {
+			t.Fatalf("%s: exit = %d, stderr = %q", name, code, stderr)
+		}
+	}
+}
+
 func TestHelperAuthorizePrintsFinalStatus(t *testing.T) {
 	cases := []struct {
 		name     string

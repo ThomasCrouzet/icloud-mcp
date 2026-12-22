@@ -101,6 +101,7 @@ and no third-party module.
 
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 WORKFLOW_DIR = Path(".github/workflows")
@@ -1383,6 +1384,24 @@ def check_cask_linux_lines(linux, errors):
         index += 1
 
 
+def check_cask_downloads(code, errors):
+    """Refuse every url or sha256 line that the cask does not need.
+
+    Homebrew installs what these lines name. Each expected line stands once in
+    the whole cask, and no other line outside a comment holds either word.
+    """
+    expected = ["url :url"]
+    for target, placeholder in CASK_CHECKSUMS.items():
+        expected.append(f'sha256 "{placeholder}"')
+        expected.append(f'url "{CASK_URL_PREFIX}{CASK_ARCHIVE_URL % target}"')
+    found = [line.strip() for line in code.splitlines() if re.search(r"\b(?:url|sha256)\b", line)]
+    if sorted(found) != sorted(expected):
+        wrong = sorted((Counter(found) - Counter(expected)) + (Counter(expected) - Counter(found)))
+        errors.append(
+            f"{CASK_TEMPLATE}: the cask must hold each download line exactly once and no other: {wrong}"
+        )
+
+
 def check_cask_template(root, errors):
     path = root / CASK_TEMPLATE
     try:
@@ -1408,6 +1427,7 @@ def check_cask_template(root, errors):
     for opener in ("on_macos", "on_linux"):
         if len(re.findall(rf"\b{opener}\b", code)) > 1:
             errors.append(f"{CASK_TEMPLATE}: the cask must name {opener} exactly once")
+    check_cask_downloads(code, errors)
     macos = cask_block(text, "on_macos")
     linux = cask_block(text, "on_linux")
     for target, placeholder in CASK_CHECKSUMS.items():
