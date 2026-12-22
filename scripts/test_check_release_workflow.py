@@ -1752,6 +1752,62 @@ class HelperMutationTests(unittest.TestCase):
                     f"job 'update-homebrew-tap' sets {key}, which ci.yml must not use",
                 )
 
+    def test_docker_step_reference_with_a_quote_a_quoted_key_or_a_flow_step(self):
+        # A quote or a flow mapping must not hide the reference (#318).
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        cases = (
+            ('        uses: "docker://alpine:3.20"\n', "docker://alpine:3.20"),
+            ("        uses: 'Docker://alpine:3.20'\n", "Docker://alpine:3.20"),
+            ("        uses: '\"DOCKER://alpine:3.20\"'\n", "DOCKER://alpine:3.20"),
+            ('        "uses": docker://alpine:3.20\n', "docker://alpine:3.20"),
+            ("        'uses': \"docker://alpine:3.20\"\n", "docker://alpine:3.20"),
+            ("        'USES': docker://alpine:3.20\n", "docker://alpine:3.20"),
+            ("        uses : docker://alpine:3.20\n", "docker://alpine:3.20"),
+            ("      - {name: X, uses: docker://alpine:3.20}\n", "docker://alpine:3.20"),
+            ("      - {name: X, uses: \"docker://alpine:3.20\"}\n", "docker://alpine:3.20"),
+            ("      - {name: X, 'uses': 'Docker://alpine:3.20'}\n", "Docker://alpine:3.20"),
+            ("      - {uses: docker://alpine:3.20, name: X}\n", "docker://alpine:3.20"),
+            ('      - {"name": "X", "uses": "docker://alpine:3.20"}\n', "docker://alpine:3.20"),
+        )
+        for text, shown in cases:
+            with self.subTest(text=text):
+                step = text if text.lstrip().startswith("- ") else (
+                    "      - name: Checkout the cask template\n" + text
+                )
+                self.assertRejected(
+                    old,
+                    step,
+                    f"job 'update-homebrew-tap' step 1 uses {shown}, which ci.yml must not use",
+                )
+
+    def test_job_container_or_services_with_a_quoted_key(self):
+        old = "    name: update the Homebrew cask\n"
+        for key, text in (
+            ("container", '    "container": alpine:3.20\n'),
+            ("container", "    'container': alpine:3.20\n"),
+            ("container", "    'Container':\n      image: alpine:3.20\n"),
+            ("services", "    'services':\n      db:\n        image: postgres:16\n"),
+            ("services", '    "services": {db: {image: postgres:16}}\n'),
+        ):
+            with self.subTest(text=text):
+                self.assertRejected(
+                    old,
+                    old + text,
+                    f"job 'update-homebrew-tap' sets {key}, which ci.yml must not use",
+                )
+
+    def test_a_quoted_action_reference_is_not_a_docker_reference(self):
+        old = "      - name: Checkout the cask template\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        for uses in (
+            '"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"',
+            "'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'",
+        ):
+            with self.subTest(uses=uses):
+                status, output = self.run_guard(
+                    old, f"      - name: Checkout the cask template\n        uses: {uses}\n"
+                )
+                self.assertEqual(status, 0, output)
+
     # cask template
     def test_cask_template_without_the_app_stanza(self):
         self.assertRejected(

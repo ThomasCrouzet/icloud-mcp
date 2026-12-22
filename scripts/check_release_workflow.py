@@ -69,7 +69,7 @@ Checks:
     reads only HOMEBREW_TAP_DEPLOY_KEY in one step env, pins the GitHub host key,
     checks the checksum of the darwin-arm64, linux-amd64, and linux-arm64
     archives, refuses an unresolved placeholder, and removes
-    the key. No step of ci.yml uses a docker:// reference. The pin of every action to a
+    the key. No step of ci.yml uses a docker:// reference, quoted or not. The pin of every action to a
     full commit SHA is a repository setting, not a rule of this guard. The cask template
     keeps the app and binary stanzas, the bare macos symbol, and the livecheck.
     The helper app, its uninstall stanza, its caveats, and the macOS
@@ -981,6 +981,31 @@ def check_helper_entitlements(label, workflow, root, errors):
         )
 
 
+# A flow-style step `- {name: X, uses: docker://...}` parses as one odd key, so
+# its text is read as text. The reference may carry quotes and any letter case.
+FLOW_DOCKER_USES = re.compile(
+    r"""(?<![\w-])["']?uses["']?\s*:\s*["']?\s*(docker://[^\s,}"']*)""", re.IGNORECASE
+)
+
+
+def docker_step_reference(step):
+    """Return the docker:// reference of a step, or None.
+
+    Cover the plain form, a quoted value, a quoted key, and a flow-style step.
+    """
+    for key, value in step.items():
+        key = unquote(key)
+        if key.lower() == "uses" and isinstance(value, str):
+            value = unquote(value)
+            if value.lower().startswith("docker://"):
+                return value
+        elif key.startswith("{"):
+            found = FLOW_DOCKER_USES.search(f"{key}: {value}")
+            if found:
+                return found.group(1)
+    return None
+
+
 def check_docker_step_references(label, workflow, errors):
     """A job of ci.yml runs actions from repositories and on the runner, nothing else.
 
@@ -989,22 +1014,28 @@ def check_docker_step_references(label, workflow, errors):
     this guard does not assume that it covers other image references, so the
     refusal stays here:
 
-    - a step `uses: docker://...`, in any letter case;
-    - a job-level `container` or `services` image.
+    - a step `uses: docker://...`, in any letter case, with or without quotes,
+      with a quoted key, or as a flow-style step;
+    - a job-level `container` or `services` image, with or without a quoted key.
+
+    The parser is the small subset parser of this script. It has no YAML
+    library, and CI installs none, so the quotes are cut by `unquote`.
 
     No job of ci.yml uses any of them today. The guard reads ci.yml only. The
     other workflows hold no such reference today, and this guard does not read
     them.
     """
     for name, job in jobs(workflow, label).items():
-        for key in ("container", "services"):
-            if key in job:
-                errors.append(f"{label}: job {name!r} sets {key}, which ci.yml must not use")
-        for index, step in enumerate(steps(job, label), start=1):
-            uses = step.get("uses")
-            if isinstance(uses, str) and uses.lower().startswith("docker://"):
+        for key in job:
+            if unquote(key).lower() in ("container", "services"):
                 errors.append(
-                    f"{label}: job {name!r} step {index} uses {uses}, "
+                    f"{label}: job {name!r} sets {unquote(key).lower()}, which ci.yml must not use"
+                )
+        for index, step in enumerate(steps(job, label), start=1):
+            reference = docker_step_reference(step)
+            if reference is not None:
+                errors.append(
+                    f"{label}: job {name!r} step {index} uses {reference}, "
                     "which ci.yml must not use"
                 )
 
