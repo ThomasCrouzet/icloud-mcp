@@ -150,6 +150,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `not_found` | `version_not_found` | The `version_id` of a file version tool matches no version of the file. List the versions again. An empty list is not a fault: a normal write creates no version. |
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
+| `validation` | `version_type_differs` | A restore refuses a version with another file name extension before any write. Read the version with `read_drive_file_version`, then write its text with `write_drive_file`. |
 | `validation` | `unknown_op` | The helper app is older than the server. Update `IcloudMcpHelper.app`. |
 | `not_found` | `missing` | The item or its parent folder does not exist. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |

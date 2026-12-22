@@ -240,3 +240,16 @@ Apple wording of the first correction.
   cannot be cancelled, and takes a time that grows with the file size. It runs
   only when the call returned and the file shows no change. This is no change
   for the current limits. `docs/drive.md` states it.
+
+## Fourth correction after the live check for 1.15.0 (2026-12-22)
+
+- **A restore needs the same file name extension.** Apple documents that
+  `replaceItem(at:options:)` gives the file the name extension of the version
+  when the types differ
+  (https://developer.apple.com/documentation/foundation/nsfileversion/replaceitem(at:options:),
+  read 2026-12-22). A run on macOS 27.3.1 confirmed it: `a.txt` became `a.tmp`,
+  and an existing `a.tmp` lost its text without an error. Probe 0009 used one
+  extension only, so it did not show this. The helper now refuses such a
+  version with `validation` and reason `version_type_differs` before any write.
+  A difference of case only is accepted, because the system then keeps the
+  name. List and read do not change, so a caller can still get the text.

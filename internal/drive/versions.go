@@ -55,6 +55,11 @@ const (
 	// validation. ADR 0013 ships no conflict resolution, so the helper refuses
 	// before any write. List and read still show the version.
 	ReasonVersionIsConflict = "version_is_conflict"
+	// ReasonVersionTypeDiffers marks a restore of a version with another file
+	// name extension than the file, with code validation. The system call would
+	// rename the file and could replace another file, so the helper refuses
+	// before any write.
+	ReasonVersionTypeDiffers = "version_type_differs"
 )
 
 // Version is one row of a version list. The saving computer is not part of

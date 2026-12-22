@@ -78,6 +78,8 @@ public enum ErrorReason {
     /// A restore of the version that is already the current content.
     public static let versionIsCurrent = "version_is_current"
     public static let versionIsConflict = "version_is_conflict"
+    /// A restore of a version with another file name extension than the file.
+    public static let versionTypeDiffers = "version_type_differs"
 }
 
 public struct HelperError: Error, Sendable, Equatable {

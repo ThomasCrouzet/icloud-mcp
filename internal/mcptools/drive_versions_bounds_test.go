@@ -93,7 +93,7 @@ func TestRestoreDescriptionNamesTheConflictRefusalAndTheHelperBlock(t *testing.T
 		if registered.Tool.Name != "restore_drive_file_version" {
 			continue
 		}
-		for _, phrase := range []string{"conflict version", "version_is_conflict", "135"} {
+		for _, phrase := range []string{"conflict version", "version_is_conflict", "version_type_differs", "135"} {
 			if !strings.Contains(registered.Tool.Description, phrase) {
 				t.Fatalf("restore description omits %q: %s", phrase, registered.Tool.Description)
 			}

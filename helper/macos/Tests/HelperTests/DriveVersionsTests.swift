@@ -908,6 +908,69 @@ final class FileDriveVersionStoreTests: XCTestCase {
         XCTAssertEqual(mapped.reason, ErrorReason.versionIsConflict)
     }
 
+    // MARK: - A restore never changes the name of the file
+
+    /// The system call gives the file the name extension of the version. The
+    /// file then has another name, and a file that already has that name loses
+    /// its text. These tests use the real system call.
+    private func assertARestoreIsRefused(
+        name: String, versionName: String, sibling: String, line: UInt = #line
+    ) throws {
+        let url = root.appendingPathComponent(name)
+        let old = root.appendingPathComponent(versionName)
+        let other = root.appendingPathComponent(sibling)
+        try "OLD".write(to: old, atomically: true, encoding: .utf8)
+        try "NEWER".write(to: url, atomically: true, encoding: .utf8)
+        do {
+            _ = try NSFileVersion.addOfItem(at: url, withContentsOf: old, options: [])
+        } catch {
+            throw XCTSkip("this volume keeps no file versions: \(error)")
+        }
+        try FileManager.default.removeItem(at: old)
+        try "SIBLING".write(to: other, atomically: true, encoding: .utf8)
+
+        let path = try DrivePath.parse("/" + name)
+        let row = try XCTUnwrap(try store.versions(at: path, limit: 50).versions.first { !$0.current }, line: line)
+        let token = try XCTUnwrap(try store.item(at: path).modified?.text, line: line)
+        XCTAssertThrowsError(try store.restoreVersion(
+            at: path, versionID: row.versionID, ifModified: token, uploadWait: 1
+        ), line: line) {
+            XCTAssertEqual($0 as? DriveStoreError, .versionTypeDiffers, line: line)
+        }
+        XCTAssertEqual(try? String(contentsOf: url, encoding: .utf8), "NEWER", line: line)
+        XCTAssertEqual(try? String(contentsOf: other, encoding: .utf8), "SIBLING", line: line)
+        // The text stays available, so the caller can write it with write_drive_file.
+        let text = try store.versionText(at: path, versionID: row.versionID, maxBytes: 100)
+        XCTAssertEqual(text.content, "OLD", line: line)
+    }
+
+    func testARestoreRefusesAVersionWithAnotherNameExtension() throws {
+        try assertARestoreIsRefused(name: "a.txt", versionName: "old.md", sibling: "a.md")
+        try assertARestoreIsRefused(name: "b.txt", versionName: "old", sibling: "b")
+        try assertARestoreIsRefused(name: "c", versionName: "old.txt", sibling: "c.txt")
+        let mapped = DriveRouter.helperError(.versionTypeDiffers)
+        XCTAssertEqual(mapped.code, .validation)
+        XCTAssertEqual(mapped.reason, ErrorReason.versionTypeDiffers)
+    }
+
+    /// The system call keeps the name when only the case differs.
+    func testARestoreAcceptsANameExtensionInAnotherCase() throws {
+        let url = root.appendingPathComponent("a.txt")
+        let old = root.appendingPathComponent("old.TXT")
+        try "OLD".write(to: old, atomically: true, encoding: .utf8)
+        try "NEWER".write(to: url, atomically: true, encoding: .utf8)
+        do {
+            _ = try NSFileVersion.addOfItem(at: url, withContentsOf: old, options: [])
+        } catch {
+            throw XCTSkip("this volume keeps no file versions: \(error)")
+        }
+        let path = try DrivePath.parse("/a.txt")
+        let row = try XCTUnwrap(try store.versions(at: path, limit: 50).versions.first { !$0.current })
+        let token = try XCTUnwrap(try store.item(at: path).modified?.text)
+        _ = try store.restoreVersion(at: path, versionID: row.versionID, ifModified: token, uploadWait: 1)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "OLD")
+    }
+
     func testAConflictVersionStaysVisibleToListAndRead() throws {
         let f = try fixture()
         store.versionSystem.isConflict = { _ in true }
