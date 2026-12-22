@@ -68,7 +68,17 @@ a token, or a body. Its safety rules are:
   be caught, so no cleanup runs in that case. The recovery file then holds the
   names, and `probe.py --cleanup` deletes only the listed resources whose name
   starts with `icloud-mcp-test-`. The probe prints the run name before its
-  first create.
+  first create. `--cleanup` finishes a line when the resource does not exist:
+  a 404 for a calendar or a card, and for a mailbox an exact-name LIST on a
+  working session that shows no such mailbox. A failed login, a timeout, or an
+  unclear answer keeps the line. A cut line, or a line that the probe did not
+  write, is reported and never removed, and `--cleanup` does not exit 0 while
+  one remains.
+- A lock file next to the recovery file makes a second run, and a `--cleanup`
+  during a live run, refuse with a reason. The lock of a dead process does not
+  block. A recovery line that cannot be written whole stops the create. The
+  state directory is created with mode 700, and an existing directory that
+  group or others can write is refused.
 - A create that the server refuses because the name exists is not ours. The
   cleanup does not delete that resource.
 - IMAP: a rejected login is the exposure on the real account, so the probe
