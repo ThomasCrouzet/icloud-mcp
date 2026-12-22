@@ -72,14 +72,17 @@ On Linux and Windows the helper domains stay unavailable:
    app from the Internet, then the privacy prompt, for example "Allow
    IcloudMcpHelper to access your reminders?". Accept both.
 
-   The command prints the status as JSON and exits 0 only with `full_access`.
+   The command prints the status of each domain as JSON. It exits 0 only when
+   Reminders, iCloud Drive, and Photos, or the one that you name, report
+   `full_access`. Maps has no grant: it reports `not_required`, shows no
+   dialog, and does not change the exit status when the helper answers.
    It waits up to 120 seconds, so the person at the Mac has time to answer.
    While it waits, it prints one line on stderr and asks for an answer. If
    nobody answers, the dialog can stay open; answer it, then run the command
    again.
 
-   The domain argument is optional. Without it, the command authorizes every
-   domain that the helper serves today.
+   The domain argument is optional. Without it, the command runs for every
+   domain that the helper serves.
 
 4. Check the result without a prompt:
 
@@ -104,7 +107,7 @@ The helper serves four domains. Three have their own grant, and Maps has none:
 | Reminders | `ICLOUD_MCP_ENABLE_REMINDERS` | Prompt of the authorize command |
 | iCloud Drive | `ICLOUD_MCP_ENABLE_DRIVE` | Prompt of the authorize command |
 | Photos | `ICLOUD_MCP_ENABLE_PHOTOS` | Prompt of the authorize command |
-| Maps | `ICLOUD_MCP_ENABLE_MAPS` | None. `helper status` reports `not_required` |
+| Maps | `ICLOUD_MCP_ENABLE_MAPS` | None. `helper status` and `helper authorize` report `not_required` |
 
 Maps tools send data to Apple: each `get_travel_time`, `search_places`, `geocode_address`, and `reverse_geocode` call sends its addresses, coordinates, or search text to Apple's Maps service, which answers through the signed helper, and the server process opens no network connection of its own. The other three domains read local data. See [Maps](maps.md).
 
