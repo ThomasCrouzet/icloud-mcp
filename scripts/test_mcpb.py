@@ -31,7 +31,6 @@ HELPER_GATES = (
     ("enable_reminders", "enableRemindersEnvVar"),
     ("enable_drive", "enableDriveEnvVar"),
     ("enable_photos", "enablePhotosEnvVar"),
-    ("enable_maps", "enableMapsEnvVar"),
 )
 HELPER_WORDS = ("Reminders", "Drive", "Photos")
 
@@ -402,7 +401,6 @@ class HelperGateTests(unittest.TestCase):
             sorted(variables.values()),
             [
                 "ICLOUD_MCP_ENABLE_DRIVE",
-                "ICLOUD_MCP_ENABLE_MAPS",
                 "ICLOUD_MCP_ENABLE_PHOTOS",
                 "ICLOUD_MCP_ENABLE_REMINDERS",
             ],
@@ -438,16 +436,6 @@ class HelperGateTests(unittest.TestCase):
         for word in HELPER_WORDS:
             self.assertIn(word, manifest["description"], word)
         self.assertIn("helper authorize", manifest["long_description"])
-
-    def test_darwin_long_description_names_the_maps_effect(self):
-        # Maps is the one domain that sends data to Apple, so the bundle page
-        # says so next to its switch. The short listing text stays unchanged.
-        manifest = mcpb.manifest_for("darwin/arm64", f"v{VERSION}")
-        self.assertIn("Maps", manifest["long_description"])
-        self.assertIn("sends", manifest["long_description"])
-        option = manifest["user_config"]["enable_maps"]
-        self.assertIn("Apple", option["description"])
-        self.assertEqual(str(option.get("default")).lower(), "false")
 
     def test_verify_requires_each_gate_on_darwin(self):
         bundle = self.bundle()

@@ -39,7 +39,6 @@ func (timeoutMail) CreateDraft(context.Context, maildomain.DraftInput) (maildoma
 type timeoutReminders struct{ mcptools.RemindersService }
 type timeoutDrive struct{ mcptools.DriveService }
 type timeoutPhotos struct{ mcptools.PhotosService }
-type timeoutMaps struct{ mcptools.MapsService }
 
 func timeoutMailCapabilities() config.CapabilitySet {
 	return config.CapabilitySet{MailRead: true, MailSend: true}
@@ -165,7 +164,6 @@ func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 			RemindersLists: true, RemindersListsDelete: true,
 			DriveRead: true, DriveWrite: true, DriveDelete: true,
 			PhotosRead: true, PhotosWrite: true,
-			MapsRead: true,
 		}),
 		"send-only": mcptools.NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 			MailSend: true,
@@ -180,7 +178,7 @@ func TestProtocolTimeoutRegisteredManifest(t *testing.T) {
 			s := newMCPServer(red, plan)
 			mcptools.RegisterUnified(s, mcptools.Deps{
 				Service: &icloud.MockService{}, ContactsService: &timeoutContacts{}, MailService: &timeoutMail{},
-				RemindersService: &timeoutReminders{}, DriveService: &timeoutDrive{}, PhotosService: &timeoutPhotos{}, MapsService: &timeoutMaps{},
+				RemindersService: &timeoutReminders{}, DriveService: &timeoutDrive{}, PhotosService: &timeoutPhotos{},
 				Audit: security.NewAuditLogger(io.Discard), Redactor: red,
 			}, plan)
 			c := timeoutProtocolClient(t, s)

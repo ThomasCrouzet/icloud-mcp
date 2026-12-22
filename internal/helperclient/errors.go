@@ -25,7 +25,6 @@ const (
 	CodeUnavailable     = machelper.CodeUnavailable
 	CodePayloadTooLarge = machelper.CodePayloadTooLarge
 	CodeTimeout         = machelper.CodeTimeout
-	CodeRateLimited     = machelper.CodeRateLimited
 	CodeProtocolError   = machelper.CodeProtocolError
 	CodeOutcomeUnknown  = machelper.CodeOutcomeUnknown
 	CodeInternal        = machelper.CodeInternal
@@ -46,21 +45,7 @@ const (
 	ReasonDeadline               = machelper.ReasonDeadline
 	ReasonBadResponse            = machelper.ReasonBadResponse
 	ReasonBadToken               = "bad_token"
-
-	// Maps reasons. The helper declares the same values in Errors.swift.
-	ReasonAppleRateLimit = "apple_rate_limit"
-	ReasonNoResult       = "no_result"
-	ReasonNoDirection    = "no_direction"
-	ReasonUpstream       = "upstream"
 )
-
-// MaxRetryAfterSeconds bounds the retry delay of a rate limit. It equals the
-// length of the Maps call window, so a longer delay is a protocol error.
-const MaxRetryAfterSeconds = 60
-
-// RateLimitRetrySeconds is the delay that the Maps helper reports after a
-// throttle: the cool-down of decision 0011.
-const RateLimitRetrySeconds = 30
 
 // Endpoint is a running helper: its socket path and the session token. The
 // token stays in memory only.

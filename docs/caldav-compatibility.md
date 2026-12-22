@@ -299,14 +299,19 @@ contains `;`, `,`, and `:`, then read the stored property back.
 - A `sync-collection` REPORT at `sync-level` 1 returns 207 with the changed
   members, the collection href itself, and one new sync token.
 - A deleted member appears as a response element with status 404 and no data.
-  The client takes the UID from the resource name, which this server always
-  writes as `<uid>.ics`. A deleted resource with another name counts as an
+  The client takes the UID from the resource name, which is `<uid>.ics` for an
+  event that this server creates. iCloud keeps the resource name that another
+  client chose (measured on 2026-12-22), and the report holds no other
+  identifier. For such an event, `deletedUids` holds the resource name without
+  `.ics`, not the UID. Take a new baseline and do one full read when a deleted
+  UID matches no known event. A name that cannot be a UID counts as an
   unidentified deletion and asks for a new baseline.
-- `DAV:limit` with `nresults` was ignored: the server returned 207 with the
+- `DAV:limit` with `nresults` was ignored (measured on 2026-12-22): the server returned 207 with the
   complete set and never 507. `get_calendar_changes` therefore bounds one page
   at 200 items itself and pages the rest with a continuation.
-- An unknown or expired token returns 403 with `<D:valid-sync-token/>`. The
-  CardDAV server returns 412 with the same element. Both map to
+- An unknown token returns 403 with `<D:valid-sync-token/>`, and the CardDAV
+  server returns 412 with the same element (measured on 2026-12-22). No run
+  measured a token that expired. Both map to
   `sync_token_invalid`, and the check runs before any request. The element is
   read from the parsed `DAV:error` body, never from a substring of the body, so
   a message that only mentions its name keeps the HTTP classification.

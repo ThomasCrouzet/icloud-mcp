@@ -86,21 +86,20 @@ all three Mail gates and the test-only write and self-recipient gates.
 
 ## Assumed server behaviors
 
-The code depends on server behaviors that no dated live run backs yet. The
+The code depends on server behaviors that the RFCs do not guarantee. The
 [assumed iCloud behaviors record](research/0011-assumed-icloud-behaviors-20261221.md)
-lists each one with its evidence and its method. Each row below is `not
-verified` until that record holds a measured result.
+lists each one with its evidence, its method, and the live run of 2026-12-22.
 
 | Behavior the code assumes | Where | Status |
 |---|---|---|
-| iCloud ignores `DAV:limit` in a sync report and never answers 507 | `internal/icloud/sync.go` | not verified |
-| An expired sync token is 403 with `valid-sync-token` for CalDAV | `internal/icloud/sync.go` | not verified |
-| An expired sync token is 412 with `valid-sync-token` for CardDAV | `internal/contacts/sync.go` | not verified |
-| The name of a deleted calendar resource is the UID plus `.ics` | `internal/icloud/sync.go` | not verified |
-| A CardDAV sync report can leave out the card data | `internal/contacts/sync.go` | not verified |
-| IMAP accepts the local part of the address as the login name | `internal/mail/imapadapter/session.go` | not verified |
+| iCloud ignores `DAV:limit` in a sync report and does not answer 507 | `internal/icloud/sync.go` | measured on 2026-12-22 |
+| An expired sync token is 403 with `valid-sync-token` for CalDAV | `internal/icloud/sync.go` | measured on 2026-12-22 for an unknown token; an expired token is not verified |
+| An expired sync token is 412 with `valid-sync-token` for CardDAV | `internal/contacts/sync.go` | measured on 2026-12-22 for an unknown token; an expired token is not verified |
+| The name of a deleted calendar resource is the UID plus `.ics` | `internal/icloud/sync.go` | refuted on 2026-12-22 for an event that a client stored under another name; `deletedUids` then holds that name |
+| A CardDAV sync report can leave out the card data | `internal/contacts/sync.go` | measured on 2026-12-22 |
+| IMAP accepts the local part of the address as the login name | `internal/mail/imapadapter/session.go` | measured on 2026-12-22 for one account; the client falls back to the full address |
 | A MODSEQ value can guard a flag write | `internal/mail/imapadapter/condstore.go` | recorded for one session by [probe 0005](research/0005-icloud-imap-probe-20261205.md); across sessions not verified |
-| iCloud answers an `addressbook-multiget` with `address-data` | `internal/contacts/sync.go` after #386 | not verified |
+| iCloud answers an `addressbook-multiget` with `address-data` | `internal/contacts/sync.go` | measured on 2026-12-22 with 3 cards |
 
 ## Recording a live run
 

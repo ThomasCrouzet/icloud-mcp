@@ -21,7 +21,6 @@ const (
 	envReminders          = "ICLOUD_MCP_ENABLE_REMINDERS"
 	envDrive              = "ICLOUD_MCP_ENABLE_DRIVE"
 	envPhotos             = "ICLOUD_MCP_ENABLE_PHOTOS"
-	envMaps               = "ICLOUD_MCP_ENABLE_MAPS"
 	envMailAddress        = "ICLOUD_MAIL_ADDRESS"
 	envDraftsMailbox      = "ICLOUD_MCP_DRAFTS_MAILBOX"
 	envSMTPRecipients     = "ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS"
@@ -120,9 +119,6 @@ func (p Preset) Environment(options EnvironmentOptions) ([]Variable, error) {
 	if p.PhotosGate(goos) {
 		variables = append(variables, Variable{Name: envPhotos, Value: "true"})
 	}
-	if p.MapsGate(goos) {
-		variables = append(variables, Variable{Name: envMaps, Value: "true"})
-	}
 	if mailAddress != "" {
 		variables = append(variables, Variable{Name: envMailAddress, Value: mailAddress})
 	}
@@ -220,8 +216,6 @@ func CustomPreset(tokens []string) (Preset, error) {
 			preset.Drive = true
 		case strings.HasPrefix(token, "photos."):
 			preset.Photos = true
-		case strings.HasPrefix(token, "maps."):
-			preset.Maps = true
 		}
 		if _, read := readOnlyTokens[token]; !read {
 			preset.ReadOnly = false
@@ -239,9 +233,6 @@ var readOnlyTokens = map[string]struct{}{
 	"reminders.read":        {},
 	"drive.read":            {},
 	"photos.read":           {},
-	// maps.read changes nothing in the account. It sends text to Apple, which
-	// the Maps description and docs/maps.md state.
-	"maps.read": {},
 }
 
 func containsToken(tokens []string, wanted string) bool {

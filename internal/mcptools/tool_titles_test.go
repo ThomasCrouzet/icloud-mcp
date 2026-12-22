@@ -45,17 +45,7 @@ func TestEveryToolHasTitle(t *testing.T) {
 	if len(noTitle) > 0 {
 		t.Errorf("%d tools have no title: %v", len(noTitle), noTitle)
 	}
-	// The full preset leaves the Maps tools out: they send text to Apple and
-	// need their own gate. Their titles must still exist and stay unique.
-	for _, name := range mapsReadToolNames() {
-		title, ok := toolTitles[name]
-		if !ok || title == "" {
-			t.Errorf("Maps tool %s has no title", name)
-		} else if other, dup := titles[title]; dup {
-			t.Errorf("tools %s and %s share the title %q", other, name, title)
-		}
-	}
-	if want := len(decoded.Result.Tools) + len(mapsReadToolNames()); len(toolTitles) != want {
-		t.Errorf("toolTitles has %d entries for %d tools", len(toolTitles), want)
+	if len(toolTitles) != len(decoded.Result.Tools) {
+		t.Errorf("toolTitles has %d entries for %d tools", len(toolTitles), len(decoded.Result.Tools))
 	}
 }

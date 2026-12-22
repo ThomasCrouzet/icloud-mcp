@@ -1,14 +1,51 @@
 # 0011 Maps domain: travel time, place search, and geocoding
 
-- Status: go, accepted 2026-12-10, with two open measurements.
+- Status: no-go since 2026-12-22. The first decision was go, on 2026-12-10. The
+  domain was built, then removed before any release. See "Removal of 2026-12-22".
 - Issue: #339. Implementation: #343.
 - Scope: one helper domain, one capability token, four read tools, one new
   network effect. No new credential and no resource scope.
 - Decision owner: maintainers.
+- Everything after the section "Removal of 2026-12-22" is history. It describes
+  code that is no longer in the product.
 - Correction note, 2026-12-22: see "Correction of 2026-12-22" below. It changes
   the retry, the retry delay, the timeout row, and the budget clock.
 
-## Decision
+## Removal of 2026-12-22
+
+The tools worked. The project removed them because of the Apple Developer Program
+License Agreement, version of 2026-10-29, which applies to the signed helper.
+
+Attachment 6, section 2.4, says:
+
+> You may not surface Map Data within Your Application, website, or web
+> application without displaying the corresponding Apple map provided through the
+> Apple Maps Service (e.g., if You surface an address result through the Apple
+> Maps Service, You must display the corresponding map with the address result).
+
+The agreement defines Map Data as "any content, data or information provided
+through the Apple Maps Service". The definition names coordinates, transit data,
+and points of interest.
+
+An MCP tool returns text to a model. The server has no screen and cannot make the
+host display an Apple map. The four tools therefore cannot meet this condition. A
+link to Apple Maps in the result does not display the map either.
+
+Section 2.7 lets Apple revoke the access to the service. Section 5.4 of the
+agreement lets Apple revoke certificates in its sole discretion. The same Developer ID signs the helper for Reminders,
+iCloud Drive, and Photos, so the four tools put these domains at risk too.
+
+This is the reading of the maintainers, not legal advice. Apple did not comment on
+this project. The earlier decision checked the technical behavior and did not
+check these terms.
+
+Reopen this decision only when one of these holds:
+
+1. Apple changes the terms so that an app can return Map Data without a map.
+2. The product gets a user interface that displays the corresponding Apple map
+   with each result.
+
+## First decision, 2026-12-10
 
 | Question | Decision | Decisive evidence |
 |----------|----------|-------------------|
@@ -158,7 +195,7 @@ Reopen this decision when one of these holds:
 
 ## Consequences
 
-- The project no longer claims that every helper call stays on the Mac. The
+- At that time, the project no longer claimed that every helper call stays on the Mac. The
   README sentence changes, and `docs/architecture.md` gains the Maps row.
 - The helper gains one outbound client. The server gains no destination.
 - A user who enables Maps accepts that addresses and search text reach Apple.

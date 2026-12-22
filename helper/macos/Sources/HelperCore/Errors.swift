@@ -9,8 +9,6 @@ public enum ErrorCode: String, Sendable, Equatable {
     case unavailable
     case payloadTooLarge = "payload_too_large"
     case timeout
-    /// The upstream service limits the calls. The error carries a retry delay.
-    case rateLimited = "rate_limited"
     case internalError = "internal"
 }
 
@@ -80,25 +78,6 @@ public enum ErrorReason {
     /// A restore of the version that is already the current content.
     public static let versionIsCurrent = "version_is_current"
     public static let versionIsConflict = "version_is_conflict"
-
-    // Maps reasons. The tools send their text to Apple, so no reason or
-    // message names a caller value.
-    /// The call budget is spent, or MapKit refused the call as a throttle.
-    public static let appleRateLimit = "apple_rate_limit"
-    /// A search or a geocode found nothing.
-    public static let noResult = "no_result"
-    /// MapKit has no route for the pair, or it declined to answer.
-    public static let noDirection = "no_direction"
-    /// Another MapKit error, or the call timeout.
-    public static let upstream = "upstream"
-    public static let invalidMode = "invalid_mode"
-    public static let invalidCoordinate = "invalid_coordinate"
-    public static let invalidPlace = "invalid_place"
-    public static let invalidRadius = "invalid_radius"
-    public static let invalidLimit = "invalid_limit"
-    public static let invalidDeparture = "invalid_departure"
-    public static let departureTooFar = "departure_too_far"
-    public static let emptyText = "empty_text"
 }
 
 public struct HelperError: Error, Sendable, Equatable {
@@ -106,26 +85,12 @@ public struct HelperError: Error, Sendable, Equatable {
     public let reason: String
     public let message: String
     public let currentLastModified: String?
-    /// Seconds before a caller retries. Only a rate limit sets it.
-    public let retryAfterSeconds: Int?
-    /// Short machine values that name an upstream failure, for example the
-    /// error domain and code. Never a caller value.
-    public let details: [String: String]
 
-    public init(
-        code: ErrorCode,
-        reason: String,
-        message: String,
-        currentLastModified: String? = nil,
-        retryAfterSeconds: Int? = nil,
-        details: [String: String] = [:]
-    ) {
+    public init(code: ErrorCode, reason: String, message: String, currentLastModified: String? = nil) {
         self.code = code
         self.reason = reason
         self.message = message
         self.currentLastModified = currentLastModified
-        self.retryAfterSeconds = retryAfterSeconds
-        self.details = details
     }
 
     public static func validation(_ reason: String, _ message: String) -> HelperError {
@@ -156,15 +121,6 @@ public struct HelperError: Error, Sendable, Equatable {
         HelperError(code: .timeout, reason: reason, message: message)
     }
 
-    public static func rateLimited(
-        _ reason: String, _ message: String, retryAfterSeconds: Int
-    ) -> HelperError {
-        HelperError(
-            code: .rateLimited, reason: reason, message: message,
-            retryAfterSeconds: retryAfterSeconds
-        )
-    }
-
     /// The reason defaults to eventkit_error for the Reminders domain. Other
     /// domains name the reason of their own framework.
     public static func internalFailure(
@@ -180,16 +136,6 @@ public struct HelperError: Error, Sendable, Equatable {
         object["message"] = .string(message)
         if let currentLastModified {
             object["current_last_modified"] = .string(currentLastModified)
-        }
-        if let retryAfterSeconds {
-            object["retry_after_seconds"] = .number(Double(retryAfterSeconds))
-        }
-        if !details.isEmpty {
-            var detailObject = JSONObject()
-            for key in details.keys.sorted() {
-                detailObject[key] = .string(details[key] ?? "")
-            }
-            object["details"] = .object(detailObject)
         }
         return .object(object)
     }

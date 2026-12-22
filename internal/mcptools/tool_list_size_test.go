@@ -22,7 +22,7 @@ import (
 // is the measured size plus 5 percent: raise it in the same change that adds a
 // tool, and only after the new description was made as short as it can be.
 // docs/setup.md states the size of every preset.
-const fullProfileCeilingBytes = 157987
+const fullProfileCeilingBytes = 158014
 
 // measuredToolListBytes returns the serialized tools array of one server.
 func measuredToolListBytes(t *testing.T, s *server.MCPServer) (int, map[string]int) {

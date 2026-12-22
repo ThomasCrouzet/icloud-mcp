@@ -5,7 +5,6 @@ import DomainSupport
 import DriveDomain
 import HelperCore
 import PhotosDomain
-import MapsDomain
 import RemindersDomain
 
 // icloud-mcp macOS helper. LaunchServices starts it with
@@ -78,7 +77,6 @@ let domains: [any DomainHandling] = [
     RemindersDomain(store: EventKitStore(), context: routerContext),
     DriveDomain(store: FileDriveStore(), context: domainContext),
     PhotosDomain(library: PhotoKitLibrary(), context: domainContext),
-    MapsDomain(service: MapKitService(), context: domainContext),
 ]
 
 let registry = DomainRegistry(handlers: domains, enabled: Set(options.domains))

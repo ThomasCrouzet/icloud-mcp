@@ -23,7 +23,6 @@ let package = Package(
         .library(name: "DomainSupport", targets: ["DomainSupport"]),
         .library(name: "DriveDomain", targets: ["DriveDomain"]),
         .library(name: "PhotosDomain", targets: ["PhotosDomain"]),
-        .library(name: "MapsDomain", targets: ["MapsDomain"]),
     ],
     targets: [
         .target(
@@ -55,21 +54,15 @@ let package = Package(
             path: "Sources/PhotosDomain",
             swiftSettings: strict
         ),
-        .target(
-            name: "MapsDomain",
-            dependencies: ["HelperCore", "DomainSupport"],
-            path: "Sources/MapsDomain",
-            swiftSettings: strict
-        ),
         .executableTarget(
             name: "icloud-mcp-helper",
-            dependencies: ["HelperCore", "RemindersDomain", "DriveDomain", "PhotosDomain", "MapsDomain"],
+            dependencies: ["HelperCore", "RemindersDomain", "DriveDomain", "PhotosDomain"],
             path: "Sources/icloud-mcp-helper",
             swiftSettings: strict
         ),
         .testTarget(
             name: "HelperTests",
-            dependencies: ["HelperCore", "RemindersDomain", "DomainSupport", "DriveDomain", "PhotosDomain", "MapsDomain"],
+            dependencies: ["HelperCore", "RemindersDomain", "DomainSupport", "DriveDomain", "PhotosDomain"],
             path: "Tests/HelperTests",
             swiftSettings: strict
         ),

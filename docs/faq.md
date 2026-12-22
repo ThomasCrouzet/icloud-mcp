@@ -142,6 +142,11 @@ server does not support these services:
   data.
   [Decision 0014](decisions/0014-find-my-apple-tv-and-apple-events-no-go.md)
   records these reasons.
+- Apple Maps and Apple Music. The license terms of Apple are the reason, not the
+  code. Map data must appear with an Apple map, and an MCP tool returns text only.
+  The MusicKit terms do not say that an app can give playlist data to an AI model.
+  [Decision 0011](decisions/0011-maps-domain.md) and
+  [decision 0012](decisions/0012-apple-music-no-go.md) record these reasons.
 - Messages, Home, Hide My Email, Keychain passwords, and Health.
 
 The project uses no AppleScript or Apple Events (decision 0014).

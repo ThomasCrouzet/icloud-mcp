@@ -56,10 +56,8 @@ final class DriveVersionRouterTests: XCTestCase {
         XCTAssertTrue(domain.isMutation(.restoreVersion))
         XCTAssertFalse(domain.isMutation(.listVersions))
         XCTAssertFalse(domain.isMutation(.readVersion))
-        XCTAssertEqual(domain.workBudget(.restoreVersion), Limits.restoreWorkBudgetSeconds)
-        for op in DriveDomain.operations where op != .restoreVersion {
-            XCTAssertNil(domain.workBudget(op), "\(op)")
-        }
+        XCTAssertTrue(domain.isLongRunning(.restoreVersion))
+        XCTAssertFalse(domain.isLongRunning(.writeFile))
         XCTAssertFalse(domain.isInteractive(.restoreVersion))
         XCTAssertTrue(RequestOp.restoreVersion.isMutation)
         XCTAssertFalse(RequestOp.listVersions.isMutation)
@@ -313,8 +311,9 @@ final class DriveVersionBudgetTests: XCTestCase {
         let store = FakeDriveStore()
         store.versionDelay = 0.6
         store.restoreResult = restored("/a.txt")
-        let running = try RunningServer(directory: directory, registry: makeDriveRegistry(store, restoreBudget: 5)) { config in
+        let running = try RunningServer(directory: directory, registry: makeDriveRegistry(store)) { config in
             config.workTimeout = 0.2
+            config.longWorkTimeout = 5
             config.lateWorkerCeiling = 1000
         }
         cleanups.append { running.shutdown() }
@@ -343,8 +342,9 @@ final class DriveVersionBudgetTests: XCTestCase {
         let store = FakeDriveStore()
         store.versionDelay = 1.0
         store.restoreResult = restored("/a.txt")
-        let running = try RunningServer(directory: directory, registry: makeDriveRegistry(store, restoreBudget: 0.3)) { config in
+        let running = try RunningServer(directory: directory, registry: makeDriveRegistry(store)) { config in
             config.workTimeout = 0.1
+            config.longWorkTimeout = 0.3
             config.lateWorkerCeiling = 1000
         }
         cleanups.append { running.shutdown() }
@@ -360,6 +360,7 @@ final class DriveVersionBudgetTests: XCTestCase {
         XCTAssertEqual(Limits.restoreUploadWaitSeconds, 120)
         XCTAssertGreaterThan(Limits.restoreWorkBudgetSeconds, Limits.restoreUploadWaitSeconds)
         XCTAssertGreaterThan(Limits.restoreWorkBudgetSeconds, Limits.eventKitBudgetSeconds)
+        XCTAssertEqual(ServerConfig(socketPath: "/x", token: testToken).longWorkTimeout, Limits.restoreWorkBudgetSeconds)
     }
 }
 
