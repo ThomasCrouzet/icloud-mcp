@@ -52,16 +52,7 @@ func TestBoundsEqualTheHelperLimits(t *testing.T) {
 	}
 }
 
-// swiftCode returns the source of a Swift file without its line comments.
-func swiftCode(t *testing.T, path string) string {
-	t.Helper()
-	source, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return stripLineComments(string(source))
-}
-
+// stripLineComments removes the // comments of a Swift source.
 func stripLineComments(source string) string {
 	return regexp.MustCompile(`(?m)//.*$`).ReplaceAllString(source, "")
 }
