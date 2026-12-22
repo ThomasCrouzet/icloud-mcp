@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_docs  # noqa: E402
 
 ENV_EXAMPLE = (
-    "# It recognizes only the 6 product variables below.\n"
+    "# It recognizes only the 7 product variables below.\n"
     "ICLOUD_EMAIL=\n"
     "ICLOUD_MCP_READ_ONLY=true\n"
     "ICLOUD_MCP_PERMISSIONS=\n"
@@ -366,7 +366,7 @@ class CheckDocsTest(unittest.TestCase):
         # The fixture gains one deprecated key in every source of the inventory.
         key = "ICLOUD_MCP_ENABLE_MAIL_SEND"
         (self.root / ".env.example").write_text(
-            ENV_EXAMPLE.replace("only the 6 product", "only the 7 product")
+            ENV_EXAMPLE.replace("only the 7 product", "only the 8 product")
             + f"# {env_comment}\n{key}=\n",
             encoding="utf-8",
         )
@@ -403,12 +403,12 @@ class CheckDocsTest(unittest.TestCase):
         self.assertFails("ICLOUD_MCP_ENABLE_MAIL_SEND must say")
 
     def test_env_example_header_with_a_wrong_count_fails(self):
-        text = ENV_EXAMPLE.replace("only the 6 product", "only the 5 product")
+        text = ENV_EXAMPLE.replace("only the 7 product", "only the 6 product")
         (self.root / ".env.example").write_text(text, encoding="utf-8")
-        self.assertFails(".env.example states 5 product variables, source has 6")
+        self.assertFails(".env.example states 6 product variables, source has 7")
 
     def test_env_example_header_that_states_no_count_fails(self):
-        text = ENV_EXAMPLE.replace("It recognizes only the 6 product variables below.", "Variables follow.")
+        text = ENV_EXAMPLE.replace("It recognizes only the 7 product variables below.", "Variables follow.")
         (self.root / ".env.example").write_text(text, encoding="utf-8")
         self.assertFails(".env.example does not state the environment variable count")
 
