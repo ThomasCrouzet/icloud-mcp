@@ -727,11 +727,27 @@ Manual recovery. The owner runs these steps. No step belongs to the job.
    (`sha256:` and 64 hex digits), `name`, and `state` (`uploaded` when the upload
    is complete). It prints nothing when no release has the tag.
 
-2. Compare the names and the digests with `dist/` of the failed run. The
-   checksums file of the run lists the digests of the archives and bundles.
-3. A draft that a failed upload left behind holds no published bytes. Delete the
-   draft without `--cleanup-tag`, then use "Re-run failed jobs" on the same
-   workflow run. The same run keeps the same candidate bytes:
+2. Compare the names and the digests with the candidate bytes of the failed
+   run. `dist/` exists only inside the job, so download the candidate artifact
+   of that run. Replace `RUN_ID` (list the runs with
+   `gh run list --repo ThomasCrouzet/icloud-mcp --workflow ci.yml --branch vX.Y.Z --event push`)
+   and `vX.Y.Z`:
+
+   ```bash
+   gh run download RUN_ID --repo ThomasCrouzet/icloud-mcp -n release-candidates-vX.Y.Z -D candidates
+   ```
+
+   The artifact expires 7 days after the run (`retention-days: 7` in `ci.yml`).
+   An expired artifact cannot be downloaded, and a re-run of the job then stops
+   at `Download the tested candidate bytes`, before any upload. The checksums
+   file in `candidates/` lists the digests of the archives and bundles.
+3. A draft that a failed upload left behind holds no published bytes. Check that
+   step 1 printed `"draft":true`: the same command on a published release
+   deletes it. Delete the draft without `--cleanup-tag`, then use "Re-run failed
+   jobs" on the same workflow run. Within 7 days of that run, the re-run uses
+   the same candidate bytes (step 2). After 7 days the artifact is gone, and the
+   re-run stops before any upload. Do not build the same tag again, because a
+   new build has other bytes. Fix the problem in a new patch release (step 5):
 
    ```bash
    gh release delete vX.Y.Z --repo ThomasCrouzet/icloud-mcp --yes
