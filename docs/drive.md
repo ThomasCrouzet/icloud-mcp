@@ -43,7 +43,7 @@ and `denied` otherwise.
 | `write_drive_file` | `drive.write` | Creates a file, or replaces one only with its `modified` token |
 | `move_drive_item` | `drive.write` | Moves or renames one item. The target must not exist |
 | `evict_drive_item` | `drive.write` | Removes the local copy to free space. The item stays in iCloud |
-| `restore_drive_file_version` | `drive.write` | Destructive. Replaces the current text of a file with an earlier version, only with the current `modified` token. Waits at most 120 seconds until iCloud reports the file as uploaded. A success does not prove the upload of the restored text |
+| `restore_drive_file_version` | `drive.write` | Destructive. Replaces the current text of a file with an earlier version, only with the current `modified` token. Waits at most 120 seconds until iCloud reports the file as uploaded, and does not wait when macOS says that the file is not an iCloud item. A success does not prove the upload of the restored text |
 | `delete_drive_item` | `drive.delete` | Moves one item to the Trash after an exact name confirmation. A folder that holds entries needs `recursive` |
 
 Global read-only removes every write and delete tool. A write or delete token
@@ -340,7 +340,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
 | `validation` | `version_type_differs` | A restore refuses a version with another file name extension before any write. Read the version with `read_drive_file_version`, then write its text with `write_drive_file`. |
 | `validation` | `unknown_op` | The helper app is older than the server and does not know the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
-| `outcome_unknown` | `unconfirmed` | A restore did not confirm the upload in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left the content as it was and not equal to the version. Read the item before any retry. |
+| `outcome_unknown` | `unconfirmed` | iCloud did not report the restored file as uploaded in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left the content as it was and not equal to the version. Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |

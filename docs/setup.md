@@ -118,8 +118,8 @@ context on every turn. These are the serialized `tools/list` sizes, measured by
 | Default profile, without any optional domain | 8 | 16,318 |
 | Calendar, Contacts, and Mail through explicit permissions | 33 | 82,350 |
 | Preset `read-only` on macOS, Mail address confirmed | 19 | 41,222 |
-| Preset `assistant` on macOS, Mail address confirmed | 38 | 90,697 |
-| Preset `full` on macOS | 70 | 150,778 |
+| Preset `assistant` on macOS, Mail address confirmed | 38 | 90,789 |
+| Preset `full` on macOS | 70 | 150,833 |
 
 `TestSetupPageStatesTheToolListSizes` fails when a value in this table differs
 from the measured size by more than 0.2 percent.

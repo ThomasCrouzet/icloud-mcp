@@ -209,8 +209,8 @@ Apple wording of the first correction.
   helper for that time, and ends as `outcome_unknown` with reason `unconfirmed`.
   The text of the version is already in the file. The helper takes no shortcut
   on `FileManager.isUbiquitousItem(at:) == false`, because that answer can also
-  mean "unknown". The live check on a real Drive file decides whether to change
-  this.
+  mean "unknown". The live check for 1.15.0 did not wait on a real Drive file,
+  so this rule stays.
 - **Apple wording (replaces the quotation in the first correction).** Apple
   documents `NSURLUbiquitousItemIsUploadedKey` as "a Boolean value that
   indicates whether the system uploads the item's data to iCloud storage", and
@@ -256,6 +256,7 @@ Apple wording of the first correction.
   the text.
 - **A success does not prove the upload.** The live check restored a small file
   in iCloud Drive, and the call returned a success in less than 0.1 seconds. The
-  upload wait ended at once, so it proved nothing about the restored text. The
-  tool description and `docs/drive.md` now say so. The wait stays, because it
+  upload wait ended at once, so it proved nothing about the upload of the
+  restored text. The text in the file on the Mac was correct. The tool
+  description and `docs/drive.md` now say so. The wait stays, because it
   still reports a file that iCloud does not report as uploaded.

@@ -480,7 +480,7 @@ public struct DriveRouter: Sendable {
             // outcome_unknown for a mutation.
             return .timeout(
                 ErrorReason.changeUnconfirmed,
-                "the restore replaced the file, but iCloud did not confirm the upload in time; read the file again before a retry"
+                "the restore replaced the file, but iCloud did not report the file as uploaded in time; read the file again before a retry"
             )
         case .failed(let message):
             return .internalFailure(message, reason: ErrorReason.fileError)

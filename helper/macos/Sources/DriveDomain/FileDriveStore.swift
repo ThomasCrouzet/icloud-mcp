@@ -697,8 +697,8 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// restore), holds the single change slot of the helper, and ends as
     /// `uploadUnconfirmed`, with the restored text already in the file. The
     /// `false` of `FileManager.isUbiquitousItem(at:)` is no shortcut, because
-    /// it can also mean "unknown". A file in iCloud Drive is expected to report
-    /// true, and the live check on a real Drive file decides.
+    /// it can also mean "unknown". In the live check for 1.15.0, a restore of
+    /// a real iCloud Drive file did not wait, so this rule stays.
     private func waitForUpload(_ url: URL, seconds: TimeInterval) throws {
         let deadline = Date().addingTimeInterval(seconds)
         while true {

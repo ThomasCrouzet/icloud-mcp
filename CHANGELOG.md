@@ -32,7 +32,8 @@ the same release as the binary.
   earlier versions of an iCloud Drive file. `restore_drive_file_version`
   replaces the current text with an earlier version. It refuses a conflict
   version and a version with another file name extension, waits up to 120
-  seconds until iCloud reports the file as uploaded, and returns
+  seconds until iCloud reports the file as uploaded (no wait when macOS says
+  that the file is not an iCloud item), and returns
   `outcome_unknown` when the file state cannot prove the write. A success does
   not prove the upload of the restored text. The `full` preset registers 70 tools on macOS. (#345)
 - `list_photo_albums` returns the kind `shared_album` and accepts an optional

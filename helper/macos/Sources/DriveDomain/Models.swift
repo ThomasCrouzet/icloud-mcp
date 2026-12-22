@@ -227,7 +227,7 @@ public enum DriveStoreError: Error, Sendable, Equatable {
     /// The restore replaced the file, but the helper could not finish the
     /// steps after the replace. The file changed, so the outcome is unknown.
     case restoreResultUnknown
-    /// The restore replaced the file, but the upload was not confirmed in the
+    /// The restore replaced the file, but iCloud did not report the file as uploaded in the
     /// bound. The change can still land.
     case uploadUnconfirmed
     case failed(String)
