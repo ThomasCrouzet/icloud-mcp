@@ -91,7 +91,10 @@ instructions.
 An address in a travel request costs one MapKit call to find its coordinate. A
 travel request with two addresses uses three calls. A request that needs more
 calls than the budget has left is refused whole, before any call starts. A
-retry uses the budget like any other call.
+retry uses the budget like any other call. A request keeps the slots that it
+reserved, also when it stops early: a slot that a request reserved but did not
+use is not given back. A failed first call, a spent request cap, or a tool
+deadline does not refund a slot. The helper never goes above 12 calls in 60 s.
 
 The budget belongs to the helper process. Each server process starts its own
 helper, so a restart resets it. It counts on a monotonic clock that also runs
@@ -132,7 +135,7 @@ Maps uses the public codes and adds `details.reason`. See
 | `unavailable` | `launch_failed` | An installed helper from an older release does not serve Maps and exits at start. Install `IcloudMcpHelper.app` from the same release as the binary |
 | `validation` | `invalid_mode`, `invalid_coordinate`, `invalid_place`, `invalid_radius`, `invalid_limit`, `empty_text`, `invalid_departure`, `departure_too_far`, `unknown_field`, `missing_field`, `invalid_field` | Fix the argument. The message names the field, never its value |
 | `not_found` | `no_result` | The search or the address found nothing. Change the text |
-| `unavailable` | `no_direction` | MapKit has no route for this pair and mode (error 5), or error 4 inside the budget. Try another mode or a nearer pair |
+| `unavailable` | `no_direction` | MapKit has no route for this pair and mode (error 5 on a directions call), or error 4 on a directions call inside the budget. Try another mode or a nearer pair |
 | `rate_limited` | `apple_rate_limit` | Wait `retry_after_seconds`, then retry once |
 | `unavailable` | `upstream` | Another MapKit error. `details` holds the error domain and code |
 | `timeout` | `deadline` | The tool deadline ended the call. `retryable` is false. A new call is safe, but the helper may still hold the first one, so it can meet `rate_limited` |
@@ -144,8 +147,11 @@ When the call used the last free call, or the budget was already spent, it is
 `rate_limited`. This includes the twelfth call of a window: a refused call never
 reaches MapKit, so error 4 at that point is more likely the throttle. A wrong
 guess costs the caller one retry after the delay. Error 5 (`MKErrorDomain`,
-directions not found) is always `no_direction`, and it starts no cool-down.
-Error 3 is always `rate_limited`.
+directions not found) on a directions call is always `no_direction`, and it
+starts no cool-down. Error 5 gives `no_direction` for directions only. A
+geocode, a reverse geocode, or a search that fails with error 5 is `upstream`,
+and `details` holds the domain and the code 5. Error 3 is always
+`rate_limited`.
 
 ## Known limits
 

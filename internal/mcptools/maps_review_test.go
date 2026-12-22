@@ -188,3 +188,41 @@ func TestPagesDoNotClaimThatTheFullPresetGrantsEveryEffect(t *testing.T) {
 		t.Error("docs/setup.md: the full preset paragraph still claims every effect")
 	}
 }
+
+// TestPagesStateTheBudgetSlotRuleAndThatCodeFiveIsForDirectionsOnly pins two
+// sentences of the second review. A request keeps the budget slots that it
+// reserved, also when it stops early, and MapKit error 5 gives no_direction
+// for directions only. Each page that names error 5 says which calls it covers.
+func TestPagesStateTheBudgetSlotRuleAndThatCodeFiveIsForDirectionsOnly(t *testing.T) {
+	maps := readDocFile(t, "../../docs/maps.md")
+	flat := strings.Join(strings.Fields(maps), " ")
+	for _, want := range []string{
+		"A request keeps the slots that it reserved, also when it stops early",
+		"a slot that a request reserved but did not use is not given back",
+		"Error 5 gives `no_direction` for directions only.",
+		"A geocode, a reverse geocode, or a search that fails with error 5 is `upstream`",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("docs/maps.md lacks %q", want)
+		}
+	}
+	for _, path := range []string{"../../docs/maps.md", "../../docs/error-codes.md", "../../docs/decisions/0011-maps-domain.md"} {
+		page := readDocFile(t, path)
+		for _, line := range strings.Split(page, "\n") {
+			if !strings.HasPrefix(line, "| `unavailable` | `no_direction` |") && !strings.HasPrefix(line, "| `MKErrorDomain` 5") {
+				continue
+			}
+			if !strings.Contains(line, "directions call") && !strings.Contains(line, "on a geocode") {
+				t.Errorf("%s: a row about error 5 does not say that it covers directions calls: %s", path, line)
+			}
+		}
+	}
+	errors := strings.Join(strings.Fields(readDocFile(t, "../../docs/error-codes.md")), " ")
+	if !strings.Contains(errors, "Error 5 on a geocode, a reverse geocode, or a search is `upstream`, not `no_direction`") {
+		t.Error("docs/error-codes.md does not say that error 5 on a place call is upstream")
+	}
+	adr := strings.Join(strings.Fields(readDocFile(t, "../../docs/decisions/0011-maps-domain.md")), " ")
+	if !strings.Contains(adr, "Code 5 gives `no_direction` for directions only") {
+		t.Error("ADR 0011 does not say that code 5 gives no_direction for directions only")
+	}
+}

@@ -186,7 +186,7 @@ text appears in an error.
 | `unavailable` | `launch_failed` | A helper from an older release does not serve Maps and exits at start. Install `IcloudMcpHelper.app` from the same release as the binary. |
 | `validation` | `invalid_mode`, `invalid_coordinate`, `invalid_place`, `invalid_radius`, `invalid_limit`, `empty_text`, `invalid_departure`, `departure_too_far`, `unknown_field`, `missing_field`, `invalid_field` | Fix the argument. The departure is at most 7 days ahead. |
 | `not_found` | `no_result` | The search or the address found nothing. Change the text. |
-| `unavailable` | `no_direction` | MapKit has no route for this pair and mode (error 5), or error 4 inside the budget. Try another mode. |
+| `unavailable` | `no_direction` | MapKit has no route for this pair and mode (error 5 on a directions call), or error 4 on a directions call inside the budget. Error 5 on a geocode, a reverse geocode, or a search is `upstream`, not `no_direction`. Try another mode. |
 | `rate_limited` | `apple_rate_limit` | The helper budget of 12 calls in 60 s is spent, or MapKit refused a burst. Wait `retry_after_seconds` (1 to 60), then retry once. Neither the helper nor the server waits for it. |
 | `unavailable` | `upstream` | Another MapKit error. `details` holds the MapKit error domain and code only. |
 | `timeout` | `deadline` | The 25 s tool deadline ended the call. `retryable` is false. The helper may finish in the background and keep its budget spent, so a new call is safe but can meet `rate_limited`. |

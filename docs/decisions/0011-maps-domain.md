@@ -81,7 +81,8 @@ What a user can conclude from this boundary:
 | Not macOS, or the helper is absent | `unavailable` | `not_darwin` or `helper_unavailable` |
 | Bad input: mode, coordinate, radius, limit, text length | `validation` | One reason per rule |
 | Empty search or geocode result | `not_found` | `no_result` |
-| `MKErrorDomain` 5 (directions not found), with any budget | `unavailable` | `no_direction`, and no cool-down |
+| `MKErrorDomain` 5 (directions not found) on a directions call, with any budget | `unavailable` | `no_direction`, and no cool-down |
+| `MKErrorDomain` 5 on a geocode, a reverse geocode, or a search | `unavailable` | `upstream`, with the domain and the code in `details`. Code 5 gives `no_direction` for directions only |
 | `MKErrorDomain` 4 on a directions call, with a free call left after it | `unavailable` | `no_direction` |
 | `MKErrorDomain` 3, or code 4 on a directions call that left no free call | `rate_limited` | `apple_rate_limit`, with `retry_after_seconds` from 1 to 60 (30 to 60 after a MapKit throttle) |
 | Any other MapKit error | `unavailable` | `upstream`, with the domain and the code in `details` |
@@ -120,8 +121,9 @@ follow the corrected text.
    one. The window counts on a monotonic clock that also runs while the Mac
    sleeps, so a change of the system clock moves no call in or out of it.
 
-Also added: `MKErrorDomain` 5 is `no_direction` with any budget, and a placemark
-without a location is never reported as the coordinate 0,0.
+Also added: `MKErrorDomain` 5 on a directions call is `no_direction` with any
+budget, and on a place call it stays `upstream`. A placemark without a
+location is never reported as the coordinate 0,0.
 
 ## Open items
 
