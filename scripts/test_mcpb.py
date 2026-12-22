@@ -132,6 +132,13 @@ class BundleTests(unittest.TestCase):
         with zipfile.ZipFile(summary["bundle"]) as archive:
             manifest = json.loads(archive.read("manifest.json"))
         self.assertEqual(manifest["manifest_version"], "0.4")
+        self.assertEqual(
+            manifest["privacy_policies"],
+            [
+                "https://github.com/ThomasCrouzet/icloud-mcp/blob/main/docs/privacy.md",
+                "https://www.apple.com/legal/privacy/",
+            ],
+        )
         self.assertEqual(manifest["server"]["type"], "binary")
         self.assertEqual(
             manifest["server"]["mcp_config"]["command"],

@@ -73,6 +73,10 @@ export const seo = {
     description:
       'Search and export the Photos library of a Mac from an MCP host, and change favorites and albums. icloud-mcp uses PhotoKit through a signed helper app.',
   },
+  privacy: {
+    description:
+      'What icloud-mcp reads, where it goes, and how to withdraw access. Results go to your AI app and its model. The project itself receives no data.',
+  },
   security: {
     description:
       'How icloud-mcp limits risk: fixed iCloud destinations, TLS 1.2 or later, secret redaction, a signed helper boundary, audit records, and read-only defaults.',

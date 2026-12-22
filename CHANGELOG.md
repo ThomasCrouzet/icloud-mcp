@@ -33,6 +33,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Research record 0011 lists the iCloud behaviors that the code assumes, with
   the results of a live run on 2026-12-22, and marks the unmeasured ones. (#392)
 
+- A [privacy policy](docs/privacy.md) states what the software reads, where the
+  data goes, and how to withdraw access. The MCPB manifest links to it and to the
+  Apple privacy policy.
+- The macOS helper gives a reason in the iCloud Drive access prompt.
+
 ### Not included
 
 - No Maps domain and no Apple Music domain, because of the Apple Developer
@@ -44,6 +49,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The Photos and Reminders access prompts of the macOS helper state that results
+  go to your AI app, which can send them to its AI model. The Photos prompt also
+  names the hidden flag and the location of photos.
+- The FAQ states that tool results go to the AI app that you connect. The README,
+  the FAQ, and the site credit the Apple trademarks.
 - Update `go-imap` to `v2.0.0-beta.10` and `mcp-go` to `v1.10.0`. (#408, #409)
 - `get_contact_changes` reads up to 25 changed cards with one
   `addressbook-multiget` REPORT when the sync report has no card data. It falls

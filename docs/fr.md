@@ -112,7 +112,11 @@ permissions. Les détails sont dans les
 ## Pour aller plus loin
 
 - [Questions fréquentes](faq.md) (en anglais)
+- [Politique de confidentialité](privacy.md) (en anglais) : les résultats vont à
+  votre application d'IA et à son modèle
 - [Code source et versions](https://github.com/ThomasCrouzet/icloud-mcp)
 
 ThomasCrouzet/icloud-mcp est un projet indépendant sous licence MIT. Il n'est
-ni affilié à Apple ni approuvé par Apple.
+ni affilié à Apple ni approuvé par Apple. iCloud et iCloud Drive sont des
+marques de service d'Apple Inc., déposées aux États-Unis et dans d'autres pays
+et régions.

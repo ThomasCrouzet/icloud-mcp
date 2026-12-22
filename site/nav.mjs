@@ -27,8 +27,8 @@ export const sidebar = [
     ],
   },
   {
-    label: 'Security',
-    items: [{ slug: 'security' }],
+    label: 'Security and privacy',
+    items: [{ slug: 'security' }, { slug: 'privacy' }],
   },
   {
     label: 'Reference',

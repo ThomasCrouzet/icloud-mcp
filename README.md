@@ -106,10 +106,10 @@ The server reads exactly **23 product environment variables**. The [configuratio
 - **Fixed destinations.** Calendar and Contacts use iCloud hosts on port 443. Mail uses `imap.mail.me.com:993` and `smtp.mail.me.com:587`. TLS 1.2 or later is required.
 - **Secrets stay out of the host file and out of output.** The host configuration names the password store only. The server removes your email and passwords from errors, results, and logs.
 - **The helper app is a separate boundary.** The helper reads Reminders, iCloud Drive, and Photos on your Mac, with no network connection. The helper and the server accept only each other's release signature.
-- **Your host sees your data.** Results go to the MCP host and its model. Their policies govern what happens next. Remote text, such as a message or an event, can contain instructions that try to steer the model. Start read-only, and enable only what you need.
+- **Your AI app sees your data.** Results go to the MCP host, which can send them to an AI model that another company operates. Their policies govern what happens next. Remote text, such as a message or an event, can contain instructions that try to steer the model. Start read-only, and enable only what you need.
 - **One process shares all credentials.** For stronger isolation, run separate processes with separate accounts.
 
-Read the [threat model and reporting policy](SECURITY.md) and the [security implementation](docs/security.md).
+Read the [privacy policy](docs/privacy.md), the [threat model and reporting policy](SECURITY.md), and the [security implementation](docs/security.md).
 
 ## Troubleshooting
 
@@ -136,4 +136,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md). Run `gofmt`, `make test`, and `make lin
 
 MIT. Copyright (c) 2026 Thomas Crouzet. See [LICENSE](LICENSE) and the [third-party notices](THIRD_PARTY_NOTICES.md). The Calendar tool shape was inspired by [mcp-icloud-calendar](https://github.com/roygabriel/mcp-icloud-calendar) (MIT). The code was rewritten, not copied.
 
-icloud-mcp is an independent project. It is not affiliated with or endorsed by Apple.
+icloud-mcp is an independent project. It is not affiliated with or endorsed by Apple. iCloud and iCloud Drive are service marks of Apple Inc., registered in the U.S. and other countries and regions. Apple, Mac, macOS, and Keychain are trademarks of Apple Inc., registered in the U.S. and other countries and regions.
