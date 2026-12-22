@@ -171,6 +171,44 @@ func TestFullPresetHoldsEveryAcceptedToken(t *testing.T) {
 	}
 }
 
+// TestFullPresetSummaryNamesEveryTokenItLeavesOut keeps the one-line summary
+// of the full preset true. The summary appears in the setup menu, so a claim
+// of "every capability token" that the preset does not meet misleads the
+// operator who picks it. Each accepted token that the preset omits must be
+// named in the summary, and the summary must not claim every token without an
+// exception.
+func TestFullPresetSummaryNamesEveryTokenItLeavesOut(t *testing.T) {
+	full, ok := PresetByName("full")
+	if !ok {
+		t.Fatal("the full preset is missing")
+	}
+	granted := make(map[string]struct{})
+	for _, token := range full.Tokens("darwin", true) {
+		granted[token] = struct{}{}
+	}
+	var omitted []string
+	for token := range parserTokens(t) {
+		if _, ok := granted[token]; !ok {
+			omitted = append(omitted, token)
+		}
+	}
+	if len(omitted) == 0 {
+		t.Skip("the full preset grants every accepted token")
+	}
+	for _, token := range omitted {
+		if !strings.Contains(full.Summary, token) {
+			t.Errorf("the full preset omits %q but its summary %q does not name it", token, full.Summary)
+		}
+	}
+	if strings.HasPrefix(full.Summary, "Every capability token,") {
+		t.Errorf("the full preset summary claims every capability token: %q", full.Summary)
+	}
+	const want = "Every capability token except maps.read, including every delete and Mail send."
+	if full.Summary != want {
+		t.Errorf("the full preset summary = %q, want %q", full.Summary, want)
+	}
+}
+
 func TestReadOnlyPresetGrantsNoEffect(t *testing.T) {
 	preset, ok := PresetByName(DefaultPresetName)
 	if !ok {

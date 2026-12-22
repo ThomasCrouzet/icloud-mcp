@@ -92,7 +92,7 @@ Reads are the default. No switch, flag, or missing setting grants an effect. The
 |---|---|---|---|
 | `read-only` (default) | Calendar and Contacts reads, plus Mail read after you confirm an iCloud Mail address | 14 (19 with Mail) | 14 (19 with Mail) |
 | `assistant` | The reads above, plus event create and update and Mail drafts; on macOS also Reminders reads and writes, iCloud Drive reads, and Photos reads | 29 (36 with Mail) | 16 (23 with Mail) |
-| `full` | Every effect, including each delete and Mail send. Select it only with an explicit decision | 67 | 42 |
+| `full` | Every effect except Maps, including each delete and Mail send. Select it only with an explicit decision | 67 | 42 |
 | `custom` | The exact permissions you name in `--permissions` | depends | depends |
 
 `ICLOUD_MCP_PERMISSIONS` holds a list from the **30 permissions**. Three more controls limit them: global read-only (`ICLOUD_MCP_READ_ONLY`), resource scopes (`ICLOUD_MCP_RESOURCE_SCOPES`), and confirmation of effects through the host (`ICLOUD_MCP_CONFIRM_EFFECTS`). Mail send also needs `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS`: a list of exact addresses, or `*` to allow any recipient.

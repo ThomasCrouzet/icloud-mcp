@@ -167,3 +167,24 @@ func TestAnOlderHelperIsNamedInTheMapsTroubleshooting(t *testing.T) {
 		}
 	}
 }
+
+// TestPagesDoNotClaimThatTheFullPresetGrantsEveryEffect pins the pages that
+// describe the full preset. No shipped preset grants maps.read, so the full
+// preset does not grant every effect: a Maps call sends text to Apple. The
+// README row, the setup page, and the summary in the setup menu all say so.
+func TestPagesDoNotClaimThatTheFullPresetGrantsEveryEffect(t *testing.T) {
+	readme := readDocFile(t, "../../README.md")
+	if !strings.Contains(readme, "| `full` | Every effect except Maps, including each delete and Mail send.") {
+		t.Error("README.md: the full preset row does not say that Maps stays out")
+	}
+	if strings.Contains(readme, "| `full` | Every effect, including") {
+		t.Error("README.md: the full preset row still claims every effect")
+	}
+	setup := readDocFile(t, "../../docs/setup.md")
+	if !strings.Contains(setup, "`full` grants every effect except Maps.") {
+		t.Error("docs/setup.md: the full preset paragraph does not say that Maps stays out")
+	}
+	if strings.Contains(setup, "`full` grants every effect.") {
+		t.Error("docs/setup.md: the full preset paragraph still claims every effect")
+	}
+}

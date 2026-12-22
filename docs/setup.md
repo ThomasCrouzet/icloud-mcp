@@ -90,9 +90,9 @@ preset. `read-only` and `assistant` keep every Mail token out. `full` and
 In that case, setup and config print one note on standard error. The note names
 no address, and the printed block does not change.
 
-`full` grants every effect. The server keeps the global read-only switch off for
-that preset, so a mistake in a host file can change an account. Select it only
-with an explicit decision.
+`full` grants every effect except Maps. The server keeps the global read-only
+switch off for that preset, so a mistake in a host file can change an account.
+Select it only with an explicit decision.
 
 `mail.send` needs an exact recipient policy. Setup asks for the recipients. The
 generator refuses the block while `--smtp-allowed-recipients` is empty.
