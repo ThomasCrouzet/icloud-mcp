@@ -334,8 +334,10 @@ func (c *Client) CreatePlaylist(ctx context.Context, args CreateArgs) (WriteResu
 }
 
 // AddTracks adds catalog songs to one library playlist. The helper reads
-// canEdit first and sends the write once. Apple Music can ignore an unknown
-// identifier without an error, so the helper checks every identifier first.
+// canEdit first and sends the write once. The live probe of 2026-12-22 saw
+// status 500 and code 50001 for an unknown identifier with no change to the
+// count, but another response is possible, so the helper checks every
+// identifier first.
 func (c *Client) AddTracks(ctx context.Context, args AddArgs) (WriteResult, error) {
 	if err := checkIdentifier("id", args.ID); err != nil {
 		return WriteResult{}, err

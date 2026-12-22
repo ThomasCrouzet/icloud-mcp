@@ -7,14 +7,15 @@ Music API, and it owns the MusicKit grant, the developer token, and the user
 token. The tokens never cross the socket. The server never sees one, and no
 tool takes one as an argument.
 
-Status: the domain is **proposed**. The live probe of issue #340 has not run, so
-the limits below are provisional and the behavior on a real account is not
-verified. See [decision 0012](decisions/0012-apple-music-domain.md).
+Status: the domain is **proposed**. The live probe of issue #340 ran on
+2026-12-22. Some limits and behaviors now have a measured answer; the open
+questions, including an intermittent status 401, are in
+[the research record](research/0012-musickit-probe.md). See
+[decision 0012](decisions/0012-apple-music-domain.md).
 
 ## Data leaves the Mac
 
-Music is the one helper domain that uses the network. Each call contacts Apple
-Music servers:
+Music uses the network. Each call contacts Apple Music servers:
 
 > Music tools send data to Apple: each call sends its search text, playlist name, or song
 > identifiers to Apple Music servers, which answer through the signed helper, and the server process
@@ -79,7 +80,8 @@ playlist or adds the wrong songs, you remove them by hand in the Music app. Both
 write descriptions say so, so the model can tell you before it acts.
 
 A repeat of `create_music_playlist` creates a second playlist with the same
-name. A repeat of `add_tracks_to_music_playlist` adds the same songs again. The
+name. A live probe of 2026-12-22 confirmed that a second create with the same
+name returns a new identifier. A repeat of `add_tracks_to_music_playlist` adds the same songs again. The
 helper never repeats a write by itself.
 
 ## What a write result means
@@ -92,15 +94,19 @@ helper never repeats a write by itself.
   `outcome_unknown`.
 - Error `outcome_unknown`: the call timed out or lost its reply after the helper
   sent it. The write may have happened. Read the playlist before a retry.
-- Error `validation` with reason `unknown_catalog_id`: Apple Music can ignore an
-  unknown song identifier without an error. The helper checks every identifier
-  against the catalog first. If one is unknown, the call fails and adds nothing.
+- Error `validation` with reason `unknown_catalog_id`: in the live probe of
+  2026-12-22, an unknown catalog identifier returned status 500 and code 50001,
+  and the playlist count did not change. The helper still checks every
+  identifier against the catalog first. If one is unknown, the call fails and
+  adds nothing.
 - Error `authorization` with reason `playlist_not_editable`: the helper reads
   `canEdit` before an add, and the playlist does not allow changes.
 
 ## Bounds
 
-The values are provisional until the probe measures them.
+The probe of 2026-12-22 confirmed the playlist page maximum of 100, the search
+maximum of 25, and the recently played maximum of 30. The other values stay
+provisional.
 
 | Limit | Value |
 |-------|-------|

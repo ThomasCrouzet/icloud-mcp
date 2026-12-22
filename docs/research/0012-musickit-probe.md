@@ -3,8 +3,10 @@
 Record of the probe for issue #340. The decision it supports is
 [decision 0012](../decisions/0012-apple-music-domain.md).
 
-- Status: proposed. The probe has not run. Every live answer below is **not
-  verified**.
+- Status: proposed. The probe ran on the maintainer Mac on 2026-12-22. Some
+  questions below now have a live answer. Every row that the facts do not
+  answer keeps **not verified**, including Q4. An open 401 question is recorded
+  below the answers.
 - The probe code is outside the repository, in the campaign lane folder
   `lane-music/probe/`. It builds `IcloudMcpMusicProbe.app`, a bundle with the
   identity of the helper. The owner runs it on the maintainer Mac, in the
@@ -43,17 +45,25 @@ The probe changes the order of the issue as the desk research comment asks:
 
 | Question | Answer | Status |
 |----------|--------|--------|
-| Q1. Authorization `authorized` after one prompt, without a provisioning profile. Does notarization accept it. | Not run | **not verified** |
-| Q1b. If a profile is needed: does notarization accept the embedded profile. | Not run | **not verified** |
-| Q2. Library songs, albums, playlists through `MusicLibraryRequest`. | Not run | **not verified** |
-| Q2b. Recently played and catalog search, and the page size and the limit of each. | Not run | **not verified** |
-| Q3. Create a library playlist through `MusicDataRequest`. Status code. | Not run | **not verified** |
-| Q3b. Add catalog songs to a playlist. Status code. Does Apple ignore an unknown identifier without an error. | Not run | **not verified** |
-| Q3c. Add one song to the library. | Not run | **not verified** |
-| Q3d. Delay before a created playlist appears in a library read. | Not run | **not verified** |
-| Q4. Rename a playlist. Remove a track. Delete a playlist. Status code of the one DELETE. | Not run | **not verified** |
-| Q5. Error without a subscription, with authorization denied, with authorization revoked. | Not run | **not verified** |
-| Q6. Which process opens the network connection. Does the user token stay inside the helper. | Not run | **not verified** |
+| Q1. Authorization `authorized` after one prompt, without a provisioning profile. Does notarization accept it. | `authorized` after one prompt. The build is Developer ID signed, notarized, stapled, and has no embedded provisioning profile. Gatekeeper accepted it. | Verified on 2026-12-22 |
+| Q1b. If a profile is needed: does notarization accept the embedded profile. | Not needed: authorization worked without a profile. Acceptance of an embedded profile was not measured. | **not verified** |
+| Q2. Library songs, albums, playlists through `MusicLibraryRequest`. | Library reads work through `MusicLibraryRequest`. Songs, albums, artists, and playlists returned pages. Page requests of 1, 100, 1,000, and 5,000 items and an offset read succeeded. The track page limit was not measured. | Verified for library reads; track limit **not verified** |
+| Q2b. Recently played and catalog search, and the page size and the limit of each. | Catalog search accepts a limit of 25 and refuses 26 with `MusicDataRequest.Error` code 1. The REST playlist list accepts 100 and refuses 101 with status 400 and code 40005. Recently played over REST accepted a limit of 30. Bounds of the other reads and of `MusicLibraryRequest` recently played stay unmeasured. | Partly verified; rest **not verified** |
+| Q3. Create a library playlist through `MusicDataRequest`. Status code. | Status 201 with a body that holds an identifier that starts with `p.`. | Verified on 2026-12-22 |
+| Q3b. Add catalog songs to a playlist. Status code. Does Apple ignore an unknown identifier without an error. | Status 204 without a body, confirmed by read back. A duplicate add is accepted and the count becomes 3. Create with tracks returned 201 and read back confirmed it. A second create with the same name returned a new identifier. An unknown catalog identifier in an add returned status 500 and code 50001, and the playlist count did not change. So Apple did not ignore it silently in this run. An add with the wrong type returned 204; its effect was not measured. | Verified; wrong-type effect **not verified** |
+| Q3c. Add one song to the library. | Not run. | **not verified** |
+| Q3d. Delay before a created playlist appears in a library read. | REST showed the new playlist after 0.5 s. `MusicLibraryRequest` did not show it within the poll of the probe. | Verified for REST; the `MusicLibraryRequest` delay and the poll window stay **not verified** |
+| Q4. Rename a playlist. Remove a track. Delete a playlist. Status code of the one DELETE. | Rename and remove track were not run. The one DELETE returned status 401, so it answers nothing about deletion. The playlist still read 200 three seconds later. A read at 30 s returned 401. | **not verified** |
+| Q5. Error without a subscription, with authorization denied, with authorization revoked. | Not run. The account used by the probe had a subscription. Denied and revoked states were not measured. | **not verified** |
+| Q6. Which process opens the network connection. Does the user token stay inside the helper. | Not analysed in this record. | **not verified** |
+
+## Open question: intermittent 401
+
+The first full run failed on every online request before the request was sent,
+minutes after the App ID was registered. Later runs show intermittent status 401
+on requests that pass at other times. The cause is not proven. The one DELETE
+also returned 401, so it answers nothing about deletion. A retry was not added.
+A new measurement is needed before any behavior change.
 
 ## Program terms check
 

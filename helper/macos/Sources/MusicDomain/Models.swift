@@ -165,8 +165,9 @@ public enum MusicStoreError: Error, Sendable, Equatable {
     case playlistMissing
     /// `canEdit` is false or absent.
     case playlistNotEditable
-    /// Apple Music ignores an unknown catalog identifier without an error, so
-    /// the library refuses the call before the write.
+    /// The live probe of 2026-12-22 saw status 500 and code 50001 for an
+    /// unknown catalog identifier, with no change to the count. Another
+    /// response is possible, so the library refuses the call before the write.
     case unknownCatalogIDs(count: Int)
     /// Apple Music refused the call. `status` is the HTTP status.
     case rejected(status: Int)

@@ -154,8 +154,10 @@ public struct RestMusicLibrary: AppleMusicLibrary {
     public func createPlaylist(
         name: String, description: String?, songIDs: [String], beforeWrite: () throws -> Void
     ) throws -> MusicWriteResult {
-        // Reads first. Apple Music ignores an unknown catalog identifier
-        // without an error, so the call stops before any write.
+        // Reads first. The live probe of 2026-12-22 saw status 500 and code
+        // 50001 for an unknown catalog identifier, and the count did not
+        // change. Another response is possible, so the check stays before the
+        // write and the call stops before any write.
         try requireKnownSongs(songIDs)
 
         var attributes: [String: Any] = ["name": name]

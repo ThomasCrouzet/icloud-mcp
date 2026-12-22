@@ -86,9 +86,11 @@ with a measured page size.
 - A 202 or 204 reply without a body is not a confirmation. The helper reads the
   playlist back, and the result carries `confirmed: false` when the read-back
   cannot prove the change.
-- The helper checks every catalog identifier before an add, because the Apple
-  Music API can ignore an unknown identifier without an error. An unknown
-  identifier fails the call with reason `unknown_catalog_id`, and nothing is added.
+- The helper checks every catalog identifier before an add. In the live probe of
+  2026-12-22 an unknown identifier returned status 500 and code 50001, and the
+  count did not change, so Apple did not ignore it silently in that run. An
+  unknown identifier still fails the call with reason `unknown_catalog_id`, and
+  nothing is added.
 - The helper checks `canEdit` before an add. A playlist that the user cannot
   edit fails with reason `playlist_not_editable`.
 

@@ -173,7 +173,7 @@ before any retry.
 | `authorization` | `subscription_required` | The account has no Apple Music subscription. This differs from a denied grant. |
 | `authorization` | `playlist_not_editable` | The playlist does not allow changes. The helper reads `canEdit` before an add. |
 | `authorization` | `out_of_scope` | The playlist is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or a create runs under a playlist scope. |
-| `validation` | `unknown_catalog_id` | A song identifier is not in the catalog. Apple Music can ignore it silently, so the helper refuses the call and adds nothing. |
+| `validation` | `unknown_catalog_id` | A song identifier is not in the catalog. In the live probe of 2026-12-22, an unknown add returned status 500 and code 50001 and the count did not change. The helper still refuses the call and adds nothing. |
 | `not_found` | `playlist_missing` | The playlist does not exist in the library. |
 | `unavailable` | `music_rate_limited`, `music_unreachable` | Apple Music asked the helper to slow down, or did not answer in time. A read can repeat later. |
 | `outcome_unknown` | `unconfirmed` | A write timed out or its reply was lost. It may have applied. Never repeat it before `get_music_playlist` shows the playlist. |
