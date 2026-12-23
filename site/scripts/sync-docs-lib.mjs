@@ -25,7 +25,12 @@ export class SyncError extends Error {
 
 const FENCE = /^\s*(```|~~~)/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const LINK = /(!?)\[([^\]]*)\]\(([^)\s]+)((?:\s+"[^"]*")?)\)/g;
+// A code span, or a link. A link label can contain code spans and line breaks.
+// The code span branch comes first, so a link inside a code span stays as it is.
+const CODE_OR_LINK =
+  /(`+)(?!`)[\s\S]*?[^`]\1(?!`)|(!?)\[((?:`+[^`]+`+|[^\]`])*)\]\(([^)\s]+)((?:\s+"[^"]*")?)\)/g;
+// A list item, a heading, or a table row starts a new block without a blank line.
+const BLOCK_START = /^\s*([-*+]\s|\d+[.)]\s|#{1,6}\s|\|)/;
 const MAX_DESCRIPTION = 200;
 const MIN_SEO_DESCRIPTION = 50;
 const MAX_SEO_DESCRIPTION = 160;
@@ -60,6 +65,35 @@ function* scan(text) {
       yield [line, inFence];
     }
   }
+}
+
+// Rewrite each link outside fences and code spans. A link label can wrap, so
+// the unit is a block of consecutive lines, not one line.
+function rewriteLinks(text, rewrite) {
+  const out = [];
+  const block = [];
+  const flush = () => {
+    if (!block.length) return;
+    out.push(
+      block
+        .splice(0)
+        .join('\n')
+        .replace(CODE_OR_LINK, (match, ticks, bang, label, target, title) =>
+          ticks ? match : rewrite(match, bang, label, target, title),
+        ),
+    );
+  };
+  for (const [line, fenced] of scan(text)) {
+    if (fenced || line.trim() === '') {
+      flush();
+      out.push(line);
+      continue;
+    }
+    if (BLOCK_START.test(line)) flush();
+    block.push(line);
+  }
+  flush();
+  return out.join('\n');
 }
 
 export function headingIds(body) {
@@ -182,27 +216,16 @@ export function convertPage(relPath, text, ctx) {
   };
 
   let previousLevel = 1;
-  const out = [];
   for (const [line, fenced] of scan(rest)) {
-    if (fenced) {
-      out.push(line);
-      continue;
+    const heading = fenced ? null : HEADING.exec(line);
+    if (!heading) continue;
+    const level = heading[1].length;
+    if (level > previousLevel + 1) {
+      fail(`heading level jumps from ${previousLevel} to ${level}: ${heading[2]}`);
     }
-    const heading = HEADING.exec(line);
-    if (heading) {
-      const level = heading[1].length;
-      if (level > previousLevel + 1) {
-        fail(`heading level jumps from ${previousLevel} to ${level}: ${heading[2]}`);
-      }
-      previousLevel = level;
-    }
-    out.push(
-      line
-        .split('`')
-        .map((part, index) => (index % 2 === 0 ? part.replace(LINK, rewrite) : part))
-        .join('`'),
-    );
+    previousLevel = level;
   }
+  const content = rewriteLinks(rest, rewrite);
 
   // An optional entry of site/seo.mjs replaces the title and the description.
   // The H1 text then stays as the sidebar label.
@@ -225,7 +248,7 @@ export function convertPage(relPath, text, ctx) {
     '---',
     '',
   ].join('\n');
-  return { slug, title: pageTitle, description: pageDescription, content: front + out.join('\n'), errors };
+  return { slug, title: pageTitle, description: pageDescription, content: front + content, errors };
 }
 
 function walk(dir, base = dir) {
@@ -308,27 +331,10 @@ function absoluteTarget(sourceRel, target, ctx) {
 // Rewrite inline links outside code spans and fences. The raw sources use
 // relative paths, which do not resolve in a single concatenated file.
 function absoluteLinks(text, sourceRel, ctx) {
-  const out = [];
-  for (const [line, fenced] of scan(text)) {
-    if (fenced) {
-      out.push(line);
-      continue;
-    }
-    out.push(
-      line
-        .split('`')
-        .map((part, index) =>
-          index % 2 === 0
-            ? part.replace(LINK, (match, bang, label, target, title) => {
-                const absolute = absoluteTarget(sourceRel, target, ctx);
-                return absolute === target ? match : `${bang}[${label}](${absolute}${title})`;
-              })
-            : part,
-        )
-        .join('`'),
-    );
-  }
-  return out.join('\n');
+  return rewriteLinks(text, (match, bang, label, target, title) => {
+    const absolute = absoluteTarget(sourceRel, target, ctx);
+    return absolute === target ? match : `${bang}[${label}](${absolute}${title})`;
+  });
 }
 
 // Concatenate the key sources into one plain markdown file for assistants that

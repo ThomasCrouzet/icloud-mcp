@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The docs site build rewrites and checks a link whose label wraps over two
+  lines or contains a code span. Two such links returned 404 on the site, and
+  one relative link stayed in `/llms-full.txt`. (#434)
+
 ## [1.15.0] - 2026-12-22
 
 This release adds three tools for the earlier versions of an iCloud Drive file,
