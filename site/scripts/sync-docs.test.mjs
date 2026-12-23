@@ -80,6 +80,42 @@ test('convertPage resolves links from a nested page', () => {
   assert.ok(page.content.includes('[a](/icloud-mcp/a/#intro)'));
 });
 
+test('convertPage rewrites a link with a wrapped label or a code span in the label', () => {
+  const src = '# C\n\nSee [the first\npage](../a.md#intro), [`b`](../b.md), and [the `x[0]`\nvalue](../b.md#target-heading).\n\n> A [quoted\n> link](../a.md).\n';
+  const page = convertPage('sub/c.md', src, context());
+  assert.deepEqual(page.errors, []);
+  assert.ok(page.content.includes('[the first\npage](/icloud-mcp/a/#intro)'));
+  assert.ok(page.content.includes('[`b`](/icloud-mcp/b/)'));
+  assert.ok(page.content.includes('[the `x[0]`\nvalue](/icloud-mcp/b/#target-heading)'));
+  assert.ok(page.content.includes('[quoted\n> link](/icloud-mcp/a/)'));
+});
+
+test('convertPage reports a broken link with a wrapped label or a code span in the label', () => {
+  for (const [link, error] of [
+    ['[a missing\npage](missing.md)', 'link to a missing docs file: missing.md'],
+    ['[`missing`](missing.md)', 'link to a missing docs file: missing.md'],
+    ['[a wrong\nanchor](b.md#nope)', 'broken anchor in b.md#nope'],
+    ['[`nope`](b.md#nope)', 'broken anchor in b.md#nope'],
+  ]) {
+    const page = convertPage('a.md', `# T\n\nSee ${link}.\n`, context());
+    assert.deepEqual(page.errors, [`docs/a.md: ${error}`], link);
+  }
+});
+
+test('convertPage leaves a link in a wrapped code span alone', () => {
+  const src = '# T\n\nText `code\n[no](missing.md)` and `` ` [no](missing.md) `` end.\n';
+  const page = convertPage('a.md', src, context());
+  assert.deepEqual(page.errors, []);
+  assert.ok(page.content.endsWith(src.slice('# T\n\n'.length)));
+});
+
+test('convertPage checks each list item and table row separately', () => {
+  for (const src of ['- A stray ` mark\n- [x](missing.md) and ` again', '| a ` |\n| [x](missing.md) ` |']) {
+    const page = convertPage('a.md', `# T\n\nText.\n\n${src}\n`, context());
+    assert.equal(page.errors.length, 1, src);
+  }
+});
+
 test('convertPage sends links outside docs to GitHub', () => {
   const src = '# T\n\n[readme](../README.md#quick-start) and [src](../cmd/main.go) and [dir](../examples).\n';
   const page = convertPage('a.md', src, context());
@@ -126,7 +162,7 @@ function fixtureRepo() {
   const root = mkdtempSync(path.join(tmpdir(), 'sync-docs-'));
   mkdirSync(path.join(root, 'docs', 'diagrams'), { recursive: true });
   mkdirSync(path.join(root, 'docs', 'decisions'), { recursive: true });
-  writeFileSync(path.join(root, 'README.md'), '# R\n\nOverview with [one](docs/one.md).\n');
+  writeFileSync(path.join(root, 'README.md'), '# R\n\nOverview with [one](docs/one.md), [page\none](docs/one.md), and [`one`](docs/one.md).\n');
   writeFileSync(path.join(root, 'docs', 'one.md'), '# One\n\nFirst page. See [two](decisions/0001-x.md) and [r](../README.md).\n');
   writeFileSync(path.join(root, 'docs', 'decisions', '0001-x.md'), '# 0001 X\n\nDecision text.\n');
   writeFileSync(path.join(root, 'docs', 'diagrams', 'x.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -159,6 +195,8 @@ test('runSync writes pages, assets, and llms.txt and keeps the landing page', ()
   assert.match(llmsFull, /^# icloud-mcp full documentation\n\n> /);
   assert.ok(llmsFull.includes('# R'));
   assert.ok(llmsFull.includes('[one](https://thomascrouzet.github.io/icloud-mcp/one/)'));
+  assert.ok(llmsFull.includes('[page\none](https://thomascrouzet.github.io/icloud-mcp/one/)'));
+  assert.ok(llmsFull.includes('[`one`](https://thomascrouzet.github.io/icloud-mcp/one/)'));
   assert.ok(llmsFull.includes('\n---\n'));
   assert.ok(!/[^\x09\x0a\x20-\x7e]/.test(llmsFull));
 });
