@@ -326,6 +326,13 @@ REGISTRY_CHECK_COMMAND = "make check-registry REQUIRE_COSIGN=1"
 # The job limit holds both step limits plus the other steps, so a slow runner
 # cannot cancel a tag run that every step would pass.
 CI_JOB = "ci"
+CHECKS_JOB = "checks"
+CHECK_HEAVY_STEPS = (
+    "golangci-lint",
+    "govulncheck (go.mod vulnerabilities)",
+    "build (linux/amd64 + linux/arm64 + darwin/arm64 + windows/amd64 smoke)",
+    "binary size budget (linux/arm64)",
+)
 CI_TIMED_STEPS = ("go test (race + coverprofile)", "fuzz smoke")
 CI_OTHER_STEPS_MINUTES = 6
 # A pull request that changes documentation only skips the heavy steps of the
@@ -2403,6 +2410,44 @@ def check_path_filter(label, workflow, errors):
     for name in CI_ALWAYS_STEPS:
         if name not in names:
             errors.append(f"{label}: job {CI_JOB!r} has no step {name!r}")
+
+    checks_job = all_jobs.get(CHECKS_JOB)
+    if not isinstance(checks_job, dict):
+        errors.append(f"{label}: job {CHECKS_JOB!r} is absent")
+    else:
+        if "needs" in checks_job or "if" in checks_job:
+            errors.append(
+                f"{label}: job {CHECKS_JOB!r} must have no needs and no condition, "
+                "because a skipped job passes a required check"
+            )
+        checks_classify = check_changes_step(label, CHECKS_JOB, checks_job, errors)
+        checks_names = set()
+        for index, step in enumerate(steps(checks_job, label)):
+            name = step.get("name", "")
+            checks_names.add(name)
+            condition = step.get("if")
+            if condition is None:
+                if name in CHECK_HEAVY_STEPS:
+                    errors.append(
+                        f"{label}: job {CHECKS_JOB!r} step {name!r} condition must be "
+                        f"{HEAVY_CONDITION!r}, not None"
+                    )
+                continue
+            if condition != HEAVY_CONDITION:
+                errors.append(
+                    f"{label}: job {CHECKS_JOB!r} step {name!r} condition must be "
+                    f"{HEAVY_CONDITION!r}, not {condition!r}"
+                )
+            elif checks_classify is None or index < checks_classify:
+                errors.append(
+                    f"{label}: job {CHECKS_JOB!r} step {name!r} runs before "
+                    f"{CHANGES_STEP!r}"
+                )
+        for name in CHECK_HEAVY_STEPS:
+            if name not in checks_names:
+                errors.append(f"{label}: job {CHECKS_JOB!r} has no step {name!r}")
+            if name in names:
+                errors.append(f"{label}: job {CI_JOB!r} still has step {name!r}")
 
     changes = all_jobs.get(CHANGES_JOB)
     if not isinstance(changes, dict):

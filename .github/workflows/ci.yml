@@ -142,14 +142,6 @@ jobs:
           fi
           exit "$status"
 
-      - name: golangci-lint
-        if: steps.changes.outputs.heavy == 'true'
-        # Build the pinned linter through the Go module proxy. The GitHub
-        # release download in the action is not reliable during CDN incidents.
-        env:
-          GOTOOLCHAIN: go1.27.3
-        run: make lint
-
       - name: go test (race + coverprofile)
         timeout-minutes: 12
         if: steps.changes.outputs.heavy == 'true'
@@ -192,36 +184,6 @@ jobs:
       - name: coverage threshold
         if: steps.changes.outputs.heavy == 'true'
         run: bash scripts/check_coverage.sh coverage.out
-
-      - name: govulncheck (go.mod vulnerabilities)
-        if: steps.changes.outputs.heavy == 'true'
-        run: |
-          # Use a fixed version to prevent unexpected CI changes from @latest.
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
-
-      - name: build (linux/amd64 + linux/arm64 + darwin/arm64 + windows/amd64 smoke)
-        if: steps.changes.outputs.heavy == 'true'
-        run: |
-          mkdir -p dist
-          version="v$(jq -r .version server.json)-ci"
-          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
-            os="${target%/*}"
-            arch="${target#*/}"
-            out="dist/icloud-mcp-$os-$arch"
-            if [ "$os" = "windows" ]; then
-              out="${out}.exe"
-            fi
-            echo "::group::build $target"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${version}" \
-              -o "$out" ./cmd/icloud-mcp
-            file "$out"
-            if [ "$target" = "linux/amd64" ]; then
-              test "$("$out" -version)" = "$version"
-            fi
-            echo "::endgroup::"
-          done
 
       - name: mod verify and tidy
         run: |
@@ -277,6 +239,89 @@ jobs:
 
       - name: release workflow guard
         run: make check-workflows
+
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The public-text check reads the commits in the pull request or push.
+          fetch-depth: 0
+
+      - name: Classify the changed paths
+        # A pull request that changes documentation only skips lint, race
+        # tests, protocol evidence, the coverage gates, the vulnerability
+        # check, the builds, and the binary size budget.
+        # The job still reports success, so the required check passes. A push,
+        # a tag, and a dispatch run every step. The other steps always run.
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci_paths.py --event "$EVENT_NAME" \
+            --base "$BASE_SHA" --head "$HEAD_SHA" --output "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          check-latest: false
+
+      - name: Download Go modules
+        # Download before the checks with bounded retries. This step retries
+        # a proxy stream error. The lint and test steps then find the module
+        # files in the module cache. Keep the tool versions equal to the
+        # actionlint pin in the Makefile and to the golangci-lint and
+        # govulncheck steps.
+        run: |
+          bash scripts/download_go_modules.sh golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          bash scripts/download_go_modules.sh \
+            github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          GOTOOLCHAIN=go1.27.3 bash scripts/download_go_modules.sh \
+            github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+      - name: golangci-lint
+        if: steps.changes.outputs.heavy == 'true'
+        # Build the pinned linter through the Go module proxy. The GitHub
+        # release download in the action is not reliable during CDN incidents.
+        env:
+          GOTOOLCHAIN: go1.27.3
+        run: make lint
+
+      - name: govulncheck (go.mod vulnerabilities)
+        if: steps.changes.outputs.heavy == 'true'
+        run: |
+          # Use a fixed version to prevent unexpected CI changes from @latest.
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      - name: build (linux/amd64 + linux/arm64 + darwin/arm64 + windows/amd64 smoke)
+        if: steps.changes.outputs.heavy == 'true'
+        run: |
+          mkdir -p dist
+          version="v$(jq -r .version server.json)-ci"
+          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            out="dist/icloud-mcp-$os-$arch"
+            if [ "$os" = "windows" ]; then
+              out="${out}.exe"
+            fi
+            echo "::group::build $target"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=${version}" \
+              -o "$out" ./cmd/icloud-mcp
+            file "$out"
+            if [ "$target" = "linux/amd64" ]; then
+              test "$("$out" -version)" = "$version"
+            fi
+            echo "::endgroup::"
+          done
 
       - name: binary size budget (linux/arm64)
         if: steps.changes.outputs.heavy == 'true'
@@ -395,7 +440,7 @@ jobs:
   release-build:
     name: build unsigned release binaries
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
-    needs: [ci, secrets, release-metadata]
+    needs: [ci, checks, secrets, release-metadata]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
@@ -486,7 +531,7 @@ jobs:
   sbom:
     name: build the release SBOM
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
-    needs: [ci, secrets, release-metadata]
+    needs: [ci, checks, secrets, release-metadata]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -558,7 +603,7 @@ jobs:
   build-helper:
     name: build the unsigned Reminders helper
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
-    needs: [ci, secrets, release-metadata, reminders-helper]
+    needs: [ci, checks, secrets, release-metadata, reminders-helper]
     runs-on: macos-15
     timeout-minutes: 25
     outputs:

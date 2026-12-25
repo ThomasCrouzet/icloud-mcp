@@ -521,14 +521,14 @@ class PathFilterTests(unittest.TestCase):
         self.assertEqual(self.run_guard(ci_text())[0], 0)
 
     def test_the_classification_step_cannot_be_removed(self):
-        self.assert_rejected("        id: changes\n", "        id: paths\n", "Classify the changed paths", count=2)
+        self.assert_rejected("        id: changes\n", "        id: paths\n", "Classify the changed paths", count=3)
 
     def test_the_classification_step_cannot_be_skipped(self):
         self.assert_rejected(
             "        id: changes\n",
             "        id: changes\n        if: github.event_name == 'push'\n",
             "Classify the changed paths",
-            count=2,
+            count=3,
         )
 
     def test_the_event_cannot_be_fixed(self):
@@ -536,7 +536,7 @@ class PathFilterTests(unittest.TestCase):
             "          EVENT_NAME: ${{ github.event_name }}\n          BASE_SHA:",
             "          EVENT_NAME: pull_request\n          BASE_SHA:",
             "EVENT_NAME",
-            count=2,
+            count=3,
         )
 
     def test_an_always_step_cannot_read_the_classification(self):
@@ -553,6 +553,19 @@ class PathFilterTests(unittest.TestCase):
             f"      - name: golangci-lint\n        if: {guard.HEAVY_CONDITION}\n",
             "      - name: golangci-lint\n        if: steps.changes.outputs.heavy != 'false' && github.event_name == 'push'\n",
             "golangci-lint",
+        )
+
+    def test_the_checks_job_cannot_need_or_skip_as_a_job(self):
+        line = "    name: checks\n"
+        for extra in ("    needs: [changes]\n", "    if: github.event_name != 'pull_request'\n"):
+            with self.subTest(extra=extra):
+                self.assert_rejected(line, line + extra, "job 'checks'")
+
+    def test_the_checks_job_keeps_its_heavy_steps(self):
+        self.assert_rejected(
+            "      - name: golangci-lint\n",
+            "      - name: lint\n",
+            "job 'checks' has no step 'golangci-lint'",
         )
 
     def test_the_ci_job_cannot_need_or_skip_as_a_job(self):
@@ -1362,8 +1375,8 @@ class HelperMutationTests(unittest.TestCase):
     # build-helper
     def test_build_helper_with_an_environment(self):
         self.assertRejected(
-            "    needs: [ci, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    timeout-minutes: 25\n",
-            "    needs: [ci, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    environment: release\n    timeout-minutes: 25\n",
+            "    needs: [ci, checks, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    timeout-minutes: 25\n",
+            "    needs: [ci, checks, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    environment: release\n    timeout-minutes: 25\n",
             "build-helper must not declare an environment",
         )
 
@@ -1376,8 +1389,8 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_build_helper_that_drops_a_need(self):
         self.assertRejected(
-            "    needs: [ci, secrets, release-metadata, reminders-helper]\n",
-            "    needs: [ci, secrets, release-metadata]\n",
+            "    needs: [ci, checks, secrets, release-metadata, reminders-helper]\n",
+            "    needs: [ci, checks, secrets, release-metadata]\n",
             "build-helper must need reminders-helper",
         )
 

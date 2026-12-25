@@ -503,9 +503,10 @@ Mail:
 
 ## CI gates
 
-`.github/workflows/ci.yml` runs formatting, vet, and pinned golangci-lint. It
-runs race tests with a 78% total coverage threshold. It also runs
-`govulncheck`, module verification, and tidy checks.
+`.github/workflows/ci.yml` runs formatting, vet, module verification, and tidy
+checks in the required `ci` job. It runs race tests with a 78% total coverage
+threshold. A second required `checks` job runs pinned golangci-lint,
+`govulncheck`, the multi-architecture builds, and the binary size budget.
 
 Release-tag CI runs a fuzz smoke test for each target of the parser packages. A
 manual workflow dispatch can run the same tests. The required job has a
@@ -530,10 +531,10 @@ fail. CI-only checks remain golangci-lint, govulncheck, multi-architecture
 builds, fuzz smoke, gitleaks, and release publication.
 
 A pull request that changes documentation only skips the heavy steps of the
-required job: golangci-lint, the race tests, the protocol evidence, the
-coverage gates, govulncheck, the builds, and the binary size budget. The job
-still reports success.
-The first step runs `scripts/ci_paths.py` to classify the changed paths. A path
+required jobs: golangci-lint, the race tests, the protocol evidence, the
+coverage gates, govulncheck, the builds, and the binary size budget. The jobs
+still report success.
+The first step of each job runs `scripts/ci_paths.py` to classify the changed paths. A path
 is documentation only under `docs/` or `site/`, or as a Markdown file at the
 repository root. A Go, Python, or shell file is never documentation. A page
 that a Go string literal names, such as `docs/setup.md`, runs every step,
