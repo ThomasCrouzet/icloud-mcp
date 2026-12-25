@@ -66,6 +66,9 @@ jobs:
         with:
           go-version: '1.27.5'
           check-latest: false
+          cache-dependency-path: |
+            go.sum
+            Makefile
 
       - name: Download Go modules
         # Download before the checks with bounded retries. This step retries
@@ -142,19 +145,38 @@ jobs:
           fi
           exit "$status"
 
-      - name: golangci-lint
-        if: steps.changes.outputs.heavy == 'true'
-        # Build the pinned linter through the Go module proxy. The GitHub
-        # release download in the action is not reliable during CDN incidents.
-        env:
-          GOTOOLCHAIN: go1.27.3
-        run: make lint
-
       - name: go test (race + coverprofile)
         timeout-minutes: 12
         if: steps.changes.outputs.heavy == 'true'
         run: |
-          go test ./... -race -coverprofile=coverage.out -covermode=atomic
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cov"
+          go test -c -race -covermode=atomic -o "$RUNNER_TEMP/mcptools.test" ./internal/mcptools
+          go list ./... | grep -v '/internal/mcptools$' > "$RUNNER_TEMP/packages.txt"
+          mapfile -t packages < "$RUNNER_TEMP/packages.txt"
+          pids=()
+          go test "${packages[@]}" -race -covermode=atomic \
+            -coverprofile="$RUNNER_TEMP/cov/rest.out" & pids+=($!)
+          # Run the contract suites in separate processes. They share package
+          # state, so separate processes keep the isolation of one run.
+          A='^TestContract(PublishedArguments|DispatchProfiles)$'
+          B='^TestContractExactPublishedBoundaries$'
+          run_group() {
+            name="$1"; shift
+            (cd internal/mcptools && "$RUNNER_TEMP/mcptools.test" -test.timeout=10m "$@" \
+              -test.coverprofile="$RUNNER_TEMP/cov/$name.out")
+          }
+          run_group a -test.run "$A" & pids+=($!)
+          run_group b -test.run "$B" & pids+=($!)
+          run_group c -test.skip "$A|$B" & pids+=($!)
+          status=0
+          for pid in ${pids[@]+"${pids[@]}"}; do
+            wait "$pid" || status=$?
+          done
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          python3 scripts/protocol_evidence.py --merge-coverage coverage.out "$RUNNER_TEMP"/cov/*.out
           go tool cover -func=coverage.out | tail -1
 
       - name: executable and in-process protocol evidence
@@ -167,6 +189,80 @@ jobs:
       - name: coverage threshold
         if: steps.changes.outputs.heavy == 'true'
         run: bash scripts/check_coverage.sh coverage.out
+
+      - name: mod verify and tidy
+        run: |
+          go mod verify
+          go mod tidy -diff
+
+      - name: security guardrails
+        run: python3 scripts/security_guards.py .
+
+      - name: documentation consistency
+        run: make check-docs
+
+      - name: platform claim consistency
+        run: make check-platforms
+
+      - name: release workflow guard
+        run: make check-workflows
+
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The public-text check reads the commits in the pull request or push.
+          fetch-depth: 0
+
+      - name: Classify the changed paths
+        # A pull request that changes documentation only skips lint, race
+        # tests, protocol evidence, the coverage gates, the vulnerability
+        # check, the builds, and the binary size budget.
+        # The job still reports success, so the required check passes. A push,
+        # a tag, and a dispatch run every step. The other steps always run.
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/ci_paths.py --event "$EVENT_NAME" \
+            --base "$BASE_SHA" --head "$HEAD_SHA" --output "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          check-latest: false
+          cache-dependency-path: |
+            go.sum
+            Makefile
+            .golangci.yml
+
+      - name: Download Go modules
+        # Download before the checks with bounded retries. This step retries
+        # a proxy stream error. The lint and test steps then find the module
+        # files in the module cache. Keep the tool versions equal to the
+        # actionlint pin in the Makefile and to the golangci-lint and
+        # govulncheck steps.
+        run: |
+          bash scripts/download_go_modules.sh golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          bash scripts/download_go_modules.sh \
+            github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          GOTOOLCHAIN=go1.27.3 bash scripts/download_go_modules.sh \
+            github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+      - name: golangci-lint
+        if: steps.changes.outputs.heavy == 'true'
+        # Build the pinned linter through the Go module proxy. The GitHub
+        # release download in the action is not reliable during CDN incidents.
+        env:
+          GOTOOLCHAIN: go1.27.3
+        run: make lint
 
       - name: govulncheck (go.mod vulnerabilities)
         if: steps.changes.outputs.heavy == 'true'
@@ -198,10 +294,34 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: mod verify and tidy
+      - name: binary size budget (linux/arm64)
+        if: steps.changes.outputs.heavy == 'true'
         run: |
-          go mod verify
-          go mod tidy -diff
+          # Static stripped arm64 binary should stay under 20 MiB.
+          SIZE=$(wc -c < dist/icloud-mcp-linux-arm64)
+          echo "linux/arm64 size: $SIZE bytes"
+          if [ "$SIZE" -gt 20971520 ]; then
+            echo "binary exceeds 20 MiB budget"
+            exit 1
+          fi
+
+  fuzz-smoke:
+    name: fuzz smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          check-latest: false
+
+      - name: Download Go modules
+        run: |
+          bash scripts/download_go_modules.sh
 
       - name: fuzz smoke
         timeout-minutes: 8
@@ -240,29 +360,6 @@ jobs:
           run_fuzz_targets ./internal/mail/imapadapter/
           run_fuzz_targets ./internal/watch/
           run_fuzz_targets ./internal/reminders/
-
-      - name: security guardrails
-        run: python3 scripts/security_guards.py .
-
-      - name: documentation consistency
-        run: make check-docs
-
-      - name: platform claim consistency
-        run: make check-platforms
-
-      - name: release workflow guard
-        run: make check-workflows
-
-      - name: binary size budget (linux/arm64)
-        if: steps.changes.outputs.heavy == 'true'
-        run: |
-          # Static stripped arm64 binary should stay under 20 MiB.
-          SIZE=$(wc -c < dist/icloud-mcp-linux-arm64)
-          echo "linux/arm64 size: $SIZE bytes"
-          if [ "$SIZE" -gt 20971520 ]; then
-            echo "binary exceeds 20 MiB budget"
-            exit 1
-          fi
 
   # The macOS helper job runs only when a helper path changed, and on every
   # push, tag, and dispatch. A skipped run of this job blocks no merge, because
@@ -370,7 +467,7 @@ jobs:
   release-build:
     name: build unsigned release binaries
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
-    needs: [ci, secrets, release-metadata]
+    needs: [ci, checks, fuzz-smoke, secrets, release-metadata]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
@@ -461,7 +558,7 @@ jobs:
   sbom:
     name: build the release SBOM
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
-    needs: [ci, secrets, release-metadata]
+    needs: [ci, checks, fuzz-smoke, secrets, release-metadata]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -533,7 +630,7 @@ jobs:
   build-helper:
     name: build the unsigned Reminders helper
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.native)
-    needs: [ci, secrets, release-metadata, reminders-helper]
+    needs: [ci, checks, fuzz-smoke, secrets, release-metadata, reminders-helper]
     runs-on: macos-15
     timeout-minutes: 25
     outputs:
@@ -1333,11 +1430,10 @@ jobs:
             --notes-out "$RUNNER_TEMP/release-notes.md"
 
       - name: Install pinned cosign
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/bin"
-          GOBIN="${RUNNER_TEMP}/bin" \
-            go install github.com/sigstore/cosign/v2/cmd/cosign@v2.4.1
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v2.4.1'
+          install-dir: ${{ runner.temp }}/bin
 
       - name: Cosign keyless signatures
         # Sign before publication. If Fulcio or Rekor fails, do not publish an unsigned GitHub Release.

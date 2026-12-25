@@ -503,18 +503,22 @@ Mail:
 
 ## CI gates
 
-`.github/workflows/ci.yml` runs formatting, vet, and pinned golangci-lint. It
-runs race tests with a 78% total coverage threshold. It also runs
-`govulncheck`, module verification, and tidy checks.
+`.github/workflows/ci.yml` runs formatting, vet, module verification, and tidy
+checks in the required `ci` job. It runs race tests with a 78% total coverage
+threshold. A second required `checks` job runs pinned golangci-lint,
+`govulncheck`, the multi-architecture builds, and the binary size budget.
 
 Release-tag CI runs a fuzz smoke test for each target of the parser packages. A
-manual workflow dispatch can run the same tests. The required job has a
-30-minute limit. The race test step has a 12-minute limit, and the fuzz smoke
-step has an 8-minute limit, so a hang fails fast. On the tags v1.10.0 to
-v1.13.0, the race test step took 306 s to 499 s and the fuzz smoke step took
-183 s to 192 s. The other steps took 316 s or less in total.
-`scripts/check_release_workflow.py` requires the job limit to hold both step
-limits plus 6 minutes. CI builds for multiple
+manual workflow dispatch can run the same tests. The required `ci` job has a
+30-minute limit, and its race test step has a 12-minute limit. The `fuzz-smoke`
+job has a 10-minute limit and an 8-minute step limit, so a hang fails fast. Its
+job has no condition: only the step carries the tag or dispatch condition, so a
+skipped step cannot skip the release. On the tags v1.10.0 to v1.13.0, the race
+test step took 306 s to 499 s and the fuzz smoke step took 183 s to 192 s. The
+other steps took 316 s or less in total.
+`scripts/check_release_workflow.py` requires the `ci` job limit to hold the
+race step limit plus 6 minutes, and the `fuzz-smoke` job limit to hold its step
+limit. CI builds for multiple
 architectures and applies a 20 MiB binary limit. It also runs gitleaks and
 versioned security AST guards.
 
@@ -530,10 +534,10 @@ fail. CI-only checks remain golangci-lint, govulncheck, multi-architecture
 builds, fuzz smoke, gitleaks, and release publication.
 
 A pull request that changes documentation only skips the heavy steps of the
-required job: golangci-lint, the race tests, the protocol evidence, the
-coverage gates, govulncheck, the builds, and the binary size budget. The job
-still reports success.
-The first step runs `scripts/ci_paths.py` to classify the changed paths. A path
+required jobs: golangci-lint, the race tests, the protocol evidence, the
+coverage gates, govulncheck, the builds, and the binary size budget. The jobs
+still report success.
+The first step of each job runs `scripts/ci_paths.py` to classify the changed paths. A path
 is documentation only under `docs/` or `site/`, or as a Markdown file at the
 repository root. A Go, Python, or shell file is never documentation. A page
 that a Go string literal names, such as `docs/setup.md`, runs every step,

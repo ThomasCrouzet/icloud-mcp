@@ -167,7 +167,7 @@ BUILD_CONDITION = (
     "(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || "
     "(github.event_name == 'workflow_dispatch' && inputs.native)"
 )
-HELPER_NEEDS = ("ci", "secrets", "release-metadata", "reminders-helper")
+HELPER_NEEDS = ("ci", "checks", "fuzz-smoke", "secrets", "release-metadata", "reminders-helper")
 SIGN_STEP_ORDER = (
     "Unpack the unsigned helper",
     "Import the signing identity",
@@ -206,7 +206,7 @@ SBOM_ASSET = '"dist/icloud-mcp-${tag}-sbom.cdx.json"'
 SBOM_ATTEST_PATH = "dist/icloud-mcp-${{ github.ref_name }}-sbom.cdx.json"
 SBOM_GENERATE = "python3 scripts/sbom.py build"
 SBOM_CHECK = "python3 scripts/check_release.py sbom"
-SBOM_NEEDS = ("ci", "secrets", "release-metadata")
+SBOM_NEEDS = ("ci", "checks", "fuzz-smoke", "secrets", "release-metadata")
 # The cosign loop, the assets array, and the signature counts must name every
 # published file. A new asset changes this number on purpose.
 PUBLISH_ASSET_COUNT = "8"
@@ -326,7 +326,15 @@ REGISTRY_CHECK_COMMAND = "make check-registry REQUIRE_COSIGN=1"
 # The job limit holds both step limits plus the other steps, so a slow runner
 # cannot cancel a tag run that every step would pass.
 CI_JOB = "ci"
-CI_TIMED_STEPS = ("go test (race + coverprofile)", "fuzz smoke")
+CHECKS_JOB = "checks"
+CHECK_HEAVY_STEPS = (
+    "golangci-lint",
+    "govulncheck (go.mod vulnerabilities)",
+    "build (linux/amd64 + linux/arm64 + darwin/arm64 + windows/amd64 smoke)",
+    "binary size budget (linux/arm64)",
+)
+CI_TIMED_STEPS = ("go test (race + coverprofile)",)
+FUZZ_JOB = "fuzz-smoke"
 CI_OTHER_STEPS_MINUTES = 6
 # A pull request that changes documentation only skips the heavy steps of the
 # required ci job. The job classifies the paths in its own first step and never
@@ -1994,6 +2002,9 @@ def check_pipeline(label, workflow, errors):
     if not isinstance(build, dict):
         errors.append(f"{label}: job 'release-build' is absent")
     else:
+        for needed in (CI_JOB, CHECKS_JOB, FUZZ_JOB):
+            if needed not in need_names(build):
+                errors.append(f"{label}: release-build must need {needed}")
         text = run_text(build, label)
         if "make release-binaries" not in text:
             errors.append(f"{label}: release-build must use make release-binaries")
@@ -2315,6 +2326,43 @@ def minutes(value):
     return None
 
 
+def check_fuzz_job(label, workflow, errors):
+    job = jobs(workflow, label).get(FUZZ_JOB)
+    if not isinstance(job, dict):
+        errors.append(f"{label}: job {FUZZ_JOB!r} is absent")
+        return
+    if "if" in job:
+        errors.append(
+            f"{label}: job {FUZZ_JOB!r} must have no condition, "
+            "so a skipped fuzz step cannot skip the release"
+        )
+    ci = jobs(workflow, label).get(CI_JOB)
+    if isinstance(ci, dict) and step_by_name(ci, label, FUZZ_STEP) is not None:
+        errors.append(f"{label}: job {CI_JOB!r} still has step {FUZZ_STEP!r}")
+    step = step_by_name(job, label, FUZZ_STEP)
+    if step is None:
+        errors.append(f"{label}: job {FUZZ_JOB!r} has no step {FUZZ_STEP!r}")
+        return
+    if step.get("if") != FUZZ_CONDITION:
+        errors.append(
+            f"{label}: job {FUZZ_JOB!r} step {FUZZ_STEP!r} condition must be "
+            f"{FUZZ_CONDITION!r}"
+        )
+    limit = minutes(step.get("timeout-minutes"))
+    if limit is None:
+        errors.append(
+            f"{label}: job {FUZZ_JOB!r} step {FUZZ_STEP!r} needs a whole positive "
+            "timeout-minutes, so a hang fails fast"
+        )
+        return
+    job_limit = minutes(job.get("timeout-minutes"))
+    if job_limit is None or job_limit < limit:
+        errors.append(
+            f"{label}: job {FUZZ_JOB!r} timeout-minutes must be at least {limit}: "
+            f"the step limit of {FUZZ_STEP!r}"
+        )
+
+
 def check_ci_timeouts(label, workflow, errors):
     job = jobs(workflow, label).get(CI_JOB)
     if not isinstance(job, dict):
@@ -2404,6 +2452,44 @@ def check_path_filter(label, workflow, errors):
         if name not in names:
             errors.append(f"{label}: job {CI_JOB!r} has no step {name!r}")
 
+    checks_job = all_jobs.get(CHECKS_JOB)
+    if not isinstance(checks_job, dict):
+        errors.append(f"{label}: job {CHECKS_JOB!r} is absent")
+    else:
+        if "needs" in checks_job or "if" in checks_job:
+            errors.append(
+                f"{label}: job {CHECKS_JOB!r} must have no needs and no condition, "
+                "because a skipped job passes a required check"
+            )
+        checks_classify = check_changes_step(label, CHECKS_JOB, checks_job, errors)
+        checks_names = set()
+        for index, step in enumerate(steps(checks_job, label)):
+            name = step.get("name", "")
+            checks_names.add(name)
+            condition = step.get("if")
+            if condition is None:
+                if name in CHECK_HEAVY_STEPS:
+                    errors.append(
+                        f"{label}: job {CHECKS_JOB!r} step {name!r} condition must be "
+                        f"{HEAVY_CONDITION!r}, not None"
+                    )
+                continue
+            if condition != HEAVY_CONDITION:
+                errors.append(
+                    f"{label}: job {CHECKS_JOB!r} step {name!r} condition must be "
+                    f"{HEAVY_CONDITION!r}, not {condition!r}"
+                )
+            elif checks_classify is None or index < checks_classify:
+                errors.append(
+                    f"{label}: job {CHECKS_JOB!r} step {name!r} runs before "
+                    f"{CHANGES_STEP!r}"
+                )
+        for name in CHECK_HEAVY_STEPS:
+            if name not in checks_names:
+                errors.append(f"{label}: job {CHECKS_JOB!r} has no step {name!r}")
+            if name in names:
+                errors.append(f"{label}: job {CI_JOB!r} still has step {name!r}")
+
     changes = all_jobs.get(CHANGES_JOB)
     if not isinstance(changes, dict):
         errors.append(f"{label}: job {CHANGES_JOB!r} is absent")
@@ -2444,6 +2530,7 @@ def main(argv=None):
             raise WorkflowError("ci.yml is absent")
         check_signing_job("ci.yml", loaded["ci.yml"], errors)
         check_ci_timeouts("ci.yml", loaded["ci.yml"], errors)
+        check_fuzz_job("ci.yml", loaded["ci.yml"], errors)
         check_path_filter("ci.yml", loaded["ci.yml"], errors)
         check_pipeline("ci.yml", loaded["ci.yml"], errors)
         check_helper_job("ci.yml", loaded["ci.yml"], errors)
