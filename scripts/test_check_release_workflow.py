@@ -438,8 +438,8 @@ class VersionBindingTests(unittest.TestCase):
 class CiTimeoutTests(unittest.TestCase):
     """The required ci job has room for a slow tag run, and a hang fails fast.
 
-    The go test and fuzz smoke steps each carry a step limit. The job limit
-    holds both step limits plus the measured time of the other steps.
+    The go test step carries a step limit. The job limit holds that limit
+    plus the measured time of the other steps.
     """
 
     def run_guard(self, workflow):
@@ -494,6 +494,48 @@ class CiTimeoutTests(unittest.TestCase):
         line = f"      - name: {name}\n        timeout-minutes: {limit}\n"
         broken = ci_text().replace(line, f"      - name: {name}\n        timeout-minutes: soon\n", 1)
         self.assertEqual(self.run_guard(broken)[0], 1)
+
+
+class FuzzSmokeTests(unittest.TestCase):
+    """The fuzz smoke step has its own job and keeps the exact condition."""
+
+    def run_guard(self, workflow):
+        with mutated_tree(workflow, "ci.yml") as root:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr, contextlib.redirect_stdout(io.StringIO()):
+                status = guard.main([root])
+        return status, stderr.getvalue()
+
+    def test_real_workflow_passes(self):
+        self.assertEqual(self.run_guard(ci_text())[0], 0)
+
+    def test_the_job_cannot_be_skipped_as_a_job(self):
+        text = ci_text()
+        old = f"\n  {guard.FUZZ_JOB}:\n"
+        self.assertIn(old, text)
+        broken = text.replace(
+            old, old + "    if: github.event_name == 'push'\n", 1
+        )
+        status, message = self.run_guard(broken)
+        self.assertEqual(status, 1)
+        self.assertIn("must have no condition", message)
+
+    def test_the_step_condition_is_required(self):
+        text = ci_text()
+        line = f"        if: {guard.FUZZ_CONDITION}\n"
+        self.assertIn(line, text)
+        status, message = self.run_guard(text.replace(line, "", 1))
+        self.assertEqual(status, 1)
+        self.assertIn("condition must be", message)
+
+    def test_a_step_without_a_limit_is_rejected(self):
+        text = ci_text()
+        line = f"      - name: {guard.FUZZ_STEP}\n        timeout-minutes: 8\n"
+        self.assertIn(line, text)
+        status, message = self.run_guard(
+            text.replace(line, f"      - name: {guard.FUZZ_STEP}\n", 1)
+        )
+        self.assertEqual(status, 1)
+        self.assertIn("timeout-minutes", message)
 
 
 class PathFilterTests(unittest.TestCase):
@@ -1375,8 +1417,8 @@ class HelperMutationTests(unittest.TestCase):
     # build-helper
     def test_build_helper_with_an_environment(self):
         self.assertRejected(
-            "    needs: [ci, checks, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    timeout-minutes: 25\n",
-            "    needs: [ci, checks, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    environment: release\n    timeout-minutes: 25\n",
+            "    needs: [ci, checks, fuzz-smoke, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    timeout-minutes: 25\n",
+            "    needs: [ci, checks, fuzz-smoke, secrets, release-metadata, reminders-helper]\n    runs-on: macos-15\n    environment: release\n    timeout-minutes: 25\n",
             "build-helper must not declare an environment",
         )
 
@@ -1389,7 +1431,7 @@ class HelperMutationTests(unittest.TestCase):
 
     def test_build_helper_that_drops_a_need(self):
         self.assertRejected(
-            "    needs: [ci, checks, secrets, release-metadata, reminders-helper]\n",
+            "    needs: [ci, checks, fuzz-smoke, secrets, release-metadata, reminders-helper]\n",
             "    needs: [ci, checks, secrets, release-metadata]\n",
             "build-helper must need reminders-helper",
         )
