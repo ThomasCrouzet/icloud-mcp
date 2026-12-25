@@ -12,6 +12,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   lines or contains a code span. Two such links returned 404 on the site, and
   one relative link stayed in `/llms-full.txt`. (#434)
 
+### Security
+
+- The docs site overrides `css-select` to 7.0.0. `svgo` 4.1.0, the latest
+  release, still requires `css-select` ^6, so Dependabot could not raise
+  `domutils` to a corrected version and its security update job failed. The
+  override clears six security alerts in the site dependency tree. (#445)
+
 ## [1.15.0] - 2026-12-22
 
 This release adds three tools for the earlier versions of an iCloud Drive file,
