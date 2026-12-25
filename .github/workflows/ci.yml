@@ -1428,11 +1428,10 @@ jobs:
             --notes-out "$RUNNER_TEMP/release-notes.md"
 
       - name: Install pinned cosign
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/bin"
-          GOBIN="${RUNNER_TEMP}/bin" \
-            go install github.com/sigstore/cosign/v2/cmd/cosign@v2.4.1
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v2.4.1'
+          install-dir: ${{ runner.temp }}/bin
 
       - name: Cosign keyless signatures
         # Sign before publication. If Fulcio or Rekor fails, do not publish an unsigned GitHub Release.
