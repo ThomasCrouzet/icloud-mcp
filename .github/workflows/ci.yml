@@ -154,7 +154,32 @@ jobs:
         timeout-minutes: 12
         if: steps.changes.outputs.heavy == 'true'
         run: |
-          go test ./... -race -coverprofile=coverage.out -covermode=atomic
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cov"
+          go test -c -race -covermode=atomic -o "$RUNNER_TEMP/mcptools.test" ./internal/mcptools
+          pids=()
+          go test $(go list ./... | grep -v '/internal/mcptools$') -race -covermode=atomic \
+            -coverprofile="$RUNNER_TEMP/cov/rest.out" & pids+=($!)
+          # Run the contract suites in separate processes. They share package
+          # state, so separate processes keep the isolation of one run.
+          A='^TestContract(PublishedArguments|DispatchProfiles)$'
+          B='^TestContractExactPublishedBoundaries$'
+          run_group() {
+            name="$1"; shift
+            (cd internal/mcptools && "$RUNNER_TEMP/mcptools.test" -test.timeout=10m "$@" \
+              -test.coverprofile="$RUNNER_TEMP/cov/$name.out")
+          }
+          run_group a -test.run "$A" & pids+=($!)
+          run_group b -test.run "$B" & pids+=($!)
+          run_group c -test.skip "$A|$B" & pids+=($!)
+          status=0
+          for pid in ${pids[@]+"${pids[@]}"}; do
+            wait "$pid" || status=$?
+          done
+          if [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+          python3 scripts/protocol_evidence.py --merge-coverage coverage.out "$RUNNER_TEMP"/cov/*.out
           go tool cover -func=coverage.out | tail -1
 
       - name: executable and in-process protocol evidence
