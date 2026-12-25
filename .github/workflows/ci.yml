@@ -66,6 +66,9 @@ jobs:
         with:
           go-version: '1.27.5'
           check-latest: false
+          cache-dependency-path: |
+            go.sum
+            Makefile
 
       - name: Download Go modules
         # Download before the checks with bounded retries. This step retries
@@ -271,6 +274,10 @@ jobs:
         with:
           go-version: '1.27.5'
           check-latest: false
+          cache-dependency-path: |
+            go.sum
+            Makefile
+            .golangci.yml
 
       - name: Download Go modules
         # Download before the checks with bounded retries. This step retries
