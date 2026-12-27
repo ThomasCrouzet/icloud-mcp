@@ -9,7 +9,7 @@
 # Build: docker build -t icloud-mcp:introspection .
 # Check: docker run -i --rm --network none icloud-mcp:introspection
 
-FROM golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS build
+FROM golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS build
 
 WORKDIR /src
 
