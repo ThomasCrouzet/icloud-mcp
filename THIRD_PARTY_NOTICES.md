@@ -22,7 +22,7 @@ current `go.mod`.
   - Copyright (c) 2016 Proton Technologies AG
 - `github.com/emersion/go-vcard` `v0.1.0`
   - Copyright (c) 2017 emersion
-- `github.com/emersion/go-webdav` `v0.8.1`
+- `github.com/emersion/go-webdav` `v0.8.2`
   - Copyright (c) 2020 Simon Ser
 - `github.com/google/jsonschema-go` `v0.4.3`
   - Copyright (c) 2025 JSON Schema Go Project Authors
