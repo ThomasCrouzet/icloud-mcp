@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-29
+
+This release moves the Go, Docker, and docs site dependencies to their patched
+versions, splits the CI contract suites and checks into their own jobs, and
+fixes the docs site links.
+
 ### Fixed
 
 - The docs site build rewrites and checks a link whose label wraps over two
@@ -18,6 +24,21 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   release, still requires `css-select` ^6, so Dependabot could not raise
   `domutils` to a corrected version and its security update job failed. The
   override clears six security alerts in the site dependency tree. (#445)
+
+### Changed
+
+- The Go dependency `github.com/emersion/go-webdav` moves to v0.8.2. That
+  release limits the depth of a raw XML decode and keeps `negate-condition`
+  when a CalDAV server decodes a text-match. This client reaches neither code
+  path: it wraps only the HTTP transport and decodes the PROPFIND and REPORT
+  responses itself. (#446)
+- The `golang:1.27.5` image of the Dockerfile moves to the digest that the
+  registry now serves for the tag. (#447)
+- The docs site moves to @astrojs/starlight 0.43.4 and astro 7.5.3. (#448)
+- CI runs the `internal/mcptools` contract suites in separate processes, moves
+  lint, builds, and govulncheck to a checks job, runs the fuzz smoke in its own
+  gated job, and installs cosign with the pinned installer action in the
+  release job. (#444)
 
 ## [1.15.0] - 2026-12-22
 
