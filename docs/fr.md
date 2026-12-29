@@ -2,7 +2,7 @@
 
 ThomasCrouzet/icloud-mcp connecte un agent IA au calendrier, aux contacts et au mail iCloud, sur macOS et Linux. Programme local, en lecture seule par défaut.
 
-Cette page résume le projet en français. Elle correspond à la version 1.15.0.
+Cette page résume le projet en français. Elle correspond à la version 1.15.1.
 Le reste de la documentation est en anglais.
 
 ## Ce que c'est
