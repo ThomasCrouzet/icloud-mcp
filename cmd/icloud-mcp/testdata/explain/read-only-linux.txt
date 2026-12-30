@@ -1,0 +1,39 @@
+preset: read-only
+host: generic
+platform: linux
+read-only: true
+tokens: calendar.read,contacts.read,mail.read
+domains:
+  calendar: read
+  contacts: read
+  mail: read
+  reminders: off
+  drive: off
+  photos: off
+effects: create=no update=no delete=no send=no
+dependencies: reply_message not registered (mail.read without mail.send)
+resource-scopes: not set
+mail-send: not granted
+platform-warnings: none
+tools: 19
+tools-list-bytes: 41454
+tool-names:
+  calendar_capabilities
+  find_free_slots
+  get_calendar_changes
+  get_contact
+  get_contact_changes
+  get_contact_group
+  get_event
+  get_mail_quota
+  get_message
+  get_thread
+  icloud_capabilities
+  list_address_books
+  list_calendars
+  list_contact_groups
+  list_mailboxes
+  search_contacts
+  search_events
+  search_messages
+  validate_event

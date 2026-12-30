@@ -1,0 +1,46 @@
+preset: assistant
+host: generic
+platform: linux
+read-only: false
+tokens: calendar.read,calendar.write,contacts.read,mail.read,mail.drafts
+domains:
+  calendar: read, write
+  contacts: read
+  mail: read, drafts
+  reminders: off
+  drive: off
+  photos: off
+effects: create=yes update=yes delete=no send=no
+dependencies: reply_message not registered (mail.read without mail.send)
+resource-scopes: not set
+mail-send: not granted
+platform-warnings:
+  drive: macOS-only tokens are not granted on linux
+  photos: macOS-only tokens are not granted on linux
+  reminders: macOS-only tokens are not granted on linux
+tools: 23
+tools-list-bytes: 54014
+tool-names:
+  calendar_capabilities
+  create_draft
+  create_event
+  find_free_slots
+  get_calendar_changes
+  get_contact
+  get_contact_changes
+  get_contact_group
+  get_event
+  get_mail_quota
+  get_message
+  get_thread
+  icloud_capabilities
+  list_address_books
+  list_calendars
+  list_contact_groups
+  list_mailboxes
+  search_contacts
+  search_events
+  search_messages
+  stage_attachment
+  update_event
+  validate_event
