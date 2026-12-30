@@ -1,6 +1,7 @@
 # 0009 Photos writes stay deferred
 
-Status: accepted for v1.9. Shared album result added 2026-12-10.
+Status: accepted for v1.9. Shared album result added 2026-12-10. Idempotency
+key on `create_photo_album` added 2026-12-30 (#437).
 Date: 2026-12-05.
 Issues: #297 (write surface), #284 (read surface).
 
@@ -102,6 +103,37 @@ replace it:
 - Q3 above says that the helper "already refuses" with the unnamed reason. Read
   it as the message of the first bullet.
 
+## Idempotency key on create_photo_album, 2026-12-30 (#437)
+
+Issue #437 adds an optional `idempotency_key` to `create_photo_album`, served
+by the existing bounded process-local `IdempotencyStore` that `update_event`
+and `update_contact` use. The same key with the same title returns the original
+outcome without a second album. The same key with a different title is refused
+with `conflict` before any change request. An uncertain outcome stays
+`outcome_unknown` for 24 hours and never replays as a confirmed success.
+
+The key never reaches the signed helper: the deduplication runs in the Go
+server, so the helper and its build are unchanged. The gate stays
+`photos.write` with the existing album scopes, and no new permission token was
+added.
+
+The other Photos write tools keep no key: `add_photos_to_album` is idempotent
+today (a second add leaves the asset in the album), and `update_photo` sets
+absolute flag values, so a repeat has the same effect. Deduplicating by album
+title stays rejected: two albums with the same title can be legitimate.
+
+The restart limit is documented in [Photos](../photos.md) and in the
+[idempotency contract](../architecture.md#update-idempotency): the key lives in
+process memory only, so a restart or the 24 hour bound of an uncertain outcome
+releases it, and a retry can then create a second album. Neither event proves
+that the first write failed; the caller reads the albums with
+`list_photo_albums` before choosing a new key.
+
+The audit of the create tools of the other domains is recorded in the #437
+work result. The create tools that are not idempotent today outside Photos
+(`create_calendar`, `create_reminder`, `create_draft`) are candidates for their
+own issues; this record changes no tool outside Photos.
+
 ## Consequences
 
 - The write token `photos.write` covers three tools only. An operator who grants
@@ -109,7 +141,9 @@ replace it:
 - A user cannot delete a photo through this server. The Photos app stays the
   only deletion path.
 - `add_photos_to_album` is idempotent: a second call leaves the asset in the
-  album. `create_photo_album` is not: a second call creates a second album.
+  album. `create_photo_album` is not: a second call creates a second album,
+  unless the caller supplies the `idempotency_key` that #437 added (see the
+  dated section below).
 - The read tools never download a full original, so a cloud-only photo returns
   `asset_not_local`.
 
