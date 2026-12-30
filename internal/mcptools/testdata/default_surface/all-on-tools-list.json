@@ -4048,8 +4048,7 @@
               "type": "string"
             },
             "expected_modseq": {
-              "description": "Expected non-zero MODSEQ from a read result; required when CONDSTORE is available",
-              "maximum": 18446744073709551615,
+              "description": "Expected non-zero MODSEQ from a read result, an unsigned 64-bit integer from 1 to 18446744073709551615; required when CONDSTORE is available",
               "minimum": 1,
               "type": "integer"
             },

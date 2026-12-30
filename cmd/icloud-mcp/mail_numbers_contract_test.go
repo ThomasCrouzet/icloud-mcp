@@ -128,8 +128,9 @@ func TestContractMailNumbersTransports(t *testing.T) {
 				}
 			}
 			// Hash from the independently preserved accepted-main raw schema,
-			// updated for the #296 color and keyword arguments.
-			if hash := fmt.Sprintf("%x", sha256.Sum256(input)); hash != "a8a54eda84dbff287c098147dea7b7e50bb4f48932c97303cac6ccac25c8f06b" {
+			// updated for the #296 color and keyword arguments and the #450
+			// binary64-safe expected_modseq bound.
+			if hash := fmt.Sprintf("%x", sha256.Sum256(input)); hash != "007df8ae58efbb96128fb35f0e70830bc154f20afa2ca7b3ba3792f610008321" {
 				t.Fatalf("published schema changed: %s %s", hash, input)
 			}
 			for i, tc := range []struct{ name, token, want string }{

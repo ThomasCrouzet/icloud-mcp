@@ -1,10 +1,13 @@
 package mcptools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -100,4 +103,110 @@ func TestContractMailNumberHookScope(t *testing.T) {
 	if calls != 1 {
 		t.Fatal("existing hook lost")
 	}
+}
+
+// TestContractToolsListBinary64RoundTrip sends the whole tools/list of every
+// preset through a binary64 JSON round trip, the way a host that parses JSON
+// numbers as float64 reads the catalog. Every number keeps its exact value:
+// an integer bound above 2^53 rounds to a different value, so the test fails
+// while any input or output schema advertises one.
+func TestContractToolsListBinary64RoundTrip(t *testing.T) {
+	const listRequest = `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`
+	surfaces := map[string]func(t *testing.T) []byte{}
+	for _, profile := range defaultSurfaceProfiles {
+		env := profile.env
+		surfaces["surface/"+profile.name] = func(t *testing.T) []byte {
+			return surfaceMessage(t, surfaceServer(t, env), listRequest)
+		}
+	}
+	for _, name := range []string{"read-only", "assistant", "full"} {
+		surfaces["preset/"+name] = func(t *testing.T) []byte {
+			return surfaceMessage(t, presetToolListServer(t, name), listRequest)
+		}
+	}
+	for name, surface := range surfaces {
+		t.Run(name, func(t *testing.T) {
+			raw := surface(t)
+			exact := mailNumberTree(t, raw)
+			var binary any
+			if err := json.Unmarshal(raw, &binary); err != nil {
+				t.Fatalf("binary64 decode: %v", err)
+			}
+			round, err := json.Marshal(binary)
+			if err != nil {
+				t.Fatalf("binary64 re-encode: %v", err)
+			}
+			var diffs []string
+			mailNumberDiffs("$", exact, mailNumberTree(t, round), &diffs)
+			if len(diffs) > 0 {
+				t.Errorf("tools/list changed through a binary64 round trip:\n%s", strings.Join(diffs, "\n"))
+			}
+		})
+	}
+}
+
+// mailNumberTree decodes one JSON document and keeps every number as its exact
+// literal, before any binary64 rounding.
+func mailNumberTree(t *testing.T, raw []byte) any {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var tree any
+	if err := decoder.Decode(&tree); err != nil {
+		t.Fatalf("exact decode: %v", err)
+	}
+	return tree
+}
+
+// mailNumberDiffs records every path whose value changed between the exact
+// tree and the binary64 round trip, capped at ten entries.
+func mailNumberDiffs(path string, exact, round any, diffs *[]string) {
+	if len(*diffs) >= 10 {
+		return
+	}
+	switch expected := exact.(type) {
+	case map[string]any:
+		actual, ok := round.(map[string]any)
+		if !ok {
+			*diffs = append(*diffs, path+": object changed type")
+			return
+		}
+		for key, value := range expected {
+			other, present := actual[key]
+			if !present {
+				*diffs = append(*diffs, path+"/"+key+": missing after the round trip")
+				continue
+			}
+			mailNumberDiffs(path+"/"+key, value, other, diffs)
+		}
+	case []any:
+		actual, ok := round.([]any)
+		if !ok || len(actual) != len(expected) {
+			*diffs = append(*diffs, path+": array changed")
+			return
+		}
+		for index, value := range expected {
+			mailNumberDiffs(path+"/"+strconv.Itoa(index), value, actual[index], diffs)
+		}
+	case json.Number:
+		actual, ok := round.(json.Number)
+		if !ok || !mailSameNumber(string(expected), string(actual)) {
+			*diffs = append(*diffs, path+": "+string(expected)+" became "+fmt.Sprint(round))
+		}
+	default:
+		if !reflect.DeepEqual(exact, round) {
+			*diffs = append(*diffs, path+": value changed")
+		}
+	}
+}
+
+// mailSameNumber compares two JSON number literals by exact rational value, so
+// a formatting-only difference is not a rounding failure.
+func mailSameNumber(a, b string) bool {
+	if a == b {
+		return true
+	}
+	left, okLeft := new(big.Rat).SetString(a)
+	right, okRight := new(big.Rat).SetString(b)
+	return okLeft && okRight && left.Cmp(right) == 0
 }

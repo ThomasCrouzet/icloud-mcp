@@ -53,7 +53,9 @@ func preserveMailModSeq(_ context.Context, _ any, request *mcp.CallToolRequest) 
 // mailCanonicalUnsigned accepts integral unsigned JSON spellings, not rounded
 // floats. Exponent scanning saturates at a token-length bound. Only at most 20
 // canonical digits reach the SDK rational validator, including uint64 overflow
-// controls; the validator still owns the published minimum and maximum.
+// controls; the validator still owns the published minimum, and the exact
+// parse owns the uint64 maximum, which the schema states in its description
+// instead of a numeric bound that binary64 hosts would round out of range.
 func mailCanonicalUnsigned(token string) (string, error) {
 	token = strings.TrimSpace(token)
 	invalid := func() (string, error) { return "", fmt.Errorf("not a bounded unsigned integer") }
