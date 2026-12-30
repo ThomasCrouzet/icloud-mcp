@@ -47,9 +47,12 @@ Calendar, so a preset always needs the app-specific password.
   Title at most 1,024 bytes, notes at most 32 KiB, url at most 2,048 bytes with
   scheme http, https, or mailto. Longer stored notes come back truncated with
   `notes_truncated: true`.
-- Not exposed: subtasks, tags, sections, smart lists, flags, and images. A
-  reminder has one recurrence rule: a write replaces the stored rule and drops
-  any second rule that another app added.
+- Not exposed: subtasks, tags, sections, smart lists, flags, and images.
+  [Decision 0021](decisions/0021-reminders-subtasks-tags.md) records the probe
+  of 2026-12-31. The macOS 27.3 and iOS 27.3 SDKs expose no public EventKit
+  API for subtasks or tags. Read and write therefore stay no-go. A reminder
+  has one recurrence rule: a write replaces the stored rule and drops any
+  second rule that another app added.
 - At most 5 alarms. A relative offset stays within one year, in both
   directions. A geofence radius is 1 to 10,000 m. A recurrence interval is 1
   to 999, an end count is 1 to 999, and a set position is -5 to 5 without 0.
