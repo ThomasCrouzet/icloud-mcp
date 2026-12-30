@@ -1,0 +1,90 @@
+preset: full
+host: generic
+platform: darwin
+read-only: false
+tokens: calendar.read,calendar.write,calendar.delete,calendar.schedule,calendar.collections,calendar.collections.delete,contacts.read,contacts.write,contacts.delete,mail.read,mail.mutate,mail.trash,mail.send,mail.archive,mail.attachments.read,mail.attachments.send,mail.drafts,mail.mailboxes.write,mail.mailboxes.delete,reminders.read,reminders.write,reminders.delete,reminders.lists,reminders.lists.delete,drive.read,drive.write,drive.delete,photos.read,photos.write
+domains:
+  calendar: read, write, delete, collections, collections-delete
+  contacts: read, write, delete
+  mail: read, mutate, trash, send, reply, archive, attachments-read, attachments-send, drafts, mailboxes-write, mailboxes-delete
+  reminders: read, write, delete, lists, lists-delete
+  drive: read, write, delete
+  photos: read, write
+effects: create=yes update=yes delete=yes send=yes
+dependencies: reply_message implied by mail.read + mail.send
+resource-scopes: not set
+mail-send: recipient policy set to exact addresses (1 configured, values not shown)
+platform-warnings: none
+tools: 70
+tools-list-bytes: 151239
+tool-names:
+  add_photos_to_album
+  calendar_capabilities
+  create_calendar
+  create_contact
+  create_contact_group
+  create_draft
+  create_drive_folder
+  create_event
+  create_mailbox
+  create_photo_album
+  create_reminder
+  create_reminder_list
+  delete_calendar
+  delete_contact
+  delete_contact_group
+  delete_drive_item
+  delete_event
+  delete_mailbox
+  delete_reminder
+  delete_reminder_list
+  download_drive_item
+  evict_drive_item
+  export_photo_jpeg
+  find_free_slots
+  get_attachment
+  get_calendar_changes
+  get_contact
+  get_contact_changes
+  get_contact_group
+  get_drive_item
+  get_event
+  get_mail_quota
+  get_message
+  get_photo_metadata
+  get_reminder
+  get_thread
+  icloud_capabilities
+  list_address_books
+  list_calendars
+  list_contact_groups
+  list_drive_file_versions
+  list_drive_items
+  list_mailboxes
+  list_photo_albums
+  list_reminder_lists
+  move_drive_item
+  move_message
+  read_drive_file
+  read_drive_file_version
+  rename_mailbox
+  reply_message
+  restore_drive_file_version
+  search_contacts
+  search_events
+  search_messages
+  search_photos
+  search_reminders
+  send_message
+  set_message_flags
+  stage_attachment
+  trash_message
+  update_calendar
+  update_contact
+  update_contact_group
+  update_event
+  update_photo
+  update_reminder
+  update_reminder_list
+  validate_event
+  write_drive_file

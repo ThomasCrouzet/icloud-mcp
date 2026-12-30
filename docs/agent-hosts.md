@@ -401,6 +401,16 @@ timestamped backup. It supports `claude-code`, `claude-desktop`, `hermes`,
 [host configuration generator](setup.md#host-configuration-generator) for the file locations, the
 formats, and the reason a YAML or TOML file stays a paste.
 
+`--explain` prints the effective capability plan of that configuration instead
+of the block: the granted tokens, the enabled domains and capability groups,
+the possible effects, the implied permissions and missing dependencies, the
+resource scopes, the Mail recipient policy, the platform warnings, the tool
+names with their count, and the serialized `tools/list` size. It reads no
+store, opens no connection, and writes no file. It prints no account identity,
+no recipient address, and no resource value. `--resource-scopes VALUE` adds
+`ICLOUD_MCP_RESOURCE_SCOPES` to the generated configuration. See
+[Explain the effective capabilities](setup.md#explain-the-effective-capabilities).
+
 The following JSON object shows the required process configuration:
 
 ```json
