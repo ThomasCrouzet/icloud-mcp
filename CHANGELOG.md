@@ -6,6 +6,23 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `icloud-mcp config --explain` prints the effective capability plan of a
+  configuration: permissions, effects, scopes, platform warnings, tool names,
+  and the size of the tool list. It reads no credential, opens no connection,
+  and writes no file. The new `--resource-scopes` flag adds
+  `ICLOUD_MCP_RESOURCE_SCOPES` to the generated configuration. (#436)
+- `create_photo_album` accepts an optional `idempotency_key`. A retry with the
+  same key and title creates no second album. (#437)
+
+### Fixed
+
+- The `set_message_flags` schema no longer advertises a numeric maximum for
+  `expected_modseq`. A host that reads JSON numbers as binary64 rounded that
+  maximum out of the unsigned 64-bit range. The server still refuses a value
+  above the range. (#450)
+
 ## [1.15.1] - 2026-12-29
 
 This release moves the Go, Docker, and docs site dependencies to their patched
