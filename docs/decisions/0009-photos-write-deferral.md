@@ -129,10 +129,9 @@ releases it, and a retry can then create a second album. Neither event proves
 that the first write failed; the caller reads the albums with
 `list_photo_albums` before choosing a new key.
 
-The audit of the create tools of the other domains is recorded in the #437
-work result. The create tools that are not idempotent today outside Photos
-(`create_calendar`, `create_reminder`, `create_draft`) are candidates for their
-own issues; this record changes no tool outside Photos.
+Outside Photos, `create_calendar`, `create_reminder`, `create_draft`, and
+`create_contact_group` without `client_uid` are not idempotent today. This
+record changes no tool outside Photos.
 
 ## Consequences
 
@@ -143,7 +142,7 @@ own issues; this record changes no tool outside Photos.
 - `add_photos_to_album` is idempotent: a second call leaves the asset in the
   album. `create_photo_album` is not: a second call creates a second album,
   unless the caller supplies the `idempotency_key` that #437 added (see the
-  dated section below).
+  dated section above).
 - The read tools never download a full original, so a cloud-only photo returns
   `asset_not_local`.
 
