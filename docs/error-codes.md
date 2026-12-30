@@ -198,8 +198,9 @@ read-only IMAP. It does not probe SMTP or provide a credential-free mode.
 
 ## Update idempotency and recovery
 
-Only `update_event` and `update_contact` use the process-local result cache
-through `idempotency_key`. In the same tool namespace, the same key and parameters
+Only `update_event`, `update_contact`, and `create_photo_album` use the
+process-local result cache through `idempotency_key`. In the same tool namespace,
+the same key and parameters
 return the saved result, including its error flag. The domain applies redaction
 and result limits again. A cached error remains an error.
 
@@ -217,7 +218,7 @@ Use this procedure after `outcome_unknown`, a mutation timeout, or an error
 after a possible write:
 
 1. Keep the original key and update parameters.
-2. Read the resource with `get_event` or `get_contact`.
+2. Read the resource with `get_event`, `get_contact`, or `list_photo_albums`.
 3. Compare the current fields and ETag with the intended change.
 4. If the desired state exists, stop.
 5. If another update is necessary, use a new key with the fresh strong `etag`.
@@ -234,15 +235,16 @@ original claim stays active.
 ### Resolve a key conflict
 
 - **Different parameters:** read the resource before deciding on a new operation.
-  A changed `etag` also counts as different parameters. Both update tools return
-  `conflict`; a Contacts key conflict is not `validation_error`.
+  A changed `etag` also counts as different parameters. The keyed tools return
+  `conflict`; a Contacts key conflict is not `validation_error`. On
+  `create_photo_album` a different title counts as different parameters.
 - **Full cache:** the cache holds 1,024 entries. The new claim returns
   `conflict` with the message `idempotency_key cache is full` and sends no
   mutation. An immediate retry fails again. Uncertain entries free capacity
   24 hours after their request completes, and a restart clears the cache.
   Pending claims are never removed to make space. Reconcile the resource with
-  `get_event` or `get_contact` first. Existing keys can still return their
-  saved results.
+  `get_event`, `get_contact`, or `list_photo_albums` first. Existing keys can
+  still return their saved results.
 - **Cached definitive error:** the same key returns that error during its
   15 minute lifetime. Retry metadata does not invalidate the cached result.
   Before a new operation, read the resource. Obey any `retry_after_seconds`

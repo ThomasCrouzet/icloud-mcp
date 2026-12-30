@@ -132,8 +132,11 @@ exact calendar or mailbox name. `delete_event` and `delete_contact` accept
 ## Idempotency and uncertain outcomes
 
 - Use `idempotency_key` on `create_event`, `update_event`, `create_contact`,
-  `update_contact`, `send_message`, and `reply_message`. On `create_event` the
-  key is the resource UID. On `create_contact`, `client_uid` does the same.
+  `update_contact`, `create_photo_album`, `send_message`, and `reply_message`.
+  On `create_event` the key is the resource UID. On `create_contact`,
+  `client_uid` does the same. On `create_photo_album`, the key deduplicates a
+  retry in the same process: the same key with the same title returns the
+  original outcome, and a different title conflicts.
 - A key binds to one argument set. The same key with different arguments
   conflicts, and the server runs nothing.
 - `outcome_unknown` means the effect may have applied. Read the resource first.
