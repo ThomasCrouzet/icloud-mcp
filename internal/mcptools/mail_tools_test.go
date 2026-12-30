@@ -297,8 +297,14 @@ func TestMailToolSchemas(t *testing.T) {
 		t.Errorf("color enum = %#v", color["enum"])
 	}
 	modSeq := flagsSchema.Properties["expected_modseq"].(map[string]any)
-	if fmt.Sprint(modSeq["maximum"]) != "18446744073709551615" {
-		t.Errorf("expected_modseq maximum = %#v", modSeq["maximum"])
+	if maximum, advertised := modSeq["maximum"]; advertised {
+		t.Errorf("expected_modseq advertises a numeric maximum that binary64 hosts round out of range: %#v", maximum)
+	}
+	if fmt.Sprint(modSeq["minimum"]) != "1" {
+		t.Errorf("expected_modseq minimum = %#v", modSeq["minimum"])
+	}
+	if description := fmt.Sprint(modSeq["description"]); !strings.Contains(description, "1 to 18446744073709551615") {
+		t.Errorf("expected_modseq description does not state the uint64 range: %q", description)
 	}
 	flagsDescription := strings.ToLower(flagsTool.Description)
 	for _, required := range []string{"expected_modseq", "condstore", "unchangedsince", "fetch metadata", "concurrent_modification", "never automatically retried"} {
