@@ -561,14 +561,14 @@ module or a version in this table differs from `go.mod`.
 | Dependency | Exact version | Justification |
 |------------|---------------|---------------|
 | `github.com/emersion/go-webdav` | `v0.8.2` | CalDAV primitives. Discovery and conditional operations remain hand-written. |
-| `github.com/emersion/go-ical` | `v0.0.0-20261112170022-46c5b53a1723` | iCalendar parse/encode |
+| `github.com/emersion/go-ical` | `v0.0.0-20261223184706-a50ced66ec10` | iCalendar parse/encode |
 | `github.com/mark3labs/mcp-go` | `v1.10.0` | MCP stdio, schemas, JSON-RPC |
 | `github.com/teambition/rrule-go` | `v1.8.2` | Bounded recurrence with timezone preservation |
 | `golang.org/x/time` | `v0.16.0` | Per-domain rate limiters |
 | `github.com/emersion/go-vcard` | `v0.1.0` | vCard 3.0/4.0 read, 3.0 write |
 | `github.com/emersion/go-imap/v2` | `v2.0.0-beta.10` | IMAP behind `internal/mail/imapadapter` |
 | `github.com/emersion/go-message` | `v0.18.2` | MIME / plain-text bounds |
-| `github.com/emersion/go-smtp` | `v0.26.0` | SMTP + STARTTLS |
+| `github.com/emersion/go-smtp` | `v0.26.1` | SMTP + STARTTLS |
 | `github.com/emersion/go-sasl` | `v0.0.0-20241020182733-b788ff22d5a6` | SASL PLAIN after STARTTLS |
 | `golang.org/x/text` | `v0.45.0` | RFC 5051-compatible Unicode collation for local Contacts matching. It was already a transitive dependency. |
 | `golang.org/x/sys` | `v0.51.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the macOS helper check. New in the build, linked into the macOS binary only. |

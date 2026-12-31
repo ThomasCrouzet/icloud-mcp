@@ -5,7 +5,7 @@ current `go.mod`.
 
 ## MIT-Licensed Components
 
-- `github.com/emersion/go-ical` `v0.0.0-20261112170022-46c5b53a1723`
+- `github.com/emersion/go-ical` `v0.0.0-20261223184706-a50ced66ec10`
   - Copyright (c) 2020 Simon Ser
 - `github.com/emersion/go-imap/v2` `v2.0.0-beta.10`
   - Copyright (c) 2013 The Go-IMAP Authors
@@ -15,7 +15,7 @@ current `go.mod`.
   - Copyright (c) 2016 emersion
 - `github.com/emersion/go-sasl` `v0.0.0-20241020182733-b788ff22d5a6`
   - Copyright (c) 2016 emersion
-- `github.com/emersion/go-smtp` `v0.26.0`
+- `github.com/emersion/go-smtp` `v0.26.1`
   - Copyright (c) 2010 The Go Authors
   - Copyright (c) 2014 Gleez Technologies
   - Copyright (c) 2016 emersion

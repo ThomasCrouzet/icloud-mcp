@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The Go dependency `github.com/emersion/go-smtp` moves to v0.26.1. When a
+  server answers the AUTH command with an error, the client now returns that
+  error at once instead of sending an abort line and waiting for its reply,
+  which could hold the send until the tool deadline. The refusal a caller
+  sees is unchanged: `authentication` with "SMTP authentication was rejected"
+  for a 535 reply, and a retryable `unavailable` with "SMTP authentication is
+  temporarily unavailable" for a 454 reply.
+- The Go dependency `github.com/emersion/go-ical` moves to
+  v0.0.0-20261223184706-a50ced66ec10, whose decoder refuses component nesting
+  deeper than 1000 with "ical: exceeded max component depth". The project
+  preflight already refuses nesting deeper than 32 with `payload_too_large`
+  and "Calendar event data exceeded its component-depth limit" before the
+  decoder runs, so the refusal a caller sees is unchanged.
+
 ## [1.16.0] - 2026-12-31
 
 This release adds a preview of the effective configuration and a retry key for
