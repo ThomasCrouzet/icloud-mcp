@@ -491,6 +491,11 @@ func TestConfigExplainEffectsOfEachToken(t *testing.T) {
 		{"reminders.read,reminders.lists", "create=yes update=yes delete=no send=no"},
 		{"drive.read,drive.write", "create=yes update=yes delete=no send=no"},
 		{"photos.read,photos.write", "create=yes update=yes delete=no send=no"},
+		{"calendar.read,calendar.collections,calendar.collections.delete", "create=yes update=yes delete=yes send=no"},
+		{"mail.read,mail.mailboxes.write,mail.mailboxes.delete", "create=yes update=yes delete=yes send=no"},
+		{"reminders.read,reminders.write,reminders.delete", "create=yes update=yes delete=yes send=no"},
+		{"reminders.read,reminders.lists,reminders.lists.delete", "create=yes update=yes delete=yes send=no"},
+		{"drive.read,drive.write,drive.delete", "create=yes update=yes delete=yes send=no"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tokens, func(t *testing.T) {
