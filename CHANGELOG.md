@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The Go dependency `github.com/emersion/go-smtp` moves to v0.26.1. When a
+  server answers the AUTH command with an error, the client now returns that
+  error at once instead of sending an abort line and waiting for its reply,
+  which could hold the send until the tool deadline. The refusal a caller
+  sees is unchanged: `authentication` with "SMTP authentication was rejected"
+  for a 535 reply, and a retryable `unavailable` with "SMTP authentication is
+  temporarily unavailable" for a 454 reply.
+
 ## [1.16.0] - 2026-12-31
 
 This release adds a preview of the effective configuration and a retry key for

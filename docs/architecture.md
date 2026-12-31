@@ -568,7 +568,7 @@ module or a version in this table differs from `go.mod`.
 | `github.com/emersion/go-vcard` | `v0.1.0` | vCard 3.0/4.0 read, 3.0 write |
 | `github.com/emersion/go-imap/v2` | `v2.0.0-beta.10` | IMAP behind `internal/mail/imapadapter` |
 | `github.com/emersion/go-message` | `v0.18.2` | MIME / plain-text bounds |
-| `github.com/emersion/go-smtp` | `v0.26.0` | SMTP + STARTTLS |
+| `github.com/emersion/go-smtp` | `v0.26.1` | SMTP + STARTTLS |
 | `github.com/emersion/go-sasl` | `v0.0.0-20241020182733-b788ff22d5a6` | SASL PLAIN after STARTTLS |
 | `golang.org/x/text` | `v0.45.0` | RFC 5051-compatible Unicode collation for local Contacts matching. It was already a transitive dependency. |
 | `golang.org/x/sys` | `v0.51.0` | Darwin socket peer credentials (`LOCAL_PEERCRED`, `LOCAL_PEERPID`) and process start time for the macOS helper check. New in the build, linked into the macOS binary only. |
