@@ -561,7 +561,7 @@ module or a version in this table differs from `go.mod`.
 | Dependency | Exact version | Justification |
 |------------|---------------|---------------|
 | `github.com/emersion/go-webdav` | `v0.8.2` | CalDAV primitives. Discovery and conditional operations remain hand-written. |
-| `github.com/emersion/go-ical` | `v0.0.0-20261112170022-46c5b53a1723` | iCalendar parse/encode |
+| `github.com/emersion/go-ical` | `v0.0.0-20261223184706-a50ced66ec10` | iCalendar parse/encode |
 | `github.com/mark3labs/mcp-go` | `v1.10.0` | MCP stdio, schemas, JSON-RPC |
 | `github.com/teambition/rrule-go` | `v1.8.2` | Bounded recurrence with timezone preservation |
 | `golang.org/x/time` | `v0.16.0` | Per-domain rate limiters |
