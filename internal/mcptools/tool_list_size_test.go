@@ -1,12 +1,13 @@
 package mcptools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,11 +156,16 @@ func largestTools(perTool map[string]int, n int) []toolSize {
 	for name, bytes := range perTool {
 		sizes = append(sizes, toolSize{name, bytes})
 	}
-	sort.Slice(sizes, func(i, j int) bool { return sizes[i].bytes > sizes[j].bytes })
-	if len(sizes) > n {
-		sizes = sizes[:n]
-	}
-	return sizes
+	return firstBySize(sizes, n)
+}
+
+// firstBySize returns the n largest entries by absolute size, then by name, so
+// two runs print the same report.
+func firstBySize(sizes []toolSize, n int) []toolSize {
+	slices.SortFunc(sizes, func(a, b toolSize) int {
+		return cmp.Or(cmp.Compare(max(b.bytes, -b.bytes), max(a.bytes, -a.bytes)), cmp.Compare(a.name, b.name))
+	})
+	return sizes[:min(n, len(sizes))]
 }
 
 // formatToolSizes renders a tool size list for a report line.
@@ -190,20 +196,7 @@ func largestToolDeltas(perTool map[string]int, baseline map[string]int, n int) [
 			sizes = append(sizes, toolSize{name, delta})
 		}
 	}
-	sort.Slice(sizes, func(i, j int) bool {
-		a, b := sizes[i].bytes, sizes[j].bytes
-		if a < 0 {
-			a = -a
-		}
-		if b < 0 {
-			b = -b
-		}
-		return a > b
-	})
-	if len(sizes) > n {
-		sizes = sizes[:n]
-	}
-	return sizes
+	return firstBySize(sizes, n)
 }
 
 // reportPresetSize writes the per-preset size report to standard output and

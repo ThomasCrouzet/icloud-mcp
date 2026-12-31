@@ -66,7 +66,7 @@ func newSearchContactsTool() mcp.Tool {
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithSchemaAdditionalProperties(false),
-		mcp.WithString("address_book", mcp.MaxLength(27), mcp.Pattern(`^book-[A-Za-z0-9_-]{22}$`), mcp.Description("Optional opaque identifier from list_address_books; omitted searches all bounded books")),
+		mcp.WithString("address_book", mcp.MaxLength(27), mcp.Pattern(`^book-[A-Za-z0-9_-]{22}$`), mcp.Description("Optional opaque ID from list_address_books; omitted searches all bounded books")),
 		mcp.WithString("query", mcp.MaxLength(contactsMaxQueryBytes), mcp.Description("Case-insensitive display name, structured name, email, phone, or organization match; maximum 256 UTF-8 bytes")),
 		mcp.WithString("email", mcp.MaxLength(contactsMaxEmailBytes), mcp.Description("Case-insensitive EMAIL substring filter; maximum 320 bytes")),
 		mcp.WithString("phone", mcp.MaxLength(contactsMaxPhoneBytes), mcp.Description("TEL filter normalized to digits for local matching; maximum 64 bytes")),

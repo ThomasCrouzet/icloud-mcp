@@ -102,7 +102,7 @@
                     "type": "string"
                   },
                   "label": {
-                    "description": "Label: home, work, or your own text",
+                    "description": "Label: a standard name such as home or work, or your own text",
                     "maxLength": 64,
                     "type": "string"
                   },
@@ -164,7 +164,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "label": {
-                    "description": "Label: home, work, or your own text",
+                    "description": "Label: a standard name such as home or work, or your own text",
                     "maxLength": 64,
                     "type": "string"
                   },
@@ -200,7 +200,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "label": {
-                    "description": "Label: home, work, or your own text",
+                    "description": "Label: a standard name such as home or work, or your own text",
                     "maxLength": 64,
                     "type": "string"
                   },
@@ -283,7 +283,7 @@
                     "type": "string"
                   },
                   "label": {
-                    "description": "Label: home, work, or your own text",
+                    "description": "Label: a standard name such as home or work, or your own text",
                     "maxLength": 64,
                     "type": "string"
                   },
@@ -308,7 +308,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "label": {
-                    "description": "Label: home, work, or your own text",
+                    "description": "Label: a standard name such as home or work, or your own text",
                     "maxLength": 64,
                     "type": "string"
                   },
@@ -361,7 +361,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "label": {
-                    "description": "Label: home, work, or your own text",
+                    "description": "Label: a standard name such as home or work, or your own text",
                     "maxLength": 64,
                     "type": "string"
                   },
@@ -392,7 +392,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "label": {
-                    "description": "Label: home, work, or your own text",
+                    "description": "Label: a standard name such as home or work, or your own text",
                     "maxLength": 64,
                     "type": "string"
                   },
@@ -427,7 +427,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "label": {
-                    "description": "Label: home, work, or your own text",
+                    "description": "Label: a standard name such as home or work, or your own text",
                     "maxLength": 64,
                     "type": "string"
                   },
@@ -669,7 +669,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone. For all_day, a date (YYYY-MM-DD) or any datetime (date component used) is accepted.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only if the user means another timezone. For all_day, a date (YYYY-MM-DD) or any datetime (date component used) is accepted.",
               "type": "string"
             },
             "status": {
@@ -940,7 +940,7 @@
               "type": "string"
             },
             "recurrence_id": {
-              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone.",
+              "description": "Required for scope=occurrence; copy search_events.recurrenceId. All-day uses YYYY-MM-DD; timed values follow start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "scope": {
@@ -1059,7 +1059,7 @@
               "type": "integer"
             },
             "start": {
-              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone.",
+              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "timezone": {
@@ -2858,7 +2858,7 @@
           "additionalProperties": false,
           "properties": {
             "address_book": {
-              "description": "Optional opaque identifier from list_address_books; omitted lists groups of every bounded book",
+              "description": "Optional opaque ID from list_address_books; omitted lists groups of every bounded book",
               "maxLength": 27,
               "pattern": "^book-[A-Za-z0-9_-]{22}$",
               "type": "string"
@@ -3208,7 +3208,7 @@
           "additionalProperties": false,
           "properties": {
             "address_book": {
-              "description": "Optional opaque identifier from list_address_books; omitted searches all bounded books",
+              "description": "Optional opaque ID from list_address_books; omitted searches all bounded books",
               "maxLength": 27,
               "pattern": "^book-[A-Za-z0-9_-]{22}$",
               "type": "string"
@@ -3450,7 +3450,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone.",
+              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "status": {
@@ -4815,7 +4815,7 @@
               "type": "string"
             },
             "start": {
-              "description": "New start time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone. Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write.",
+              "description": "New start time. Omitted = unchanged. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only if the user means another timezone. Must match the stored form: YYYY-MM-DD for an all-day event, a DATE-TIME otherwise. A mismatch, or a second-fold DST instant on a named TZID, is rejected before any write.",
               "type": "string"
             },
             "status": {
@@ -4995,7 +4995,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only if the user means another timezone.",
               "type": "string"
             },
             "status": {

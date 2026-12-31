@@ -109,7 +109,7 @@ func newSearchPhotosTool() mcp.Tool {
 		true, false, true, photosSchema(nil, map[string]any{
 			"from":             photosMomentProperty("Start of the creation range, RFC 3339 with an offset, for example 2026-07-01T00:00:00Z"),
 			"to":               photosMomentProperty("End of the creation range, RFC 3339 with an offset; must not be before from"),
-			"album_id":         photosIdentifierProperty("Album identifier from list_photo_albums"),
+			"album_id":         photosIdentifierProperty("Album ID from list_photo_albums"),
 			"media_type":       map[string]any{"type": "string", "enum": []string{"image", "video", "other"}, "description": "Optional media type filter"},
 			"favorite":         map[string]any{"type": "boolean", "description": "Optional favorite filter"},
 			"limit":            map[string]any{"type": "integer", "minimum": 1, "maximum": photos.MaxSearchLimit, "default": photos.DefaultSearchLimit, "description": "Maximum assets; default 50, maximum 200"},
@@ -160,7 +160,7 @@ func newAddPhotosToAlbumTool() mcp.Tool {
 		"Adds one photo or video to one album. It needs full Photos access and the photos.write token. A shared album is read only: the tool refuses it with the code validation and the reason shared_album_read_only.",
 		false, false, true, photosSchema([]string{"id", "album_id"}, map[string]any{
 			"id":       photosIdentifierProperty("Asset ID from search_photos"),
-			"album_id": photosIdentifierProperty("Album identifier from list_photo_albums"),
+			"album_id": photosIdentifierProperty("Album ID from list_photo_albums"),
 		}), mcp.WithOutputSchema[photoAlbumResponse]())
 }
 

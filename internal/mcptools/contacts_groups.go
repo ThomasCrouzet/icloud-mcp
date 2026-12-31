@@ -22,7 +22,7 @@ func newListContactGroupsTool() mcp.Tool {
 		mcp.WithIdempotentHintAnnotation(true),
 		mcp.WithOpenWorldHintAnnotation(true),
 		mcp.WithSchemaAdditionalProperties(false),
-		mcp.WithString("address_book", mcp.MaxLength(27), mcp.Pattern(`^book-[A-Za-z0-9_-]{22}$`), mcp.Description("Optional opaque identifier from list_address_books; omitted lists groups of every bounded book")),
+		mcp.WithString("address_book", mcp.MaxLength(27), mcp.Pattern(`^book-[A-Za-z0-9_-]{22}$`), mcp.Description("Optional opaque ID from list_address_books; omitted lists groups of every bounded book")),
 	)
 }
 

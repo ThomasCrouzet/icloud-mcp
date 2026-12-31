@@ -114,7 +114,7 @@ func driveTool(name, description string, readOnly, destructive, idempotent bool,
 	)
 }
 
-const drivePathHelp = "Absolute path in the iCloud Drive root, e.g. /Reports/q3.txt"
+const drivePathHelp = "Absolute path in the iCloud Drive root, for example /Reports/q3.txt"
 
 func newListDriveItemsTool() mcp.Tool {
 	return driveTool("list_drive_items",

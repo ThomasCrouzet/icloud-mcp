@@ -17,7 +17,7 @@ mail-send: recipient policy set to exact addresses (1 configured, values not sho
 platform-warnings:
   reminders: granted on linux, but the signed macOS helper cannot run on this platform
 tools: 20
-tools-list-bytes: 49874
+tools-list-bytes: 49944
 tool-names:
   calendar_capabilities
   create_event
