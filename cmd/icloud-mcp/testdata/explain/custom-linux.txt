@@ -1,0 +1,41 @@
+preset: custom
+host: generic
+platform: linux
+read-only: false
+tokens: calendar.read,calendar.write,mail.read,mail.send,reminders.read
+domains:
+  calendar: read, write
+  contacts: off
+  mail: read, send, reply
+  reminders: read
+  drive: off
+  photos: off
+effects: create=yes update=yes delete=no send=yes
+dependencies: reply_message implied by mail.read + mail.send
+resource-scopes: not set
+mail-send: recipient policy set to exact addresses (1 configured, values not shown)
+platform-warnings:
+  reminders: granted on linux, but the signed macOS helper cannot run on this platform
+tools: 20
+tools-list-bytes: 50009
+tool-names:
+  calendar_capabilities
+  create_event
+  find_free_slots
+  get_calendar_changes
+  get_event
+  get_mail_quota
+  get_message
+  get_reminder
+  get_thread
+  icloud_capabilities
+  list_calendars
+  list_mailboxes
+  list_reminder_lists
+  reply_message
+  search_events
+  search_messages
+  search_reminders
+  send_message
+  update_event
+  validate_event

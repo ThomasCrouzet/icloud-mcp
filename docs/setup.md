@@ -119,7 +119,7 @@ context on every turn. These are the serialized `tools/list` sizes, measured by
 | Calendar, Contacts, and Mail through explicit permissions | 33 | 82,350 |
 | Preset `read-only` on macOS, Mail address confirmed | 19 | 41,222 |
 | Preset `assistant` on macOS, Mail address confirmed | 38 | 90,789 |
-| Preset `full` on macOS | 70 | 150,833 |
+| Preset `full` on macOS | 70 | 151,335 |
 
 `TestSetupPageStatesTheToolListSizes` fails when a value in this table differs
 from the measured size by more than 0.2 percent.
@@ -216,6 +216,39 @@ The formats follow the public documentation of each host:
 Other flags: `--preset`, `--permissions`, `--credential-source`,
 `--password-file`, `--default-tz`, `--command` to select another binary path, and
 `--write`.
+
+### Explain the effective capabilities
+
+`--explain` prints the effective capability plan of the generated configuration
+instead of the host block:
+
+```bash
+icloud-mcp config --host claude-code --preset custom \
+  --permissions calendar.read,calendar.write --email owner@example.com --explain
+```
+
+The preflight reads no credential store, opens no connection, and writes no
+file. It exits before any host file change. `--explain` with `--write` is a
+usage error with exit status 2. An invalid configuration exits with status 1
+and the loader reason, as without `--explain`.
+
+The output lists the granted tokens, the enabled domains with their capability
+groups, the possible effects (create, update, delete, send), the implied
+permissions and missing dependencies, the resource scopes, the Mail recipient
+policy, the platform warnings, the registered tool names with their count, and
+the serialized `tools/list` size. It prints no account identity, no recipient
+address, and no resource value. On a platform that is not macOS, it warns about
+the tokens that a preset reserves for macOS and about a helper domain that the
+configuration grants but that cannot run there.
+
+`--resource-scopes VALUE` adds `ICLOUD_MCP_RESOURCE_SCOPES` to the generated
+configuration, with or without `--explain`. The server loader validates the
+value, so an invalid scope exits with status 1.
+
+The byte count is the sum of the serialized tool objects in the `tools/list`
+result. The preflight measures them on a server with the same construction as
+the running server. This count can differ from the table in
+[Presets](#presets), which measures a bare server.
 
 ### Writing the file
 

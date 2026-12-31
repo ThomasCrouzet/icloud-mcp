@@ -398,7 +398,8 @@ mutable state:
   four-request semaphore.
 - Mail independent read/mutation/send buckets and 2/1/1 semaphores.
 - Process-local keyed audit token material.
-- Tool-namespaced idempotency entries shared by Calendar and Contacts updates.
+- Tool-namespaced idempotency entries shared by the Calendar and Contacts
+  updates and the Photos album create.
 - The Reminders client endpoint and token, and one verified helper process.
   The helper serializes its writes and serves at most 16 connections at the
   same time.
@@ -429,14 +430,16 @@ result text in memory under the contract below.
 
 ## Update idempotency
 
-Only `update_event` and `update_contact` use this result cache when the caller
-supplies `idempotency_key`. Create tools use resource UIDs for conflict detection.
-They do not use this cache.
+Only `update_event`, `update_contact`, and `create_photo_album` use this
+result cache when the caller supplies `idempotency_key`. The Calendar and
+Contacts create tools use resource UIDs for conflict detection instead. The
+other create tools do not use this cache.
 
-Each entry identifies a tool, a key, and a SHA-256 hash of parsed update
-parameters. Parameters include the resource identity, changed fields, and `etag`.
-Calendar scope and `recurrence_id` also participate. Tool namespaces prevent a
-Calendar key from matching a Contacts key.
+Each entry identifies a tool, a key, and a SHA-256 hash of the parsed
+parameters. For the update tools the parameters include the resource identity,
+changed fields, and `etag`. Calendar scope and `recurrence_id` also participate.
+For `create_photo_album` the parameters are the album title. Tool namespaces
+prevent a Calendar key from matching a Contacts key.
 
 The first valid request owns a pending claim. Concurrent calls with the same key
 and parameters wait for that owner. Different parameters return `conflict`, even
@@ -473,8 +476,8 @@ that time asks the user again.
 All entries exist only in process memory. Another process cannot use them.
 Process exit removes every entry. After expiry or restart, the same key can
 start a new write. Neither condition proves that the previous write failed.
-Before choosing a new key after an ambiguous result, use `get_event` or
-`get_contact` to reconcile the resource.
+Before choosing a new key after an ambiguous result, use `get_event`,
+`get_contact`, or `list_photo_albums` to reconcile the resource.
 
 See [error recovery](error-codes.md#update-idempotency-and-recovery) for caller
 procedures, including full-cache conflicts.

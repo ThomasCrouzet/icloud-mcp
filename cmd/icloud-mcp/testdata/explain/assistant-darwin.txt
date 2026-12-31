@@ -1,0 +1,58 @@
+preset: assistant
+host: generic
+platform: darwin
+read-only: false
+tokens: calendar.read,calendar.write,contacts.read,reminders.read,reminders.write,drive.read,photos.read,mail.read,mail.drafts
+domains:
+  calendar: read, write
+  contacts: read
+  mail: read, drafts
+  reminders: read, write
+  drive: read
+  photos: read
+effects: create=yes update=yes delete=no send=no
+dependencies: reply_message not registered (mail.read without mail.send)
+resource-scopes: not set
+mail-send: not granted
+platform-warnings: none
+tools: 38
+tools-list-bytes: 91079
+tool-names:
+  calendar_capabilities
+  create_draft
+  create_event
+  create_reminder
+  download_drive_item
+  export_photo_jpeg
+  find_free_slots
+  get_calendar_changes
+  get_contact
+  get_contact_changes
+  get_contact_group
+  get_drive_item
+  get_event
+  get_mail_quota
+  get_message
+  get_photo_metadata
+  get_reminder
+  get_thread
+  icloud_capabilities
+  list_address_books
+  list_calendars
+  list_contact_groups
+  list_drive_file_versions
+  list_drive_items
+  list_mailboxes
+  list_photo_albums
+  list_reminder_lists
+  read_drive_file
+  read_drive_file_version
+  search_contacts
+  search_events
+  search_messages
+  search_photos
+  search_reminders
+  stage_attachment
+  update_event
+  update_reminder
+  validate_event

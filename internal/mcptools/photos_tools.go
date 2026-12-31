@@ -11,6 +11,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
@@ -147,9 +148,10 @@ func newUpdatePhotoTool() mcp.Tool {
 
 func newCreatePhotoAlbumTool() mcp.Tool {
 	return photosTool("create_photo_album",
-		"Creates one album in the local Photos library. It needs full Photos access and the photos.write token. A repeat creates a second album with the same title.",
+		"Creates one album in the local Photos library. It needs full Photos access and the photos.write token. An optional idempotency_key makes a retry safe: the same key with the same title returns the original outcome without a second album, and the same key with a different title is refused. Without a key, a repeat creates a second album with the same title.",
 		false, false, false, photosSchema([]string{"title"}, map[string]any{
-			"title": map[string]any{"type": "string", "minLength": 1, "maxLength": photos.MaxTitleBytes, "description": "Album title; at most 255 bytes"},
+			"title":           map[string]any{"type": "string", "minLength": 1, "maxLength": photos.MaxTitleBytes, "description": "Album title; at most 255 bytes"},
+			"idempotency_key": map[string]any{"type": "string", "maxLength": icloud.MaxUIDLen, "description": "Optional process-local retry key, at most 255 bytes. A retry with the same key and title returns the original outcome; the same key with a different title is refused. Known outcomes stay 15 minutes, uncertain ones 24 hours. A restart clears every key."},
 		}), mcp.WithOutputSchema[photoAlbumResponse]())
 }
 
@@ -263,6 +265,18 @@ func photosErrorResult(red *security.Redactor, context string, err error) *mcp.C
 		return mcp.NewToolResultError(`{"code":"internal_error","message":"the Photos operation failed"}`)
 	}
 	return mcp.NewToolResultError(string(encoded))
+}
+
+// photosCachedResult re-applies redaction and the result size gate on an
+// idempotency cache hit, as the domain writer does for a fresh result.
+func photosCachedResult(red *security.Redactor, payload string) *mcp.CallToolResult {
+	text := redact(red, payload)
+	if len(text) > maxCalendarResultBytes {
+		return photosErrorResult(red, "formatting response", &photos.Error{
+			Code: photos.CodePayloadTooLarge, Message: "Photos result exceeds its byte limit",
+		})
+	}
+	return structuredOrText(text)
 }
 
 func photosAudit(deps Deps, tool, resource, status string) {
@@ -555,7 +569,7 @@ func updatePhotoHandler(deps Deps) server.ToolHandlerFunc {
 func createPhotoAlbumHandler(deps Deps) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		const tool = "create_photo_album"
-		args, err := parseRemindersArgs(req, "title")
+		args, err := parseRemindersArgs(req, "title", "idempotency_key")
 		if err != nil {
 			photosAudit(deps, tool, "", "denied")
 			return photosValidation(deps.Redactor, err.Error()), nil
@@ -573,6 +587,15 @@ func createPhotoAlbumHandler(deps Deps) server.ToolHandlerFunc {
 			photosAudit(deps, tool, "", "denied")
 			return photosValidation(deps.Redactor, "title must be 1 to 255 bytes"), nil
 		}
+		idempotencyKey, _, err := args.string("idempotency_key")
+		if err != nil {
+			photosAudit(deps, tool, "", "denied")
+			return photosValidation(deps.Redactor, err.Error()), nil
+		}
+		if len(idempotencyKey) > icloud.MaxUIDLen {
+			photosAudit(deps, tool, "", "denied")
+			return photosValidation(deps.Redactor, fmt.Sprintf("idempotency_key must be at most %d bytes", icloud.MaxUIDLen)), nil
+		}
 		// A new album cannot be inside an album scope, so a scope refuses it.
 		if _, restricted := photosScoped(deps, config.ResourcePhotosWrite); restricted {
 			photosAudit(deps, tool, "", "denied")
@@ -581,13 +604,87 @@ func createPhotoAlbumHandler(deps Deps) server.ToolHandlerFunc {
 		if err := photosContextError(ctx); err != nil {
 			return photosErrorResult(deps.Redactor, "creating a photo album", err), nil
 		}
+		var paramsHash string
+		var nsKey string
+		var idemReady bool
+		store := deps.Idempotency
+		if store == nil {
+			store = defaultIdempotency
+		}
+		if idempotencyKey != "" {
+			paramsHash, err = hashIdempotencyParams(map[string]any{
+				"tool":  "create_photo_album",
+				"title": title,
+			})
+			if err != nil {
+				photosAudit(deps, tool, "", "denied")
+				return photosErrorResult(deps.Redactor, "validation", &photos.Error{
+					Code: photos.CodeInternal, Message: "the album parameters could not be hashed",
+				}), nil
+			}
+			nsKey = namespacedIdempotencyKey("create_photo_album", idempotencyKey)
+			outcome, conflict, hit, ready, full := store.beginContext(ctx, nsKey, paramsHash)
+			if conflict {
+				// The refusal runs before any change request.
+				photosAudit(deps, tool, "", "denied")
+				return photosErrorResult(deps.Redactor, "validation", &photos.Error{
+					Code: photos.CodeConflict, Message: "idempotency_key was reused with different parameters",
+				}), nil
+			}
+			if hit {
+				return outcome.result(func(payload string) *mcp.CallToolResult {
+					return photosCachedResult(deps.Redactor, payload)
+				}), nil
+			}
+			if !ready {
+				if ctx.Err() != nil {
+					photosAudit(deps, tool, "", "error")
+					return photosErrorResult(deps.Redactor, "idempotency wait", &photos.Error{
+						Code: photos.CodeTimeout, Reason: photos.ReasonDeadline,
+						Message: "tool deadline reached while waiting for the idempotency key",
+					}), nil
+				}
+				photosAudit(deps, tool, "", "denied")
+				message := "idempotency_key is still pending; keep the key and retry later"
+				if full {
+					message = idempotencyFullMessage
+				}
+				return photosErrorResult(deps.Redactor, "validation", &photos.Error{
+					Code: photos.CodeConflict, Message: message,
+				}), nil
+			}
+			idemReady = true
+		}
+		idemDone := false
+		if idemReady {
+			// An interrupted handler cannot prove that the helper did not create
+			// the album, so it records a bounded outcome_unknown.
+			defer func() {
+				if !idemDone {
+					store.complete(nsKey, paramsHash, nil, true)
+				}
+			}()
+		}
 		album, err := deps.PhotosService.CreateAlbum(ctx, title)
 		if err != nil {
 			photosAudit(deps, tool, album.ID, photosAuditStatus(err))
-			return photosErrorResult(deps.Redactor, "creating a photo album", err), nil
+			out := photosErrorResult(deps.Redactor, "creating a photo album", err)
+			if idemReady {
+				typed := photos.AsError(err)
+				uncertain := typed == nil || typed.Code == photos.CodeOutcomeUnknown || typed.Code == photos.CodeInternal
+				store.complete(nsKey, paramsHash, out, uncertain)
+				idemDone = true
+			}
+			return out, nil
 		}
 		photosAudit(deps, tool, album.ID, "success")
-		return writeJSON(deps.Redactor, photoAlbumResponse{Album: album}), nil
+		out := writeJSON(deps.Redactor, photoAlbumResponse{Album: album})
+		if idemReady {
+			// A formatting error follows a successful write. It must not release the key.
+			store.complete(nsKey, paramsHash, out, out.IsError)
+			idemDone = true
+		}
+		return out, nil
 	}
 }
 

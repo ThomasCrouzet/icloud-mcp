@@ -38,7 +38,7 @@ access. The `authorization` value is `full_access`, `limited`, `denied`,
 | `get_photo_metadata` | `photos.read` | Dates, media type, flags, pixel size, duration, and optional location |
 | `export_photo_jpeg` | `photos.read` | One downscaled JPEG as MCP image content, at most 128 KiB |
 | `update_photo` | `photos.write` | Sets the favorite or hidden flag |
-| `create_photo_album` | `photos.write` | Creates one album |
+| `create_photo_album` | `photos.write` | Creates one album; an optional `idempotency_key` makes a retry safe |
 | `add_photos_to_album` | `photos.write` | Adds one photo or video to one album |
 
 Global read-only removes every write tool. `photos.write` needs
@@ -47,6 +47,14 @@ Global read-only removes every write tool. `photos.write` needs
 `create_photo_album` returns the album that the call created, by the identifier
 of the placeholder in the change request. A pre-existing album with the same
 title is never returned.
+
+An optional `idempotency_key` deduplicates a retry in the same process. The
+same key with the same title returns the original outcome, without a second
+album. The same key with a different title is refused with `conflict` before
+any change request. Without a key, a repeat still creates a second album with
+the same title. The key is process-local: a restart clears every key, so read
+the albums with `list_photo_albums` before you choose a new key after a
+restart.
 
 `add_photos_to_album` reads the album back after the change to confirm that the
 asset is in it. If the asset is absent, the call returns `outcome_unknown` with
@@ -65,6 +73,7 @@ album that PhotoKit marks read only), fails with code `internal_error`, reason
 | Longest side of an exported JPEG | 512 by default, 64 to 1,024 |
 | Encoded JPEG | 128 KiB; the base64 form stays below the 256 KiB result budget |
 | Album title | 255 bytes |
+| Idempotency key of `create_photo_album` | 255 bytes; known outcomes stay 15 minutes, uncertain ones 24 hours |
 
 A search returns `next_offset` when the limit cut the result. Pass it back as
 `offset` for the next page. Results are ordered by creation date, newest first.
@@ -75,8 +84,10 @@ A write tool answers after PhotoKit confirms the change. When the library does
 not confirm within 8 seconds, the call returns `outcome_unknown` with reason
 `unconfirmed`, because PhotoKit cannot cancel a change that it accepted: the
 change can still land after the answer. Read the albums or the photo again
-before a retry, and never repeat `create_photo_album` on a guess, because a
-repeat creates a second album with the same title.
+before a retry. For `create_photo_album`, repeat the call with the same
+`idempotency_key` and the same title: the server returns the saved outcome
+instead of creating a second album. Never repeat it with a new key on a guess,
+because a call without a key creates a second album with the same title.
 
 ## Sensitive data
 
@@ -137,6 +148,7 @@ Photos uses the public codes and adds `details.reason`. See
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
 | `validation` | `invalid_field` | A date has no offset, a media type is unknown, or a flag is missing. |
+| `conflict` | none | The `idempotency_key` was reused with a different title, is still pending, or the key cache is full. Retry with the same key and title, or read the albums before a new key. |
 | `outcome_unknown` | `unconfirmed` | The library did not confirm the change in time. Read the albums or the photo again before a retry. |
 | `internal_error` | `photokit_error` | A PhotoKit call failed, or a non-shared album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
 
@@ -176,6 +188,11 @@ Photos uses the public codes and adds `details.reason`. See
   asset that a change can reach.
 - The estimated album count can differ from the real count, because the
   library reports an estimate.
+- The `idempotency_key` of `create_photo_album` lives in process memory only.
+  A restart, or the 24 hour bound of an uncertain outcome, releases the key,
+  and a retry can then create a second album. Neither event proves that the
+  first write failed. Read the albums with `list_photo_albums` before you
+  choose a new key.
 
 ## Evidence
 

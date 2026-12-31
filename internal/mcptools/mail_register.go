@@ -151,7 +151,7 @@ func newSetMessageFlagsTool() mcp.Tool {
 		mcp.WithString("operation", mcp.Required(), mcp.Enum("add", "remove"), mcp.Description("Flag delta operation: add or remove")),
 		mcp.WithArray("flags", mcp.MinItems(1), mcp.MaxItems(6), mcp.UniqueItems(true), mcp.WithStringEnumItems([]string{"seen", "flagged", "answered", "forwarded", "junk", "not_junk"}), mcp.Description("One or more supported flags; Deleted and arbitrary keywords are not supported")),
 		mcp.WithString("color", mcp.Enum("red", "orange", "yellow", "green", "blue", "purple", "gray"), mcp.Description("Apple Mail flag color for this delta; a remove clears all three color keywords")),
-		mcp.WithInteger("expected_modseq", mcp.Min(1), mailMaximum(^uint64(0)), mcp.Description("Expected non-zero MODSEQ from a read result; required when CONDSTORE is available")),
+		mcp.WithInteger("expected_modseq", mcp.Min(1), mcp.Description("Expected non-zero MODSEQ from a read result, an unsigned 64-bit integer from 1 to 18446744073709551615; required when CONDSTORE is available")),
 	)
 	schema, err := json.Marshal(map[string]any{
 		"type":                 tool.InputSchema.Type,

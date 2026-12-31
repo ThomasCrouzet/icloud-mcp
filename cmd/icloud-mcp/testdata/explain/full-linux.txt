@@ -1,0 +1,65 @@
+preset: full
+host: generic
+platform: linux
+read-only: false
+tokens: calendar.read,calendar.write,calendar.delete,calendar.schedule,calendar.collections,calendar.collections.delete,contacts.read,contacts.write,contacts.delete,mail.read,mail.mutate,mail.trash,mail.send,mail.archive,mail.attachments.read,mail.attachments.send,mail.drafts,mail.mailboxes.write,mail.mailboxes.delete
+domains:
+  calendar: read, write, delete, collections, collections-delete
+  contacts: read, write, delete
+  mail: read, mutate, trash, send, reply, archive, attachments-read, attachments-send, drafts, mailboxes-write, mailboxes-delete
+  reminders: off
+  drive: off
+  photos: off
+effects: create=yes update=yes delete=yes send=yes
+dependencies: reply_message implied by mail.read + mail.send
+resource-scopes: not set
+mail-send: recipient policy set to exact addresses (1 configured, values not shown)
+platform-warnings:
+  drive: macOS-only tokens are not granted on linux
+  photos: macOS-only tokens are not granted on linux
+  reminders: macOS-only tokens are not granted on linux
+tools: 42
+tools-list-bytes: 98048
+tool-names:
+  calendar_capabilities
+  create_calendar
+  create_contact
+  create_contact_group
+  create_draft
+  create_event
+  create_mailbox
+  delete_calendar
+  delete_contact
+  delete_contact_group
+  delete_event
+  delete_mailbox
+  find_free_slots
+  get_attachment
+  get_calendar_changes
+  get_contact
+  get_contact_changes
+  get_contact_group
+  get_event
+  get_mail_quota
+  get_message
+  get_thread
+  icloud_capabilities
+  list_address_books
+  list_calendars
+  list_contact_groups
+  list_mailboxes
+  move_message
+  rename_mailbox
+  reply_message
+  search_contacts
+  search_events
+  search_messages
+  send_message
+  set_message_flags
+  stage_attachment
+  trash_message
+  update_calendar
+  update_contact
+  update_contact_group
+  update_event
+  validate_event

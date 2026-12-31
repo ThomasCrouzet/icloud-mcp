@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/onboard"
@@ -25,10 +26,15 @@ Options:
   --permissions TOKENS          Capability tokens of the custom preset. It
                                 needs --preset custom.
   --smtp-allowed-recipients L   Exact recipients. Required by mail.send.
+  --resource-scopes VALUE       Resource scopes for ICLOUD_MCP_RESOURCE_SCOPES.
   --default-tz ZONE             IANA zone for ICLOUD_MCP_DEFAULT_TZ.
   --credential-source VALUE     keychain, secret-service, or file:PATH.
   --password-file PATH          Password file path of the file store.
   --command PATH                Server binary path. Default this binary.
+  --explain                     Print the effective capabilities of the
+                                configuration instead of the host block. It
+                                reads no store, opens no connection, and writes
+                                no file. Refused with --write.
   --write                       Merge the block into the host file after a
                                 timestamped backup. JSON hosts only.
 `
@@ -56,10 +62,12 @@ func runConfigCommand(args []string, stdout, stderr io.Writer) int {
 	email := flags.String("email", "", "Apple ID")
 	mailAddress := flags.String("mail-address", "", "iCloud Mail address")
 	recipients := flags.String("smtp-allowed-recipients", "", "exact allowed recipients")
+	resourceScopes := flags.String("resource-scopes", "", "resource scopes value")
 	timezone := flags.String("default-tz", "", "IANA time zone for ICLOUD_MCP_DEFAULT_TZ")
 	credentialSource := flags.String("credential-source", "", "credential source value")
 	passwordFile := flags.String("password-file", "", "password file path of the file store")
 	command := flags.String("command", "", "server binary path")
+	explain := flags.Bool("explain", false, "explain the effective capabilities")
 	write := flags.Bool("write", false, "write the host file")
 	flags.Usage = func() { _, _ = io.WriteString(stderr, configUsage) }
 	if err := flags.Parse(args); err != nil {
@@ -73,6 +81,10 @@ func runConfigCommand(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if !permissionsFlagAllowed(flags, *preset, "config", stderr) {
+		return 2
+	}
+	if *explain && *write {
+		_, _ = fmt.Fprintln(stderr, "icloud-mcp config: --explain refuses --write")
 		return 2
 	}
 
@@ -117,8 +129,21 @@ func runConfigCommand(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "icloud-mcp config: %v\n", err)
 		return 1
 	}
+	if scopes := strings.TrimSpace(*resourceScopes); scopes != "" {
+		extended, err := onboard.WithVariable(generated, onboard.Variable{
+			Name: "ICLOUD_MCP_RESOURCE_SCOPES", Value: scopes,
+		})
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "icloud-mcp config: %v\n", err)
+			return 1
+		}
+		generated = extended
+	}
 	if generated.Preset.CopiesAppleIDToMail(*mailAddress) {
 		_, _ = fmt.Fprintln(stderr, onboard.MailAddressCopyNote)
+	}
+	if *explain {
+		return runConfigExplain(generated, runtime.GOOS, stdout, stderr)
 	}
 	_, _ = io.WriteString(stdout, generated.Block)
 	if generated.Host.Note != "" {
