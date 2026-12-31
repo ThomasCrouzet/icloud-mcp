@@ -189,9 +189,9 @@ Photos uses the public codes and adds `details.reason`. See
 - The estimated album count can differ from the real count, because the
   library reports an estimate.
 - The `idempotency_key` of `create_photo_album` lives in process memory only.
-  A restart, or the 24 hour bound of an uncertain outcome, releases the key,
-  and a retry can then create a second album. Neither event proves that the
-  first write failed. Read the albums with `list_photo_albums` before you
+  The key is released after 15 minutes for a known outcome, after 24 hours for
+  an uncertain one, and at a restart. A retry can then create a second album.
+  The release of a key does not prove that the first write failed. Read the albums with `list_photo_albums` before you
   choose a new key.
 
 ## Evidence

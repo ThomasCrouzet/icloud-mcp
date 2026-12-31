@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-31
+
+This release adds a preview of the effective configuration and a retry key for
+album creation, and corrects a Mail schema that made a host refuse the tool list.
+
 ### Added
 
 - `icloud-mcp config --explain` prints the effective capability plan of a
@@ -13,8 +18,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and the size of the tool list. It reads no credential, opens no connection,
   and writes no file. The new `--resource-scopes` flag adds
   `ICLOUD_MCP_RESOURCE_SCOPES` to the generated configuration. (#436)
-- `create_photo_album` accepts an optional `idempotency_key`. A retry with the
-  same key and title creates no second album. (#437)
+- `create_photo_album` accepts an optional `idempotency_key` of at most 255
+  bytes. A retry with the same key and title returns the first outcome and
+  creates no second album. The server keeps a known outcome for 15 minutes and
+  an uncertain one for 24 hours, and a restart clears every key. The same key
+  with a different title returns `conflict`. (#437)
 
 ### Fixed
 
