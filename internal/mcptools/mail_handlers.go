@@ -1094,7 +1094,7 @@ func newReplyMessageTool(withAttachments bool) mcp.Tool {
 		mcp.WithIdempotentHintAnnotation(false),
 		mcp.WithDestructiveHintAnnotation(true),
 		mcp.WithSchemaAdditionalProperties(false),
-		mailMailboxProperty("mailbox", "Source mailbox name returned by list_mailboxes", true),
+		mailMailboxProperty("mailbox", "Source mailbox name from list_mailboxes", true),
 		mailUint32Property("uid_validity", "Source UIDVALIDITY from search_messages or get_message", true),
 		mailUint32Property("uid", "Non-zero source message UID", true),
 		mcp.WithString("mode", mcp.Enum("sender", "reply_all"), mcp.Description("sender (default) or reply_all; Bcc is never copied")),

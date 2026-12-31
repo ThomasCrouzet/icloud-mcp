@@ -570,7 +570,7 @@ func contactsLabelSchema() map[string]any {
 	return map[string]any{
 		"type":        "string",
 		"maxLength":   contactsMaxLabelBytes,
-		"description": "Label; a standard name such as home or work, or your own text",
+		"description": "Label: a standard name such as home or work, or your own text",
 	}
 }
 

@@ -19,7 +19,7 @@ platform-warnings:
   photos: macOS-only tokens are not granted on linux
   reminders: macOS-only tokens are not granted on linux
 tools: 23
-tools-list-bytes: 54014
+tools-list-bytes: 53901
 tool-names:
   calendar_capabilities
   create_draft

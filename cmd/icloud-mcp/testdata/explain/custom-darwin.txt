@@ -16,7 +16,7 @@ resource-scopes: not set
 mail-send: recipient policy set to exact addresses (1 configured, values not shown)
 platform-warnings: none
 tools: 20
-tools-list-bytes: 50009
+tools-list-bytes: 49944
 tool-names:
   calendar_capabilities
   create_event
