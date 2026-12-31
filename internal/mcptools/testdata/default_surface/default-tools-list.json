@@ -127,7 +127,7 @@
               "type": "integer"
             },
             "start": {
-              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
+              "description": "Search range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone.",
               "type": "string"
             },
             "timezone": {
@@ -808,7 +808,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
+              "description": "Range start. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone.",
               "type": "string"
             },
             "status": {
@@ -1047,7 +1047,7 @@
               "type": "string"
             },
             "start": {
-              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST. Use Z or an offset only if the user means another timezone.",
+              "description": "Start time. Prefer local time without an offset (example: 2026-07-01T14:00:00), read as UTC with DST; use Z or an offset only for another timezone.",
               "type": "string"
             },
             "status": {

@@ -155,6 +155,23 @@ func TestSetupPageStatesTheToolListSizes(t *testing.T) {
 	if stated, _ := strconv.Atoi(strings.ReplaceAll(ceiling[1], ",", "")); stated != fullProfileCeilingBytes {
 		t.Errorf("docs/setup.md states a %d byte ceiling, the test pins %d", stated, fullProfileCeilingBytes)
 	}
+	for _, preset := range []struct {
+		name    string
+		pattern string
+		ceiling int
+	}{
+		{"read-only", `read-only preset has a ceiling of ([\d,]+) bytes`, readOnlyPresetCeilingBytes},
+		{"assistant", `assistant preset has a ceiling of ([\d,]+) bytes`, assistantPresetCeilingBytes},
+	} {
+		match := regexp.MustCompile(preset.pattern).FindStringSubmatch(section)
+		if match == nil {
+			t.Errorf("docs/setup.md does not state the %s preset ceiling", preset.name)
+			continue
+		}
+		if stated, _ := strconv.Atoi(strings.ReplaceAll(match[1], ",", "")); stated != preset.ceiling {
+			t.Errorf("docs/setup.md states a %d byte ceiling for %s, the test pins %d", stated, preset.name, preset.ceiling)
+		}
+	}
 }
 
 // TestArchitecturePackagesTableNamesEveryGoPackage keeps the Packages table
