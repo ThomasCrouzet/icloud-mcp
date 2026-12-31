@@ -174,7 +174,8 @@ func (t trapTransport) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 // TestConfigExplainPerformsNoNetwork proves that the preflight makes no HTTP
-// request, with every domain enabled at once.
+// request through the default transport, with every domain enabled at once.
+// A raw dial does not pass here: the stub services panic on any call.
 func TestConfigExplainPerformsNoNetwork(t *testing.T) {
 	calls := 0
 	previous := http.DefaultTransport
@@ -470,6 +471,33 @@ func TestConfigExplainEffectsAndDependencies(t *testing.T) {
 			}
 			if got := explainField(t, out, "mail-send"); got != tc.mailSend {
 				t.Errorf("mail-send = %q, want %q", got, tc.mailSend)
+			}
+		})
+	}
+}
+
+// TestConfigExplainEffectsOfEachToken grants one effect token at a time, with
+// the read token it needs, so that no other domain can hide a missing group.
+func TestConfigExplainEffectsOfEachToken(t *testing.T) {
+	cases := []struct{ tokens, effects string }{
+		{"calendar.read,calendar.write", "create=yes update=yes delete=no send=no"},
+		{"calendar.read,calendar.collections", "create=yes update=yes delete=no send=no"},
+		{"contacts.read,contacts.write", "create=yes update=yes delete=no send=no"},
+		{"contacts.read,contacts.write,contacts.delete", "create=yes update=yes delete=yes send=no"},
+		{"mail.read,mail.drafts", "create=yes update=no delete=no send=no"},
+		{"mail.read,mail.trash", "create=no update=no delete=yes send=no"},
+		{"mail.read,mail.mailboxes.write", "create=yes update=yes delete=no send=no"},
+		{"reminders.read,reminders.write", "create=yes update=yes delete=no send=no"},
+		{"reminders.read,reminders.lists", "create=yes update=yes delete=no send=no"},
+		{"drive.read,drive.write", "create=yes update=yes delete=no send=no"},
+		{"photos.read,photos.write", "create=yes update=yes delete=no send=no"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.tokens, func(t *testing.T) {
+			options := explainBaseOptions(onboard.CustomPresetName)
+			options.CustomTokens = tc.tokens
+			if got := explainField(t, runExplain(t, options, "darwin"), "effects"); got != tc.effects {
+				t.Errorf("effects = %q, want %q", got, tc.effects)
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/config"
+	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
@@ -150,7 +151,7 @@ func newCreatePhotoAlbumTool() mcp.Tool {
 		"Creates one album in the local Photos library. It needs full Photos access and the photos.write token. An optional idempotency_key makes a retry safe: the same key with the same title returns the original outcome without a second album, and the same key with a different title is refused. Without a key, a repeat creates a second album with the same title.",
 		false, false, false, photosSchema([]string{"title"}, map[string]any{
 			"title":           map[string]any{"type": "string", "minLength": 1, "maxLength": photos.MaxTitleBytes, "description": "Album title; at most 255 bytes"},
-			"idempotency_key": map[string]any{"type": "string", "maxLength": maxIdempotencyKeyBytes, "description": "Optional process-local retry key. A retry with the same key and title returns the original outcome; the same key with a different title is refused. Known outcomes stay 15 minutes, uncertain ones 24 hours. A restart clears every key."},
+			"idempotency_key": map[string]any{"type": "string", "maxLength": icloud.MaxUIDLen, "description": "Optional process-local retry key, at most 255 bytes. A retry with the same key and title returns the original outcome; the same key with a different title is refused. Known outcomes stay 15 minutes, uncertain ones 24 hours. A restart clears every key."},
 		}), mcp.WithOutputSchema[photoAlbumResponse]())
 }
 
@@ -591,9 +592,9 @@ func createPhotoAlbumHandler(deps Deps) server.ToolHandlerFunc {
 			photosAudit(deps, tool, "", "denied")
 			return photosValidation(deps.Redactor, err.Error()), nil
 		}
-		if len(idempotencyKey) > maxIdempotencyKeyBytes {
+		if len(idempotencyKey) > icloud.MaxUIDLen {
 			photosAudit(deps, tool, "", "denied")
-			return photosValidation(deps.Redactor, fmt.Sprintf("idempotency_key must be at most %d bytes", maxIdempotencyKeyBytes)), nil
+			return photosValidation(deps.Redactor, fmt.Sprintf("idempotency_key must be at most %d bytes", icloud.MaxUIDLen)), nil
 		}
 		// A new album cannot be inside an album scope, so a scope refuses it.
 		if _, restricted := photosScoped(deps, config.ResourcePhotosWrite); restricted {

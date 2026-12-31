@@ -73,7 +73,7 @@ album that PhotoKit marks read only), fails with code `internal_error`, reason
 | Longest side of an exported JPEG | 512 by default, 64 to 1,024 |
 | Encoded JPEG | 128 KiB; the base64 form stays below the 256 KiB result budget |
 | Album title | 255 bytes |
-| Idempotency key of `create_photo_album` | 512 bytes; known outcomes stay 15 minutes, uncertain ones 24 hours |
+| Idempotency key of `create_photo_album` | 255 bytes; known outcomes stay 15 minutes, uncertain ones 24 hours |
 
 A search returns `next_offset` when the limit cut the result. Pass it back as
 `offset` for the next page. Results are ordered by creation date, newest first.

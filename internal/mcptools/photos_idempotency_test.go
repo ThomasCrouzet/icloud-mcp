@@ -11,6 +11,7 @@ import (
 
 	"github.com/mark3labs/mcp-go/mcp"
 
+	"github.com/ThomasCrouzet/icloud-mcp/internal/icloud"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/photos"
 	"github.com/ThomasCrouzet/icloud-mcp/internal/security"
 )
@@ -327,8 +328,8 @@ func TestCreatePhotoAlbumWithoutAKeyCreatesEachTime(t *testing.T) {
 }
 
 // TestCreatePhotoAlbumSchemaListsTheIdempotencyKey pins the tool schema and
-// description of #437: the key is an optional string bounded by the store
-// limit, and the description names the replay and conflict rules.
+// description of #437: the key is an optional string bounded like
+// every other keyed tool, and the description names the replay and conflict rules.
 func TestCreatePhotoAlbumSchemaListsTheIdempotencyKey(t *testing.T) {
 	tool := newCreatePhotoAlbumTool()
 	if !strings.Contains(tool.Description, "idempotency_key") {
@@ -345,8 +346,8 @@ func TestCreatePhotoAlbumSchemaListsTheIdempotencyKey(t *testing.T) {
 		t.Fatalf("idempotency_key type = %v, want string", key["type"])
 	}
 	maxLength, ok := key["maxLength"].(json.Number)
-	if !ok || maxLength.String() != "512" {
-		t.Fatalf("idempotency_key maxLength = %v, want 512", key["maxLength"])
+	if !ok || maxLength.String() != "255" {
+		t.Fatalf("idempotency_key maxLength = %v, want 255", key["maxLength"])
 	}
 	required, _ := root["required"].([]any)
 	for _, name := range required {
@@ -359,5 +360,38 @@ func TestCreatePhotoAlbumSchemaListsTheIdempotencyKey(t *testing.T) {
 		if !strings.Contains(description, want) {
 			t.Fatalf("idempotency_key description %q does not name %q", description, want)
 		}
+	}
+}
+
+// TestCreatePhotoAlbumKeyBound proves that every key the schema accepts can
+// be claimed, and that a longer key is refused before any change request. The
+// store counts the tool name in its own bound, so a caller bound equal to the
+// store bound would leave a range of keys that no retry can ever claim.
+func TestCreatePhotoAlbumKeyBound(t *testing.T) {
+	fake := &idemPhotosFake{}
+	handler := createPhotoAlbumHandler(idemDeps(fake, newIdempotencyStore()))
+	longest := strings.Repeat("k", icloud.MaxUIDLen)
+	for range 2 {
+		res, err := handler(context.Background(), createAlbumRequest("Trips", longest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.IsError {
+			t.Fatalf("the longest key is refused: %s", resultText(t, res))
+		}
+	}
+	if got := fake.createCount(); got != 1 {
+		t.Fatalf("CreateAlbum calls = %d, want 1", got)
+	}
+	res, err := handler(context.Background(), createAlbumRequest("Trips", longest+"k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := idemErrorPayload(t, res)
+	if payload.Code != "validation" || !strings.Contains(payload.Message, "at most 255 bytes") {
+		t.Fatalf("payload = %+v, want a validation error that names the bound", payload)
+	}
+	if got := fake.createCount(); got != 1 {
+		t.Fatalf("CreateAlbum calls after the refusal = %d, want 1", got)
 	}
 }
