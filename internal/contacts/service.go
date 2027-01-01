@@ -157,11 +157,13 @@ type SearchOptions struct {
 }
 
 // SearchResult reports summaries and whether either result or scan bounds
-// prevented a complete response.
+// prevented a complete response. UndecodableCards counts the scanned cards that
+// did not decode. They are not in Contacts, and the filters never saw them.
 type SearchResult struct {
 	Contacts         []ContactSummary `json:"contacts"`
 	Truncated        bool             `json:"truncated,omitempty"`
 	ScanLimitReached bool             `json:"scanLimitReached,omitempty"`
+	UndecodableCards int              `json:"undecodableCards,omitempty"`
 	// ScannedCards and UsedBytes report the work this call consumed, so a
 	// caller can carry one aggregate budget across books.
 	ScannedCards int    `json:"-"`
@@ -275,11 +277,13 @@ type ContactGroupSummary struct {
 	MemberCount int    `json:"memberCount"`
 }
 
-// ContactGroupList is the bounded result of ListContactGroups.
+// ContactGroupList is the bounded result of ListContactGroups. UndecodableCards
+// counts the scanned cards that did not decode, so each could be a group.
 type ContactGroupList struct {
-	Count     int                   `json:"count"`
-	Groups    []ContactGroupSummary `json:"groups"`
-	Truncated bool                  `json:"truncated,omitempty"`
+	Count            int                   `json:"count"`
+	Groups           []ContactGroupSummary `json:"groups"`
+	Truncated        bool                  `json:"truncated,omitempty"`
+	UndecodableCards int                   `json:"undecodableCards,omitempty"`
 }
 
 // GroupMember is one group member resolved to an existing contact.

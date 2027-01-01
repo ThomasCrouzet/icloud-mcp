@@ -116,10 +116,10 @@ context on every turn. These are the serialized `tools/list` sizes, measured by
 | Surface | Tools | Bytes |
 |---|---|---|
 | Default profile, without any optional domain | 8 | 16,318 |
-| Calendar, Contacts, and Mail through explicit permissions | 33 | 82,143 |
-| Preset `read-only` on macOS, Mail address confirmed | 19 | 41,109 |
-| Preset `assistant` on macOS, Mail address confirmed | 38 | 90,556 |
-| Preset `full` on macOS | 70 | 150,942 |
+| Calendar, Contacts, and Mail through explicit permissions | 33 | 82,383 |
+| Preset `read-only` on macOS, Mail address confirmed | 19 | 41,349 |
+| Preset `assistant` on macOS, Mail address confirmed | 38 | 90,796 |
+| Preset `full` on macOS | 70 | 151,182 |
 
 `TestSetupPageStatesTheToolListSizes` fails when a value in this table differs
 from the measured size by more than 0.2 percent.

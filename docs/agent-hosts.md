@@ -590,6 +590,9 @@ identify each tool set.
 - An entry with `undecodable: true` is a changed card that did not decode. It
   carries `resource` and `etag` but no `uid`, so no read or write can address
   it. Keep the new token and ask the user to fix the card in Contacts.
+- `undecodableCards` in `search_contacts` or `list_contact_groups` counts cards
+  that did not decode and were skipped. Do not report "no match" as certain when
+  it is present. Each page of a cursor walk repeats the same count.
 - Known update results stay for 15 minutes. Uncertain results stay for 24
   hours. See the [update contract](architecture.md#update-idempotency).
 - Match the structured `code` field. See the [error codes](error-codes.md).

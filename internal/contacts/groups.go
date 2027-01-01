@@ -66,7 +66,9 @@ func uidQueryMany(uids []string, limit int) string {
 }
 
 // resolveContactNames maps each requested UID to the display name of the
-// contact that carries it. A UID with no exact match is absent from the map.
+// contact that carries it. A UID with no exact match is absent from the map. A
+// card that does not decode fails the lookup: if it were skipped, a read would
+// count its member as deleted and a write would refuse it as unknown.
 func (c *Client) resolveContactNames(ctx context.Context, book bookRecord, uids []string) (map[string]string, error) {
 	names := make(map[string]string, len(uids))
 	if len(uids) == 0 {
@@ -130,6 +132,7 @@ func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (Con
 	remainingCards := maxCardsScanned
 	remainingBytes := int64(maxReportBytes)
 	truncated := false
+	undecodable := 0
 	var groups []ContactGroupSummary
 	for index, book := range books {
 		if remainingCards == 0 || remainingBytes == 0 {
@@ -137,7 +140,7 @@ func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (Con
 			break
 		}
 		requestLimit := remainingCards + 1
-		objects, overflow, used, err := c.report(ctx, book, searchQuery(SearchOptions{}, requestLimit), requestLimit, remainingBytes)
+		objects, overflow, used, err := c.scanReport(ctx, book, searchQuery(SearchOptions{}, requestLimit), requestLimit, remainingBytes)
 		if err != nil {
 			return ContactGroupList{}, err
 		}
@@ -148,6 +151,10 @@ func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (Con
 		}
 		for _, object := range objects[:complete] {
 			remainingCards--
+			if object.undecodable {
+				undecodable++
+				continue
+			}
 			if !cardIsGroup(object.card) {
 				continue
 			}
@@ -179,7 +186,7 @@ func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (Con
 		groups = groups[:maxGroups]
 		truncated = true
 	}
-	return ContactGroupList{Count: len(groups), Groups: groups, Truncated: truncated}, nil
+	return ContactGroupList{Count: len(groups), Groups: groups, Truncated: truncated, UndecodableCards: undecodable}, nil
 }
 
 // GetContactGroup returns one group with its members resolved to contacts. A

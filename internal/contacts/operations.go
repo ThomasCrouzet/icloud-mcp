@@ -24,6 +24,9 @@ type addressObject struct {
 	raw     *rawCard
 	version string
 	etag    string
+	// undecodable marks a card that did not decode. card and raw are nil. Only
+	// a scan report returns it.
+	undecodable bool
 }
 
 func searchQuery(opts SearchOptions, limit int) string {
@@ -67,7 +70,20 @@ func xmlEscape(value string) string {
 	return builder.String()
 }
 
+// report reads the cards of one exact UID query. It fails on a card that does
+// not decode, because the caller must not act on an incomplete answer.
 func (c *Client) report(ctx context.Context, book bookRecord, body string, rowLimit int, byteCap int64) ([]addressObject, bool, int64, error) {
+	return c.reportCards(ctx, book, body, rowLimit, byteCap, false)
+}
+
+// scanReport reads the cards of a search or a list. It marks a card that does
+// not decode instead of failing, so one bad card does not hide the others. The
+// marked card stays in the result, so it uses the scan budget of the caller.
+func (c *Client) scanReport(ctx context.Context, book bookRecord, body string, rowLimit int, byteCap int64) ([]addressObject, bool, int64, error) {
+	return c.reportCards(ctx, book, body, rowLimit, byteCap, true)
+}
+
+func (c *Client) reportCards(ctx context.Context, book bookRecord, body string, rowLimit int, byteCap int64, markUndecodable bool) ([]addressObject, bool, int64, error) {
 	header := make(http.Header)
 	header.Set("Content-Type", `application/xml; charset="utf-8"`)
 	header.Set("Depth", "1")
@@ -102,14 +118,14 @@ func (c *Client) report(ctx context.Context, book bookRecord, body string, rowLi
 			return nil, false, int64(len(response.Body)), newError(CodeProtocolError, 0, "Contacts REPORT returned a resource outside its address book")
 		}
 		card, version, raw, decodeErr := decodeRawCard([]byte(prop.AddressData.Value))
-		if decodeErr != nil {
+		if decodeErr != nil && !markUndecodable {
 			return nil, false, int64(len(response.Body)), decodeErr
 		}
 		etag, etagErr := strongETagFromResponse(row)
 		if etagErr != nil {
 			return nil, false, int64(len(response.Body)), newError(CodeProtocolError, response.Status, "Contacts REPORT response has an invalid ETag")
 		}
-		objects = append(objects, addressObject{url: resourceURL, card: card, raw: raw, version: version, etag: etag})
+		objects = append(objects, addressObject{url: resourceURL, card: card, raw: raw, version: version, etag: etag, undecodable: decodeErr != nil})
 	}
 	return objects, overflow, int64(len(response.Body)), nil
 }
@@ -144,6 +160,7 @@ func (c *Client) SearchContacts(ctx context.Context, opts SearchOptions) (Search
 	}
 	startCards, startBytes := remainingCards, remainingBytes
 	var matches []ContactSummary
+	undecodable := 0
 	scanLimit := false
 	for index, book := range books {
 		if remainingCards == 0 || remainingBytes == 0 {
@@ -151,7 +168,7 @@ func (c *Client) SearchContacts(ctx context.Context, opts SearchOptions) (Search
 			break
 		}
 		requestLimit := remainingCards + 1
-		objects, overflow, used, err := c.report(ctx, book, searchQuery(opts, requestLimit), requestLimit, remainingBytes)
+		objects, overflow, used, err := c.scanReport(ctx, book, searchQuery(opts, requestLimit), requestLimit, remainingBytes)
 		if err != nil {
 			return SearchResult{}, err
 		}
@@ -162,6 +179,10 @@ func (c *Client) SearchContacts(ctx context.Context, opts SearchOptions) (Search
 		}
 		for _, object := range objects[:complete] {
 			remainingCards--
+			if object.undecodable {
+				undecodable++
+				continue
+			}
 			matched, omittedMatch := contactMatches(object.card, object.raw, opts)
 			if matched {
 				summary := cardSummary(newCardView(object.card, object.raw), book.public.Identifier, object.etag)
@@ -188,6 +209,7 @@ func (c *Client) SearchContacts(ctx context.Context, opts SearchOptions) (Search
 	})
 	result := SearchResult{
 		ScanLimitReached: scanLimit,
+		UndecodableCards: undecodable,
 		Truncated:        !opts.PageAll && len(matches) > opts.Limit,
 		ScannedCards:     startCards - remainingCards,
 		UsedBytes:        startBytes - remainingBytes,

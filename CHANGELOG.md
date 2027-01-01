@@ -22,6 +22,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and "Calendar event data exceeded its component-depth limit" before the
   decoder runs, so the refusal a caller sees is unchanged.
 
+### Fixed
+
+- One contact card that does not decode no longer fails the complete
+  `search_contacts` or `list_contact_groups` call. Both tools skip the card,
+  return the others, and report the number of skipped cards in the new
+  `undecodableCards` field, which is absent when it is zero. The skip does not
+  make the card readable. Exact-UID reads, group member resolution, and every
+  write still fail closed.
+
 ## [1.16.0] - 2026-12-31
 
 This release adds a preview of the effective configuration and a retry key for

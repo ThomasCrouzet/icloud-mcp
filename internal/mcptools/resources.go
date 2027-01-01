@@ -207,6 +207,7 @@ func searchScopedContacts(ctx context.Context, scopes config.ResourceScopes, ser
 		combined.Contacts = append(combined.Contacts, filterContactsByBook(part.Contacts, id)...)
 		combined.Truncated = combined.Truncated || part.Truncated
 		combined.ScanLimitReached = combined.ScanLimitReached || part.ScanLimitReached
+		combined.UndecodableCards += part.UndecodableCards
 	}
 	combined.ScannedCards = contacts.MaxCardsScanned - remainingCards
 	combined.UsedBytes = contacts.MaxReportBytes - remainingBytes

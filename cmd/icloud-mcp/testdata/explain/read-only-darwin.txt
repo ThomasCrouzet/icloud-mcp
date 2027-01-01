@@ -16,7 +16,7 @@ resource-scopes: not set
 mail-send: not granted
 platform-warnings: none
 tools: 19
-tools-list-bytes: 41341
+tools-list-bytes: 41581
 tool-names:
   calendar_capabilities
   find_free_slots

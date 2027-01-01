@@ -215,11 +215,11 @@ Search summaries omit notes, addresses, URLs, birthdays, raw cards, and photos.
   not decode and is reported as an undecodable row.
 - An undecodable row has no UID, so `get_contact`, `update_contact`, and
   `delete_contact` cannot address it: they refuse an empty UID with
-  `validation` and reach no card. Reads that decode cards, such as
-  `search_contacts`, keep their fail-closed rule. To recover, fix or remove the
+  `validation` and reach no card. To recover, fix or remove the
   card in the Contacts app or on iCloud.com. The next change read then reports
   it as updated or deleted. Calendar keeps its fail-closed rule for an
-  undecodable event; Contacts change reads do not.
+  undecodable event; Contacts change reads do not. For searches and group
+  lists, see [Cards that do not decode](#cards-that-do-not-decode).
 - A server `valid-sync-token` precondition, returned as 403 or 412, becomes
   `sync_token_invalid`. The caller takes a new baseline.
 - A page holds at most 200 changes in resource-name order. A page that leaves
@@ -322,6 +322,35 @@ unemitted row.
 `truncated` means that the result count or byte limit removed matches.
 `scanLimitReached` means that the scan limit excluded selected cards or books.
 Narrow the book or filters when either field is true.
+
+### Cards that do not decode
+
+`search_contacts` and `list_contact_groups` skip a card that does not decode and
+return the other cards. This covers an invalid vCard, an unsupported version, a
+missing or invalid UID, and a card with more than 10,000 properties. The skip
+does not repair the card.
+
+- `undecodableCards` counts the skipped cards. It is absent when the count is
+  zero. An empty result without it means that no scanned card matched.
+- The local filters cannot read a skipped card. Thus, the count includes each
+  skipped card that the server returned, and not only matches. A phone-only
+  search and a group list read the complete book, so they count each such card
+  in it.
+- The count is the sum over all scanned books. Each page of a cursor walk repeats
+  the count of the complete walk, so do not add the pages.
+- A skipped card uses the 2,000-card and 32 MiB scan limits like any other card.
+- The result, an error, or a log line contains no content, UID, or resource name
+  of a skipped card. `get_contact_changes` names the resource of a changed card.
+- Resource errors still fail the complete read: a transport or HTTP status
+  failure, an incomplete row, an href outside the book, or an invalid ETag. A
+  card above the 1 MiB limit still returns `payload_too_large`.
+- UID lookups stay strict. `get_contact`, `get_contact_group`, and every write
+  fail when a card in the lookup does not decode, and no write is sent.
+- Group member resolution is a UID lookup, so it is strict too. A skipped member
+  would be counted in `danglingMembers` as a deleted contact, or refused as an
+  unknown UID.
+
+To recover, fix or remove the card in the Contacts app or on iCloud.com.
 
 `truncatedFields` reports per-contact field completeness without exposing the
 omitted values. Each entry names a field (`emails`, `phones`, `addresses`, or

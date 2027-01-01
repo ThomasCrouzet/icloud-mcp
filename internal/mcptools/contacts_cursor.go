@@ -48,9 +48,11 @@ type contactsCursorPayload struct {
 // walk. It is never written to disk, never logged, and never encoded into a
 // token or an error message.
 type contactsSnapshot struct {
-	rows    []contacts.ContactSummary
-	bytes   int
-	created time.Time
+	rows []contacts.ContactSummary
+	// undecodable is the undecodableCards count of the scan that made the rows.
+	undecodable int
+	bytes       int
+	created     time.Time
 }
 
 type contactsCursorEntry struct {
@@ -112,7 +114,7 @@ func (c *contactsCursorCodec) currentTime() time.Time {
 // deadline. The caller must pass the complete bounded match set in the
 // canonical order. The method refuses an empty, unordered, or oversized set, so
 // the caller issues no token and reports truncation.
-func (c *contactsCursorCodec) storeSnapshot(rows []contacts.ContactSummary) (string, time.Time, bool) {
+func (c *contactsCursorCodec) storeSnapshot(rows []contacts.ContactSummary, undecodable int) (string, time.Time, bool) {
 	if !c.available() || len(rows) == 0 || !contactsRowsSorted(rows) {
 		return "", time.Time{}, false
 	}
@@ -142,30 +144,31 @@ func (c *contactsCursorCodec) storeSnapshot(rows []contacts.ContactSummary) (str
 	if c.snapshotBytesLocked()+size > maxContactsSnapshotBytes {
 		return "", time.Time{}, false
 	}
-	c.snapshots[id] = &contactsSnapshot{rows: copied, bytes: size, created: created}
+	c.snapshots[id] = &contactsSnapshot{rows: copied, undecodable: undecodable, bytes: size, created: created}
 	return id, deadline, true
 }
 
-// snapshotFor returns the retained rows of one snapshot and its deadline. It
-// reports false for an unknown, evicted, or expired snapshot so the caller
-// fails closed instead of rescanning or rebasing the token onto newer data.
-func (c *contactsCursorCodec) snapshotFor(id string) ([]contacts.ContactSummary, time.Time, bool) {
+// snapshotFor returns the retained rows of one snapshot, its count of cards that
+// did not decode, and its deadline. It reports false for an unknown, evicted, or
+// expired snapshot so the caller fails closed instead of rescanning or rebasing
+// the token onto newer data.
+func (c *contactsCursorCodec) snapshotFor(id string) ([]contacts.ContactSummary, int, time.Time, bool) {
 	if !c.available() || id == "" {
-		return nil, time.Time{}, false
+		return nil, 0, time.Time{}, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pruneLocked()
 	snapshot, ok := c.snapshots[id]
 	if !ok {
-		return nil, time.Time{}, false
+		return nil, 0, time.Time{}, false
 	}
 	deadline := snapshot.created.Add(c.lifetime())
 	if !c.currentTime().Before(deadline) {
 		c.deleteSnapshotLocked(id)
-		return nil, time.Time{}, false
+		return nil, 0, time.Time{}, false
 	}
-	return snapshot.rows, deadline, true
+	return snapshot.rows, snapshot.undecodable, deadline, true
 }
 
 // mint issues one token for a position inside a retained snapshot. The token

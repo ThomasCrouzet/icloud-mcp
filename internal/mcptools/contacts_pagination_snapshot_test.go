@@ -336,13 +336,13 @@ func TestContactsPaginationSnapshotRejectsUnorderedRows(t *testing.T) {
 		reversed[index] = expected[len(expected)-1-index]
 	}
 	codec := newContactsCursorCodec()
-	if _, _, ok := codec.storeSnapshot(expected); !ok {
+	if _, _, ok := codec.storeSnapshot(expected, 0); !ok {
 		t.Fatal("the canonical order was refused")
 	}
-	if _, _, ok := codec.storeSnapshot(reversed); ok {
+	if _, _, ok := codec.storeSnapshot(reversed, 0); ok {
 		t.Fatal("an unordered result set was retained")
 	}
-	if _, _, ok := codec.storeSnapshot(nil); ok {
+	if _, _, ok := codec.storeSnapshot(nil, 0); ok {
 		t.Fatal("an empty result set was retained")
 	}
 }
@@ -431,7 +431,7 @@ func TestContactsPaginationMaximalScanFitsSnapshotBudget(t *testing.T) {
 	}
 	sortPaginationRows(rows)
 	codec := newContactsCursorCodec()
-	if _, _, ok := codec.storeSnapshot(rows); !ok {
+	if _, _, ok := codec.storeSnapshot(rows, 0); !ok {
 		t.Fatalf("a %d-card result set at the scan cap was refused by the snapshot budget", len(rows))
 	}
 	if got := codec.snapshotBytes(); got > maxContactsSnapshotBytes {
