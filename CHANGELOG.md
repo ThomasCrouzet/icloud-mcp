@@ -24,6 +24,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A contact or group card with a blank FN is now readable. iCloud returns such
+  cards, and the decoder refused them as an invalid vCard. The display name comes
+  from N, then the organization, then the first email, then the first phone. A
+  search for the full name finds the card, and an update writes an FN in place of
+  the blank one.
 - One contact card that does not decode no longer fails the complete
   `search_contacts` or `list_contact_groups` call. Both tools skip the card,
   return the others, and report the number of skipped cards in the new

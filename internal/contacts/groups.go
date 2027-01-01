@@ -47,7 +47,10 @@ func groupMemberUIDs(card vcard.Card) []string {
 }
 
 func groupName(view cardView) string {
-	return truncateUTF8(decodeTextValue(preferredFormattedName(view.card)), maxDisplayNameBytes)
+	if name := preferredFormattedName(view.card); name != "" {
+		return truncateUTF8(decodeTextValue(name), maxDisplayNameBytes)
+	}
+	return truncateUTF8(displayName(view), maxDisplayNameBytes)
 }
 
 // uidQueryMany builds one any-of UID query for bounded member resolution.
@@ -89,7 +92,7 @@ func (c *Client) resolveContactNames(ctx context.Context, book bookRecord, uids 
 			return nil, newError(CodeProtocolError, 0, "group member lookup returned a duplicate UID")
 		}
 		seen[uid] = true
-		names[uid] = truncateUTF8(preferredFormattedName(object.card), maxDisplayNameBytes)
+		names[uid] = truncateUTF8(displayName(newCardView(object.card, object.raw)), maxDisplayNameBytes)
 	}
 	return names, nil
 }
@@ -291,10 +294,12 @@ func renderGroupCard(uid, name string, members []string, preserved []rawProperty
 	}
 	output.WriteString("END:VCARD\r\n")
 	encoded := output.Bytes()
-	if _, version, _, err := decodeRawCard(encoded); err != nil {
+	if written, version, _, err := decodeRawCard(encoded); err != nil {
 		return nil, err
 	} else if version != "3.0" {
 		return nil, validationError("only vCard 3.0 group cards can be written")
+	} else if err := requireFormattedName(written); err != nil {
+		return nil, err
 	}
 	return append([]byte(nil), encoded...), nil
 }

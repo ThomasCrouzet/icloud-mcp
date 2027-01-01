@@ -41,6 +41,18 @@ func searchQuery(opts SearchOptions, limit int) string {
 		for _, property := range []string{"FN", "N", "EMAIL", "TEL", "ORG"} {
 			matches.WriteString(textMatch(property, opts.Query))
 		}
+		// N holds "Family;Given", so a full name does not match it as one text,
+		// and FN can be blank. The longest word selects those cards, and
+		// contactMatches then compares the complete query.
+		if words := strings.Fields(opts.Query); len(words) > 1 {
+			longest := words[0]
+			for _, word := range words[1:] {
+				if len(word) > len(longest) {
+					longest = word
+				}
+			}
+			matches.WriteString(textMatch("N", longest))
+		}
 		filter = `<C:filter test="anyof">` + matches.String() + `</C:filter>`
 	case opts.Email != "":
 		filter = `<C:filter>` + textMatch("EMAIL", opts.Email) + `</C:filter>`
@@ -251,6 +263,9 @@ func contactMatches(card vcard.Card, raw *rawCard, opts SearchOptions) (matched,
 	if opts.Query != "" {
 		needle := collationFold(opts.Query)
 		fields := view.card.Values(vcard.FieldFormattedName)
+		if preferredFormattedName(card) == "" {
+			fields = append(fields, displayName(view))
+		}
 		for _, rawName := range view.values(vcard.FieldName) {
 			fields = append(fields, searchableText(rawName))
 		}

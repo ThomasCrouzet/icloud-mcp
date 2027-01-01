@@ -99,6 +99,13 @@ it returns or changes the contact.
 - A vCard 4.0 contact can omit N. Version 3.0 requires exactly one N and one FN.
   Version 4.0 requires one or more FN and accepts zero or one N.
 - A present N must contain five components for both versions.
+- FN must be present, but it can be blank. iCloud returns such cards. The display
+  name then comes from N, in the order prefix, given, additional, family, suffix.
+  If N is blank, it comes from the organization, then the first email, then the
+  first phone. It is empty when the card has none of them.
+- No write sends a blank FN. An update of such a card also writes an FN from N or
+  the organization. If both are blank, the update needs `display_name` or `name`
+  and is otherwise refused with `validation`.
 - Multiple vCard 4.0 FN alternatives are valid. The client selects the lowest
   PREF value, then the first non-empty property in document order.
 - Writes encode only vCard 3.0. An address book is writable when it advertises
@@ -254,7 +261,7 @@ reduce the candidate set. The client then applies the phone condition locally.
 Local matching is:
 
 - `query`: `i;unicode-casemap`-compatible substring across FN, N, EMAIL, TEL,
-  and ORG. The local comparator applies per-code-point titlecase, a
+  and ORG. When FN is blank, the derived display name is used in its place. The local comparator applies per-code-point titlecase, a
   case-insensitive comparison, then NFKD compatibility decomposition. This
   treats Greek small sigma, final sigma, and capital sigma alike and keeps
   ligature equivalence.

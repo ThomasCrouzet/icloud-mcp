@@ -894,6 +894,11 @@ func TestSearchQueryUsesEscapedServerSideFiltersAndBoundedFullData(t *testing.T)
 			matchCount: 5,
 		},
 		{
+			name: "query with several words", opts: SearchOptions{Query: "Al Example"},
+			want:       []string{`>Al Example</C:text-match>`, `<C:prop-filter name="N"><C:text-match collation="i;unicode-casemap" match-type="contains">Example</C:text-match>`},
+			matchCount: 6,
+		},
+		{
 			name: "phone", opts: SearchOptions{Phone: "+1 (555)"},
 			want:    []string{`<C:filter><C:prop-filter name="VERSION"/></C:filter>`},
 			notWant: []string{`name="TEL"`, `name="EMAIL"`, `<C:text-match`, `test="anyof"`},
@@ -1373,7 +1378,6 @@ func TestVCardVersionPropertyRules(t *testing.T) {
 		{"v3 with two FN", "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:v3-two-fn\r\nFN:One\r\nFN:Two\r\nN:Two;One;;;\r\nEND:VCARD\r\n"},
 		{"v4 with two N", "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:v4-two-n\r\nFN:Two Names\r\nN:One;;;;\r\nN:Two;;;;\r\nEND:VCARD\r\n"},
 		{"v4 without FN", "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:v4-no-fn\r\nN:No;Name;;;\r\nEND:VCARD\r\n"},
-		{"v4 with empty FN", "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:v4-empty-fn\r\nFN: \r\nEND:VCARD\r\n"},
 		{"v4 with malformed N", "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:v4-bad-n\r\nFN:Bad Name\r\nN:Only;Two\r\nEND:VCARD\r\n"},
 		{"duplicate UID", "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:one\r\nUID:two\r\nFN:Two UIDs\r\nEND:VCARD\r\n"},
 		{"duplicate VERSION", "BEGIN:VCARD\r\nVERSION:4.0\r\nVERSION:4.0\r\nUID:dup-version\r\nFN:Dup\r\nEND:VCARD\r\n"},
@@ -1386,6 +1390,10 @@ func TestVCardVersionPropertyRules(t *testing.T) {
 	}
 	if card, version, err := decodeCard([]byte("BEGIN:VCARD\r\nVERSION:4.0\r\nUID:ok\r\nFN:One\r\nFN:Two\r\nN:Two;One;;;\r\nEND:VCARD\r\n")); err != nil || version != "4.0" || card.Value(vcard.FieldUID) != "ok" {
 		t.Fatalf("valid v4 card rejected: %v", err)
+	}
+	// iCloud sends cards whose FN is present and blank, so a read accepts them.
+	if _, _, err := decodeCard([]byte("BEGIN:VCARD\r\nVERSION:4.0\r\nUID:v4-empty-fn\r\nFN: \r\nEND:VCARD\r\n")); err != nil {
+		t.Fatalf("v4 card with a blank FN rejected: %v", err)
 	}
 }
 

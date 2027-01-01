@@ -177,7 +177,7 @@ func syncResourceName(target *url.URL) string {
 // syncCard names one changed resource after a bounded GET. A body that does
 // not decode returns a nil card and no error, so the caller flags the resource
 // and the read continues.
-func (c *Client) syncCard(ctx context.Context, book bookRecord, target *url.URL) (vcard.Card, string, bool, error) {
+func (c *Client) syncCard(ctx context.Context, book bookRecord, target *url.URL) (*cardView, string, bool, error) {
 	header := make(http.Header)
 	header.Set("Accept", "text/vcard")
 	response, err := c.doDAV(ctx, http.MethodGet, target, header, nil, maxCardBytes, book.url)
@@ -193,7 +193,7 @@ func (c *Client) syncCard(ctx context.Context, book bookRecord, target *url.URL)
 	if !urlWithin(response.URL, book.url, false) {
 		return nil, "", false, newError(CodeProtocolError, 0, "contact GET resolved outside its address book")
 	}
-	card, _, _, decodeErr := decodeRawCard(response.Body)
+	card, _, raw, decodeErr := decodeRawCard(response.Body)
 	etag, etagErr := strongETagFromHeader(response.Header)
 	if etagErr != nil {
 		return nil, "", false, newError(CodeProtocolError, response.Status, "contact GET returned an invalid ETag")
@@ -201,7 +201,7 @@ func (c *Client) syncCard(ctx context.Context, book bookRecord, target *url.URL)
 	if decodeErr != nil {
 		return nil, etag, false, nil
 	}
-	return card, etag, false, nil
+	return &cardView{card: card, raw: raw}, etag, false, nil
 }
 
 // addressbookMultigetReport builds one RFC 6352 section 8.7 multiget REPORT
@@ -325,7 +325,7 @@ func (c *Client) multigetPending(ctx context.Context, book bookRecord, entries [
 
 // hydratedCard names one changed resource. It uses the multiget answer when
 // that holds the resource, and the bounded GET otherwise.
-func (c *Client) hydratedCard(ctx context.Context, book bookRecord, target *url.URL, resolved map[string]multigetCard) (vcard.Card, string, bool, error) {
+func (c *Client) hydratedCard(ctx context.Context, book bookRecord, target *url.URL, resolved map[string]multigetCard) (*cardView, string, bool, error) {
 	got, ok := resolved[target.Path]
 	if !ok {
 		return c.syncCard(ctx, book, target)
@@ -333,11 +333,11 @@ func (c *Client) hydratedCard(ctx context.Context, book bookRecord, target *url.
 	if got.gone {
 		return nil, "", true, nil
 	}
-	card, _, _, decodeErr := decodeRawCard([]byte(got.data))
+	card, _, raw, decodeErr := decodeRawCard([]byte(got.data))
 	if decodeErr != nil {
 		return nil, got.etag, false, nil
 	}
-	return card, got.etag, false, nil
+	return &cardView{card: card, raw: raw}, got.etag, false, nil
 }
 
 // contactSyncEntry is one changed resource of a sync page, kept in href order
@@ -530,16 +530,16 @@ func (c *Client) contactSyncReport(ctx context.Context, book bookRecord, serverT
 				// A card that does not decode is reported as changed with
 				// the undecodable flag and no content, so one bad card does
 				// not stop every later read.
-				card, _, _, decodeErr := decodeRawCard([]byte(entry.data))
+				card, _, raw, decodeErr := decodeRawCard([]byte(entry.data))
 				if decodeErr != nil {
 					change.Undecodable = true
 					break
 				}
 				change.UID = card.Value(vcard.FieldUID)
-				change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
+				change.DisplayName = truncateUTF8(displayName(newCardView(card, raw)), maxDisplayNameBytes)
 			case hydrations < maxSyncHydrations:
 				hydrations++
-				card, cardETag, gone, getErr := c.hydratedCard(ctx, book, entry.target, resolved)
+				view, cardETag, gone, getErr := c.hydratedCard(ctx, book, entry.target, resolved)
 				if getErr != nil {
 					return ContactChanges{}, getErr
 				}
@@ -550,12 +550,12 @@ func (c *Client) contactSyncReport(ctx context.Context, book bookRecord, serverT
 				if change.ETag == "" {
 					change.ETag = cardETag
 				}
-				if card == nil {
+				if view == nil {
 					change.Undecodable = true
 					break
 				}
-				change.UID = card.Value(vcard.FieldUID)
-				change.DisplayName = truncateUTF8(preferredFormattedName(card), maxDisplayNameBytes)
+				change.UID = view.card.Value(vcard.FieldUID)
+				change.DisplayName = truncateUTF8(displayName(*view), maxDisplayNameBytes)
 			default:
 				result.Unresolved++
 			}
