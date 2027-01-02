@@ -645,8 +645,9 @@ struct PhotoKitChangeBackend: PhotoChangeBackend {
     func isMember(assetID: String, albumID: String) -> Bool {
         guard let collection = Self.collection(id: albumID) else { return false }
         let options = PHFetchOptions()
-        // A hidden asset stays a member. Without this option, a removal would
-        // report success for a hidden asset that is still in the album.
+        // Ask for a hidden member too, so a removal cannot report success for
+        // an asset that became hidden. While macOS locks the Hidden album, it
+        // returns no hidden asset to an app, also with this option.
         options.includeHiddenAssets = true
         options.predicate = NSPredicate(format: "localIdentifier == %@", assetID)
         return PHAsset.fetchAssets(in: collection, options: options).count > 0
