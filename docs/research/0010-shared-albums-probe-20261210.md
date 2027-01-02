@@ -19,6 +19,8 @@ stays in the private campaign evidence, outside this repository.
 - Cleanup: the test album was temporary, and the maintainer deleted it after
   the run. The report has no cleanup case, so this record does not prove the
   deletion with a measurement.
+  Correction, 2027-01-02: a shared album with the name of this test album was
+  still on that Mac, with an expiry date of 2027-01-09.
 - Sanitization: no album name suffix, no album identifier, no asset identifier,
   and no account value. An identifier appears as a shape and a byte count only.
 - Label: Apple-verified (live, 2026-12-10). The add case is skipped.
