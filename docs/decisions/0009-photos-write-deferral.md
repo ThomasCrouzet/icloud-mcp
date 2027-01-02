@@ -167,6 +167,12 @@ The evidence sets these rules:
   can land after the wait ends. An uncertain import returns `outcome_unknown`,
   uses up its staged file, and keeps its key for 24 hours.
 
+The live run of the tools, in section 5 of probe 0013, confirms these rules. It
+also found one limit of PhotoKit that no guard can remove: a confirmation that
+macOS opens for one change holds each later change of the same helper. The bound
+of 8 seconds and `outcome_unknown` cover this case, and one such import landed
+late, as the no-replay rule expects.
+
 Re-entry condition 4 asks for the staging model of Mail. The model is the same:
 base64 chunks, a random handle, server memory, a count bound, and an expiry. The
 store is not shared, because domains stay isolated. The size bound is 1 MiB, not

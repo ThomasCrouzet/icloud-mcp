@@ -168,8 +168,63 @@ The macOS run confirms each point.
 - A change that passes its wait bound can still land, so the result is
   `outcome_unknown`.
 
-## 5. Not measured
+## 5. The live run of the tools
 
+The run used the Go server and an ad hoc signed helper of the commits of #441,
+over stdio, on the Mac of section 1. A person accepted the Photos prompt. Each
+run made one new personal album `icloud-mcp-test-` plus 8 characters. The same
+helper build served both runs.
+
+### Run 1
+
+35 of 37 checks passed. Two returned `outcome_unknown` at the bound of 8 seconds:
+the removal of an item that the run had hidden before, and an import of exactly
+1 MiB. The first guess was a delete confirmation that another app had open. That
+guess was wrong: the other app had finished before the first slow call.
+
+### Run 2
+
+The run repeated the matrix with no dialog open, moved the hide step to the end,
+and counted the confirmation windows of macOS.
+
+| Case | Result |
+|------|--------|
+| Import of JPEG, HEIC, PNG, MP4, and MOV into the album | Success in 31 to 192 ms, with the expected media type |
+| Import without an album | Success in 26 ms |
+| Import of exactly 1 MiB, three times | Success in 45 ms each time. It also passed alone after run 1, in 179 ms |
+| Same key again, and same key with another album | The same result with one new asset, and `conflict` |
+| Used handle without a key | `not_found`, `staged_file_missing` |
+| Cut JPEG, HEIC, PNG, MP4, and MOV; PNG as JPEG; text as MP4 | `validation`, `invalid_media`, and no new asset |
+| Removal, and the same removal again | Success in 16 ms and 4 ms. The asset stayed in the library |
+| Import into and removal from the shared album | `validation`, `shared_album_read_only`. The album kept its one asset |
+| Import into and removal from a smart album | `validation`, `album_not_editable` |
+| Import into an unknown album | `not_found`, `album_missing` |
+| With a scope: no album, and the shared album | `authorization`, `out_of_scope` |
+| Read-only switch | The three tools are absent |
+| Private directory of the videos | Mode 0700, and empty after each import. A file without a lock was gone after the next start |
+| Audit | No raw identifier, handle, or title |
+
+### Confirmations and hidden items
+
+| Case | Result |
+|------|--------|
+| `update_photo` with `hidden: true` | One confirmation window of macOS opened. The call returned `outcome_unknown` after 8 seconds |
+| Import in the same helper while that window was open | `outcome_unknown` after 8 seconds. The asset landed after the window closed |
+| The 1 MiB import of run 1, behind the same kind of window | It landed too, about two minutes after the call |
+| Import while another app had a delete confirmation open | Success in 27 ms |
+| The item after the hide | No fetch of an app with full access returned it, by identifier or in its album, with and without `includeHiddenAssets` |
+| `remove_photos_from_album` for the hidden item | `not_found`, `asset_missing` |
+
+Apple documents the last two rows: while the Hidden album needs authentication,
+which is the default, PhotoKit returns no hidden asset, also with
+[`includeHiddenAssets`](https://developer.apple.com/documentation/photos/phfetchoptions/includehiddenassets).
+
+All items that the apps could see are deleted: 22 assets and 2 albums. One
+synthetic photo is in the Hidden album, where only a person can delete it.
+
+## 6. Not measured
+
+- Removal of a hidden item while the lock of the Hidden album is off.
 - A change of a shared album. `canPerform` was false, and a tool refuses before
   the change request.
 - A limited selection. The macOS prompt did not offer one, and

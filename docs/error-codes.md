@@ -185,7 +185,7 @@ surface.
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
-| `outcome_unknown` | `unconfirmed` | A flag change, album creation, album add, album removal, or import lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
+| `outcome_unknown` | `unconfirmed` | A flag change, album creation, album add, album removal, or import lost its reply after dispatch, or the library did not confirm the change in time. An open macOS confirmation of an earlier change also causes this: answer it at the Mac. Read the album or photo again before a retry. |
 | `internal_error` | `photokit_error` | A PhotoKit call failed, or a non-shared album refused a change. `add_photos_to_album` also gives this reason for a smart album, and for a legacy album that PhotoKit marks read only. Report it with redacted logs. Read the album or photo before a retry. |
 
 ## Mail doctor diagnostics

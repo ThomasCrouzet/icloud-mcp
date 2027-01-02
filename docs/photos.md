@@ -1,10 +1,11 @@
 # Photos
 
 Photos tools read the local Photos library of the Mac, change favorite and
-hidden flags and albums, and import one small image or video. They run on macOS 14 or later, in the user session, through the
-signed [macOS helper](macos-helper.md). The helper uses PhotoKit, and it owns
-the Photos grant. The server never reads a photo file from the disk and never
-contacts iCloud.
+hidden flags and albums, and import one small image or video. They run on macOS
+14 or later, in the user session, through the signed [macOS
+helper](macos-helper.md). The helper uses PhotoKit, and it owns the Photos
+grant. The server never reads a photo file from the disk and never contacts
+iCloud.
 
 On Linux and Windows the domain reads nothing. The capability plan has no
 platform switch, so an explicit `ICLOUD_MCP_ENABLE_PHOTOS` gate and its tokens
@@ -155,6 +156,14 @@ because a call without a key creates a second album with the same title. After
 an uncertain `import_photo`, search the newest photos before you stage the file
 again: a new import can make a second copy.
 
+macOS asks a person at the Mac to confirm some changes. `update_photo` with
+`hidden: true` opens such a confirmation, and the call returns `outcome_unknown`
+when nobody answers within 8 seconds. Until the answer, each later change of the
+same helper waits behind it and returns `outcome_unknown` too, also an import or
+a removal. Those changes can land after the answer. So answer the open
+confirmation at the Mac first, then read the library again. An open confirmation
+of another app did not delay an import in the live run.
+
 ## Sensitive data
 
 Location is off by default and needs two steps. You set
@@ -264,6 +273,10 @@ Photos uses the public codes and adds `details.reason`. See
   [probe 0013](research/0013-photos-write-live-20270102.md).
 - On macOS 27.3.1 the Photos prompt offers all photos or no access. It offers
   no limited selection.
+- macOS locks the Hidden album by default, and then it returns no hidden item to
+  an app. After `update_photo` hides an item, every tool answers `not_found` with
+  reason `asset_missing` for it, `remove_photos_from_album` and `update_photo`
+  with `hidden: false` included. Unhide the item in the Photos app.
 - `update_photo` needs full access. A limited selection does not name every
   asset that a change can reach.
 - The estimated album count can differ from the real count, because the
@@ -286,5 +299,6 @@ The argument rules, the router, and the error mapping have Swift tests that run
 on macOS with a fake library, the content checks have Swift tests with files that
 the system encoders make, and the wire client, the bounds, the image
 decode, and the location rule have Go tests. A live check needs a real grant
-for `IcloudMcpHelper.app` and a dedicated test album; it is recorded in the
-campaign evidence, not in this page.
+for `IcloudMcpHelper.app` and a dedicated test album. The live run of the removal
+and the import is in section 5 of
+[probe 0013](research/0013-photos-write-live-20270102.md).
