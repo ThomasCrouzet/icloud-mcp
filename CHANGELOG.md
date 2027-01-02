@@ -24,9 +24,9 @@ proves. Update the server and the helper app together.
   QuickTime file of at most 1 MiB, with an optional album and
   `idempotency_key`. The server drops a staged file 30 minutes after its last
   chunk. The helper refuses an incomplete file, an image above 200,000,000
-  decoded bytes, and a file name with a path separator or an invisible
-  character. With `ICLOUD_MCP_CONFIRM_EFFECTS=all`, the prompt of an import shows
-  the file name and the content type. (#441)
+  decoded bytes, and a file name with a path separator, a control character, or
+  an invisible format character. With `ICLOUD_MCP_CONFIRM_EFFECTS=all`, the
+  prompt of an import shows the file name and the content type. (#441)
 
 ### Changed
 
@@ -47,6 +47,8 @@ proves. Update the server and the helper app together.
   of a video import. (#441)
 - A failed Photos change now returns the domain and the code of the macOS error,
   and no longer its description, which can name a file. (#441)
+- With `ICLOUD_MCP_CONFIRM_EFFECTS=all`, the prompt of `stage_attachment` also
+  shows the content type, and the handle of a later chunk. (#441)
 - The `full` preset has 74 tools on macOS, and its `tools/list` ceiling is now
   166,021 bytes. (#440, #441)
 

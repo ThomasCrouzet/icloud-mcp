@@ -41,7 +41,8 @@ Calendar, so a preset always needs the app-specific password.
 ## Requirements and limits
 
 - The helper exits after 60 seconds without a connection. The next tool call
-  starts it again.
+  starts it again. A pending video import of Photos can keep it longer. See
+  [macOS helper](macos-helper.md).
 - Limits: 500 lists; search returns at most 200 reminders (default 50), takes at
   most 50 list ids, 256 bytes of text, and a due range of at most 366 days.
   Title at most 1,024 bytes, notes at most 32 KiB, url at most 2,048 bytes with

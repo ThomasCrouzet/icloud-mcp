@@ -190,12 +190,13 @@ removes the file when PhotoKit ends the change, and after each refusal.
 
 A change can stay pending after the reply, for example while a confirmation of
 macOS is open. The helper then does not exit on idle and keeps the lock, for at
-most 30 minutes after it wrote the file. A helper start removes only files without
-a lock, so it never removes the file of a helper that still runs. The file can
-outlive its helper in these cases: the change is still pending after the 30
-minutes, the helper crashes or is stopped, or it stops itself for a request that
-does not end. The file then stays, with mode 0600, until the next helper start.
-That start removes it, also when PhotoKit has not ended the change.
+most 30 minutes after it wrote the file. A helper start removes only files
+without a lock, so it keeps the file of a pending import of another helper. The
+file can outlive its helper in these cases: the change is still pending after
+the 30 minutes, the helper crashes or is stopped, or it stops itself for a
+request that does not end. The file then stays, with mode 0600, until the next
+helper start. That start removes it, also when PhotoKit has not ended the
+change.
 
 A failed PhotoKit call returns the domain and the code of the error. It never
 returns the error description, which can name a file.
