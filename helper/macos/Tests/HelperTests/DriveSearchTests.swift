@@ -258,10 +258,15 @@ final class DriveSearchStoreTests: XCTestCase {
                 ["/dir/0.txt", "/other.txt"], "limit \(limit)")
             try fm.removeItem(at: directory)
         }
-        try make("dir/0.txt", "dir/a/inside.txt", "dir/y.txt", "dir/z.txt")
-        let page = try store.search(query(name: ".txt"))
-        XCTAssertEqual(page.skipped, 2, "the folder a, and the rest of its parent")
-        XCTAssertNil(page.nextAfter)
+        // The next page sees a link and counts nothing, so this page counts the
+        // folder a, and the rest of its parent when it read a row there.
+        for (limit, skipped) in [(1, 1), (2, 2), (200, 2)] {
+            try make("dir/0.txt", "dir/a/inside.txt", "dir/y.txt", "dir/z.txt")
+            let page = try store.search(query(name: ".txt", limit: limit))
+            XCTAssertEqual(page.skipped, skipped, "limit \(limit)")
+            XCTAssertEqual(page.nextAfter == nil, limit == 200)
+            try fm.removeItem(at: directory)
+        }
     }
 
     /// A folder above the root becomes a link between the path check of the
@@ -322,6 +327,26 @@ final class DriveSearchStoreTests: XCTestCase {
         XCTAssertEqual(page.skipped, 1)
         XCTAssertNil(page.nextAfter)
         XCTAssertThrowsError(try store.search(query("/a/locked")), "a refused root is an error, not an empty page")
+    }
+
+    /// A page can end right after a folder that macOS refuses, or after an item
+    /// that no tool can name. The next page looks at the same place again, and
+    /// only one of the two pages counts it.
+    func testASkippedItemCountsOnOnePage() throws {
+        try make("a/locked/x.txt", "b/locked/x.txt", "b1", "b2", "c/locked/x.txt")
+        for folder in ["a", "b", "c"] {
+            XCTAssertEqual(chmod(root.appendingPathComponent("\(folder)/locked").path, 0), 0)
+        }
+        for limit in 1...9 {
+            var skipped = 0
+            var cursor: String?
+            repeat {
+                let page = try store.search(query(limit: limit, after: cursor))
+                skipped += page.skipped
+                cursor = page.nextAfter
+            } while cursor != nil
+            XCTAssertEqual(skipped, 3, "limit \(limit)")
+        }
     }
 
     /// The access to a folder ends after the walk read its names. Each item

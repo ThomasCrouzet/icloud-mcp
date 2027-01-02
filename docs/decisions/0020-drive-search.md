@@ -399,7 +399,9 @@ twice, but an item that moves to a later path can come again under that path.
 - The reply has one more field than the record: `skipped`, the items of this page
   that the walk could not look at. These are a folder that macOS refuses, and a
   path above 64 components or 1,024 bytes, which no Drive tool accepts. Without
-  the count, such an item would be missing in silence.
+  the count, such an item would be missing in silence. The next page looks again
+  at all items behind the cursor, so a page counts only the items before its
+  cursor, and each item counts once.
 - `modified_from` and `modified_to` are RFC 3339 moments with an offset, and both
   ends are part of the range.
 - `name_contains` has 1 to 255 bytes. It looks at the name of the item only, not

@@ -42,8 +42,9 @@ public struct DriveSearchPage: Sendable, Equatable {
     /// Present when the walk stopped before the end of the tree, for any
     /// reason. It names the last examined item, which is not always a row.
     public var nextAfter: String?
-    /// Items of this page that the walk could not look at: a folder that macOS
-    /// refuses, or a path above the path limits.
+    /// Items that the walk could not look at: a folder that macOS refuses, or a
+    /// path above the path limits. An item at the end of a page counts on the
+    /// next page only.
     public var skipped: Int
 
     public init(items: [DriveItem], nextAfter: String?, skipped: Int) {
@@ -156,6 +157,10 @@ private struct DriveSearchWalk {
     private var unconfirmed: (folder: URL, real: String)?
     private var read = 0
     private var skipped = 0
+    /// `skipped` at the last examined path. After a stop, the next page looks
+    /// again at everything behind that path, so only this part is reported and
+    /// each item counts on one page.
+    private var settled = 0
     /// The last examined path. Everything before it is done.
     private var position: [String]?
 
@@ -190,7 +195,7 @@ private struct DriveSearchWalk {
                 }
                 throw DriveStoreError.searchTooLarge
             }
-            return DriveSearchPage(items: rows, nextAfter: DriveSearchCursor.encode(position), skipped: skipped)
+            return DriveSearchPage(items: rows, nextAfter: DriveSearchCursor.encode(position), skipped: settled)
         }
         return DriveSearchPage(items: rows, nextAfter: nil, skipped: skipped)
     }
@@ -226,6 +231,7 @@ private struct DriveSearchWalk {
             if allowed, !passed {
                 if try examine(path, child, info: info, isFolder: isFolder) { unconfirmed = (url, real) }
                 position = path
+                settled = skipped
             }
             guard isFolder else { continue }
             guard confirmRows() else { return }
@@ -250,8 +256,15 @@ private struct DriveSearchWalk {
             return true
         }
         rows.removeSubrange(confirmed...)
-        skipped += 1
+        countReplacedFolder()
         return false
+    }
+
+    /// The next page sees a link there and not a folder, so it does not count
+    /// this folder again.
+    private mutating func countReplacedFolder() {
+        skipped += 1
+        settled += 1
     }
 
     /// Adds the item to the page when it matches. The name and the state from
@@ -329,7 +342,7 @@ private struct DriveSearchWalk {
         // A link that took the place of the folder during the walk leads to
         // another real path. Its names are dropped.
         guard let now = FileDriveStore.realPath(url), Self.samePath(now, real) else {
-            skipped += 1
+            countReplacedFolder()
             return []
         }
         if failed {

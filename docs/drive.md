@@ -185,7 +185,8 @@ item that is added, moved, or renamed during the paging can be missed or stale.
 
 `skipped` counts the items of the page that the helper could not look at: a
 folder that macOS refuses, or a path above the limits of this page. A result with
-`skipped` above 0 can miss items.
+`skipped` above 0 can miss items. An item counts on one page only, so you can add
+the values of all pages.
 
 One folder with more than 200,000 items, hidden items included, returns
 `payload_too_large` with reason `too_many_results`. Search a folder below it, or
