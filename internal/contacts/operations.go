@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/emersion/go-vcard"
 	"golang.org/x/text/cases"
@@ -24,14 +26,30 @@ type addressObject struct {
 	raw     *rawCard
 	version string
 	etag    string
+	// undecodable marks a card that did not decode. card and raw are nil. Only
+	// a scan report returns it.
+	undecodable bool
+}
+
+// nameWord returns the longest word of a query when it differs from the query.
+// N holds "Family;Given", so a full name does not match it as one text, and FN
+// can be blank. This word selects those cards on the server, and contactMatches
+// then compares the complete query.
+func nameWord(query string) string {
+	longest := ""
+	for _, word := range strings.Fields(query) {
+		if utf8.RuneCountInString(word) > utf8.RuneCountInString(longest) {
+			longest = word
+		}
+	}
+	if longest == query {
+		return ""
+	}
+	return longest
 }
 
 func searchQuery(opts SearchOptions, limit int) string {
 	var filter string
-	textMatch := func(property, value string) string {
-		return `<C:prop-filter name="` + property + `"><C:text-match collation="i;unicode-casemap" match-type="contains">` +
-			xmlEscape(value) + `</C:text-match></C:prop-filter>`
-	}
 	switch {
 	case opts.Query != "":
 		var matches strings.Builder
@@ -44,6 +62,20 @@ func searchQuery(opts SearchOptions, limit int) string {
 	default:
 		filter = `<C:filter><C:prop-filter name="VERSION"/></C:filter>`
 	}
+	return addressbookQuery(filter, limit)
+}
+
+// nameWordQuery selects the cards that hold one word in N.
+func nameWordQuery(word string, limit int) string {
+	return addressbookQuery(`<C:filter>`+textMatch("N", word)+`</C:filter>`, limit)
+}
+
+func textMatch(property, value string) string {
+	return `<C:prop-filter name="` + property + `"><C:text-match collation="i;unicode-casemap" match-type="contains">` +
+		xmlEscape(value) + `</C:text-match></C:prop-filter>`
+}
+
+func addressbookQuery(filter string, limit int) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>` +
 		`<C:addressbook-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav">` +
 		`<D:prop><D:getetag/><C:address-data/></D:prop>` + filter +
@@ -67,7 +99,20 @@ func xmlEscape(value string) string {
 	return builder.String()
 }
 
+// report reads the cards of one exact UID query. It fails on a card that does
+// not decode, because the caller must not act on an incomplete answer.
 func (c *Client) report(ctx context.Context, book bookRecord, body string, rowLimit int, byteCap int64) ([]addressObject, bool, int64, error) {
+	return c.reportCards(ctx, book, body, rowLimit, byteCap, false)
+}
+
+// scanReport reads the cards of a search or a list. It marks a card that does
+// not decode instead of failing, so one bad card does not hide the others. The
+// marked card stays in the result, so it uses the scan budget of the caller.
+func (c *Client) scanReport(ctx context.Context, book bookRecord, body string, rowLimit int, byteCap int64) ([]addressObject, bool, int64, error) {
+	return c.reportCards(ctx, book, body, rowLimit, byteCap, true)
+}
+
+func (c *Client) reportCards(ctx context.Context, book bookRecord, body string, rowLimit int, byteCap int64, markUndecodable bool) ([]addressObject, bool, int64, error) {
 	header := make(http.Header)
 	header.Set("Content-Type", `application/xml; charset="utf-8"`)
 	header.Set("Depth", "1")
@@ -102,14 +147,14 @@ func (c *Client) report(ctx context.Context, book bookRecord, body string, rowLi
 			return nil, false, int64(len(response.Body)), newError(CodeProtocolError, 0, "Contacts REPORT returned a resource outside its address book")
 		}
 		card, version, raw, decodeErr := decodeRawCard([]byte(prop.AddressData.Value))
-		if decodeErr != nil {
+		if decodeErr != nil && !markUndecodable {
 			return nil, false, int64(len(response.Body)), decodeErr
 		}
 		etag, etagErr := strongETagFromResponse(row)
 		if etagErr != nil {
 			return nil, false, int64(len(response.Body)), newError(CodeProtocolError, response.Status, "Contacts REPORT response has an invalid ETag")
 		}
-		objects = append(objects, addressObject{url: resourceURL, card: card, raw: raw, version: version, etag: etag})
+		objects = append(objects, addressObject{url: resourceURL, card: card, raw: raw, version: version, etag: etag, undecodable: decodeErr != nil})
 	}
 	return objects, overflow, int64(len(response.Body)), nil
 }
@@ -120,60 +165,120 @@ func (c *Client) SearchContacts(ctx context.Context, opts SearchOptions) (Search
 	if err := validateSearchOptions(&opts); err != nil {
 		return SearchResult{}, err
 	}
-	var books []bookRecord
+	identifiers := opts.AddressBooks
 	if opts.AddressBook != "" {
-		book, err := c.book(ctx, opts.AddressBook)
+		identifiers = []string{opts.AddressBook}
+	}
+	var books []bookRecord
+	for _, identifier := range identifiers {
+		book, err := c.book(ctx, identifier)
 		if err != nil {
 			return SearchResult{}, err
 		}
-		books = []bookRecord{book}
-	} else {
+		books = append(books, book)
+	}
+	if identifiers == nil {
 		if err := c.discover(ctx); err != nil {
 			return SearchResult{}, err
 		}
 		books = append([]bookRecord(nil), c.state.books...)
 	}
+	return c.searchBooks(ctx, books, opts, maxCardsScanned, int64(maxReportBytes))
+}
 
-	remainingCards := opts.RemainingCards
-	if remainingCards <= 0 || remainingCards > maxCardsScanned {
-		remainingCards = maxCardsScanned
-	}
-	remainingBytes := opts.RemainingBytes
-	if remainingBytes <= 0 || remainingBytes > int64(maxReportBytes) {
-		remainingBytes = int64(maxReportBytes)
-	}
-	startCards, startBytes := remainingCards, remainingBytes
-	var matches []ContactSummary
-	scanLimit := false
-	for index, book := range books {
-		if remainingCards == 0 || remainingBytes == 0 {
-			scanLimit = true
-			break
+// bookScan holds the shared budget and the results of one search.
+type bookScan struct {
+	opts           SearchOptions
+	remainingCards int
+	remainingBytes int64
+	// seen holds the cards of each book that an earlier query returned.
+	seen         map[string]map[string]bool
+	matches      []ContactSummary
+	undecodable  int
+	limitReached bool
+}
+
+// scanBooks sends one query to each book and keeps the cards that match the
+// local filters. It stops and sets limitReached when the budget excludes a card
+// or a book. A card uses the card budget once, also when a second query returns
+// it again. Every response uses the byte budget.
+func (c *Client) scanBooks(ctx context.Context, books []bookRecord, scan *bookScan, query func(limit int) string) error {
+	for _, book := range books {
+		seen, again := scan.seen[book.url.String()]
+		if scan.remainingBytes == 0 || scan.remainingCards == 0 && !again {
+			scan.limitReached = true
+			return nil
 		}
-		requestLimit := remainingCards + 1
-		objects, overflow, used, err := c.report(ctx, book, searchQuery(opts, requestLimit), requestLimit, remainingBytes)
+		if !again {
+			seen = make(map[string]bool)
+			scan.seen[book.url.String()] = seen
+		}
+		requestLimit := len(seen) + scan.remainingCards + 1
+		objects, overflow, used, err := c.scanReport(ctx, book, query(requestLimit), requestLimit, scan.remainingBytes)
 		if err != nil {
-			return SearchResult{}, err
+			return err
 		}
-		remainingBytes -= used
-		complete := len(objects)
-		if complete > remainingCards {
-			complete = remainingCards
-		}
-		for _, object := range objects[:complete] {
-			remainingCards--
-			matched, omittedMatch := contactMatches(object.card, object.raw, opts)
+		scan.remainingBytes -= used
+		for _, object := range objects {
+			if seen[object.url.String()] {
+				continue
+			}
+			if scan.remainingCards == 0 {
+				overflow = true
+				break
+			}
+			scan.remainingCards--
+			seen[object.url.String()] = true
+			if object.undecodable {
+				scan.undecodable++
+				continue
+			}
+			matched, omittedMatch := contactMatches(object.card, object.raw, scan.opts)
 			if matched {
 				summary := cardSummary(newCardView(object.card, object.raw), book.public.Identifier, object.etag)
 				summary.MatchedFieldOmitted = omittedMatch
-				matches = append(matches, summary)
+				scan.matches = append(scan.matches, summary)
 			}
 		}
-		if overflow || len(objects) > complete || remainingCards == 0 && index < len(books)-1 {
-			scanLimit = true
-			break
+		if overflow {
+			scan.limitReached = true
+			return nil
 		}
 	}
+	return nil
+}
+
+// halfOfTheTimeLeft bounds an optional read, so the caller can still return the
+// result that it has before its own deadline.
+func halfOfTheTimeLeft(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, time.Until(deadline)/2)
+}
+
+func (c *Client) searchBooks(ctx context.Context, books []bookRecord, opts SearchOptions, cards int, bytes int64) (SearchResult, error) {
+	scan := &bookScan{opts: opts, remainingCards: cards, remainingBytes: bytes, seen: make(map[string]map[string]bool)}
+	err := c.scanBooks(ctx, books, scan, func(limit int) string { return searchQuery(opts, limit) })
+	if err != nil {
+		return SearchResult{}, err
+	}
+	if word := nameWord(opts.Query); word != "" && !scan.limitReached {
+		// The complete query ran first in every book, and its result is valid.
+		// This addition can only use the budget and half of the time that are
+		// left. Its failure never discards that result, and the flag reports it.
+		wordCtx, cancel := halfOfTheTimeLeft(ctx)
+		err := c.scanBooks(wordCtx, books, scan, func(limit int) string { return nameWordQuery(word, limit) })
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return SearchResult{}, err
+			}
+			scan.limitReached = true
+		}
+	}
+	matches := scan.matches
 
 	sort.Slice(matches, func(i, j int) bool {
 		left := normalizeForSort(matches[i].DisplayName)
@@ -187,10 +292,11 @@ func (c *Client) SearchContacts(ctx context.Context, opts SearchOptions) (Search
 		return matches[i].AddressBook < matches[j].AddressBook
 	})
 	result := SearchResult{
-		ScanLimitReached: scanLimit,
+		ScanLimitReached: scan.limitReached,
+		UndecodableCards: scan.undecodable,
 		Truncated:        !opts.PageAll && len(matches) > opts.Limit,
-		ScannedCards:     startCards - remainingCards,
-		UsedBytes:        startBytes - remainingBytes,
+		ScannedCards:     cards - scan.remainingCards,
+		UsedBytes:        bytes - scan.remainingBytes,
 	}
 	count := len(matches)
 	if !opts.PageAll && count > opts.Limit {
@@ -229,6 +335,9 @@ func contactMatches(card vcard.Card, raw *rawCard, opts SearchOptions) (matched,
 	if opts.Query != "" {
 		needle := collationFold(opts.Query)
 		fields := view.card.Values(vcard.FieldFormattedName)
+		if preferredFormattedName(card) == "" {
+			fields = append(fields, displayName(view))
+		}
 		for _, rawName := range view.values(vcard.FieldName) {
 			fields = append(fields, searchableText(rawName))
 		}

@@ -47,7 +47,10 @@ func groupMemberUIDs(card vcard.Card) []string {
 }
 
 func groupName(view cardView) string {
-	return truncateUTF8(decodeTextValue(preferredFormattedName(view.card)), maxDisplayNameBytes)
+	if name := preferredFormattedName(view.card); name != "" {
+		return truncateUTF8(decodeTextValue(name), maxDisplayNameBytes)
+	}
+	return truncateUTF8(displayName(view), maxDisplayNameBytes)
 }
 
 // uidQueryMany builds one any-of UID query for bounded member resolution.
@@ -66,7 +69,9 @@ func uidQueryMany(uids []string, limit int) string {
 }
 
 // resolveContactNames maps each requested UID to the display name of the
-// contact that carries it. A UID with no exact match is absent from the map.
+// contact that carries it. A UID with no exact match is absent from the map. A
+// card that does not decode fails the lookup: if it were skipped, a read would
+// count its member as deleted and a write would refuse it as unknown.
 func (c *Client) resolveContactNames(ctx context.Context, book bookRecord, uids []string) (map[string]string, error) {
 	names := make(map[string]string, len(uids))
 	if len(uids) == 0 {
@@ -87,7 +92,7 @@ func (c *Client) resolveContactNames(ctx context.Context, book bookRecord, uids 
 			return nil, newError(CodeProtocolError, 0, "group member lookup returned a duplicate UID")
 		}
 		seen[uid] = true
-		names[uid] = truncateUTF8(preferredFormattedName(object.card), maxDisplayNameBytes)
+		names[uid] = truncateUTF8(displayName(newCardView(object.card, object.raw)), maxDisplayNameBytes)
 	}
 	return names, nil
 }
@@ -130,6 +135,7 @@ func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (Con
 	remainingCards := maxCardsScanned
 	remainingBytes := int64(maxReportBytes)
 	truncated := false
+	undecodable := 0
 	var groups []ContactGroupSummary
 	for index, book := range books {
 		if remainingCards == 0 || remainingBytes == 0 {
@@ -137,7 +143,7 @@ func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (Con
 			break
 		}
 		requestLimit := remainingCards + 1
-		objects, overflow, used, err := c.report(ctx, book, searchQuery(SearchOptions{}, requestLimit), requestLimit, remainingBytes)
+		objects, overflow, used, err := c.scanReport(ctx, book, searchQuery(SearchOptions{}, requestLimit), requestLimit, remainingBytes)
 		if err != nil {
 			return ContactGroupList{}, err
 		}
@@ -148,6 +154,10 @@ func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (Con
 		}
 		for _, object := range objects[:complete] {
 			remainingCards--
+			if object.undecodable {
+				undecodable++
+				continue
+			}
 			if !cardIsGroup(object.card) {
 				continue
 			}
@@ -179,7 +189,7 @@ func (c *Client) ListContactGroups(ctx context.Context, addressBook string) (Con
 		groups = groups[:maxGroups]
 		truncated = true
 	}
-	return ContactGroupList{Count: len(groups), Groups: groups, Truncated: truncated}, nil
+	return ContactGroupList{Count: len(groups), Groups: groups, Truncated: truncated, UndecodableCards: undecodable}, nil
 }
 
 // GetContactGroup returns one group with its members resolved to contacts. A
@@ -284,10 +294,12 @@ func renderGroupCard(uid, name string, members []string, preserved []rawProperty
 	}
 	output.WriteString("END:VCARD\r\n")
 	encoded := output.Bytes()
-	if _, version, _, err := decodeRawCard(encoded); err != nil {
+	if written, version, _, err := decodeRawCard(encoded); err != nil {
 		return nil, err
 	} else if version != "3.0" {
 		return nil, validationError("only vCard 3.0 group cards can be written")
+	} else if err := requireFormattedName(written); err != nil {
+		return nil, err
 	}
 	return append([]byte(nil), encoded...), nil
 }
@@ -477,7 +489,13 @@ func (c *Client) UpdateContactGroup(ctx context.Context, input *UpdateContactGro
 	if err := c.requireMembers(ctx, book, input.AddMembers, "add_members"); err != nil {
 		return UpdateContactGroupResult{}, err
 	}
-	name := groupName(newCardView(object.card, object.raw))
+	view := newCardView(object.card, object.raw)
+	name := groupName(view)
+	if preferredFormattedName(object.card) == "" {
+		// A write stores a name from N or ORG only, never an email or a phone.
+		// renderGroupCard refuses a blank one.
+		name = truncateUTF8(patchedFallbackName(view, ContactPatch{}), maxDisplayNameBytes)
+	}
 	if input.Name != nil {
 		name = *input.Name
 	}

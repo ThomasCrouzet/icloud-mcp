@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.17.0] - 2027-01-02
+
+This release makes contacts with a blank full name readable, and keeps a
+contact search or group list working when a card does not decode.
+
 ### Changed
 
 - The Go dependency `github.com/emersion/go-smtp` moves to v0.26.1. When a
@@ -21,6 +26,32 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   preflight already refuses nesting deeper than 32 with `payload_too_large`
   and "Calendar event data exceeded its component-depth limit" before the
   decoder runs, so the refusal a caller sees is unchanged.
+- Repeated tool and parameter descriptions are shorter, with no limit, enum, or
+  safety rule dropped. A test now holds each preset below its own `tools/list`
+  byte ceiling. (#439, #454)
+
+### Fixed
+
+- A contact or group card with a blank FN is now readable. iCloud returns such
+  cards, and the decoder refused them as an invalid vCard. The display name
+  comes from N, then the organization, then the first email, then the first
+  phone. A search for the full name can also find the card: a query of more
+  than one word sends up to one more request to each address book. When the
+  scan limits, the time, or an error end that second read early, such a card
+  can be missing and `scanLimitReached` is true. An update writes an FN from N
+  or the organization in place of the blank one, and is refused with
+  `validation` when both are blank and the caller gives no name. Contributed by
+  PatrickHastings. (#456, #455)
+- One contact card that does not decode no longer fails the complete
+  `search_contacts` or `list_contact_groups` call. Both tools skip the card,
+  return the others, and report the number of skipped cards in the new
+  `undecodableCards` field, which is absent when it is zero. The skip does not
+  make the card readable. Exact-UID reads, group member resolution, and every
+  write still fail closed. Contributed by PatrickHastings. (#456, #455)
+- An `update_contact` call that clears `display_name` on a contact without a
+  structured name now writes the organization, when it has one, as the FN. It
+  was refused before. The FN that it derives from a structured name with an
+  escaped semicolon is now correct. (#455)
 
 ## [1.16.0] - 2026-12-31
 

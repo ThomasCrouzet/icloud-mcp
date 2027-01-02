@@ -16,7 +16,7 @@ resource-scopes: not set
 mail-send: not granted
 platform-warnings: none
 tools: 39
-tools-list-bytes: 93170
+tools-list-bytes: 93410
 tool-names:
   calendar_capabilities
   create_draft
