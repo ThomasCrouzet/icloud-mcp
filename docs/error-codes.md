@@ -173,7 +173,7 @@ surface.
 | `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
 | `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
 | `validation` | `album_not_editable` | `remove_photos_from_album` or `import_photo` named a smart album, or an album that PhotoKit does not let the helper change. The refusal comes before any change request. Use a personal album. |
-| `validation` | `invalid_media` | `import_photo` refused the content before any change: it is damaged, incomplete, of another type than `content_type`, above 50 million pixels, or a video without a readable duration or video track. Stage a correct file. |
+| `validation` | `invalid_media` | `import_photo` refused the content before any change: it is damaged, incomplete, of another type than `content_type`, an image above 200,000,000 decoded bytes, or a video without a readable duration or video track. A file with a top-level box of size 0 counts as incomplete. Stage a correct file. |
 | `validation` | `unknown_op` | The helper app is older than the server. Update `IcloudMcpHelper.app`. |
 | `not_found` | `staged_file_missing` | The handle is unknown, expired, or already used by an import. Search the photos for the earlier import, then stage the file again. |
 | `conflict` | none | The `idempotency_key` was used with other parameters, is pending, or the cache is full; or another import uses the staged file. |

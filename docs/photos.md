@@ -98,14 +98,23 @@ damaged image:
 - The real type must equal `content_type`. The file name extension proves
   nothing.
 - The file must be complete. The helper reads the structure of the file to its
-  end.
-- An image must decode completely, and have at most 50 million pixels.
+  end. An MP4, QuickTime, or HEIC file with a top-level box of size 0 is refused.
+  Such a box reaches to the end of the file at any length, so it cannot show that
+  the file was cut. Few programs write one.
+- An image must decode completely, and its decoded bitmap must have at most
+  200,000,000 bytes. The helper counts 4 bytes for each pixel of an image with at
+  most 8 bits per component, and 8 bytes with at most 16 bits. It counts 16 bytes
+  for a larger depth, and when the image states no depth. So the largest 8-bit
+  photo has 50 million pixels, and the largest 10-bit or 16-bit photo 25 million.
 - A video must have a readable duration and a video track, and refer to no other
-  file.
+  file. The helper decodes no frame, so it does not find damaged frames.
 
 A refusal returns `validation` with reason `invalid_media`. `filename` must be a
-plain name of at most 255 bytes, without a path separator (`/`, `\`, or `:`) or
-a control character. Photos stores it as the original file name.
+plain name of at most 255 bytes. It has no path separator (`/`, `\`, or `:`), no
+control character, no invisible format character, and no white space at its start
+or end. The format characters include the direction controls and the zero width
+joiner, which some emoji contain. Photos stores the name as the original file
+name.
 
 When the call names an album, the same change imports the item and adds it to the
 album. If the album disappeared, nothing is imported. The result is a success
@@ -120,10 +129,17 @@ you can correct the album and repeat. With an `idempotency_key`, the same key,
 handle, and album return the original outcome, also after the handle is used up.
 Another handle or album with the same key is refused with `conflict`.
 
-Staged files stay in server memory. They expire 30 minutes after their last
-chunk, and at a restart. PhotoKit reads a video only from a file, so the helper
-writes a video to one private temporary file and removes it after the import.
-See [security](security.md#photos-import-boundary).
+Staged files stay in server memory. The server drops each file 30 minutes after
+its last chunk, and all files at a restart. An import that runs at that moment
+ends first. The time can stand still while the computer sleeps.
+
+PhotoKit reads a video only from a file, so the helper writes a video to one
+private temporary file. It removes the file when PhotoKit ends the import, and
+after a refusal. While the import is pending, for example behind an open
+confirmation, the helper stays alive for at most 30 minutes. If the helper stops
+before PhotoKit ends the import, the file stays until the next start of a helper.
+That start removes it, also when the import is still pending. See
+[security](security.md#photos-import-boundary).
 
 ## Bounds
 
@@ -137,7 +153,8 @@ See [security](security.md#photos-import-boundary).
 | Staged file | 1 MiB, in chunks of at most 524,288 base64 characters |
 | Staged files at one time | 4; each expires 30 minutes after its last chunk |
 | File name of an import | 255 bytes |
-| Pixels of an imported image | 50,000,000 |
+| Decoded bitmap of an imported image | 200,000,000 bytes: 50 million pixels at 8 bits per component, 25 million at 16 bits |
+| Wait of the helper for a pending video import | 30 minutes after the start of the import |
 | Idempotency key of `create_photo_album` and `import_photo` | 255 bytes; known outcomes stay 15 minutes, uncertain ones 24 hours |
 
 A search returns `next_offset` when the limit cut the result. Pass it back as
@@ -282,7 +299,8 @@ Photos uses the public codes and adds `details.reason`. See
   library reports an estimate.
 - The completeness check of a PNG, HEIC, MP4, or QuickTime file reads the
   structure of the file. Damage inside a file of the right length is not always
-  found: macOS decodes such an image without an error.
+  found: macOS decodes such an image without an error, and the helper decodes no
+  frame of a video.
 - `remove_photos_from_album` and `import_photo` need the helper of the same
   release. An older helper answers `validation` with reason `unknown_op`.
 - The `idempotency_key` of `create_photo_album` and `import_photo` lives in

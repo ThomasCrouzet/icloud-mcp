@@ -71,9 +71,13 @@ not sell or share it, because the maintainer does not receive it.
   password. Setup keeps a backup of the previous file next to
   it, with all of its previous content.
 - **Staged photos and videos.** `stage_photo` keeps a file in the memory of the
-  server for at most 30 minutes after its last chunk. To import a video, the
-  helper writes it to a private temporary file and deletes that file after the
-  import. See [Photos](photos.md#import).
+  server for at most 30 minutes after its last chunk. An import that runs at that
+  moment ends first, and the time can stand still while the computer sleeps. To
+  import a video, the helper writes it to a private temporary file, and deletes
+  that file when Photos ends the import or the helper refuses it. The helper waits
+  at most 30 minutes for Photos. If it stops before Photos ends the import, the
+  file stays on your disk until the helper starts again. See
+  [Photos](photos.md#import).
 - **MCPB bundle settings.** If you install the bundle, your host stores the
   settings that you enter, with the passwords. The bundle marks the passwords as
   sensitive. The host controls how it protects them.

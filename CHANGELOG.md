@@ -16,7 +16,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and keeps it in the library. (#441)
 - `stage_photo` and `import_photo` import one JPEG, HEIC, PNG, MP4, or
   QuickTime file of at most 1 MiB, with an optional album and
-  `idempotency_key`. (#441)
+  `idempotency_key`. The server drops a staged file 30 minutes after its last
+  chunk. The helper refuses an incomplete file, an image above 200,000,000
+  decoded bytes, and a file name with a path separator or an invisible
+  character. With `ICLOUD_MCP_CONFIRM_EFFECTS=all`, the prompt of an import shows
+  the file name and the content type. (#441)
 
 ### Changed
 
@@ -33,6 +37,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The Photos guide states that hiding a photo needs a confirmation at the Mac,
   can hold later Photos changes of the helper, and can put the item out of reach
   of the tools. (#441)
+- The helper stays alive for at most 30 minutes while Photos still uses the file
+  of a video import. (#441)
+- A failed Photos change now returns the domain and the code of the macOS error,
+  and no longer its description, which can name a file. (#441)
 - The `full` preset has 74 tools on macOS, and its `tools/list` ceiling is now
   166,021 bytes. (#440, #441)
 

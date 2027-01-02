@@ -124,14 +124,17 @@ use System Settings, Privacy and Security.
 - The prompt needs a person at the Mac. No tool call can grant access.
 - The server starts no helper at boot. The first tool call of a domain or
   `icloud_capabilities` starts it. The helper exits after 60 seconds without a
-  connection.
+  connection. It waits longer, for at most 30 minutes, while Photos still uses the
+  file of a video import.
 - Each `icloud-mcp` process starts its own helper, with a new random socket name
   and its own session token. The socket directory is
   `<user temp dir>/icloud-mcp-helper-<uid>/`, mode 0700, from
   `getconf DARWIN_USER_TEMP_DIR`. There is no fallback to `TMPDIR` or `/tmp`.
 - A video import uses one private temporary file in
   `<user temp dir>/icloud-mcp-photos-<uid>/`, mode 0700. The helper removes it
-  after the import, and each start removes the files that a crash left.
+  when PhotoKit ends the import. Each start removes the files of helpers that
+  stopped before that, and keeps the files of helpers that still run. See
+  [security](security.md#photos-import-boundary).
 - The helper serves the domains that the launching client enables. When the
   client names a domain that this build does not serve, the helper starts and
   refuses that domain with `validation` and reason `unknown_domain`. A helper

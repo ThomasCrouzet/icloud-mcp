@@ -157,11 +157,12 @@ The evidence sets these rules:
   still landed in the library. The block now imports nothing in that case.
 - **Decode the content.** PhotoKit accepted a JPEG cut at one third. ImageIO also
   decodes a cut PNG or HEIC without an error, so the helper reads the structure
-  of each file to its end in addition to the decode.
+  of each file to its end in addition to the decode. For a video it reads the
+  structure, the duration, and the tracks, and decodes no frame.
 - **A video needs a file.** PhotoKit refused MP4 and MOV data with error 3300.
   The helper writes one private file, mode 0600, in a directory of mode 0700. It
-  removes the file when PhotoKit ends the change, and at the next start after a
-  crash.
+  removes the file when PhotoKit ends the change, and waits at most 30 minutes
+  for that end. A file that outlives its helper goes at the next start.
 - **Refuse a path as a file name.** PhotoKit stored `../../name.jpg` unchanged.
 - **No replay.** PhotoKit makes a second asset from the same file, and a change
   can land after the wait ends. An uncertain import returns `outcome_unknown`,
