@@ -321,10 +321,21 @@ own helper, so only the changes of this server process wait. Reads continue.
 Wait for the restore to end before the next write.
 
 A helper that is older than the server answers `validation` with reason
-`unknown_op` to a tool that it does not know. A helper that knows the restore but
-reports no read-back gives `outcome_unknown`: it replaced the file, and it did
-not confirm the text. Update `IcloudMcpHelper.app` to the version of the server.
-The server does not retry such a call.
+`unknown_op` to a tool that it does not know.
+
+Update the server and `IcloudMcpHelper.app` together. The reply of a restore has
+the fields `local_restored` and `upload_state` since the release that added
+`search_drive_items`. When only one of the two programs has that release, each
+restore replaces the file and then returns `outcome_unknown`:
+
+- A new server with an older helper: the reply has no read-back, so the server
+  does not report a success.
+- An older server with a new helper: the server refuses a reply with fields that
+  it does not know.
+
+Nothing refuses such a pair before the write, because the protocol version did
+not change. The server does not retry the call. Read the item with
+`get_drive_item`, then update the older program.
 
 What the upload wait proves, and what it does not. The helper reads
 `ubiquitousItemIsUploaded` of the file. Apple documents the key
@@ -390,7 +401,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
 | `validation` | `version_type_differs` | A restore refuses a version with another file name extension before any write. Read the version with `read_drive_file_version`, then write its text with `write_drive_file`. |
 | `validation` | `unknown_op` | The helper app is older than the server and does not know the search or the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
-| `outcome_unknown` | `unconfirmed` | iCloud did not report the restored file as uploaded in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left content that is not equal to the version, or the file changed again during the read-back or the wait, or the helper is older than the server and reports no read-back. Read the item before any retry. |
+| `outcome_unknown` | `unconfirmed` | iCloud did not report the restored file as uploaded in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left content that is not equal to the version, or the file changed again during the read-back or the wait, or the server and the helper are not of the same release (see [File versions](#file-versions)). Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `too_many_results` | One folder holds more than 200,000 items. Search a folder below it, or list it with `list_drive_items`. |

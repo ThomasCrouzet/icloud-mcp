@@ -299,7 +299,8 @@ date count as a success without a look at the bytes. That is too weak for
 - A file that changes again during the upload wait ends as `outcome_unknown`,
   because it no longer holds the text that the read-back saw.
 - The server also returns `outcome_unknown` when a helper reply carries no
-  `local_restored`. An older helper sends such a reply.
+  `local_restored`. An older helper sends such a reply. In the other direction, an
+  older server refuses the two new fields of a new helper, with the same result.
 
 The upload wait stays. It reports a file that iCloud does not report as
 uploaded at all, as `outcome_unknown`. Its end is no proof.
