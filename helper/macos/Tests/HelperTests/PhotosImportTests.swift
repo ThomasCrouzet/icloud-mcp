@@ -257,6 +257,33 @@ final class MediaCheckTests: XCTestCase {
         XCTAssertFalse(MediaCheck.isComplete(ftyp + wide.dropLast(), type: .mp4))
     }
 
+    /// A last box of size 0 reaches to the end of the file at any length. The
+    /// duration and the track of the movie still read well after the cut.
+    func testALastBoxOfSizeZeroIsRefused() throws {
+        for type in [PhotoImportType.mp4, .quickTime] {
+            var data = try Media.movie(type, indexFirst: true)
+            let name = try XCTUnwrap(data.range(of: Data("mdat".utf8), options: .backwards))
+            // A 64-bit size follows the name when the 32-bit size is 1.
+            data.replaceSubrange((name.lowerBound - 4)..<name.lowerBound, with: [0, 0, 0, 0])
+            for content in [data, data.dropLast((data.count - name.upperBound) / 2)] {
+                XCTAssertThrowsError(try check(content, type), type.rawValue) { error in
+                    XCTAssertEqual(error as? PhotoStoreError, .invalidMedia("the file is incomplete"))
+                }
+            }
+        }
+        var photo = try Media.image(.heic)
+        let name = try XCTUnwrap(photo.range(of: Data("mdat".utf8), options: .backwards))
+        photo.replaceSubrange((name.lowerBound - 4)..<name.lowerBound, with: [0, 0, 0, 0])
+        XCTAssertThrowsError(try MediaCheck.image(photo.dropLast(photo.count / 4), type: .heic)) { error in
+            XCTAssertEqual(error as? PhotoStoreError, .invalidMedia("the file is incomplete"))
+        }
+        let ftyp = Data([0, 0, 0, 16]) + Data("ftypisom".utf8) + Data([0, 0, 0, 0])
+        let open = Data([0, 0, 0, 0]) + Data("mdat12345678".utf8)
+        for type in [PhotoImportType.mp4, .quickTime, .heic] {
+            XCTAssertFalse(MediaCheck.isComplete(ftyp + open, type: type), type.rawValue)
+        }
+    }
+
     func testTheDeclaredVideoTypeMustMatchTheContent() throws {
         let mp4 = try Media.movie(.mp4)
         assertInvalid("mp4 as quicktime") { try self.check(mp4, .quickTime) }

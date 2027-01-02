@@ -159,13 +159,14 @@ enum MediaCheck {
     }
 
     /// MP4, QuickTime, and HEIC files are a row of boxes with their sizes. In
-    /// a complete file the last box ends at the last byte.
+    /// a complete file the last box ends at the last byte. A box of size 0
+    /// reaches to the end of the file at any length, so it cannot show a cut,
+    /// and it is refused.
     private static func boxesFillTheFile(_ bytes: [UInt8]) -> Bool {
         var offset = 0
         while offset + 8 <= bytes.count {
             var size = bigEndian(bytes, offset, count: 4)
             var header = 8
-            if size == 0 { return true }
             if size == 1 {
                 // A 64-bit size follows the name. The top bytes of a size
                 // inside the import bound are zero.
