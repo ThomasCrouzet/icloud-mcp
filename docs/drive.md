@@ -192,13 +192,14 @@ One folder with more than 200,000 items, hidden items included, returns
 `payload_too_large` with reason `too_many_results`. Search a folder below it, or
 list it with `list_drive_items`.
 
-When a link takes the place of a folder during the walk, the helper drops the
-names and the rows of that folder and counts the folder in `skipped`. It checks
-the real path of a folder after it reads the names, and again after each group of
-rows: before it enters a child folder, at the end of the folder, and at the end of
-the page. A local process that puts a link in place and removes it between two
-checks is not detected. Such a row can hold the name, size, and date of an item
-outside the folder, but never its content.
+When a link takes the place of a folder during the walk, or the folder is moved
+or renamed, the helper drops the names and the rows of that folder and counts
+the folder in `skipped`. It checks the real path of a folder after it reads the
+names, and again after each group of rows: before it enters a child folder, at
+the end of the folder, and at the end of the page. A local process that puts a
+link in place and removes it between two checks is not detected. Such a row can
+hold the name, size, and date of an item outside the folder, but never its
+content.
 
 The search reports a symbolic link and never follows it. It reports a package as
 a file and never looks inside. A `root` that is a link is refused with reason

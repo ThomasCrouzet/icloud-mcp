@@ -6,6 +6,36 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `search_drive_items` finds iCloud Drive items below a folder by name, kind,
+  or modification date. It reads metadata only, downloads nothing, applies the
+  resource scopes before the limit, and pages in path order. It needs the
+  `drive.read` permission and the helper app of the same release. (#440)
+
+### Changed
+
+- `restore_drive_file_version` returns `local_restored` and `upload_state`. The
+  helper now compares the restored file with the version, byte for byte.
+  `upload_state` is always `unconfirmed`, because macOS gives no proof that one
+  change reached iCloud. (#345)
+- Update the server and `IcloudMcpHelper.app` together. When only one of them
+  has this release, each `restore_drive_file_version` replaces the file and
+  then returns `outcome_unknown`: an older helper reports no read-back, and an
+  older server refuses the two new fields. (#345)
+
+### Fixed
+
+- A restore no longer reports a success when the file holds other bytes than
+  the version, or when the helper sees that the file changed again during the
+  read-back or the upload wait. For a package, it checks the folder itself and
+  not each file in it. (#345)
+- The text of the Drive version tools no longer says that a write creates no
+  version. iCloud can keep the replaced text, which these tools do not list.
+  (#345)
+- `list_drive_items` reports a folder with the suffix `.icloud` as a folder,
+  with its full name. (#440)
+
 ## [1.17.0] - 2027-01-02
 
 This release makes contacts with a blank full name readable, and keeps a
