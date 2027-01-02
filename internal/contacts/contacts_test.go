@@ -895,8 +895,9 @@ func TestSearchQueryUsesEscapedServerSideFiltersAndBoundedFullData(t *testing.T)
 		},
 		{
 			name: "query with several words", opts: SearchOptions{Query: "Al Example"},
-			want:       []string{`>Al Example</C:text-match>`, `<C:prop-filter name="N"><C:text-match collation="i;unicode-casemap" match-type="contains">Example</C:text-match>`},
-			matchCount: 6,
+			want:       []string{`>Al Example</C:text-match>`},
+			notWant:    []string{`>Example</C:text-match>`},
+			matchCount: 5,
 		},
 		{
 			name: "phone", opts: SearchOptions{Phone: "+1 (555)"},

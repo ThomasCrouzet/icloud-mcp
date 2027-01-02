@@ -103,9 +103,14 @@ it returns or changes the contact.
   name then comes from N, in the order prefix, given, additional, family, suffix.
   If N is blank, it comes from the organization, then the first email, then the
   first phone. It is empty when the card has none of them.
-- No write sends a blank FN. An update of such a card also writes an FN from N or
-  the organization. If both are blank, the update needs `display_name` or `name`
-  and is otherwise refused with `validation`.
+- No write sends a blank FN. A `display_name` with text becomes the FN. Without
+  it, when FN is blank or `display_name` clears it, a contact update writes an FN
+  from N, then the organization, as they are after the update. If both are then
+  blank, the update is refused with `validation`. Later reads show the stored
+  FN, so a later change of `name` alone does not change it.
+- A group update follows the same rule with the stored N and organization. If
+  both are blank, it needs `name`. It never stores an email or a phone as the
+  name.
 - Multiple vCard 4.0 FN alternatives are valid. The client selects the lowest
   PREF value, then the first non-empty property in document order.
 - Writes encode only vCard 3.0. An address book is writable when it advertises
@@ -249,6 +254,22 @@ has the requested meaning. A general `query` sends one any-of
 FN/N/EMAIL/TEL/ORG contains filter. Without a general query, `email` uses an
 EMAIL contains filter.
 
+N holds the family name first, so "Given Family" does not match a card with a
+blank FN. When the query has more than one word, or a space around one word,
+the client sends a second filter after the first one ran in every selected
+book: N contains the longest word. Thus, such a search sends up to two REPORT
+requests to each book. The second read uses only the scan limits that are left,
+and is not sent when the first one reached a limit. A card that both reads
+return counts once against the card limit. Thus, a frequent family name does
+not exclude a card that the first filter selects.
+
+When the second read reaches a limit or fails for any reason, the search keeps
+the cards that it has and sets `scanLimitReached`. The second read uses at most
+half of the time that is left before the deadline of the call, so it cannot use
+up that time. A card with a blank FN can then be missing, and the result has no
+`nextCursor`. Only the end of the call itself, by its deadline or a
+cancellation, still fails the search.
+
 The client then checks each returned card locally. It combines all supplied
 `query`, `email`, `phone`, and `include_groups` conditions. Thus, the server
 prefilter does not define the final result.
@@ -261,10 +282,10 @@ reduce the candidate set. The client then applies the phone condition locally.
 Local matching is:
 
 - `query`: `i;unicode-casemap`-compatible substring across FN, N, EMAIL, TEL,
-  and ORG. When FN is blank, the derived display name is used in its place. The local comparator applies per-code-point titlecase, a
-  case-insensitive comparison, then NFKD compatibility decomposition. This
-  treats Greek small sigma, final sigma, and capital sigma alike and keeps
-  ligature equivalence.
+  and ORG. When FN is blank, the derived display name is used in its place. The
+  local comparator applies per-code-point titlecase, a case-insensitive
+  comparison, then NFKD compatibility decomposition. This treats Greek small
+  sigma, final sigma, and capital sigma alike and keeps ligature equivalence.
 - `email`: case-insensitive EMAIL substring.
 - `phone`: digit-normalized TEL substring.
 - `include_groups`: false by default.
@@ -275,8 +296,8 @@ The default result limit is 50, and the maximum is 100. A call without `cursor`
 keeps that single-page result and returns no continuation.
 
 The canonical sort key is `strings.ToLower(strings.TrimSpace(displayName))`,
-then UID, then address book. The same key is used by the single-book service,
-the scoped multi-book merge, and cursor continuation.
+then UID, then address book. The search of one or several books and the cursor
+continuation use the same key.
 
 `cursor="start"` opts into bounded continuation. The first page runs the same
 aggregate 2,000-card and 32 MiB scan budget, keeps the complete bounded match
@@ -327,7 +348,8 @@ reserves room for the token, and a page byte cut still points to the next
 unemitted row.
 
 `truncated` means that the result count or byte limit removed matches.
-`scanLimitReached` means that the scan limit excluded selected cards or books.
+`scanLimitReached` means that the scan limit excluded selected cards or books,
+or that the second read for a full name is incomplete.
 Narrow the book or filters when either field is true.
 
 ### Cards that do not decode
@@ -340,9 +362,9 @@ does not repair the card.
 - `undecodableCards` counts the skipped cards. It is absent when the count is
   zero. An empty result without it means that no scanned card matched.
 - The local filters cannot read a skipped card. Thus, the count includes each
-  skipped card that the server returned, and not only matches. A phone-only
-  search and a group list read the complete book, so they count each such card
-  in it.
+  skipped card inside the scan limits, and not only matches. A phone-only
+  search and a group list scan all cards up to these limits. When
+  `scanLimitReached` or `truncated` is true, more such cards can exist.
 - The count is the sum over all scanned books. Each page of a cursor walk repeats
   the count of the complete walk, so do not add the pages.
 - A skipped card uses the 2,000-card and 32 MiB scan limits like any other card.
@@ -350,7 +372,9 @@ does not repair the card.
   of a skipped card. `get_contact_changes` names the resource of a changed card.
 - Resource errors still fail the complete read: a transport or HTTP status
   failure, an incomplete row, an href outside the book, or an invalid ETag. A
-  card above the 1 MiB limit still returns `payload_too_large`.
+  card above the 1 MiB limit still returns `payload_too_large`. The second read
+  for a full name is the exception: each such error sets `scanLimitReached`
+  instead.
 - UID lookups stay strict. `get_contact`, `get_contact_group`, and every write
   fail when a card in the lookup does not decode, and no write is sent.
 - Group member resolution is a UID lookup, so it is strict too. A skipped member

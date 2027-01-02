@@ -450,7 +450,7 @@ func decodeContactsSortKey(position string) (contactsSortKey, bool) {
 }
 
 // contactsSortKeyAfter reports the stable total order used by
-// searchScopedContacts: normalized display name, UID, then address book.
+// SearchContacts: normalized display name, UID, then address book.
 func contactsSortKeyAfter(displayName, uid, addressBook string, position contactsSortKey) bool {
 	name := contacts.NormalizeSortName(displayName)
 	if name != position.DisplayName {

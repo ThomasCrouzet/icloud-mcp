@@ -573,9 +573,10 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 		return nil, newError(CodeInternalError, 0, "the contact raw representation is unavailable")
 	}
 	patched := cloneCard(card)
-	// A stored blank FN is not sent back. A card without N and ORG text needs a
-	// caller name, and applyPatch refuses it otherwise.
-	if patch.DisplayName == nil && preferredFormattedName(card) == "" {
+	// A blank FN is never sent, neither a stored one nor a cleared one. When N and
+	// ORG have no text after the patch, applyPatch refuses the update.
+	blank := patch.DisplayName == nil && preferredFormattedName(card) == ""
+	if blank || patch.DisplayName != nil && strings.TrimSpace(*patch.DisplayName) == "" {
 		if name := patchedFallbackName(newCardView(card, raw), patch); name != "" {
 			patch.DisplayName = &name
 		}

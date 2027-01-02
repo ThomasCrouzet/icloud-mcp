@@ -3,6 +3,7 @@ package mcptools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -148,20 +149,6 @@ func filterContactsByBook(contactsList []contacts.ContactSummary, addressBook st
 	return out
 }
 
-func sortContactSummaries(result *contacts.SearchResult) {
-	sort.SliceStable(result.Contacts, func(i, j int) bool {
-		left := contacts.NormalizeSortName(result.Contacts[i].DisplayName)
-		right := contacts.NormalizeSortName(result.Contacts[j].DisplayName)
-		if left != right {
-			return left < right
-		}
-		if result.Contacts[i].UID != result.Contacts[j].UID {
-			return result.Contacts[i].UID < result.Contacts[j].UID
-		}
-		return result.Contacts[i].AddressBook < result.Contacts[j].AddressBook
-	})
-}
-
 func searchScopedContacts(ctx context.Context, scopes config.ResourceScopes, service contacts.Service, opts contacts.SearchOptions) (contacts.SearchResult, error) {
 	if opts.AddressBook != "" {
 		if err := authorizeContactBook(ctx, scopes, service, config.ResourceContactsRead, opts.AddressBook); err != nil {
@@ -181,42 +168,19 @@ func searchScopedContacts(ctx context.Context, scopes config.ResourceScopes, ser
 	if !restricted {
 		return service.SearchContacts(ctx, opts)
 	}
-	ids := make([]string, 0, len(allowed))
+	opts.AddressBooks = make([]string, 0, len(allowed))
 	for id := range allowed {
-		ids = append(ids, id)
+		opts.AddressBooks = append(opts.AddressBooks, id)
 	}
-	sort.Strings(ids)
-	var combined contacts.SearchResult
-	remainingCards := contacts.MaxCardsScanned
-	remainingBytes := int64(contacts.MaxReportBytes)
-	for _, id := range ids {
-		if remainingCards <= 0 || remainingBytes <= 0 {
-			combined.ScanLimitReached = true
-			break
-		}
-		bookOpts := opts
-		bookOpts.AddressBook = id
-		bookOpts.RemainingCards = remainingCards
-		bookOpts.RemainingBytes = remainingBytes
-		part, err := service.SearchContacts(ctx, bookOpts)
-		if err != nil {
-			return contacts.SearchResult{}, err
-		}
-		remainingCards -= part.ScannedCards
-		remainingBytes -= part.UsedBytes
-		combined.Contacts = append(combined.Contacts, filterContactsByBook(part.Contacts, id)...)
-		combined.Truncated = combined.Truncated || part.Truncated
-		combined.ScanLimitReached = combined.ScanLimitReached || part.ScanLimitReached
-		combined.UndecodableCards += part.UndecodableCards
+	sort.Strings(opts.AddressBooks)
+	result, err := service.SearchContacts(ctx, opts)
+	if err != nil {
+		return contacts.SearchResult{}, err
 	}
-	combined.ScannedCards = contacts.MaxCardsScanned - remainingCards
-	combined.UsedBytes = contacts.MaxReportBytes - remainingBytes
-	sortContactSummaries(&combined)
-	if !opts.PageAll && opts.Limit > 0 && len(combined.Contacts) > opts.Limit {
-		combined.Contacts = combined.Contacts[:opts.Limit]
-		combined.Truncated = true
-	}
-	return combined, nil
+	result.Contacts = slices.DeleteFunc(result.Contacts, func(contact contacts.ContactSummary) bool {
+		return !allowed[contact.AddressBook]
+	})
+	return result, nil
 }
 
 func authorizeMailbox(scopes config.ResourceScopes, action, mailbox string) error {

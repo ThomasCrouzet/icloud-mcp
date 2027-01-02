@@ -147,10 +147,9 @@ type SearchOptions struct {
 	Phone         string `json:"phone,omitempty"`
 	IncludeGroups bool   `json:"include_groups,omitempty"`
 	Limit         int    `json:"limit,omitempty"`
-	// RemainingCards and RemainingBytes carry a caller-owned aggregate scan
-	// budget across several address books. Zero means the full default.
-	RemainingCards int   `json:"-"`
-	RemainingBytes int64 `json:"-"`
+	// AddressBooks limits a search without AddressBook to these books. They
+	// share one scan budget. Nil means every book, and an empty list means none.
+	AddressBooks []string `json:"-"`
 	// PageAll keeps the complete bounded match set for a cursor page instead
 	// of truncating to Limit. The caller applies the page size.
 	PageAll bool `json:"-"`
@@ -164,8 +163,7 @@ type SearchResult struct {
 	Truncated        bool             `json:"truncated,omitempty"`
 	ScanLimitReached bool             `json:"scanLimitReached,omitempty"`
 	UndecodableCards int              `json:"undecodableCards,omitempty"`
-	// ScannedCards and UsedBytes report the work this call consumed, so a
-	// caller can carry one aggregate budget across books.
+	// ScannedCards and UsedBytes report the scan work of this call.
 	ScannedCards int    `json:"-"`
 	UsedBytes    int64  `json:"-"`
 	NextCursor   string `json:"nextCursor,omitempty"`

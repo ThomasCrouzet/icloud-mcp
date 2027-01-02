@@ -115,16 +115,17 @@ func TestContactsBenchmarkScenarios(t *testing.T) {
 	reportBody := contactsBenchmarkReport()
 	cold := newContactsBenchmarkFixture(reportBody)
 	cold.search(t)
-	if got := cold.rpcs.Load(); got != 4 {
-		t.Fatalf("cold RPCs = %d, want 4", got)
+	// The query has two words, so the search sends two REPORTs.
+	if got := cold.rpcs.Load(); got != 5 {
+		t.Fatalf("cold RPCs = %d, want 5", got)
 	}
 
 	warm := newContactsBenchmarkFixture(reportBody)
 	warm.discover(t)
 	base := warm.rpcs.Load()
 	warm.search(t)
-	if got := warm.rpcs.Load() - base; got != 1 {
-		t.Fatalf("warm RPCs = %d, want 1", got)
+	if got := warm.rpcs.Load() - base; got != 2 {
+		t.Fatalf("warm RPCs = %d, want 2", got)
 	}
 }
 

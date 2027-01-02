@@ -2,82 +2,53 @@ package mcptools
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/contacts"
 )
 
-type budgetContactsService struct {
+type scopedContactsService struct {
 	contacts.Service
 
-	books     []contacts.AddressBook
-	cards     int
-	bytes     int64
-	seenCards []int
-	seenBytes []int64
+	books []contacts.AddressBook
+	calls []contacts.SearchOptions
 }
 
-func (s *budgetContactsService) ListAddressBooks(context.Context) ([]contacts.AddressBook, error) {
+func (s *scopedContactsService) ListAddressBooks(context.Context) ([]contacts.AddressBook, error) {
 	return s.books, nil
 }
 
-func (s *budgetContactsService) SearchContacts(_ context.Context, opts contacts.SearchOptions) (contacts.SearchResult, error) {
-	s.seenCards = append(s.seenCards, opts.RemainingCards)
-	s.seenBytes = append(s.seenBytes, opts.RemainingBytes)
-	usedCards := s.cards
-	if usedCards > opts.RemainingCards {
-		usedCards = opts.RemainingCards
+func (s *scopedContactsService) SearchContacts(_ context.Context, opts contacts.SearchOptions) (contacts.SearchResult, error) {
+	s.calls = append(s.calls, opts)
+	result := contacts.SearchResult{ScanLimitReached: true, UndecodableCards: 2}
+	for _, book := range s.books {
+		result.Contacts = append(result.Contacts, contacts.ContactSummary{AddressBook: book.Identifier, UID: "uid", DisplayName: "Name"})
 	}
-	usedBytes := s.bytes
-	if usedBytes > opts.RemainingBytes {
-		usedBytes = opts.RemainingBytes
-	}
-	return contacts.SearchResult{
-		Contacts:         []contacts.ContactSummary{{AddressBook: opts.AddressBook, UID: "uid", DisplayName: "Name"}},
-		ScannedCards:     usedCards,
-		UsedBytes:        usedBytes,
-		ScanLimitReached: opts.RemainingCards <= s.cards,
-	}, nil
+	return result, nil
 }
 
-func (s *budgetContactsService) GetContact(context.Context, string, string) (*contacts.Contact, error) {
-	return nil, nil
-}
-func (s *budgetContactsService) CreateContact(context.Context, *contacts.CreateContactInput) (contacts.CreateResult, error) {
-	return contacts.CreateResult{}, nil
-}
-func (s *budgetContactsService) UpdateContact(context.Context, *contacts.UpdateContactInput) (contacts.UpdateResult, error) {
-	return contacts.UpdateResult{}, nil
-}
-func (s *budgetContactsService) DeleteContact(context.Context, *contacts.DeleteContactInput) (contacts.DeleteResult, error) {
-	return contacts.DeleteResult{}, nil
-}
-
-func TestSearchScopedContactsSharesOneScanBudget(t *testing.T) {
-	books := []contacts.AddressBook{
+// One call names every allowed book, so the books share one scan budget and no
+// book outside the scope is read. A row of another book is still removed.
+func TestSearchScopedContactsNamesTheAllowedBooks(t *testing.T) {
+	service := &scopedContactsService{books: []contacts.AddressBook{
 		{Identifier: "book-AAAAAAAAAAAAAAAAAAAAAA"},
 		{Identifier: "book-BBBBBBBBBBBBBBBBBBBBBB"},
 		{Identifier: "book-CCCCCCCCCCCCCCCCCCCCCC"},
-	}
-	service := &budgetContactsService{books: books, cards: 1000, bytes: 16 << 20}
-	scopes := mustScopes(t, "contacts.read="+books[0].Identifier+","+books[1].Identifier+","+books[2].Identifier)
+	}}
+	want := []string{service.books[0].Identifier, service.books[2].Identifier}
+	scopes := mustScopes(t, "contacts.read="+want[1]+","+want[0])
 	result, err := searchScopedContacts(context.Background(), scopes, service, contacts.SearchOptions{Limit: 10})
 	if err != nil {
 		t.Fatalf("searchScopedContacts() error = %v", err)
 	}
-	if len(service.seenCards) != 2 {
-		t.Fatalf("books queried = %d, want 2 before the budget was exhausted", len(service.seenCards))
+	if len(service.calls) != 1 || !slices.Equal(service.calls[0].AddressBooks, want) || service.calls[0].AddressBook != "" {
+		t.Fatalf("calls = %+v, want one call for %v", service.calls, want)
 	}
-	if service.seenCards[0] != contacts.MaxCardsScanned || service.seenCards[1] != contacts.MaxCardsScanned-1000 {
-		t.Fatalf("per-book card budgets = %v", service.seenCards)
+	if len(result.Contacts) != 2 || result.Contacts[0].AddressBook != want[0] || result.Contacts[1].AddressBook != want[1] {
+		t.Fatalf("contacts = %+v, want one row of each allowed book", result.Contacts)
 	}
-	if service.seenBytes[1] != int64(contacts.MaxReportBytes)-(16<<20) {
-		t.Fatalf("per-book byte budgets = %v", service.seenBytes)
-	}
-	if !result.ScanLimitReached {
-		t.Fatal("aggregate budget exhaustion was not reported")
-	}
-	if result.ScannedCards != 2000 || result.UsedBytes != 32<<20 {
-		t.Fatalf("aggregate usage = %d cards, %d bytes", result.ScannedCards, result.UsedBytes)
+	if !result.ScanLimitReached || result.UndecodableCards != 2 {
+		t.Fatalf("result = %+v, want the flag and the count of the call", result)
 	}
 }

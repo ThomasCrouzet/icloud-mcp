@@ -13,9 +13,11 @@ func TestProtocolContactsBlankFormattedName(t *testing.T) {
 	person := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:person\r\nN:Example;Avery;;;\r\nFN:\r\nEND:VCARD\r\n"
 	group := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:group\r\nN:Sample Group\r\nFN:\r\n" +
 		"X-ADDRESSBOOKSERVER-KIND:group\r\nX-ADDRESSBOOKSERVER-MEMBER:urn:uuid:person\r\nEND:VCARD\r\n"
+	company := "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:company\r\nN:;;;;\r\nFN:\r\nORG:Sample Works\r\nEND:VCARD\r\n"
 	f := undecodableRuntime(t, "", map[string]string{
-		contractBookPath + "person.vcf": person,
-		contractBookPath + "group.vcf":  group,
+		contractBookPath + "company.vcf": company,
+		contractBookPath + "person.vcf":  person,
+		contractBookPath + "group.vcf":   group,
 	})
 
 	var search contacts.SearchResult
@@ -57,6 +59,7 @@ func TestProtocolContactsBlankFormattedName(t *testing.T) {
 		args               map[string]any
 	}{
 		{"update_contact", "person.vcf", "FN:Avery Example\r\n", map[string]any{"uid": "person", "notes": "changed"}},
+		{"update_contact", "company.vcf", "FN:Sample Works\r\n", map[string]any{"uid": "company", "display_name": ""}},
 		{"update_contact_group", "group.vcf", "FN:Sample Group\r\n", map[string]any{"uid": "group", "remove_members": []any{"person"}}},
 	} {
 		call.args["address_book"] = f.book

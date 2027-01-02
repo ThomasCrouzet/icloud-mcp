@@ -299,10 +299,11 @@ client never repeats PUT or DELETE. Transport ambiguity maps to
 
 Contact search uses CardDAV text predicates as a bounded prefilter when their
 meaning matches. A general query uses any-of FN/N/EMAIL/TEL/ORG. Without a
-general query, email uses EMAIL. A query of more than one word adds an N
-predicate for its longest word, because N holds the family name first and FN can
-be blank. The client then combines each query, email, phone, and group condition
-locally.
+general query, email uses EMAIL. N holds the family name first and FN can be
+blank, so a query of more than one word also reads the cards whose N contains
+its longest word. That read runs last, inside the scan limits that are left,
+and its failure only marks the result as incomplete. The client then combines
+each query, email, phone, and group condition locally.
 
 Phone matching normalizes digits. Thus, a phone-only search uses a bounded
 all-card VERSION-presence query instead of a server TEL predicate.

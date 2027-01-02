@@ -489,7 +489,13 @@ func (c *Client) UpdateContactGroup(ctx context.Context, input *UpdateContactGro
 	if err := c.requireMembers(ctx, book, input.AddMembers, "add_members"); err != nil {
 		return UpdateContactGroupResult{}, err
 	}
-	name := groupName(newCardView(object.card, object.raw))
+	view := newCardView(object.card, object.raw)
+	name := groupName(view)
+	if preferredFormattedName(object.card) == "" {
+		// A write stores a name from N or ORG only, never an email or a phone.
+		// renderGroupCard refuses a blank one.
+		name = truncateUTF8(patchedFallbackName(view, ContactPatch{}), maxDisplayNameBytes)
+	}
 	if input.Name != nil {
 		name = *input.Name
 	}
