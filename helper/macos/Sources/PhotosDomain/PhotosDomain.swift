@@ -34,8 +34,13 @@ public struct PhotosDomain: DomainHandling {
         }
     }
 
-    /// Removes the private video files that a crashed helper left. The helper
-    /// calls it once at start, before it serves a request.
+    /// A pending import keeps the helper alive, because PhotoKit still reads
+    /// its private file. `ImportFileStore.maxHoldSeconds` bounds the time.
+    public var holdsHelper: Bool { router.holdsHelper }
+
+    /// Removes the private video files that a helper left at its end. The
+    /// helper calls it once at start, before it serves a request. The file of
+    /// a helper that still runs stays.
     public static func removeStaleImportFiles() {
         ImportFileStore.system()?.removeStale()
     }

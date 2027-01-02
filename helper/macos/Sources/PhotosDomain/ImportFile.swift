@@ -7,13 +7,25 @@ import Foundation
 /// The directory has mode 0700 and each file 0600. The helper makes each name
 /// itself: no caller text is part of a path. Each file carries an exclusive
 /// lock while its helper uses it. Several helpers can run at the same time,
-/// and the lock tells a file in use from a file that a crash left.
+/// and the lock tells a file in use from a file that a helper left behind.
 struct ImportFileStore: Sendable {
-    let directory: String
+    /// PhotoKit can read a file long after the reply, for example while a
+    /// confirmation of macOS is open. The helper stays alive for each file in
+    /// use, and so keeps its lock, for at most this time: the life of a staged
+    /// file in the server.
+    static let maxHoldSeconds: TimeInterval = 30 * 60
 
-    init(directory: String) {
+    let directory: String
+    private let maxHold: TimeInterval
+    private let inUse = ImportFilesInUse()
+
+    init(directory: String, maxHold: TimeInterval = Self.maxHoldSeconds) {
         self.directory = directory
+        self.maxHold = maxHold
     }
+
+    /// True while a file younger than the bound is in use.
+    var holdsHelper: Bool { inUse.hasFile(since: Date().addingTimeInterval(-maxHold)) }
 
     /// The store inside the per-user temporary directory of macOS. Nil when
     /// macOS reports no such directory. There is no fallback to /tmp.
@@ -37,7 +49,12 @@ struct ImportFileStore: Sendable {
         let flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC
         let descriptor = openat(folder, name, flags, 0o600)
         guard descriptor >= 0 else { throw Self.failure }
-        let file = ImportFile(path: (directory as NSString).appendingPathComponent(name), descriptor: descriptor)
+        let inUse = self.inUse
+        inUse.add(name)
+        let file = ImportFile(
+            path: (directory as NSString).appendingPathComponent(name), descriptor: descriptor,
+            removed: { inUse.remove(name) }
+        )
         let written = data.withUnsafeBytes { raw -> Bool in
             var offset = 0
             while offset < raw.count {
@@ -55,8 +72,8 @@ struct ImportFileStore: Sendable {
         return file
     }
 
-    /// Removes the files that a crashed helper left. A locked file belongs to
-    /// a helper that still runs, so it stays.
+    /// Removes the files that a helper left at its end. A locked file belongs
+    /// to a helper that still runs, so it stays.
     func removeStale() {
         guard let folder = openDirectory() else { return }
         defer { close(folder) }
@@ -86,6 +103,30 @@ struct ImportFileStore: Sendable {
     }
 }
 
+/// The files in use, each with the time of its creation.
+private final class ImportFilesInUse: @unchecked Sendable {
+    private let lock = NSLock()
+    private var created: [String: Date] = [:]
+
+    func add(_ name: String) {
+        lock.lock()
+        created[name] = Date()
+        lock.unlock()
+    }
+
+    func remove(_ name: String) {
+        lock.lock()
+        created[name] = nil
+        lock.unlock()
+    }
+
+    func hasFile(since limit: Date) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return created.values.contains { $0 > limit }
+    }
+}
+
 /// One private file. `remove` deletes it and releases its lock. A repeat does
 /// nothing.
 final class ImportFile: @unchecked Sendable {
@@ -93,10 +134,12 @@ final class ImportFile: @unchecked Sendable {
     var url: URL { URL(fileURLWithPath: path) }
     private let lock = NSLock()
     private var descriptor: Int32
+    private let removed: @Sendable () -> Void
 
-    init(path: String, descriptor: Int32) {
+    init(path: String, descriptor: Int32, removed: @escaping @Sendable () -> Void) {
         self.path = path
         self.descriptor = descriptor
+        self.removed = removed
     }
 
     func remove() {
@@ -106,5 +149,6 @@ final class ImportFile: @unchecked Sendable {
         unlink(path)
         close(descriptor)
         descriptor = -1
+        removed()
     }
 }

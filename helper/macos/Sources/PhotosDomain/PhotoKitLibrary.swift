@@ -37,6 +37,8 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         self.importFiles = importFiles
     }
 
+    public var holdsHelper: Bool { importFiles?.holdsHelper ?? false }
+
     // MARK: - Authorization
 
     public func authorizationStatus() -> PhotoAuthorization {

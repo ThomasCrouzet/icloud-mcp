@@ -102,10 +102,10 @@ private enum Media {
 }
 
 /// A private store in a new directory of one test.
-private func makeStore(_ test: XCTestCase) -> ImportFileStore {
+private func makeStore(_ test: XCTestCase, maxHold: TimeInterval = ImportFileStore.maxHoldSeconds) -> ImportFileStore {
     let path = FileManager.default.temporaryDirectory.appendingPathComponent("photos-\(UUID().uuidString)").path
     test.addTeardownBlock { try? FileManager.default.removeItem(atPath: path) }
-    return ImportFileStore(directory: path)
+    return ImportFileStore(directory: path, maxHold: maxHold)
 }
 
 private func files(_ store: ImportFileStore) -> [String] {
@@ -626,6 +626,70 @@ final class PhotosRemoveAndImportTests: XCTestCase {
         XCTAssertEqual(files(store).count, 1)
         try XCTUnwrap(backend.heldEnd)()
         XCTAssertEqual(files(store), [])
+    }
+
+    /// An import that PhotoKit still runs, with the library that made it.
+    private func pendingImport(_ store: ImportFileStore) throws -> (PhotoKitLibrary, FakePhotoChangeBackend) {
+        let backend = FakePhotoChangeBackend()
+        backend.performChangesError = .unconfirmed
+        backend.holdsTheEnd = true
+        let library = library(backend, store)
+        let item = try movie()
+        assertError(.unconfirmed) { _ = try library.importMedia(item, abandoned: { false }) }
+        XCTAssertEqual(files(store).count, 1)
+        return (library, backend)
+    }
+
+    private func startServer(_ library: PhotoKitLibrary) throws -> RunningServer {
+        let directory = try makeSocketDirectory()
+        addTeardownBlock { try? FileManager.default.removeItem(atPath: directory) }
+        let domain = PhotosDomain(
+            library: library,
+            context: DomainContext(helperVersion: "test", macOSVersion: "14.0.0", allowRequestAccess: false)
+        )
+        return try RunningServer(
+            directory: directory, registry: DomainRegistry(handlers: [domain], enabled: [PhotosDomain.domainName])
+        ) { $0.idleInterval = 0.2 }
+    }
+
+    /// The process of the helper stays while PhotoKit can read the file, and
+    /// the start of another helper keeps the file. After the end of the change,
+    /// the file is gone and the helper exits.
+    func testAPendingImportKeepsTheHelperAndItsFile() throws {
+        let store = makeStore(self)
+        let (library, backend) = try pendingImport(store)
+        let running = try startServer(library)
+        defer { running.shutdown() }
+        XCTAssertNil(running.wait(1), "the helper exited during the change")
+        ImportFileStore(directory: store.directory).removeStale()
+        XCTAssertEqual(files(store).count, 1)
+        try XCTUnwrap(backend.heldEnd)()
+        XCTAssertEqual(running.wait(5), .idle)
+        XCTAssertEqual(files(store), [])
+    }
+
+    /// The bound ends the wait for a change that never ends.
+    func testAPendingImportKeepsTheHelperForABoundedTime() throws {
+        XCTAssertEqual(ImportFileStore.maxHoldSeconds, 1_800)
+        let (library, _) = try pendingImport(makeStore(self, maxHold: 1))
+        XCTAssertTrue(library.holdsHelper)
+        let running = try startServer(library)
+        defer { running.shutdown() }
+        XCTAssertEqual(running.wait(5), .idle)
+        XCTAssertFalse(library.holdsHelper)
+    }
+
+    func testAFinishedImportDoesNotKeepTheHelper() throws {
+        let store = makeStore(self)
+        let backend = FakePhotoChangeBackend()
+        backend.record?.mediaType = .video
+        let library = library(backend, store)
+        _ = try library.importMedia(movie(), abandoned: { false })
+        XCTAssertFalse(library.holdsHelper)
+        var damaged = try movie()
+        damaged.data = damaged.data.dropLast(1)
+        XCTAssertThrowsError(try library.importMedia(damaged, abandoned: { false }))
+        XCTAssertFalse(library.holdsHelper)
     }
 
     func testAVideoWithoutAPrivateDirectoryIsRefused() throws {

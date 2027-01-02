@@ -28,6 +28,8 @@ public struct PhotosRouter: Sendable {
         self.context = context
     }
 
+    var holdsHelper: Bool { library.holdsHelper }
+
     public func handle(_ request: Request) throws -> JSONValue {
         try handle(request, abandoned: { false })
     }

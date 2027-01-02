@@ -352,6 +352,13 @@ public protocol PhotoLibrary: Sendable {
     /// Takes the asset out of a personal album. The asset stays in the library.
     func removeAsset(id: String, fromAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum
     func importMedia(_ item: PhotoImport, abandoned: () -> Bool) throws -> PhotoImportResult
+    /// True while an import that outlived its request still uses a file of
+    /// this process.
+    var holdsHelper: Bool { get }
+}
+
+public extension PhotoLibrary {
+    var holdsHelper: Bool { false }
 }
 
 /// What one import asked PhotoKit for in its change block.

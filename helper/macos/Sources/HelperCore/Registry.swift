@@ -16,9 +16,14 @@ public protocol RequestHandling: Sendable {
     /// True when the request waits for a slow upload and needs the long work
     /// budget instead of the normal one.
     func isLongRunning(_ request: Request) -> Bool
+    /// True while work that outlived its request still needs this process.
+    /// The server then does not exit on idle. The handler bounds the time.
+    var holdsHelper: Bool { get }
 }
 
 public extension RequestHandling {
+    var holdsHelper: Bool { false }
+
     func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue {
         try handle(request)
     }
@@ -47,11 +52,16 @@ public protocol DomainHandling: Sendable {
     /// True for an operation that waits for an upload. It gets the long work
     /// budget instead of the work budget.
     func isLongRunning(_ op: RequestOp) -> Bool
+    /// True while work of this domain that outlived its request still needs
+    /// this process. The domain bounds the time.
+    var holdsHelper: Bool { get }
     /// Answers one decoded request.
     func handle(_ request: Request, abandoned: () -> Bool) throws -> JSONValue
 }
 
 public extension DomainHandling {
+    var holdsHelper: Bool { false }
+
     func isInteractive(_ op: RequestOp) -> Bool { false }
 
     func isLongRunning(_ op: RequestOp) -> Bool { false }
@@ -82,6 +92,9 @@ public struct DomainRegistry: Sendable {
     public func unserved(_ requested: Set<String>) -> [String] {
         requested.subtracting(known).sorted()
     }
+
+    /// True while a module holds the helper.
+    public var holdsHelper: Bool { handlers.values.contains { $0.holdsHelper } }
 
     /// Returns the module for a request domain.
     public func handler(for domain: String) throws -> any DomainHandling {
@@ -134,4 +147,6 @@ public final class DomainRouter: RequestHandling, @unchecked Sendable {
         guard let handler = try? registry.handler(for: request.domain) else { return false }
         return handler.isLongRunning(request.op)
     }
+
+    public var holdsHelper: Bool { registry.holdsHelper }
 }
