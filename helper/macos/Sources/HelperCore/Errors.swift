@@ -68,6 +68,12 @@ public enum ErrorReason {
     /// An album write that targets an iCloud Shared Album. PhotoKit reports no
     /// edit capability on it, so the helper refuses before any change request.
     public static let sharedAlbumReadOnly = "shared_album_read_only"
+    /// An album that PhotoKit does not let the helper change, for example a
+    /// smart album. A removal and an import refuse it before any change request.
+    public static let albumNotEditable = "album_not_editable"
+    /// The content of an import is damaged, incomplete, or of another type
+    /// than the declared one.
+    public static let invalidMedia = "invalid_media"
     /// The library did not confirm a change in time. The change can still
     /// land, so the client answers outcome_unknown for a mutation.
     public static let changeUnconfirmed = "change_unconfirmed"

@@ -12,6 +12,9 @@ public enum PhotoLimits {
     public static let defaultMaxPixels = 512
     public static let minMaxPixels = 64
     public static let maxMaxPixels = 1024
+    /// One imported file. Its base64 form fits in `Limits.maxRequestBytes`.
+    public static let maxImportBytes = 1024 * 1024
+    public static let maxFilenameBytes = 255
 }
 
 /// Request router of the Photos domain. Pure logic over the library protocol,
@@ -79,6 +82,16 @@ public struct PhotosRouter: Sendable {
             let id = try identifier(request.args, "id")
             let albumID = try identifier(request.args, "album_id")
             return albumResult(try map { try library.addAsset(id: id, toAlbum: albumID, abandoned: abandoned) })
+        case .removeFromAlbum:
+            try request.args.rejectUnknown(allowed: ["id", "album_id"])
+            try requireWrite()
+            let id = try identifier(request.args, "id")
+            let albumID = try identifier(request.args, "album_id")
+            return albumResult(try map { try library.removeAsset(id: id, fromAlbum: albumID, abandoned: abandoned) })
+        case .importAsset:
+            try request.args.rejectUnknown(allowed: ["data", "filename", "content_type", "album_id"])
+            try requireWrite()
+            return try importAsset(request.args, abandoned: abandoned)
         default:
             throw HelperError.validation(
                 ErrorReason.unknownOp,
@@ -223,7 +236,57 @@ public struct PhotosRouter: Sendable {
         return .object(object)
     }
 
+    private func importAsset(_ args: JSONObject, abandoned: () -> Bool) throws -> JSONValue {
+        let filename = try importFilename(args)
+        guard let type = PhotoImportType(rawValue: try args.requiredString("content_type")) else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "content_type must be one of \(PhotoImportType.allCases.map(\.rawValue).joined(separator: ", "))"
+            )
+        }
+        let albumID = try args.optionalString("album_id").map(albumIdentifier)
+        let encoded = try args.requiredString("data")
+        // The encoded length bounds the decoded buffer before it exists.
+        guard Truncation.byteCount(encoded) <= (PhotoLimits.maxImportBytes + 2) / 3 * 4 else {
+            throw importTooLarge()
+        }
+        guard let data = Data(base64Encoded: encoded), !data.isEmpty else {
+            throw HelperError.validation(ErrorReason.invalidField, "data must be standard padded base64")
+        }
+        guard data.count <= PhotoLimits.maxImportBytes else { throw importTooLarge() }
+        let item = PhotoImport(data: data, filename: filename, type: type, albumID: albumID)
+        let result = try map { try library.importMedia(item, abandoned: abandoned) }
+        var object = JSONObject()
+        object["asset"] = result.asset.json
+        if let album = result.album { object["album"] = album.json }
+        return .object(object)
+    }
+
+    private func importTooLarge() -> HelperError {
+        .payloadTooLarge(ErrorReason.fieldTooLarge, "the file is larger than \(PhotoLimits.maxImportBytes) bytes")
+    }
+
     // MARK: - Argument helpers
+
+    /// PhotoKit stores any file name unchanged, a path included, so the name
+    /// is checked here. The colon is a separator in the macOS file dialogs.
+    private func importFilename(_ args: JSONObject) throws -> String {
+        let name = try args.requiredText("filename", limit: PhotoLimits.maxFilenameBytes)
+        let refused = name.unicodeScalars.contains { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator: return true
+            default: return scalar == "/" || scalar == "\\" || scalar == ":"
+            }
+        }
+        guard !refused, !name.isEmpty, name != ".", name != "..",
+              name == name.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            throw HelperError.validation(
+                ErrorReason.invalidField,
+                "filename must be a plain name without a path separator, a control character, or outer white space"
+            )
+        }
+        return name
+    }
 
     private func requireRead() throws {
         if let error = library.authorizationStatus().readError() { throw error }
@@ -340,6 +403,10 @@ public struct PhotosRouter: Sendable {
                 ErrorReason.sharedAlbumReadOnly,
                 "the album is an iCloud Shared Album, which is read only"
             )
+        case .albumNotEditable:
+            return .validation(ErrorReason.albumNotEditable, "the album is not a personal album that allows this change")
+        case .invalidMedia(let message):
+            return .validation(ErrorReason.invalidMedia, message)
         case .abandoned:
             // The message and the code are those of the Reminders domain.
             return .timeout(
