@@ -1,8 +1,8 @@
-# 0009 Photos writes stay deferred
+# 0009 Photos write surface and its deferrals
 
 Status: accepted for v1.9. Shared album result added 2026-12-10. Idempotency
 key on `create_photo_album` added 2026-12-30 (#437). Remove-from-album and
-import evaluated 2027-01-02 (#441): both stay deferred.
+import accepted 2027-01-02 (#441). Delete and metadata edits stay deferred.
 Date: 2026-12-05.
 Issues: #297 (write surface), #284 (read surface).
 
@@ -134,40 +134,58 @@ Outside Photos, `create_calendar`, `create_reminder`, `create_draft`, and
 `create_contact_group` without `client_uid` are not idempotent today. This
 record changes no tool outside Photos.
 
-## Remove from album and import: evaluation, 2027-01-02 (#441)
+## Remove from album and import: go, 2027-01-02 (#441)
 
-[Probe 0013](../research/0013-photos-write-live-20270102.md) tried to collect
-the macOS evidence that the re-entry conditions ask for. macOS showed the
-Photos prompt of the probe, and no person was at the Mac to accept it. The run
-measured no Photos write on macOS.
+[Probe 0013](../research/0013-photos-write-live-20270102.md) measured both
+effects on macOS 27.3.1 with a full-access grant that a person accepted. An
+earlier attempt of the same day stopped at the Photos prompt, and both effects
+stayed deferred until this run. It meets re-entry conditions 1, 2, and 4.
 
-| Effect | Decision | Reason |
-|--------|----------|--------|
-| `remove_photos_from_album` | No-go for now | Re-entry conditions 1 and 2 are not met. The iOS Simulator removed the asset from the album and kept it in the library, and a repeat changed nothing. |
-| Import of one staged image or video | No-go for now | Re-entry conditions 1, 2, and 4 are not met. The iOS Simulator imported JPEG, HEIC, and PNG from memory. It refused a video from memory with error 3300 and accepted it from a file. |
+| Effect | Decision | Decisive macOS evidence |
+|--------|----------|-------------------------|
+| `remove_photos_from_album` | Go, for a personal album only | The asset left the album in 6 ms and stayed in the library. Two repeats changed nothing. |
+| `import_photo` of one staged image or video | Go, with an optional `idempotency_key` | JPEG, HEIC, and PNG from memory, and MP4 from a file, each became one asset of the expected media type. The placeholder identifier read back each time. |
 | Delete, captions, and other metadata edits | Deferred, not evaluated | They are outside #441. |
 
-The Simulator result supports the design, but it does not replace the macOS
-run: the platform, the library, and the signed helper differ, and the
-Simulator has no shared album. No tool, token, or helper operation changes.
+The evidence sets these rules:
 
-Conditions 1 to 5 below still apply. The macOS run must also show:
+- **Ask `canPerform` first.** PhotoKit returned a change request for a smart
+  album and for a shared album although `canPerform` was false. A nil request is
+  not a guard. The helper checks the subtype and the capability before the
+  change request, and again in the change block.
+- **No album, no import.** An import whose album was missing in the change block
+  still landed in the library. The block now imports nothing in that case.
+- **Decode the content.** PhotoKit accepted a JPEG cut at one third. ImageIO also
+  decodes a cut PNG or HEIC without an error, so the helper reads the structure
+  of each file to its end in addition to the decode.
+- **A video needs a file.** PhotoKit refused MP4 and MOV data with error 3300.
+  The helper writes one private file, mode 0600, in a directory of mode 0700. It
+  removes the file when PhotoKit ends the change, and at the next start after a
+  crash.
+- **Refuse a path as a file name.** PhotoKit stored `../../name.jpg` unchanged.
+- **No replay.** PhotoKit makes a second asset from the same file, and a change
+  can land after the wait ends. An uncertain import returns `outcome_unknown`,
+  uses up its staged file, and keeps its key for 24 hours.
 
-1. For a removal: the asset leaves the personal album and stays in the
-   library, a repeat is harmless, and a shared album refuses before any change
-   request.
-2. For an import: one JPEG, one HEIC, and one short video each become one asset
-   with the expected media type, and the placeholder identifier reads back.
-3. For a video: whether macOS also needs a file URL. If it does, the design
-   names the private temporary file of the helper, its mode, and its removal.
+Re-entry condition 4 asks for the staging model of Mail. The model is the same:
+base64 chunks, a random handle, server memory, a count bound, and an expiry. The
+store is not shared, because domains stay isolated. The size bound is 1 MiB, not
+2 MiB: a request line of the helper holds 2 MiB, and the base64 form of a 2 MiB
+file is 2.7 MiB. No existing limit changes.
+
+`stage_photo` is a third new tool. An import in one call would hold the whole
+file in one MCP frame of 1 MiB, and would mix a retry of the transfer with a
+retry of the change. All three tools use `photos.write` and the existing album
+scopes. No permission token is new.
 
 The live check of #346 on a real shared album is done. It used the installed
 release 1.16.0, which already had its Photos grant. See section 1 of probe 0013.
 
 ## Consequences
 
-- The write token `photos.write` covers three tools only. An operator who grants
-  it accepts album and flag changes, not deletions.
+- The write token `photos.write` covers six tools. An operator who grants it
+  accepts album and flag changes and imports, not deletions. An operator who
+  granted it before #441 also gets removal from an album and import.
 - A user cannot delete a photo through this server. The Photos app stays the
   only deletion path.
 - `add_photos_to_album` is idempotent: a second call leaves the asset in the

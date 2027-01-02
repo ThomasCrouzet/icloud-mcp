@@ -5,12 +5,13 @@ Sanitized record of the probe for issue #441 and of the live check for issue
 [decision 0009](../decisions/0009-photos-write-deferral.md). The raw reports
 stay in the private campaign evidence, outside this repository.
 
-**Result for #441: the macOS run is blocked at the Photos grant. This record
-holds no macOS measurement of a Photos write.** A run in an iOS Simulator gives
+**Result for #441: both effects work on macOS, with the limits of section 2.**
+The first attempt stopped at the Photos prompt. Later on the same day a person
+accepted the prompt, and the full matrix ran. A run in an iOS Simulator gives
 supporting evidence only. **Result for #346: every case of the live check
 passed.**
 
-## 1. The macOS run
+## 1. The first attempt and the check of #346
 
 - Target: one maintainer Mac, macOS 27.3.1 (build 26C91), arm64. iCloud Photos
   was off and Shared Albums was on, before and after the run.
@@ -26,12 +27,13 @@ passed.**
 | Photos prompt of the probe | Shown. It named the probe |
 | Choices in the prompt | `Allow All Photos` and `Don't Allow`. No limited selection |
 | Accept the prompt | Not done. The automation driver of the Mac refuses to answer a system consent prompt, and no person was at the Mac |
-| Cases of section 2 on macOS | Not run |
+| Cases of section 2 on macOS | Not run in this attempt. See section 2 |
 | #346 with the development helper | Not run. The installed release did it, see below |
 | Development helper without a grant | `list_photo_albums` through the Go server returned `authorization` with reason `tcc_not_determined`. It showed no prompt |
 | Cleanup | The shared album is deleted. The photo is in Recently Deleted, which macOS empties after 30 days |
 
-The probe did not go around the refusal. A grant is the decision of a person.
+The probe did not go around the refusal. A grant is the decision of a person, and
+a person accepted the same prompt later.
 
 ### Live check of #346
 
@@ -51,7 +53,64 @@ the server to this album.
 | `add_photos_to_album` with the asset | Refused with `validation` and reason `shared_album_read_only` |
 | The album after the refusal | The same one asset |
 
-## 2. The iOS Simulator run
+## 2. The macOS run
+
+- Target: the Mac of section 1, with the same probe app. The authorization went
+  from `not_determined` to full access.
+- Test data: synthetic test patterns, 16 to 70 KB each, in a new personal album.
+- Each import used one change block. Where an album was given, the same block
+  added the placeholder to the album.
+
+### Removal from an album on macOS
+
+| Case | Result |
+|------|--------|
+| Remove a member with `removeAssets` | Success in 6 ms. The asset left the album and stayed in the library |
+| Remove the same asset two more times | Success each time, with no change |
+| `canPerform` on a personal album | True for add and for remove |
+| `canPerform` on a smart album, and on the shared album | False for add and for remove |
+| Change request for the smart album, and for the shared album | Not nil, although `canPerform` was false. The probe requested no change with it |
+
+### Import of one file on macOS
+
+| Case | Result |
+|------|--------|
+| JPEG, HEIC, PNG as `Data` | Success in 22 to 129 ms, media type image, in the album |
+| MP4 and MOV as `Data` | `PHPhotosErrorDomain` 3300, no asset |
+| MP4 from a file URL | Success in 59 ms, media type video, 2 s. The source file stayed |
+| JPEG from a file URL | Success in 21 ms |
+| Placeholder identifier | Equal to the identifier of the read-back in every success |
+| Same JPEG again | Success, a second asset with another identifier |
+| Text or MP4 bytes as a photo | `PHPhotosErrorDomain` 3302, no asset |
+| JPEG bytes as a video, and an MP4 cut to 64 bytes | `PHPhotosErrorDomain` 3300, no asset |
+| JPEG cut at one third of its bytes | Success. The damaged photo is in the library |
+| First 16 bytes of a JPEG | `PHPhotosErrorDomain` 3302, no asset |
+| File name `../../icloud-mcp-test-d.jpg` | Stored unchanged as the original file name |
+| No file name | PhotoKit made a name from a UUID |
+| Wait of 1 ms | No answer at the return. The asset was in the library 5 s later |
+| Album missing in the change block | Success. The asset was imported outside an album |
+
+Every result agrees with the Simulator run of section 3, except the name that
+PhotoKit makes when the import gives none.
+
+### What the macOS decoders accept
+
+A separate program without Photos access cut and damaged synthetic files on the
+same Mac.
+
+| Case | Result |
+|------|--------|
+| JPEG cut at 34 to 95 percent | ImageIO returns an image. The source status is an error after a full decode only |
+| JPEG without its last one or two bytes | An image, and a complete status |
+| PNG or HEIC, cut or damaged at any place | An image, and a complete status |
+| MP4 with its index first, cut | AVFoundation reads the duration and the video track |
+| MOV with its index last, cut | AVFoundation error -11829 |
+| Playlist text or JPEG bytes as an MP4 | AVFoundation error -11829 |
+
+So a decode is necessary and not sufficient. The structure of the file must also
+be complete.
+
+## 3. The iOS Simulator run
 
 - Target: a new iOS 27.2 Simulator device with an empty library, deleted after
   the run. `simctl privacy grant photos` gave full access.
@@ -90,30 +149,31 @@ added the placeholder to the album.
 | Wait of 1 ms | No answer at the return. The asset was in the library 5 s later |
 | No album request in the block | Success. The asset was imported outside an album |
 
-## 3. What the results ask of a design
+## 4. What the results ask of a design
 
-These points hold only if a macOS run confirms them.
+The macOS run confirms each point.
 
-- A removal checks `canPerform(.removeContent)`. A nil change request is not a
-  sufficient guard.
+- A removal checks `canPerform(.removeContent)`, and an import into an album
+  checks `canPerform(.addContent)`. A nil change request is not a sufficient
+  guard.
 - A video needs a file URL, so staging in memory alone is not enough. The
   helper must write a private temporary file and remove it.
 - PhotoKit does not find a duplicate, so a retry without an
   `idempotency_key` makes a second asset.
-- PhotoKit accepts a damaged JPEG. Content validation must decode the image,
-  not read its first bytes only.
+- PhotoKit accepts a damaged JPEG. Content validation must decode the image and
+  check that the file is complete, not read its first bytes only.
 - The server must refuse a file name with a path separator.
 - The album check belongs in the change block too. Without it, an album that
   disappears gives an import outside the album.
 - A change that passes its wait bound can still land, so the result is
   `outcome_unknown`.
 
-## 4. Not measured
+## 5. Not measured
 
-- Every case of section 2 on macOS, and removal from or import into a shared
-  album.
+- A change of a shared album. `canPerform` was false, and a tool refuses before
+  the change request.
 - A limited selection. The macOS prompt did not offer one, and
   `simctl privacy` has no such service for Photos.
 - Cancellation. The public API has no call that cancels a change.
-- A library with iCloud Photos on, and a file larger than 70 KB.
+- A library with iCloud Photos on.
 - The confirmation sheet of a delete. Delete is not part of #441.
