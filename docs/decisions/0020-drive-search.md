@@ -352,6 +352,8 @@ The rule that ships:
 - A bound that stops the walk before it passed one item is an error, never a
   page with the same cursor: `payload_too_large` with reason `too_many_results`
   for the number of items, and `timeout` with reason `work_timeout` for the time.
+  The first error always means one folder above the bound. Nested folders that
+  are above it only together are read to the end, page by page.
 - The cursor can hold the name of an item in the scope that is not a match. It
   never holds a name outside the scope.
 
@@ -364,7 +366,7 @@ twice, but an item that moves to a later path can come again under that path.
 | Bound | Record | Ships | Reason |
 |---|---|---|---|
 | Scan time | 10 s | 8 s | The whole work budget of a helper call is 10 s. A scan of 10 s would end as a `timeout` error, and the rows would be lost. |
-| Items scanned | 200,000 | 200,000 | The same. Each name that one call reads counts, hidden names and names before the cursor too. |
+| Items scanned | 200,000 | 200,000 | The same. Each new name that one call reads counts, hidden names too. The names of the folders that the cursor passes through do not count, because an earlier page read them. The time bound covers that work, and each of these folders alone still has the bound. |
 | Candidates with full values | 10,000 | The row limit, at most 200 | The name, the kind, and the date come from the directory and from `lstat`. Only a row that the page returns needs the iCloud values. At the live speed, 10,000 values would take 8 to 11 s. |
 | Rows, name text, cursor | as recorded | as recorded | |
 | Cancel | between items | between items, in the read of the names and in the walk | |

@@ -176,19 +176,20 @@ A row has the fields of `list_drive_items`. The order is the path, compared
 component by component: a folder, then its content, then the next name.
 
 **Read every page.** `truncated` is true exactly when `next_after` is present. One
-call stops at its row limit, after 8 seconds, or after 200,000 names. Each stop
-gives a cursor, so a page can be empty and still have `truncated: true`. Repeat
-the call with `next_after` until `truncated` is false. You have then seen every
-match. An item that is added, moved, or renamed during the paging can be missed
-or stale.
+call stops at its row limit, after 8 seconds, or after 200,000 new names. A later
+page reads the names of the folders above the cursor again. Only the time limit
+counts these names. Each stop gives a cursor, or an error when the call reached no
+new item. So a page can be empty and still have `truncated: true`. Repeat the call
+with `next_after` until `truncated` is false. You have then seen every match. An
+item that is added, moved, or renamed during the paging can be missed or stale.
 
 `skipped` counts the items of the page that the helper could not look at: a
 folder that macOS refuses, or a path above the limits of this page. A result with
 `skipped` above 0 can miss items.
 
-One folder with more than 200,000 items returns `payload_too_large` with reason
-`too_many_results`. Search a folder below it, or list it with
-`list_drive_items`.
+One folder with more than 200,000 items, hidden items included, returns
+`payload_too_large` with reason `too_many_results`. Search a folder below it, or
+list it with `list_drive_items`.
 
 The search reports a symbolic link and never follows it. It reports a package as
 a file and never looks inside. A `root` that is a link or a package is refused.
@@ -390,7 +391,7 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `too_many_results` | One folder holds more than 200,000 items. Search a folder below it, or list it with `list_drive_items`. |
-| `timeout` | `work_timeout` | The search did not pass one folder in 8 seconds, or a call did not end in the work budget. Search a smaller folder. |
+| `timeout` | `work_timeout` | The search reached no new item in 8 seconds, or a call did not end in the work budget. Search a smaller folder. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
 | `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 

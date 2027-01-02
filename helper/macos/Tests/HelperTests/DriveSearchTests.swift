@@ -329,6 +329,43 @@ final class DriveSearchStoreTests: XCTestCase {
         }
     }
 
+    /// Each folder holds fewer names than the bound, and the folders of one
+    /// path hold more together. The walk reads the folders above the cursor
+    /// again on each page, and these names do not count.
+    func testNestedFoldersBelowTheBoundAreReadToTheEnd() throws {
+        for index in 0..<4 { try make("a/f\(index)", "a/n/g\(index)", "a/n/o/h\(index)") }
+        try make("a/z.txt", "z.txt")
+        let whole = try paths(query())
+        XCTAssertEqual(whole.count, 17)
+        store.searchBounds.items = 6
+        XCTAssertNotNil(try store.search(query()).nextAfter, "the folders together are above the bound")
+        for limit in [1, 2, 3, 200] {
+            XCTAssertEqual(try allPages(limit: limit) { try query(limit: limit, after: $0) }, whole, "limit \(limit)")
+        }
+        XCTAssertEqual(
+            try allPages(limit: 200) { try query(name: ".txt", after: $0) }, ["/a/z.txt", "/z.txt"])
+    }
+
+    /// The names above the cursor do not count together, but one folder above
+    /// the bound is still an error, and the time covers the work.
+    func testAFolderThatTheCursorPassesKeepsItsOwnBoundAndTheTimeBound() throws {
+        for index in 10..<40 { try make("big/\(index)") }
+        let inside = DriveSearchCursor.encode(["big", "39"])
+        XCTAssertEqual(try store.search(query("/big", after: inside)).items, [])
+        store.searchBounds.items = 29
+        XCTAssertThrowsError(try store.search(query("/big", after: inside))) {
+            XCTAssertEqual($0 as? DriveStoreError, .searchTooLarge)
+        }
+        store.searchBounds.items = 30
+        XCTAssertNoThrow(try store.search(query("/big", after: inside)))
+        var now: TimeInterval = 0
+        store.searchBounds.now = { now += 1; return now }
+        store.searchBounds.seconds = 20
+        XCTAssertThrowsError(try store.search(query("/big", after: inside))) {
+            XCTAssertEqual(($0 as? HelperError)?.code, .timeout)
+        }
+    }
+
     func testTheTimeBoundCutsTheWalkAndThePagesStayComplete() throws {
         for folder in 0..<4 { for file in 0..<4 { try make("d\(folder)/f\(file)") } }
         let whole = try paths(query())

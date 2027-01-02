@@ -81,7 +81,11 @@ extension FileDriveStore {
     /// The bounds of one search call, and the clock that measures it. Tests
     /// make them small. Production code keeps the defaults.
     struct SearchBounds {
-        /// Names that one call reads. Decision 0020 measured the names pass.
+        /// New names that one call reads, and names of any one folder. The
+        /// folders that the cursor passes through were read by a page before,
+        /// so their names do not count together with the new ones. Then a stop
+        /// without progress always means one folder above this bound.
+        /// Decision 0020 measured the names pass.
         var items = 200_000
         /// Seconds of one walk. It stays below the work budget of the helper,
         /// so the page that the walk has found still reaches the caller.
@@ -172,7 +176,7 @@ private struct DriveSearchWalk {
                 // at the same place.
                 if stop == .time {
                     throw HelperError.timeout(
-                        ErrorReason.workTimeout, "the search did not pass one folder in time; search a smaller folder")
+                        ErrorReason.workTimeout, "the search reached no new item in time; search a smaller folder")
                 }
                 throw DriveStoreError.searchTooLarge
             }
@@ -186,7 +190,10 @@ private struct DriveSearchWalk {
         _ folder: [String], _ url: URL, real: String, resume: ArraySlice<String>
     ) throws {
         let inside = scope(of: folder) == .inside
-        let entries = inside ? try names(url, real: real, isRoot: folder.count == query.root.components.count) : scopeNames(below: folder)
+        let entries = inside
+            ? try names(
+                url, real: real, isRoot: folder.count == query.root.components.count, passing: !resume.isEmpty)
+            : scopeNames(below: folder)
         for entry in entries {
             if let first = resume.first, entry.name < first { continue }
             try check()
@@ -260,7 +267,8 @@ private struct DriveSearchWalk {
 
     /// The visible names of one folder in order, with no other value. A stop
     /// inside this read drops the names, and the cursor stays at the folder.
-    private mutating func names(_ url: URL, real: String, isRoot: Bool) throws -> [Entry] {
+    /// `passing` is true for a folder that the cursor leads through.
+    private mutating func names(_ url: URL, real: String, isRoot: Bool, passing: Bool) throws -> [Entry] {
         store.searchReadHook?(url)
         var failed = false
         let enumerator = FileManager.default.enumerator(
@@ -270,11 +278,12 @@ private struct DriveSearchWalk {
                 return true
             })
         var entries: [Entry] = []
+        var count = read
         if let enumerator {
             for case let child as URL in enumerator {
                 try check()
-                read += 1
-                guard read <= bounds.items else { throw Stop.items }
+                count += 1
+                guard count <= bounds.items else { throw Stop.items }
                 let file = child.lastPathComponent
                 guard !file.hasPrefix(".") else { continue }
                 entries.append(Entry(name: FileDriveStore.visibleName(child), file: file))
@@ -282,6 +291,9 @@ private struct DriveSearchWalk {
         } else {
             failed = true
         }
+        // The walk reads the folders above the cursor first, so nothing counts yet
+        // when it reads them.
+        if !passing { read = count }
         // A link that took the place of the folder during the walk leads to
         // another real path. Its names are dropped.
         guard let now = FileDriveStore.realPath(url), Self.samePath(now, real) else {
