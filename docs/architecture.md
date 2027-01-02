@@ -119,7 +119,7 @@ not change a successful discovery cache.
 | `internal/reminders/reminderstest` | Test support only: a fake Reminders helper on a real Unix socket, a fake launcher, and a fake peer verifier |
 | `internal/helperclient` | Shared helper wire client for the Reminders, Drive, and Photos domains: request line, response decoder, retry and outcome rules |
 | `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
-| `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |
+| `internal/photos` | Photos client, query bounds, the export limit, and the staged files of an import; the helper owns PhotoKit |
 | `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |
 | `internal/health` | Optional loopback-only `/healthz` and `/status` with version, domain enablement, and multi-domain rate limits |
 
@@ -145,14 +145,14 @@ The following table groups the complete surface:
 | Mail drafts | none | `stage_attachment`, `create_draft` |
 | Mail mailboxes | none | `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
-| iCloud Drive read | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | none |
+| iCloud Drive read | `list_drive_items`, `search_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | none |
 | iCloud Drive write | none | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version` |
 | iCloud Drive delete | none | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | none |
-| Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album`, `remove_photos_from_album`, `stage_photo`, `import_photo` |
 
 Default registration has eight tools: seven Calendar read tools and the global
-capability tool. An explicit operator profile enables all 70 tools. Without a
+capability tool. An explicit operator profile enables all 74 tools. Without a
 permission list, the domain switches grant read tools only. Calendar, Contacts,
 and Mail permissions without the attachment, draft, mailbox, and calendar
 collection tokens reach 33 tools. Disabled
@@ -168,7 +168,7 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **70** tools. Disabled tools are absent from
+The server exposes at most **74** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
@@ -192,14 +192,14 @@ The server exposes at most **70** tools. Disabled tools are absent from
 | Reminders delete | `delete_reminder` |
 | Reminders lists | `create_reminder_list`, `update_reminder_list` |
 | Reminders lists delete | `delete_reminder_list` |
-| iCloud Drive read | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` |
+| iCloud Drive read | `list_drive_items`, `search_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` |
 | iCloud Drive write | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version` |
 | iCloud Drive delete | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` |
-| Photos write | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| Photos write | `update_photo`, `create_photo_album`, `add_photos_to_album`, `remove_photos_from_album`, `stage_photo`, `import_photo` |
 
 The default surface has eight read-only tools. The complete surface has exactly
-70 tools with explicit permissions and domain gates.
+74 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 
@@ -433,15 +433,16 @@ result text in memory under the contract below.
 
 ## Update idempotency
 
-Only `update_event`, `update_contact`, and `create_photo_album` use this
-result cache when the caller supplies `idempotency_key`. The Calendar and
+Only `update_event`, `update_contact`, `create_photo_album`, and `import_photo`
+use this result cache when the caller supplies `idempotency_key`. The Calendar and
 Contacts create tools use resource UIDs for conflict detection instead. The
 other create tools do not use this cache.
 
 Each entry identifies a tool, a key, and a SHA-256 hash of the parsed
 parameters. For the update tools the parameters include the resource identity,
 changed fields, and `etag`. Calendar scope and `recurrence_id` also participate.
-For `create_photo_album` the parameters are the album title. Tool namespaces
+For `create_photo_album` the parameters are the album title. For `import_photo`
+they are the staging handle and the album identifier. Tool namespaces
 prevent a Calendar key from matching a Contacts key.
 
 The first valid request owns a pending claim. Concurrent calls with the same key
@@ -480,7 +481,7 @@ All entries exist only in process memory. Another process cannot use them.
 Process exit removes every entry. After expiry or restart, the same key can
 start a new write. Neither condition proves that the previous write failed.
 Before choosing a new key after an ambiguous result, use `get_event`,
-`get_contact`, or `list_photo_albums` to reconcile the resource.
+`get_contact`, `list_photo_albums`, or `search_photos` to reconcile the resource.
 
 See [error recovery](error-codes.md#update-idempotency-and-recovery) for caller
 procedures, including full-cache conflicts.
@@ -548,7 +549,7 @@ responses in each session.
 | Calendar | Search range: 366 days. Results: 400 total, 2,500 per calendar, and 10,000 materialized across calendars. Recurrence: 2,000 expansions, 100k steps per series, and 250k steps per search. Rate: 60 reads and 20 writes per minute. Concurrency: 4 reads and 2 writes. |
 | Contacts | 100 books. 100 summaries. 2000 cards scanned. Rate: 60 reads and 20 writes per minute. Concurrency: 4. |
 | Mail | Rate: 60 reads, 20 mutations, and 20 sends per minute. Semaphores: 2 reads, 1 mutation, and 1 send. No mutation or send retry. |
-| Reminders | 500 lists. Search: 200 results (default 50), 50 list ids, 256-byte text, 366-day due range. Title 1,024 bytes, notes 32 KiB, url 2,048 bytes. Helper request 2 MiB, reply 1 MiB, exchange 15 s, EventKit work 10 s, idle exit 60 s. No rate limiter: no network request leaves the Mac. |
+| Reminders | 500 lists. Search: 200 results (default 50), 50 list ids, 256-byte text, 366-day due range. Title 1,024 bytes, notes 32 KiB, url 2,048 bytes. Helper request 2 MiB, reply 1 MiB, exchange 15 s, EventKit work 10 s, idle exit 60 s, or longer during a pending video import of Photos. No rate limiter: no network request leaves the Mac. |
 | Writes | No automatic replay of Calendar PUT/DELETE, Contacts writes, IMAP mutations, SMTP, or Reminders writes after dispatch. Ambiguous outcomes use `outcome_unknown`. |
 
 The server discovers Calendar and Contacts when first used in each domain.

@@ -16,8 +16,8 @@ assessment as Notarized Developer ID.
 Run it on macOS:
 
     python3 scripts/native_helper_smoke.py \\
-        --archive dist/icloud-mcp-v1.17.0-darwin-arm64.tar.gz \\
-        --bundle dist/icloud-mcp-v1.17.0-darwin-arm64.mcpb --require-signed
+        --archive dist/icloud-mcp-v1.18.0-darwin-arm64.tar.gz \\
+        --bundle dist/icloud-mcp-v1.18.0-darwin-arm64.mcpb --require-signed
 """
 
 import argparse

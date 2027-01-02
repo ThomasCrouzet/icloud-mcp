@@ -19,6 +19,7 @@ public enum RequestOp: String, Sendable, CaseIterable {
     // iCloud Drive operations. A path names an item inside the iCloud Drive
     // root, never the root itself for a write.
     case listItems = "list_items"
+    case searchItems = "search_items"
     case readFile = "read_file"
     case createFolder = "create_folder"
     case writeFile = "write_file"
@@ -37,6 +38,8 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case updateAsset = "update_asset"
     case createAlbum = "create_album"
     case addToAlbum = "add_to_album"
+    case removeFromAlbum = "remove_from_album"
+    case importAsset = "import_asset"
 
     /// True for the operations that change user data. One mutation runs at a
     /// time in the helper.
@@ -45,10 +48,10 @@ public enum RequestOp: String, Sendable, CaseIterable {
         case .create, .update, .delete,
              .createList, .updateList, .deleteList,
              .createFolder, .writeFile, .moveItem, .evictItem, .restoreVersion,
-             .updateAsset, .createAlbum, .addToAlbum:
+             .updateAsset, .createAlbum, .addToAlbum, .removeFromAlbum, .importAsset:
             return true
         case .status, .requestAccess, .listLists, .search, .get,
-             .listItems, .readFile, .downloadItem, .listVersions, .readVersion,
+             .listItems, .searchItems, .readFile, .downloadItem, .listVersions, .readVersion,
              .listAlbums, .searchAssets, .getAsset, .exportAsset:
             return false
         }

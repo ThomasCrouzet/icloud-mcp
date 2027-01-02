@@ -19,6 +19,10 @@ public enum DriveLimits {
     public static let maxVersionRows = 50
     /// Longest version_id. The helper refuses a longer value before any work.
     public static let maxVersionIDBytes = 1024
+    /// Longest name text of a search, the bound of one path component.
+    public static let maxSearchNameBytes = 255
+    /// Folders of one scope list. The server accepts no longer list.
+    public static let maxScopes = 64
 }
 
 /// Request router of the Drive domain. Pure logic over the store protocol, so
@@ -54,7 +58,7 @@ public struct DriveRouter: Sendable {
             }
             _ = store.requestRootAccess()
             return statusResult()
-        case .listItems, .get, .readFile, .createFolder, .writeFile,
+        case .listItems, .searchItems, .get, .readFile, .createFolder, .writeFile,
              .moveItem, .delete, .downloadItem, .evictItem,
              .listVersions, .readVersion, .restoreVersion:
             break
@@ -71,6 +75,11 @@ public struct DriveRouter: Sendable {
         case .listItems:
             try request.args.rejectUnknown(allowed: ["path", "limit", "after"])
             return try listItems(request.args, abandoned)
+        case .searchItems:
+            try request.args.rejectUnknown(allowed: [
+                "root", "name_contains", "kind", "modified_from", "modified_to", "limit", "after", "scopes",
+            ])
+            return try searchItems(request.args, abandoned)
         case .get:
             try request.args.rejectUnknown(allowed: ["path"])
             let path = try DrivePath.parse(try request.args.requiredString("path"))
@@ -134,6 +143,70 @@ public struct DriveRouter: Sendable {
                 "the helper cannot read iCloud Drive; grant iCloud Drive access to IcloudMcpHelper in System Settings, Privacy and Security, Files and Folders"
             )
         }
+    }
+
+    private func searchItems(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
+        let query = try searchQuery(args)
+        let page = try map(abandoned) { try store.search(query) }
+        var object = JSONObject()
+        object["root"] = .string(query.root.absolute)
+        object["items"] = .array(page.items.map(\.json))
+        // A page is cut exactly when it has a cursor, so a caller that follows
+        // the cursor to the end has seen every match.
+        object["truncated"] = .bool(page.nextAfter != nil)
+        if let next = page.nextAfter {
+            object["next_after"] = .string(next)
+        }
+        object["skipped"] = .number(Double(page.skipped))
+        return .object(object)
+    }
+
+    private func searchQuery(_ args: JSONObject) throws -> DriveSearchQuery {
+        func invalid(_ message: String) -> HelperError { .validation(ErrorReason.invalidField, message) }
+        let root = try DrivePath.parse(try args.requiredString("root"))
+        let name = try args.optionalText("name_contains", limit: DriveLimits.maxSearchNameBytes)
+        guard name != "" else { throw invalid("name_contains must not be empty") }
+        let kind = try args.optionalString("kind").map { text -> DriveKind in
+            guard let kind = DriveKind(rawValue: text), kind == .file || kind == .folder else {
+                throw invalid("kind must be file or folder")
+            }
+            return kind
+        }
+        func moment(_ key: String) throws -> DriveModified? {
+            try args.optionalString(key).map { text in
+                guard let moment = DriveModified.parse(text) else {
+                    throw invalid("\(key) must be a UTC moment with nanoseconds")
+                }
+                return moment
+            }
+        }
+        let from = try moment("modified_from")
+        let to = try moment("modified_to")
+        if let from, let to, to < from { throw invalid("modified_from must not be after modified_to") }
+        let limit = try args.optionalInt("limit") ?? DriveLimits.defaultListLimit
+        guard (1...DriveLimits.maxListLimit).contains(limit) else {
+            throw invalid("limit must be between 1 and \(DriveLimits.maxListLimit)")
+        }
+        let after = try args.optionalString("after").map(DriveSearchCursor.decode)
+        if let after {
+            guard after.count > root.components.count, after.starts(with: root.components) else {
+                throw DriveSearchCursor.refused
+            }
+        }
+        var scopes: [DrivePath]?
+        if let value = args["scopes"] {
+            guard let list = value.arrayValue, (1...DriveLimits.maxScopes).contains(list.count) else {
+                throw invalid("scopes must be a list of 1 to \(DriveLimits.maxScopes) folders")
+            }
+            scopes = try list.map { entry in
+                guard let text = entry.stringValue else { throw invalid("scopes must hold text") }
+                return try DrivePath.parse(text)
+            }
+        }
+        return DriveSearchQuery(
+            root: root, nameContains: name, kind: kind, modifiedFrom: from, modifiedTo: to,
+            scopes: scopes, limit: limit, after: after
+        )
     }
 
     private func listItems(_ args: JSONObject, _ abandoned: () -> Bool) throws -> JSONValue {
@@ -343,6 +416,12 @@ public struct DriveRouter: Sendable {
         var object = JSONObject()
         object["item"] = restore.item.json
         object["bytes"] = .number(Double(restore.bytes))
+        // The store returns only after it read the file back and found the
+        // text of the version. Every other end of a restore is an error.
+        object["local_restored"] = .bool(true)
+        // Decision 0013: no macOS signal names the content of one change, so
+        // the upload of this restore is never reported as confirmed.
+        object["upload_state"] = .string("unconfirmed")
         return .object(object)
     }
 
@@ -472,7 +551,7 @@ public struct DriveRouter: Sendable {
             // answer outcome_unknown for a mutation.
             return .timeout(
                 ErrorReason.changeUnconfirmed,
-                "the restore replaced the file, but the helper could not read the result; read the file again before a retry"
+                "the restore changed the file, but the helper could not confirm the restored text; read the file again before a retry"
             )
         case .uploadUnconfirmed:
             // The helper stops waiting but cannot cancel the change, so it
@@ -481,6 +560,11 @@ public struct DriveRouter: Sendable {
             return .timeout(
                 ErrorReason.changeUnconfirmed,
                 "the restore replaced the file, but iCloud did not report the file as uploaded in time; read the file again before a retry"
+            )
+        case .searchTooLarge:
+            return .payloadTooLarge(
+                ErrorReason.tooManyResults,
+                "one folder holds more items than one search reads; search a folder below it, or list it with list_drive_items"
             )
         case .failed(let message):
             return .internalFailure(message, reason: ErrorReason.fileError)

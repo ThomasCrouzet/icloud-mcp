@@ -6,6 +6,67 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.18.0] - 2027-01-02
+
+This release adds a metadata search of iCloud Drive, album removal and import
+for Photos, and a restore of a Drive file version that reports only what it
+proves. Update the server and the helper app together.
+
+### Added
+
+- `search_drive_items` finds iCloud Drive items below a folder by name, kind,
+  or modification date. It reads metadata only, downloads nothing, applies the
+  resource scopes before the limit, and pages in path order. It needs the
+  `drive.read` permission and the helper app of the same release. (#440)
+- `remove_photos_from_album` takes one photo or video out of a personal album
+  and keeps it in the library. (#441)
+- `stage_photo` and `import_photo` import one JPEG, HEIC, PNG, MP4, or
+  QuickTime file of at most 1 MiB, with an optional album and
+  `idempotency_key`. The server drops a staged file 30 minutes after its last
+  chunk. The helper refuses an incomplete file, an image above 200,000,000
+  decoded bytes, and a file name with a path separator, a control character, or
+  an invisible format character. With `ICLOUD_MCP_CONFIRM_EFFECTS=all`, the
+  prompt of an import shows the file name and the content type. (#441)
+
+### Changed
+
+- `restore_drive_file_version` returns `local_restored` and `upload_state`. The
+  helper now compares the restored file with the version, byte for byte.
+  `upload_state` is always `unconfirmed`, because macOS gives no proof that one
+  change reached iCloud. (#345)
+- Update the server and `IcloudMcpHelper.app` together. When only one of them
+  has this release, each `restore_drive_file_version` replaces the file and
+  then returns `outcome_unknown`: an older helper reports no read-back, and an
+  older server refuses the two new fields. (#345)
+- `photos.write` now also grants album removal and import. Both need the helper
+  app of the same release. (#441)
+- The Photos guide states that hiding a photo needs a confirmation at the Mac,
+  can hold later Photos changes of the helper, and can put the item out of reach
+  of the tools. (#441)
+- The helper stays alive for at most 30 minutes while Photos still uses the file
+  of a video import. (#441)
+- A failed Photos change now returns the domain and the code of the macOS error,
+  and no longer its description, which can name a file. (#441)
+- With `ICLOUD_MCP_CONFIRM_EFFECTS=all`, the prompt of `stage_attachment` also
+  shows the content type, and the handle of a later chunk. (#441)
+- The `full` preset has 74 tools on macOS, and its `tools/list` ceiling is now
+  166,021 bytes. (#440, #441)
+
+### Fixed
+
+- A restore no longer reports a success when the file holds other bytes than
+  the version, or when the helper sees that the file changed again during the
+  read-back or the upload wait. For a package, it checks the folder itself and
+  not each file in it. (#345)
+- The text of the Drive version tools no longer says that a write creates no
+  version. iCloud can keep the replaced text, which these tools do not list.
+  (#345)
+- `list_drive_items` reports a folder with the suffix `.icloud` as a folder,
+  with its full name. (#440)
+- A file of `stage_attachment` leaves the server memory 30 minutes after its
+  last chunk. An expired file could not be used, but its content stayed in
+  memory until the next staging or draft call. (#441)
+
 ## [1.17.0] - 2027-01-02
 
 This release makes contacts with a blank full name readable, and keeps a

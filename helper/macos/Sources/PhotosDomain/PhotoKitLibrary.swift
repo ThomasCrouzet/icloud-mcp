@@ -16,18 +16,28 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
     private let requestTimeout: TimeInterval
     /// Bound of one encoded JPEG.
     private let maxJPEGBytes = 128 * 1024
-    /// PhotoKit calls of the three writes. Tests replace this seam.
+    /// PhotoKit calls of the writes. Tests replace this seam.
     private let changeBackend: any PhotoChangeBackend
+    /// Private files of a video import. Nil: macOS has no per-user directory.
+    private let importFiles: ImportFileStore?
 
     public init(requestTimeout: TimeInterval = 8) {
         self.requestTimeout = requestTimeout
         self.changeBackend = PhotoKitChangeBackend(requestTimeout: requestTimeout)
+        self.importFiles = ImportFileStore.system()
     }
 
-    init(requestTimeout: TimeInterval = 8, changeBackend: any PhotoChangeBackend) {
+    init(
+        requestTimeout: TimeInterval = 8,
+        changeBackend: any PhotoChangeBackend,
+        importFiles: ImportFileStore? = nil
+    ) {
         self.requestTimeout = requestTimeout
         self.changeBackend = changeBackend
+        self.importFiles = importFiles
     }
+
+    public var holdsHelper: Bool { importFiles?.holdsHelper ?? false }
 
     // MARK: - Authorization
 
@@ -275,6 +285,105 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         return changeBackend.albumState(albumID)?.album ?? target.album
     }
 
+    public func removeAsset(id: String, fromAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum {
+        let backend = changeBackend
+        let album = try Self.personalAlbum(backend, albumID, for: .removeContent)
+        guard backend.assetExists(id) else { throw PhotoStoreError.assetMissing }
+        // The wanted state already holds, so no change request runs.
+        guard backend.isMember(assetID: id, albumID: albumID) else { return album }
+        let refusal = RefusalBox()
+        try Self.beforeChange(abandoned)
+        try backend.performChanges {
+            refusal.capture {
+                _ = try Self.personalAlbum(backend, albumID, for: .removeContent)
+                guard backend.removeInChangeBlock(assetID: id, albumID: albumID) else {
+                    throw PhotoStoreError.albumNotEditable
+                }
+            }
+        }
+        if let error = refusal.error { throw error }
+        // An album that is gone holds no asset either, so the album state is
+        // part of the confirmation. The asset must still be in the library.
+        guard let after = backend.albumState(albumID, for: .removeContent),
+              !backend.isMember(assetID: id, albumID: albumID),
+              backend.assetExists(id) else {
+            throw PhotoStoreError.unconfirmed
+        }
+        return after.album
+    }
+
+    public func importMedia(_ item: PhotoImport, abandoned: () -> Bool) throws -> PhotoImportResult {
+        let backend = changeBackend
+        if let albumID = item.albumID {
+            _ = try Self.personalAlbum(backend, albumID, for: .addContent)
+        }
+        var file: ImportFile?
+        // After the dispatch, PhotoKit owns the file until it reports the end
+        // of the change, which can be after the wait below.
+        var dispatched = false
+        defer { if !dispatched { file?.remove() } }
+        if item.type.mediaType == .video {
+            guard let importFiles else {
+                throw PhotoStoreError.failed("macOS reports no private temporary directory")
+            }
+            let created = try importFiles.create(item.data, fileExtension: item.type.fileExtension)
+            file = created
+            try MediaCheck.video(item.data, at: created.url, type: item.type)
+        } else {
+            try MediaCheck.image(item.data, type: item.type)
+        }
+
+        let refusal = RefusalBox()
+        let placeholder = PlaceholderBox()
+        let source = file
+        try Self.beforeChange(abandoned)
+        dispatched = true
+        try backend.performChanges({
+            refusal.capture {
+                // Without this check, an album that is gone leaves the asset
+                // in the library, outside every album.
+                if let albumID = item.albumID {
+                    _ = try Self.personalAlbum(backend, albumID, for: .addContent)
+                }
+                switch backend.importInChangeBlock(item, file: source?.url) {
+                case .refused: throw PhotoStoreError.albumNotEditable
+                // Without a placeholder, no read-back can prove the import,
+                // and the guard below reports it as unconfirmed.
+                case .requested(let identifier?): placeholder.set(identifier: identifier)
+                case .requested(nil): break
+                }
+            }
+        }, finished: { source?.remove() })
+        if let error = refusal.error { throw error }
+
+        guard let identifier = placeholder.identifier,
+              let asset = backend.assetRecord(identifier),
+              asset.mediaType == item.type.mediaType else {
+            throw PhotoStoreError.unconfirmed
+        }
+        guard let albumID = item.albumID else { return PhotoImportResult(asset: asset, album: nil) }
+        guard backend.isMember(assetID: identifier, albumID: albumID),
+              let after = backend.albumState(albumID, for: .addContent) else {
+            throw PhotoStoreError.unconfirmed
+        }
+        return PhotoImportResult(asset: asset, album: after.album)
+    }
+
+    /// The album of a removal or an import: a personal album that allows the
+    /// operation. It runs before the change request and again in the change
+    /// block. PhotoKit makes a change request for a smart or a shared album
+    /// too, so a nil request is not a sufficient guard.
+    private static func personalAlbum(
+        _ backend: any PhotoChangeBackend,
+        _ id: String,
+        for operation: PHCollectionEditOperation
+    ) throws -> PhotoAlbum {
+        guard let state = backend.albumState(id, for: operation) else { throw PhotoStoreError.albumMissing }
+        guard state.album.kind != .sharedAlbum else { throw PhotoStoreError.sharedAlbumReadOnly }
+        guard state.album.kind == .album, state.allowsChanges else { throw PhotoStoreError.albumNotEditable }
+        return state.album
+    }
+
     // MARK: - PhotoKit helpers
 
     /// The last step before a change request. A request that the server
@@ -313,7 +422,7 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         )
     }
 
-    private static func record(_ asset: PHAsset, includeLocation: Bool) -> PhotoAsset {
+    static func record(_ asset: PHAsset, includeLocation: Bool) -> PhotoAsset {
         var latitude: Double?
         var longitude: Double?
         if includeLocation, let location = asset.location {
@@ -380,15 +489,18 @@ protocol AlbumSource {
 
 extension PHAssetCollection: AlbumSource {}
 
-/// PhotoKit operations of the three Photos writes: the flags of an asset, a
-/// new album, and an album add. Every change request of the library goes
+/// PhotoKit operations of the Photos writes: the flags of an asset, a new
+/// album, an album add or removal, and an import. Every change request of the library goes
 /// through `performChanges`, so a test sees each request and the order of the
 /// abandon check. The protocol is internal so tests inject a fake and never
 /// touch real photos.
 protocol PhotoChangeBackend: Sendable {
     func assetExists(_ id: String) -> Bool
-    func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)?
-    func performChanges(_ changes: @escaping () -> Void) throws
+    /// The album, and whether PhotoKit allows `operation` on it.
+    func albumState(_ id: String, for operation: PHCollectionEditOperation) -> (album: PhotoAlbum, allowsChanges: Bool)?
+    /// Runs `changes` as one change request. `finished` runs when PhotoKit
+    /// reports the end of the change, also after this call stopped waiting.
+    func performChanges(_ changes: @escaping () -> Void, finished: @escaping @Sendable () -> Void) throws
     /// Returns false when PhotoKit makes no change request for the album.
     func addInChangeBlock(assetID: String, albumID: String) -> Bool
     /// Reads back whether the album contains the asset.
@@ -397,6 +509,24 @@ protocol PhotoChangeBackend: Sendable {
     func setFlagsInChangeBlock(assetID: String, favorite: Bool?, hidden: Bool?) -> Bool
     /// Requests a new album in the change block and returns its placeholder identifier.
     func createAlbumInChangeBlock(title: String) -> String?
+    /// Returns false when PhotoKit makes no change request for the album.
+    func removeInChangeBlock(assetID: String, albumID: String) -> Bool
+    /// Requests the new asset. A video comes from `file`. Returns `refused`,
+    /// and requests nothing, when the item names an album that PhotoKit makes
+    /// no change request for.
+    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> PhotoImportRequest
+    /// Reads back one asset, without its location.
+    func assetRecord(_ id: String) -> PhotoAsset?
+}
+
+extension PhotoChangeBackend {
+    func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)? {
+        albumState(id, for: .addContent)
+    }
+
+    func performChanges(_ changes: @escaping () -> Void) throws {
+        try performChanges(changes, finished: {})
+    }
 }
 
 /// PhotoKit default of the change backend.
@@ -408,8 +538,8 @@ struct PhotoKitChangeBackend: PhotoChangeBackend {
         return PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject != nil
     }
 
-    func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)? {
-        Self.albumState(id: id, find: Self.collection(id:))
+    func albumState(_ id: String, for operation: PHCollectionEditOperation) -> (album: PhotoAlbum, allowsChanges: Bool)? {
+        Self.albumState(id: id, for: operation, find: Self.collection(id:))
     }
 
     /// The state of the collection that `find` returns, built by `state(of:)`.
@@ -417,24 +547,29 @@ struct PhotoKitChangeBackend: PhotoChangeBackend {
     /// state built another way fails a test. The real fetch stays a live check.
     static func albumState<Collection: AlbumSource>(
         id: String,
+        for operation: PHCollectionEditOperation = .addContent,
         find: (String) -> Collection?
     ) -> (album: PhotoAlbum, allowsChanges: Bool)? {
         guard let collection = find(id) else { return nil }
-        return state(of: collection)
+        return state(of: collection, for: operation)
     }
 
-    /// The album and the add permission of one collection. The album comes
+    /// The album and the permission for one operation. The album comes
     /// from the shared mapping, so a shared album keeps its kind and the
     /// refusal of `addAsset` sees it.
-    static func state(of collection: some AlbumSource) -> (album: PhotoAlbum, allowsChanges: Bool) {
-        (PhotoKitLibrary.album(collection), collection.canPerform(.addContent))
+    static func state(
+        of collection: some AlbumSource,
+        for operation: PHCollectionEditOperation = .addContent
+    ) -> (album: PhotoAlbum, allowsChanges: Bool) {
+        (PhotoKitLibrary.album(collection), collection.canPerform(operation))
     }
 
-    func performChanges(_ changes: @escaping () -> Void) throws {
+    func performChanges(_ changes: @escaping () -> Void, finished: @escaping @Sendable () -> Void) throws {
         let box = FailureBox()
         let done = DispatchSemaphore(value: 0)
         PHPhotoLibrary.shared().performChanges(changes) { success, error in
             box.set(success: success, error: error)
+            finished()
             done.signal()
         }
         guard done.wait(timeout: .now() + requestTimeout) == .success else {
@@ -457,6 +592,46 @@ struct PhotoKitChangeBackend: PhotoChangeBackend {
         return true
     }
 
+    func removeInChangeBlock(assetID: String, albumID: String) -> Bool {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject,
+              let collection = Self.collection(id: albumID),
+              let request = PHAssetCollectionChangeRequest(for: collection) else {
+            return false
+        }
+        // removeAssets takes the asset out of the album only. The request
+        // that deletes from the library is PHAssetChangeRequest.deleteAssets.
+        request.removeAssets([asset] as NSArray)
+        return true
+    }
+
+    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> PhotoImportRequest {
+        var album: PHAssetCollectionChangeRequest?
+        if let albumID = item.albumID {
+            guard let collection = Self.collection(id: albumID),
+                  let request = PHAssetCollectionChangeRequest(for: collection) else {
+                return .refused
+            }
+            album = request
+        }
+        let options = PHAssetResourceCreationOptions()
+        options.originalFilename = item.filename
+        options.uniformTypeIdentifier = item.type.uniformType
+        let request = PHAssetCreationRequest.forAsset()
+        if let file {
+            request.addResource(with: .video, fileURL: file, options: options)
+        } else {
+            request.addResource(with: .photo, data: item.data, options: options)
+        }
+        guard let placeholder = request.placeholderForCreatedAsset else { return .requested(placeholder: nil) }
+        album?.addAssets([placeholder] as NSArray)
+        return .requested(placeholder: placeholder.localIdentifier)
+    }
+
+    func assetRecord(_ id: String) -> PhotoAsset? {
+        PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
+            .map { PhotoKitLibrary.record($0, includeLocation: false) }
+    }
+
     func setFlagsInChangeBlock(assetID: String, favorite: Bool?, hidden: Bool?) -> Bool {
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject else {
             return false
@@ -475,6 +650,10 @@ struct PhotoKitChangeBackend: PhotoChangeBackend {
     func isMember(assetID: String, albumID: String) -> Bool {
         guard let collection = Self.collection(id: albumID) else { return false }
         let options = PHFetchOptions()
+        // Ask for a hidden member too, so a removal cannot report success for
+        // an asset that became hidden. While macOS locks the Hidden album, it
+        // returns no hidden asset to an app, also with this option.
+        options.includeHiddenAssets = true
         options.predicate = NSPredicate(format: "localIdentifier == %@", assetID)
         return PHAsset.fetchAssets(in: collection, options: options).count > 0
     }
@@ -506,6 +685,29 @@ private final class ChangeFlag: @unchecked Sendable {
     }
 }
 
+/// Carries the refusal of a change block across the change callback. A block
+/// that refuses requests no change.
+private final class RefusalBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var refusal: PhotoStoreError?
+
+    func capture(_ body: () throws -> Void) {
+        do {
+            try body()
+        } catch {
+            lock.lock()
+            refusal = error as? PhotoStoreError ?? .failed("Photos refused the change")
+            lock.unlock()
+        }
+    }
+
+    var error: PhotoStoreError? {
+        lock.lock()
+        defer { lock.unlock() }
+        return refusal
+    }
+}
+
 /// Carries one thumbnail result across a PhotoKit callback.
 private final class ImageBox: @unchecked Sendable {
     private let lock = NSLock()
@@ -530,7 +732,7 @@ private final class ImageBox: @unchecked Sendable {
     }
 }
 
-/// Carries the identifier of the album that one change request created.
+/// Carries the identifier of the album or asset that one change request created.
 private final class PlaceholderBox: @unchecked Sendable {
     private let lock = NSLock()
     private var value: String?
@@ -549,7 +751,7 @@ private final class PlaceholderBox: @unchecked Sendable {
 }
 
 /// Carries the outcome of one library change across a PhotoKit callback.
-private final class FailureBox: @unchecked Sendable {
+final class FailureBox: @unchecked Sendable {
     private let lock = NSLock()
     private var message: String?
 
@@ -557,7 +759,14 @@ private final class FailureBox: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !success else { return }
-        message = error?.localizedDescription ?? "Photos refused the change"
+        message = Self.text(error)
+    }
+
+    /// The text that the caller sees. The description of an error can name the
+    /// file of an import, so only the domain and the code leave the helper.
+    private static func text(_ error: Error?) -> String {
+        guard let error = error as NSError? else { return "Photos refused the change" }
+        return "Photos refused the change (\(error.domain) \(error.code))"
     }
 
     func failure() -> String? {

@@ -21,15 +21,17 @@ const ProtocolVersion = helperclient.ProtocolVersion
 
 // Operation names.
 const (
-	OpStatus        = "status"
-	OpRequestAccess = "request_access"
-	OpListAlbums    = "list_albums"
-	OpSearchAssets  = "search_assets"
-	OpGetAsset      = "get_asset"
-	OpExportAsset   = "export_asset"
-	OpUpdateAsset   = "update_asset"
-	OpCreateAlbum   = "create_album"
-	OpAddToAlbum    = "add_to_album"
+	OpStatus          = "status"
+	OpRequestAccess   = "request_access"
+	OpListAlbums      = "list_albums"
+	OpSearchAssets    = "search_assets"
+	OpGetAsset        = "get_asset"
+	OpExportAsset     = "export_asset"
+	OpUpdateAsset     = "update_asset"
+	OpCreateAlbum     = "create_album"
+	OpAddToAlbum      = "add_to_album"
+	OpRemoveFromAlbum = "remove_from_album"
+	OpImportAsset     = "import_asset"
 )
 
 // Bounds of the Photos domain. They match the helper, so a caller cannot ask
@@ -189,6 +191,8 @@ type UpdateArgs struct {
 // Client is the Photos client of the helper. It is safe for concurrent use.
 type Client struct {
 	helper *helperclient.Client
+	// staging holds the files of the next imports.
+	staging stagingStore
 }
 
 // NewClient returns a Photos client with an injected launcher and verifier.

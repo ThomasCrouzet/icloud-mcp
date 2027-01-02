@@ -39,6 +39,11 @@ final class HangingDriveStore: DriveStore, @unchecked Sendable {
         return []
     }
 
+    func search(_ query: DriveSearchQuery) throws -> DriveSearchPage {
+        hang()
+        return DriveSearchPage(items: [], nextAfter: nil, skipped: 0)
+    }
+
     func item(at path: DrivePath) throws -> DriveItem {
         hang()
         throw DriveStoreError.notFound

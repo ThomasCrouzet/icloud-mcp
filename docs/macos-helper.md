@@ -124,11 +124,17 @@ use System Settings, Privacy and Security.
 - The prompt needs a person at the Mac. No tool call can grant access.
 - The server starts no helper at boot. The first tool call of a domain or
   `icloud_capabilities` starts it. The helper exits after 60 seconds without a
-  connection.
+  connection. It waits longer, for at most 30 minutes, while Photos still uses the
+  file of a video import.
 - Each `icloud-mcp` process starts its own helper, with a new random socket name
   and its own session token. The socket directory is
   `<user temp dir>/icloud-mcp-helper-<uid>/`, mode 0700, from
   `getconf DARWIN_USER_TEMP_DIR`. There is no fallback to `TMPDIR` or `/tmp`.
+- A video import uses one private temporary file in
+  `<user temp dir>/icloud-mcp-photos-<uid>/`, mode 0700. The helper removes it
+  when PhotoKit ends the import. Each start removes the files of helpers that
+  stopped before that, and keeps the files of helpers that still run. See
+  [security](security.md#photos-import-boundary).
 - The helper serves the domains that the launching client enables. When the
   client names a domain that this build does not serve, the helper starts and
   refuses that domain with `validation` and reason `unknown_domain`. A helper
@@ -177,9 +183,17 @@ it already returned `outcome_unknown`.
 
 The server and the helper app ship together. A helper app older than the server
 does not know a newer operation, and answers `validation` with reason
-`unknown_op`. The three file version tools (`list_drive_file_versions`,
-`read_drive_file_version`, `restore_drive_file_version`) need the helper of the
-same release. Update `IcloudMcpHelper.app` when a call returns `unknown_op`.
+`unknown_op`. `search_drive_items`, the three file version tools
+(`list_drive_file_versions`, `read_drive_file_version`,
+`restore_drive_file_version`), and two Photos tools (`remove_photos_from_album`,
+`import_photo`) need the helper of the same release. Update
+`IcloudMcpHelper.app` when a call returns `unknown_op`.
+
+Update the server and the helper app together, in both directions. The reply of
+`restore_drive_file_version` has new fields since the release that added
+`search_drive_items`. With an older helper the fields are missing, and an older
+server refuses them. In both cases the helper replaces the file, and then the call
+returns `outcome_unknown`. Read the file before any retry.
 
 ## Upgrade from IcloudMcpReminders.app
 

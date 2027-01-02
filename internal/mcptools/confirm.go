@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -72,13 +73,14 @@ const (
 var alwaysConfirmToolNames = []string{"send_message", "reply_message"}
 
 // confirmTextFieldNames lists the arguments that identify the target of an
-// effect. Their values come from the tool call arguments only. The summary
+// effect. Their values come from the tool call arguments, and for import_photo
+// also from the stage_photo call that made the handle. The summary
 // quotes them and caps their length. A move names both ends, so "from" and
 // "to" are here beside "destination", and a delete names the item it removes.
 var confirmTextFieldNames = []string{
 	"calendar", "address_book", "list", "mailbox", "uid", "uid_validity", "id",
 	"list_id", "path", "from", "to", "destination", "name", "new_name",
-	"confirm_name", "album_id", "filename", "title", "summary", "display_name",
+	"confirm_name", "album_id", "handle", "filename", "content_type", "title", "summary", "display_name",
 	"subject", "mode", "operation", "version_id",
 }
 
@@ -346,7 +348,7 @@ func confirmHandler(s *server.MCPServer, deps Deps, name string, next server.Too
 				"the client did not declare the MCP elicitation capability, so this effect needs a user decision the server cannot request",
 				"Disable ICLOUD_MCP_CONFIRM_EFFECTS, or use a host that supports MCP elicitation. The server ran no effect."), nil
 		}
-		message := redact(deps.Redactor, buildConfirmMessage(name, req.GetArguments()))
+		message := redact(deps.Redactor, buildConfirmMessage(name, confirmPromptArgs(deps, name, req.GetArguments())))
 		params := confirmElicitationParams(message)
 		if server.IsModernRequest(ctx) {
 			if req.Params.RequestState != "" || len(req.Params.InputResponses) > 0 {
@@ -585,8 +587,26 @@ func confirmElicitationParams(message string) mcp.ElicitationParams {
 	}
 }
 
+// confirmPromptArgs adds the name and the type of the staged file to the
+// arguments of import_photo, which name it by an opaque handle only. Both are
+// caller values of stage_photo. They go to the prompt and nowhere else: the
+// fingerprint and the audit keep the original arguments.
+func confirmPromptArgs(deps Deps, name string, args map[string]any) map[string]any {
+	handle, _ := args["handle"].(string)
+	if name != "import_photo" || handle == "" {
+		return args
+	}
+	file, ok := deps.PhotosService.Staged(handle)
+	if !ok {
+		return args
+	}
+	shown := maps.Clone(args)
+	shown["filename"], shown["content_type"] = file.Filename, file.ContentType
+	return shown
+}
+
 // buildConfirmMessage renders the user-facing summary. Every part comes from
-// the tool name and the call arguments: the server never copies remote
+// the tool name and caller values: the server never copies remote
 // Calendar, Contacts, or Mail text into a confirmation prompt. Values are
 // quoted, single-line, and capped.
 func buildConfirmMessage(name string, args map[string]any) string {

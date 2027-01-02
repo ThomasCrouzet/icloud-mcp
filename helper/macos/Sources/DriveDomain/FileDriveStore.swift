@@ -18,7 +18,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     }
 
     private let root: URL
-    private let resolvedRoot: String
+    let resolvedRoot: String
 
     /// Test hook: runs at the start of a coordinated write, before the
     /// precondition check. Tests use it to place a concurrent change between
@@ -30,6 +30,13 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// folder cannot produce, such as an iCloud upload state or a version that
     /// is not on this Mac.
     var versionSystem = VersionSystem()
+
+    /// Test seams of the search: its bounds and clock, and a hook that runs
+    /// before the walk reads one folder. Production code keeps the defaults.
+    var searchBounds = SearchBounds()
+    var searchReadHook: ((URL) -> Void)?
+    /// Runs after the path check of a search root, before its real path is read.
+    var searchRootHook: (() -> Void)?
 
     public init(root: URL = FileDriveStore.defaultRoot) {
         let standardized = root.standardizedFileURL
@@ -57,7 +64,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// Builds the file URL of a canonical path. It refuses a path that goes
     /// through a symbolic link, and, when `followLast` is true, a path that
     /// ends in one. It also refuses a parent that resolves outside the root.
-    private func url(for path: DrivePath, followLast: Bool) throws -> URL {
+    func url(for path: DrivePath, followLast: Bool) throws -> URL {
         var url = root
         let components = path.components
         for (index, component) in components.enumerated() {
@@ -85,7 +92,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// The real path of one URL: every symbolic link resolved, in the true
     /// absolute form, so `/var/x` becomes `/private/var/x`. It returns nil when
     /// the path does not exist.
-    private static func realPath(_ url: URL) -> String? {
+    static func realPath(_ url: URL) -> String? {
         guard let resolved = url.path.withCString({ realpath($0, nil) }) else { return nil }
         defer { free(resolved) }
         return String(cString: resolved)
@@ -129,7 +136,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         var rows: [DriveItem] = []
         rows.reserveCapacity(limit)
         for case let child as URL in enumerator {
-            guard let item = record(child, parent: path) else { continue }
+            guard let item = record(child, parent: path.absolute) else { continue }
             if let after, item.name <= after { continue }
             Self.keep(item, in: &rows, limit: limit)
         }
@@ -590,6 +597,9 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         }
         try ensureLocal(resolved.version)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: resolved.version.url.path)[.size] as? Int) ?? 0
+        // The modification time of the restored text, read in the coordination
+        // and before the compare.
+        var restored: DriveModified?
         // The stale check runs inside the coordination, on the nanosecond
         // token, so a change that lands after the caller read the file is a
         // conflict and the version never replaces newer content.
@@ -601,13 +611,12 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             guard modified.text == ifModified else {
                 throw DriveStoreError.stale(current: modified.text)
             }
-            // Rule (N7, N9, R3-1): the state of the file decides, never the
-            // result of the system call alone. Apple documents an in-place
-            // overwrite and names no state after a throw. The state is read
-            // again here, in the same coordination, so no other writer can
-            // change it between the call and the read.
+            // Rule: the state of the file decides, never the result of the
+            // system call alone. Apple documents an in-place overwrite and
+            // names no state after a throw. The state is read again here, in
+            // the same coordination, so no other writer can change it between
+            // the call and the read.
             //
-            // The two paths use different signs of a change.
             //   - The call threw: "unchanged" is proven only when the inode,
             //     size, modification date, and change date are all equal to
             //     the values from before. The change date moves on every
@@ -615,21 +624,14 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             //     proven unchanged file keeps the plain failure, and the
             //     caller may retry. A state that cannot be read is an unknown
             //     outcome too.
-            //   - The call returned: the inode, size, and modification date
-            //     decide whether the file changed. The change date is left
-            //     out, because an extended attribute written by another
-            //     process moves it without any change of the text. A file that
-            //     changed is a success. When the three are equal, the bytes
-            //     decide: a file that already equals the version is a success,
-            //     because the restore had nothing to change. Any other bytes
-            //     are an unknown outcome, and the upload wait never runs for
-            //     it. A version with the same text or the same date is
-            //     therefore no false alarm.
+            //   - The call returned: the bytes decide. The file has to hold
+            //     exactly the text of the version. This read-back is what the
+            //     result reports as local_restored. Any other bytes are an
+            //     unknown outcome, and the upload wait never runs for them.
             //
-            // The byte compare is not cancellable and not bounded in time, so
-            // the coordination blocks other writers for a time that grows
-            // with the file size, but it runs only when the replace returned
-            // and the file shows no change, never on a normal restore.
+            // The read-back takes a time that grows with the file size, and
+            // the coordination blocks other writers for that time. It stops
+            // when the server abandons the work.
             let before = FileState(path: url.path)
             var replaceFailed = false
             do {
@@ -644,18 +646,29 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
                 }
                 throw DriveStoreError.restoreResultUnknown
             }
-            guard let after else { throw DriveStoreError.restoreResultUnknown }
-            let contentMoved = before.map { !$0.sameContentSigns(as: after) } ?? false
-            if !contentMoved,
-               !FileManager.default.contentsEqual(atPath: url.path, andPath: resolved.version.url.path) {
+            guard let after, try self.versionSystem.sameContent(url, resolved.version.url) else {
                 throw DriveStoreError.restoreResultUnknown
             }
+            // A writer without a file coordination can change a part that the
+            // compare already passed. So the state from before the compare has
+            // to hold after it. The change date is left out: an attribute
+            // change moves it and does not change the text.
+            guard let compared = FileState(path: url.path), compared.holdsContent(of: after) else {
+                throw DriveStoreError.restoreResultUnknown
+            }
+            restored = after.modified
         }
         // The file changed on this Mac. From here every failure is an unknown
         // outcome, and the helper never repeats the write.
         do {
             try waitForUpload(target.url, seconds: uploadWait)
-            return DriveRestore(item: try item(at: path), bytes: bytes)
+            let final = try item(at: path)
+            // A file that changed again during the wait no longer holds the
+            // text that the read-back saw, and the result must not say so.
+            guard let restored, final.modified == restored else {
+                throw DriveStoreError.restoreResultUnknown
+            }
+            return DriveRestore(item: final, bytes: bytes)
         } catch DriveStoreError.uploadUnconfirmed {
             throw DriveStoreError.uploadUnconfirmed
         } catch let error as HelperError where error.code == .timeout {
@@ -663,6 +676,36 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             throw error
         } catch {
             throw DriveStoreError.restoreResultUnknown
+        }
+    }
+
+    /// Bytes that the read-back of a restore compares at a time.
+    private static let compareChunkBytes = 1024 * 1024
+
+    /// True when two items hold the same bytes. It compares regular files in
+    /// chunks, so it uses bounded memory and stops on a cancel. A package is a
+    /// folder, and FileManager compares it as a whole.
+    static func sameContent(_ lhs: URL, _ rhs: URL) throws -> Bool {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: lhs.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            return FileManager.default.contentsEqual(atPath: lhs.path, andPath: rhs.path)
+        }
+        guard let left = try? FileHandle(forReadingFrom: lhs) else { return false }
+        defer { try? left.close() }
+        guard let right = try? FileHandle(forReadingFrom: rhs) else { return false }
+        defer { try? right.close() }
+        while true {
+            try checkNotCancelled(WorkCancellation.current)
+            // The chunks are released on each turn.
+            let more: Bool? = autoreleasepool {
+                guard let a = try? left.read(upToCount: compareChunkBytes) ?? Data(),
+                      let b = try? right.read(upToCount: compareChunkBytes) ?? Data(),
+                      a == b
+                else { return nil }
+                return !a.isEmpty
+            }
+            guard let more else { return false }
+            if !more { return true }
         }
     }
 
@@ -674,22 +717,15 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// `uploadUnconfirmed`. A transient error is normal here: the probe saw
     /// one before the upload landed.
     ///
-    /// Known limit (F6, N10): Apple documents `ubiquitousItemIsUploadedKey` as
-    /// "a Boolean value that indicates whether the system uploads the item's
-    /// data to iCloud storage", and says the value is true "if the system
-    /// uploads this item to iCloud" (read 2026-12-22,
-    /// https://developer.apple.com/documentation/foundation/urlresourcekey/ubiquitousitemisuploadedkey).
-    /// The flag belongs to the item, not to one change. Right after the replace
-    /// it can still hold its value from before the restore, and the wait can
-    /// end early. This code does not claim more than the flag states. The live
-    /// check of the restore covers it.
+    /// The end of this wait never proves the upload of the restored text.
+    /// Decision 0013 records the measurement of 2027-01-02: the flag belongs to
+    /// the item, it kept its old value for up to 0.75 seconds after a restore,
+    /// and no public call names the content that reached iCloud. So a restore
+    /// always reports upload_state unconfirmed. The wait only tells a file that
+    /// iCloud reports as uploaded from one that it does not.
     ///
-    /// The same page says not to poll the key inside a coordination block, and
-    /// to use `NSMetadataQuery` or an `NSFilePresenter` delegate to be told
-    /// when the status changes. This wait polls outside any coordination
-    /// block. `NSMetadataQuery` is the documented way a later version could
-    /// wait. The page names no signal for the content of one change, so that
-    /// would not remove the limit.
+    /// Apple says not to poll the key inside a coordination block. This wait
+    /// polls outside any coordination block.
     ///
     /// A file that macOS does not report as an iCloud item reports no
     /// `isUbiquitousItem` value (nil, not false) on the test Mac. That is not
@@ -723,23 +759,39 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// downloaded. `report.pdf.icloud` is the stand-in of `report.pdf`.
     private static let placeholderSuffix = ".icloud"
 
+    /// True for a stand-in file. A folder can have any name, so a folder with
+    /// this suffix is a folder.
+    private static func isPlaceholder(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        guard name.hasSuffix(placeholderSuffix), name.count > placeholderSuffix.count else { return false }
+        return fileInfo(url.path).map { $0.st_mode & S_IFMT == S_IFREG } ?? false
+    }
+
+    /// The name that a caller sees: Unicode NFC, without the stand-in suffix.
+    static func visibleName(_ url: URL) -> String {
+        var name = url.lastPathComponent
+        if isPlaceholder(url) { name = String(name.dropLast(placeholderSuffix.count)) }
+        name = name.precomposedStringWithCanonicalMapping
+        name.makeContiguousUTF8()
+        return name
+    }
+
     /// Builds the record of one directory entry from its URL. A hidden entry
     /// returns nil: it is not part of the listing. An iCloud stand-in returns
     /// the record of the real name, marked not downloaded.
-    private func record(_ url: URL, parent: DrivePath) -> DriveItem? {
-        var name = url.lastPathComponent.precomposedStringWithCanonicalMapping
-        if name.hasPrefix(".") { return nil }
+    func record(_ url: URL, parent: String) -> DriveItem? {
+        if url.lastPathComponent.hasPrefix(".") { return nil }
+        let name = Self.visibleName(url)
         let values = try? url.resourceValues(forKeys: Set(Self.resourceKeys))
         var kind = Self.kind(values)
         var size = values?.fileSize
         var downloadState = Self.downloadState(values)
-        if name.hasSuffix(Self.placeholderSuffix), name.count > Self.placeholderSuffix.count {
-            name = String(name.dropLast(Self.placeholderSuffix.count))
+        if Self.isPlaceholder(url) {
             kind = .file
             size = nil
             downloadState = .notDownloaded
         }
-        let path = parent.isRoot ? "/" + name : parent.absolute + "/" + name
+        let path = parent == "/" ? "/" + name : parent + "/" + name
         return DriveItem(
             path: path,
             name: name,
@@ -833,7 +885,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         try Self.checkNotCancelled(cancellation)
     }
 
-    private static func checkNotCancelled(_ cancellation: WorkCancellation?) throws {
+    static func checkNotCancelled(_ cancellation: WorkCancellation?) throws {
         if cancellation?.isCancelled == true {
             throw HelperError.timeout(
                 ErrorReason.workTimeout,
@@ -927,6 +979,16 @@ struct FileState: Equatable {
     var changedSeconds: Int
     var changedNanoseconds: Int
 
+    var modified: DriveModified {
+        DriveModified(seconds: modifiedSeconds, nanoseconds: modifiedNanoseconds)
+    }
+
+    /// True when no write changed the file between the two states: the same
+    /// inode, size, and modification date. The change date can differ.
+    func holdsContent(of other: FileState) -> Bool {
+        inode == other.inode && size == other.size && modified == other.modified
+    }
+
     /// Nil when the path cannot be read.
     init?(path: String) {
         var info = stat()
@@ -937,15 +999,6 @@ struct FileState: Equatable {
         modifiedNanoseconds = Int(info.st_mtimespec.tv_nsec)
         changedSeconds = Int(info.st_ctimespec.tv_sec)
         changedNanoseconds = Int(info.st_ctimespec.tv_nsec)
-    }
-
-    /// True when the inode, size, and modification date are equal. The change
-    /// date is not compared: an extended attribute moves it with no change of
-    /// the content.
-    func sameContentSigns(as other: FileState) -> Bool {
-        inode == other.inode && size == other.size
-            && modifiedSeconds == other.modifiedSeconds
-            && modifiedNanoseconds == other.modifiedNanoseconds
     }
 }
 
@@ -972,6 +1025,8 @@ struct VersionSystem {
     var replace: (NSFileVersion, URL) throws -> Void = { version, url in
         _ = try version.replaceItem(at: url, options: [])
     }
+    /// Compares the restored file with the body of the version.
+    var sameContent: (URL, URL) throws -> Bool = { try FileDriveStore.sameContent($0, $1) }
     /// Opens the body of a version for reading.
     var openBody: (URL) throws -> FileHandle = { try FileHandle(forReadingFrom: $0) }
     /// Reads the upload state of a file without a cached value.

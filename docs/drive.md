@@ -34,16 +34,17 @@ and `denied` otherwise.
 | Tool | Token | Effect |
 |------|-------|--------|
 | `list_drive_items` | `drive.read` | One folder, sorted by name, with `next_after` for the next page |
+| `search_drive_items` | `drive.read` | Searches the names and metadata below one folder, in path order, with `next_after` for the next page |
 | `get_drive_item` | `drive.read` | Metadata of one item, including the `modified` token |
 | `read_drive_file` | `drive.read` | UTF-8 text of one file, at most 262,144 bytes |
 | `download_drive_item` | `drive.read` | Downloads an iCloud-only item to the local disk. It does not wait |
-| `list_drive_file_versions` | `drive.read` | Lists the earlier versions of one file that exist on this Mac, at most 50 rows |
+| `list_drive_file_versions` | `drive.read` | Lists the earlier versions of one file that are stored on this Mac, at most 50 rows |
 | `read_drive_file_version` | `drive.read` | UTF-8 text of one earlier version, at most 262,144 bytes |
 | `create_drive_folder` | `drive.write` | Creates one folder |
 | `write_drive_file` | `drive.write` | Creates a file, or replaces one only with its `modified` token |
 | `move_drive_item` | `drive.write` | Moves or renames one item. The target must not exist |
 | `evict_drive_item` | `drive.write` | Removes the local copy to free space. The item stays in iCloud |
-| `restore_drive_file_version` | `drive.write` | Destructive. Replaces the current text of a file with an earlier version, only with the current `modified` token. Waits at most 120 seconds until iCloud reports the file as uploaded, and does not wait when macOS says that the file is not an iCloud item. A success does not prove the upload of the restored text |
+| `restore_drive_file_version` | `drive.write` | Destructive. Replaces the current text of a file with an earlier version, only with the current `modified` token. Waits at most 120 seconds until iCloud reports the file as uploaded, and does not wait when macOS says that the file is not an iCloud item. A success proves the text on this Mac (`local_restored`), and `upload_state` is always `unconfirmed` |
 | `delete_drive_item` | `drive.delete` | Moves one item to the Trash after an exact name confirmation. A folder that holds entries needs `recursive` |
 
 Global read-only removes every write and delete tool. A write or delete token
@@ -154,15 +155,72 @@ iCloud Drive, so `drive.read` is enough. It declares `readOnlyHint=false`,
 because a tool that writes the disk is not a read. `evict_drive_item` declares
 `readOnlyHint=false` for the same reason.
 
+## Search
+
+`search_drive_items` finds items below one folder by their metadata. It never
+reads the content of a file, and it starts no download.
+[Decision 0020](decisions/0020-drive-search.md) records the design, and
+[research note 0012](research/0012-drive-search-live-20270102.md) the live
+measurements.
+
+| Argument | Meaning |
+|---|---|
+| `root` | Required. The folder to search. `/` is the whole iCloud Drive. The folder itself is not a row |
+| `name_contains` | A part of the item name, 1 to 255 bytes. Case does not count, accents do |
+| `kind` | `file` or `folder`. Without it, the rows also hold links |
+| `modified_from`, `modified_to` | RFC 3339 moments with an offset. Both ends are part of the range |
+| `limit` | Rows of one page. The default is 100 and the maximum is 200 |
+| `after` | The `next_after` of the page before. Keep the other arguments equal |
+
+A row has the fields of `list_drive_items`. The order is the path, compared
+component by component: a folder, then its content, then the next name.
+
+**Read every page.** `truncated` is true exactly when `next_after` is present. One
+call stops at its row limit, after 8 seconds, or after 200,000 new names. A later
+page reads the names of the folders above the cursor again. Only the time limit
+counts these names. Each stop gives a cursor, or an error when the call reached no
+new item. So a page can be empty and still have `truncated: true`. Repeat the call
+with `next_after` until `truncated` is false. You have then seen every match. An
+item that is added, moved, or renamed during the paging can be missed or stale.
+
+`skipped` counts the items of the page that the helper could not look at: a
+folder that macOS refuses, or a path above the limits of this page. A result with
+`skipped` above 0 can miss items. An item counts on one page only, so you can add
+the values of all pages.
+
+One folder with more than 200,000 items, hidden items included, returns
+`payload_too_large` with reason `too_many_results`. Search a folder below it, or
+list it with `list_drive_items`.
+
+When a link takes the place of a folder during the walk, or the folder is moved
+or renamed, the helper drops the names and the rows of that folder and counts
+the folder in `skipped`. It checks the real path of a folder after it reads the
+names, and again after each group of rows: before it enters a child folder, at
+the end of the folder, and at the end of the page. A local process that puts a
+link in place and removes it between two checks is not detected. Such a row can
+hold the name, size, and date of an item outside the folder, but never its
+content.
+
+The search reports a symbolic link and never follows it. It reports a package as
+a file and never looks inside. A `root` that is a link is refused with reason
+`symlink_refused`. A `root` that is a package, or a folder inside one, returns
+`not_found`. `list_drive_items` has no such rule.
+
+With `ICLOUD_MCP_RESOURCE_SCOPES`, `root` can be inside an allowed folder or above
+one. A search above returns only the items of the allowed folders, and the
+helper does not read the names of the other folders. Any other `root` returns
+`authorization` with reason `out_of_scope`.
+
 ## File versions
 
 Three tools work on the earlier versions of one file. Decision 0013 records the
 design, and probe 0009 records the measurements.
 
-A normal write to an iCloud Drive file creates no earlier version. A version
-exists only when an app saves one. An empty list is therefore not a fault. The
-list is not a history of the writes of this server, and a restore never
-recovers text that a normal write replaced.
+The list shows the versions that are stored on this Mac. A normal write stores
+none there, so an empty list is not a fault. iCloud can keep the text that a
+write or a restore replaced. macOS reports such a version through another call,
+and these tools do not list it, read it, or restore it. So the list is not a
+full history, and this server cannot undo a write.
 
 - `list_drive_file_versions` takes `path`. It returns `versions` and
   `truncated`. The current file is the first row, with `current: true`. The
@@ -176,8 +234,11 @@ recovers text that a normal write replaced.
   downloads first, so the reply can come after a delay. A version that is not
   UTF-8 text returns `unavailable` with reason `not_text`.
 - `restore_drive_file_version` takes `path`, `version_id`, and `modified`, the
-  current `modified` token from `get_drive_item`. It returns the new item and
-  the number of bytes written.
+  current `modified` token from `get_drive_item`. It returns `item`, the new
+  state of the file, and `bytes`, the number of bytes written. `local_restored`
+  is `true`: the helper read the file back on this Mac, and it holds exactly the
+  content of the version. `upload_state` is always `unconfirmed`: no macOS signal
+  proves that this change reached iCloud.
 
 `version_id` is opaque. Pass the value back unchanged. It has at most 1,024
 characters, and the server and the helper check the length and the alphabet
@@ -208,22 +269,19 @@ link is refused, and the root is not a file. Resource scopes apply to all
 three: `drive.read` covers the list and the read, and `drive.write` covers the
 restore. Global read-only keeps the list and the read, and removes the restore.
 
-A restore replaces the current text with the text of the version. The replaced
-text becomes no version, so the tool declares `destructiveHint`, and this
-server cannot undo it. The helper compares `modified` inside the file
+A restore replaces the current text with the text of the version. This server
+cannot undo it, so the tool declares `destructiveHint`. The helper compares `modified` inside the file
 coordination, and a changed file returns `conflict` with reason `stale` and
 `details.current_last_modified`. The coordination can be abandoned, as for the
 other writes. After the write, the helper waits at most 120 seconds until
 iCloud reports the file as uploaded. That report can be older than the restore,
-so a success proves the text of the file on this Mac, not its upload (see
-below). When iCloud does not report the file as uploaded in that time, the
+so `upload_state` stays `unconfirmed` (see below). When iCloud does not report the file as uploaded in that time, the
 call returns `outcome_unknown` with reason `unconfirmed`. The local file may
 already hold the restored text. The server does not repeat the write. Read the
 item with `get_drive_item`, and restore again only with its new `modified`.
 
 After the replace call, the helper reads the state of the file again in the same
-coordination, and that state decides. The two paths use different signs of a
-change.
+coordination, and that state decides.
 
 - The replace call fails and the file is proven unchanged: the call returns
   `internal_error` with reason `file_error`, and the file keeps its text. The
@@ -232,20 +290,19 @@ change.
   every write, so any sign of a write after a failure is not "unchanged".
 - The replace call fails and the file changed, or its state cannot be read: the
   call returns `outcome_unknown` with reason `unconfirmed`.
-- The replace call returns without an error and the inode, size, or
-  modification date changed: the call is a success. The change date does not
-  count here, because another process can move it with an extended attribute and
-  no change of the text.
-- The replace call returns without an error and the inode, size, and
-  modification date are equal to the values from before: the bytes decide. A
-  file that already holds exactly the text of the version is a success, because
-  there was nothing to change. Any other bytes give `outcome_unknown`, never a
-  success. A version with the same text, or with the same modification date as
-  the file, is therefore no false alarm.
+- The replace call returns without an error: the bytes decide. A file that holds
+  exactly the content of the version is a success, with `local_restored: true`.
+  Any other bytes give `outcome_unknown`, never a success.
+- The file changes during the read-back or during the upload wait: the call
+  returns `outcome_unknown`, because the file can hold another text than the
+  helper read back. After the compare, the inode, size, and modification date must
+  equal the values from before it.
 
-The byte compare is not cancellable and not bounded in time. The coordination
-blocks other writers for a time that grows with the file size. It runs only when
-the call returned and the file shows no change, never on a normal restore.
+The read-back runs on each restore. The coordination blocks other writers for a
+time that grows with the file size. The compare stops when the work budget
+ends, except for a package, which is a folder. A writer that ignores file
+coordination and sets the old modification date again is not detected. For a
+package, the check covers the folder itself, not each file in it.
 
 A file that macOS does not report as an iCloud item has nothing to upload. The
 expected cases are a Mac with iCloud Drive turned off or signed out, and a name
@@ -276,8 +333,21 @@ own helper, so only the changes of this server process wait. Reads continue.
 Wait for the restore to end before the next write.
 
 A helper that is older than the server answers `validation` with reason
-`unknown_op` to the three version tools. Update `IcloudMcpHelper.app` to the
-version of the server. The server does not retry such a call.
+`unknown_op` to a tool that it does not know.
+
+Update the server and `IcloudMcpHelper.app` together. The reply of a restore has
+the fields `local_restored` and `upload_state` since the release that added
+`search_drive_items`. When only one of the two programs has that release, each
+restore replaces the file and then returns `outcome_unknown`:
+
+- A new server with an older helper: the reply has no read-back, so the server
+  does not report a success.
+- An older server with a new helper: the server refuses a reply with fields that
+  it does not know.
+
+Nothing refuses such a pair before the write, because the protocol version did
+not change. The server does not retry the call. Read the item with
+`get_drive_item`, then update the older program.
 
 What the upload wait proves, and what it does not. The helper reads
 `ubiquitousItemIsUploaded` of the file. Apple documents the key
@@ -287,7 +357,7 @@ says the value "is `true` if the system uploads this item to iCloud; otherwise,
 `false`" (Apple Developer Documentation, read 2026-12-22,
 https://developer.apple.com/documentation/foundation/urlresourcekey/ubiquitousitemisuploadedkey).
 The flag belongs to the item. It does not belong to one change. Right after the
-replace, the flag can still hold its value from before the restore, and the
+replace, the flag still holds its value from before the restore, and the
 wait can end early. So the server does not claim that the flag proves the
 upload of the restored content.
 
@@ -300,10 +370,12 @@ so the limit stays. A state that cannot be read, or that has no value, is never
 a confirmed upload: the wait keeps polling and ends as `outcome_unknown`. Only an
 explicit answer that the file is not an iCloud item skips the wait.
 
-A live check on 2026-12-22 (macOS 27.3.1) shows this limit. A restore of a small
-file in iCloud Drive returned a success in less than 0.1 seconds, with the
-restored text in the file. The wait ended at once, so the check does not prove
-the upload of that text.
+The live measurements of 2027-01-02 (macOS 27.3.1) settle the question. The flag
+kept its old value for 0.03 to 0.75 seconds after a restore. The two macOS calls
+that upload or fetch a named version do not work for iCloud Drive, or return the
+local version. [Decision 0013](decisions/0013-drive-file-versions.md) holds the
+values. `upload_state` is therefore `unconfirmed` on each success. To be sure,
+look at the file on another device or on iCloud.com.
 
 Every other Drive tool keeps the 25 second tool deadline. The server has no
 tool to resolve a conflicted file and no tool to delete a version.
@@ -320,7 +392,8 @@ A value is an absolute path inside the root. `*` means no restriction. The
 server refuses a path outside every allowed folder with `authorization` and
 reason `out_of_scope` before the helper runs. `drive.write` and
 `drive.delete` fall back to `drive.read` when they are not set. A restricted
-read scope refuses a listing of the root without a path.
+read scope refuses a listing of the root without a path. `search_drive_items`
+also accepts a root above an allowed folder (see [Search](#search)).
 
 ## Error codes
 
@@ -339,10 +412,12 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
 | `validation` | `version_type_differs` | A restore refuses a version with another file name extension before any write. Read the version with `read_drive_file_version`, then write its text with `write_drive_file`. |
-| `validation` | `unknown_op` | The helper app is older than the server and does not know the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
-| `outcome_unknown` | `unconfirmed` | iCloud did not report the restored file as uploaded in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left the content as it was and not equal to the version. Read the item before any retry. |
+| `validation` | `unknown_op` | The helper app is older than the server and does not know the search or the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
+| `outcome_unknown` | `unconfirmed` | iCloud did not report the restored file as uploaded in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left content that is not equal to the version, or the file changed again during the read-back or the wait, or the server and the helper are not of the same release (see [File versions](#file-versions)). Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
+| `payload_too_large` | `too_many_results` | One folder holds more than 200,000 items. Search a folder below it, or list it with `list_drive_items`. |
+| `timeout` | `work_timeout` | The search reached no new item in 8 seconds, or a call did not end in the work budget. Search a smaller folder. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
 | `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
@@ -358,11 +433,18 @@ Drive uses the public codes and adds `details.reason`. See
   campaign evidence.
 - No tool resolves a conflicted item, and no tool deletes a version. The live behavior
   of `NSFileVersion` for iCloud Drive files outside an app container is
-  measured on 2026-12-10 (probe 0009). A normal write creates no version, so
-  the API lists the current file and the versions that exist, not the content
-  that a write replaced. A conflict needs two devices and was not produced.
-  A restore with `replaceItem` does not keep the replaced text as a version.
+  measured on 2026-12-10 (probe 0009) and on 2027-01-02. The version tools
+  show only the versions stored on this Mac. iCloud can keep the text that a
+  write or a restore replaced, and no tool shows it. A conflict needs two
+  devices and was not produced.
   See [decision 0013](decisions/0013-drive-file-versions.md).
+- No tool proves an upload. `upload_state` of a restore is always `unconfirmed`.
+- A listed version without local content was not produced, so the download
+  inside `read_drive_file_version` is not verified live.
+- A search looks at names and metadata only. There is no search in the text of
+  the files.
+- A search of a folder whose names were never on this Mac was not measured.
+  macOS can contact iCloud to read them, and the call can end with `timeout`.
 - `list_drive_items` sorts by name only. It has no modification-date order.
 - A call can wait on a file coordination while another app or iCloud holds
   the item. When the work budget of 10 seconds ends, the helper cancels the

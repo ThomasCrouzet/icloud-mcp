@@ -36,6 +36,9 @@ type fakeDrive struct {
 	restored    drive.RestoreResult
 	lastRestore drive.RestoreArgs
 	lastVersion string
+
+	search     drive.SearchResult
+	lastSearch drive.SearchArgs
 }
 
 func (f *fakeDrive) record(name string) {
@@ -61,6 +64,20 @@ func (f *fakeDrive) ListItems(_ context.Context, args drive.ListArgs) (drive.Lis
 		return drive.ListResult{}, f.fail
 	}
 	return drive.ListResult{Path: args.Path, Items: f.items}, nil
+}
+
+func (f *fakeDrive) Search(_ context.Context, args drive.SearchArgs) (drive.SearchResult, error) {
+	f.record("search")
+	f.lastSearch = args
+	if f.fail != nil {
+		return drive.SearchResult{}, f.fail
+	}
+	result := f.search
+	result.Root = args.Root
+	if result.Items == nil {
+		result.Items = []drive.Item{}
+	}
+	return result, nil
 }
 
 func (f *fakeDrive) Get(_ context.Context, path string) (drive.Item, error) {
@@ -281,6 +298,27 @@ func (f *fakePhotos) AddToAlbum(_ context.Context, id, albumID string) (photos.A
 		return photos.Album{}, f.fail
 	}
 	return photos.Album{ID: albumID, Title: "Trips", Kind: "album"}, nil
+}
+
+func (f *fakePhotos) RemoveFromAlbum(_ context.Context, _, albumID string) (photos.Album, error) {
+	f.record("remove_from_album")
+	return photos.Album{ID: albumID, Title: "Trips", Kind: "album"}, f.fail
+}
+
+func (f *fakePhotos) Stage(_ context.Context, args photos.StageArgs) (photos.StageResult, error) {
+	f.record("stage")
+	return photos.StageResult{Handle: testStageHandle, Filename: args.Filename, ContentType: args.ContentType, Size: 3}, f.fail
+}
+
+func (f *fakePhotos) Staged(string) (photos.StagedFile, bool) { return photos.StagedFile{}, false }
+
+func (f *fakePhotos) Import(_ context.Context, args photos.ImportArgs) (photos.ImportResult, error) {
+	f.record("import")
+	result := photos.ImportResult{Asset: photos.Asset{ID: "NEW/1", MediaType: "image", Width: 4, Height: 3}}
+	if args.AlbumID != "" {
+		result.Album = &photos.Album{ID: args.AlbumID, Title: "Trips", Kind: "album"}
+	}
+	return result, f.fail
 }
 
 type drivePhotosFixture struct {

@@ -157,7 +157,7 @@ stderr. The default format is `json`.
 ## Permissions and tools
 
 There are 29 permissions. Each one adds the tools or the effect of one row.
-The server registers 8 tools with the default read-only profile, and 70 when
+The server registers 8 tools with the default read-only profile, and 74 when
 explicit permissions and domain gates enable every capability.
 `icloud_capabilities` is always present. It shows the enabled domains and
 tools, and it makes no account request. A disabled tool does not exist for the
@@ -189,11 +189,11 @@ host: the server does not put it in the tool list.
 | `reminders.delete` | `delete_reminder` | Yes |
 | `reminders.lists` | `create_reminder_list`, `update_reminder_list`. Needs `reminders.read`; `reminders.write` does not imply it | Yes |
 | `reminders.lists.delete` | `delete_reminder_list`. Needs `reminders.read`; `reminders.delete` does not imply it | Yes |
-| `drive.read` | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | Yes |
+| `drive.read` | `list_drive_items`, `search_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | Yes |
 | `drive.write` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version`. Needs `drive.read` | Yes |
 | `drive.delete` | `delete_drive_item`. Needs `drive.read` | Yes |
 | `photos.read` | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | Yes |
-| `photos.write` | `update_photo`, `create_photo_album`, `add_photos_to_album`. Needs `photos.read` | Yes |
+| `photos.write` | `update_photo`, `create_photo_album`, `add_photos_to_album`, `remove_photos_from_album`, `stage_photo`, `import_photo`. Needs `photos.read` | Yes |
 
 The "Resource scope" column shows the permissions that you can also use as an
 action in `ICLOUD_MCP_RESOURCE_SCOPES`. The other permissions have no scope
@@ -468,7 +468,7 @@ annotations declare `destructiveHint=false`:
 | Mail | `set_message_flags`, `stage_attachment`, `create_draft`, `create_mailbox`, `rename_mailbox` |
 | Reminders | `create_reminder`, `create_reminder_list` |
 | iCloud Drive | `create_drive_folder`, `download_drive_item`, `evict_drive_item` |
-| Photos | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| Photos | `update_photo`, `create_photo_album`, `add_photos_to_album`, `stage_photo`, `import_photo` |
 
 Select `all` to ask before each of them.
 

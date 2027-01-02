@@ -818,7 +818,7 @@ After that window, the same key can send with corrected references.
 characters. The first chunk sets `filename` and `content_type`. A filename must
 be one name without a path separator or control character. A content type must
 be a plain lowercase `type/subtype`. A staged file holds at most 2 MiB. The
-process holds at most 8 files and 4 MiB. A file expires 30 minutes after its
+process holds at most 8 files and 4 MiB. A timer drops a file 30 minutes after its
 last chunk. The bytes pass through the model, so staging suits small files only.
 
 `create_draft` appends one plain-text message with staged files and referenced

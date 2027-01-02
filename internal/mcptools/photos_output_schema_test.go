@@ -36,8 +36,8 @@ func TestPhotosToolsDeclareOutputSchemaAndValidateResults(t *testing.T) {
 	deps := Deps{PhotosService: fake}
 	srv := server.NewMCPServer("test", "0.0.0")
 	names := registerPhotos(srv, deps, plan)
-	if len(names) != 7 {
-		t.Fatalf("registered %d photos tools, want 7", len(names))
+	if len(names) != 10 {
+		t.Fatalf("registered %d photos tools, want 10", len(names))
 	}
 
 	toolsByName := make(map[string]mcp.Tool, len(names))
@@ -69,6 +69,10 @@ func TestPhotosToolsDeclareOutputSchemaAndValidateResults(t *testing.T) {
 		{"update_photo", updatePhotoHandler(deps), map[string]any{"id": "asset-1", "favorite": true}},
 		{"create_photo_album", createPhotoAlbumHandler(deps), map[string]any{"title": "Summer"}},
 		{"add_photos_to_album", addPhotosToAlbumHandler(deps), map[string]any{"id": "asset-1", "album_id": "alb-1"}},
+		{"remove_photos_from_album", removePhotosFromAlbumHandler(deps), map[string]any{"id": "asset-1", "album_id": "alb-1"}},
+		{"stage_photo", stagePhotoHandler(deps), map[string]any{"filename": "a.jpg", "content_type": "image/jpeg", "data": "AAAA"}},
+		{"import_photo", importPhotoHandler(deps), map[string]any{"handle": testStageHandle}},
+		{"import_photo", importPhotoHandler(deps), map[string]any{"handle": testStageHandle, "album_id": "alb-1"}},
 	}
 
 	for _, tc := range cases {

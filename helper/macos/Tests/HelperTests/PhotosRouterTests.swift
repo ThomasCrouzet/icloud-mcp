@@ -98,6 +98,31 @@ final class FakePhotoLibrary: PhotoLibrary, @unchecked Sendable {
         return PhotoAlbum(id: albumID, title: "Trips", kind: .album, count: 4)
     }
 
+    private(set) var imported: PhotoImport?
+
+    func removeAsset(id: String, fromAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum {
+        note("removeAsset \(id) \(albumID)")
+        if let failure { throw failure }
+        didRead()
+        try didWrite(abandoned)
+        return PhotoAlbum(id: albumID, title: "Trips", kind: .album, count: 2)
+    }
+
+    func importMedia(_ item: PhotoImport, abandoned: () -> Bool) throws -> PhotoImportResult {
+        note("importMedia")
+        imported = item
+        if let failure { throw failure }
+        didRead()
+        try didWrite(abandoned)
+        return PhotoImportResult(
+            asset: PhotoAsset(
+                id: "NEW/1", createdAt: nil, modifiedAt: nil, mediaType: item.type.mediaType,
+                favorite: false, hidden: false, width: 4, height: 3
+            ),
+            album: item.albumID.map { PhotoAlbum(id: $0, title: "Trips", kind: .album, count: 1) }
+        )
+    }
+
     private func didRead() {
         lock.lock()
         readSteps += 1
@@ -453,6 +478,8 @@ final class PhotosRouterTests: XCTestCase {
             (.createAlbum, object([("title", .string("Trips"))])),
             (.updateAsset, object([("id", .string("ASSET/1")), ("favorite", .bool(true))])),
             (.addToAlbum, object([("id", .string("ASSET/1")), ("album_id", .string("ALBUM/1"))])),
+            (.removeFromAlbum, object([("id", .string("ASSET/1")), ("album_id", .string("ALBUM/1"))])),
+            (.importAsset, importArgs()),
         ]
         for (op, args) in cases {
             let library = FakePhotoLibrary()

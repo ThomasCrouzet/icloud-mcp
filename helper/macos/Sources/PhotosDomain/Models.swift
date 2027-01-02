@@ -219,6 +219,68 @@ public struct PhotoSearchResult: Sendable, Equatable {
     }
 }
 
+/// The file types that an import accepts, in protocol spelling.
+public enum PhotoImportType: String, Sendable, Equatable, CaseIterable {
+    case jpeg = "image/jpeg"
+    case heic = "image/heic"
+    case png = "image/png"
+    case mp4 = "video/mp4"
+    case quickTime = "video/quicktime"
+
+    public var mediaType: PhotoMediaType {
+        switch self {
+        case .jpeg, .heic, .png: return .image
+        case .mp4, .quickTime: return .video
+        }
+    }
+
+    var uniformType: String {
+        switch self {
+        case .jpeg: return "public.jpeg"
+        case .heic: return "public.heic"
+        case .png: return "public.png"
+        case .mp4: return "public.mpeg-4"
+        case .quickTime: return "com.apple.quicktime-movie"
+        }
+    }
+
+    var fileExtension: String {
+        switch self {
+        case .jpeg: return "jpg"
+        case .heic: return "heic"
+        case .png: return "png"
+        case .mp4: return "mp4"
+        case .quickTime: return "mov"
+        }
+    }
+}
+
+/// One image or video to import. The album is optional.
+public struct PhotoImport: Sendable, Equatable {
+    public var data: Data
+    public var filename: String
+    public var type: PhotoImportType
+    public var albumID: String?
+
+    public init(data: Data, filename: String, type: PhotoImportType, albumID: String?) {
+        self.data = data
+        self.filename = filename
+        self.type = type
+        self.albumID = albumID
+    }
+}
+
+/// The asset that one import created, and its album when the caller named one.
+public struct PhotoImportResult: Sendable, Equatable {
+    public var asset: PhotoAsset
+    public var album: PhotoAlbum?
+
+    public init(asset: PhotoAsset, album: PhotoAlbum?) {
+        self.asset = asset
+        self.album = album
+    }
+}
+
 /// Failures of the photo library, mapped to protocol errors by the router.
 public enum PhotoStoreError: Error, Sendable, Equatable {
     case notDetermined
@@ -232,6 +294,11 @@ public enum PhotoStoreError: Error, Sendable, Equatable {
     case tooLarge
     /// The target is an iCloud Shared Album, which the helper never changes.
     case sharedAlbumReadOnly
+    /// A removal or an import names an album that is not a personal album, or
+    /// that PhotoKit does not let the helper change.
+    case albumNotEditable
+    /// The content of an import is not a complete file of its declared type.
+    case invalidMedia(String)
     /// The server stopped waiting for the request before its change request,
     /// so the library was not changed.
     case abandoned
@@ -276,10 +343,29 @@ public protocol PhotoLibrary: Sendable {
     func assets(_ query: PhotoQuery) throws -> PhotoSearchResult
     func asset(id: String, includeLocation: Bool) throws -> PhotoAsset
     func jpeg(id: String, maxPixels: Int) throws -> PhotoExport
-    /// The three writes check `abandoned` after their reads and immediately
+    /// The writes check `abandoned` after their reads and immediately
     /// before the change request. They throw `PhotoStoreError.abandoned` and
     /// change nothing when it is true.
     func updateFlags(id: String, favorite: Bool?, hidden: Bool?, abandoned: () -> Bool) throws -> PhotoAsset
     func createAlbum(title: String, abandoned: () -> Bool) throws -> PhotoAlbum
     func addAsset(id: String, toAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum
+    /// Takes the asset out of a personal album. The asset stays in the library.
+    func removeAsset(id: String, fromAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum
+    func importMedia(_ item: PhotoImport, abandoned: () -> Bool) throws -> PhotoImportResult
+    /// True while an import that outlived its request still uses a file of
+    /// this process.
+    var holdsHelper: Bool { get }
+}
+
+public extension PhotoLibrary {
+    var holdsHelper: Bool { false }
+}
+
+/// What one import asked PhotoKit for in its change block.
+enum PhotoImportRequest: Sendable, Equatable {
+    /// No change request exists, so nothing can land.
+    case refused
+    /// The creation request exists, so the asset can land. PhotoKit gave no
+    /// placeholder when the identifier is nil.
+    case requested(placeholder: String?)
 }

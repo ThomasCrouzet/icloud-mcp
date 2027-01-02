@@ -88,6 +88,8 @@ if !unserved.isEmpty {
     let names = unserved.joined(separator: ",")
     FileHandle.standardError.write(Data("icloud-mcp-helper: this helper build does not serve: \(names)\n".utf8))
 }
+PhotosDomain.removeStaleImportFiles()
+
 let server = SocketServer(
     config: ServerConfig(socketPath: options.socketPath, token: token),
     handler: DomainRouter(registry: registry),

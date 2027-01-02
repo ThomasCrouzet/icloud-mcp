@@ -11,13 +11,13 @@ import (
 	"github.com/ThomasCrouzet/icloud-mcp/internal/drive"
 )
 
-// The file version tools. A normal write to an iCloud Drive file creates no
-// earlier version: a version exists only when an app saves one. An empty list
-// is therefore not a fault. docs/decisions/0013-drive-file-versions.md holds
-// the design and docs/research/0009-drive-file-versions-probe-20261210.md the
+// The file version tools. The helper lists the versions stored on this Mac. A
+// normal write stores none there, but iCloud can keep the replaced text, which
+// these tools do not list. An empty list is therefore not a fault.
+// docs/decisions/0013-drive-file-versions.md holds the design and the
 // measurements.
 
-const driveNoVersionNote = " A normal write creates no version, so an empty list is not a fault."
+const driveLocalVersionsNote = " iCloud can hold earlier versions that this list does not show, so an empty list is not a fault."
 
 // driveVersionIDProperty is the opaque identifier of one version. The pattern
 // only checks the alphabet. No tool parses the value.
@@ -31,7 +31,7 @@ func driveVersionIDProperty() map[string]any {
 
 func newListDriveFileVersionsTool() mcp.Tool {
 	return driveTool("list_drive_file_versions",
-		"Lists the earlier versions of one iCloud Drive file that exist on this Mac, the current file first as current true, then the others by date, newest first. At most 50 rows, then truncated is true."+driveNoVersionNote+" A version exists only when an app saves one.",
+		"Lists the earlier versions of one iCloud Drive file that are stored on this Mac, the current file first as current true, then the others by date, newest first. At most 50 rows, then truncated is true."+driveLocalVersionsNote,
 		true, false, true, driveSchema([]string{"path"}, map[string]any{
 			"path": drivePathProperty(drivePathHelp),
 		}), mcp.WithOutputSchema[drive.VersionList]())
@@ -39,7 +39,7 @@ func newListDriveFileVersionsTool() mcp.Tool {
 
 func newReadDriveFileVersionTool() mcp.Tool {
 	return driveTool("read_drive_file_version",
-		"Returns the UTF-8 text of one earlier version of an iCloud Drive file, at most 262144 bytes, and reports truncated. A version that is in iCloud only downloads first. A normal write creates no version, so list_drive_file_versions may return none."+driveUntrusted,
+		"Returns the UTF-8 text of one earlier version of an iCloud Drive file, at most 262144 bytes, and reports truncated. A version without a local copy downloads first."+driveUntrusted,
 		true, false, true, driveSchema([]string{"path", "version_id"}, map[string]any{
 			"path":       drivePathProperty(drivePathHelp),
 			"version_id": driveVersionIDProperty(),
@@ -48,7 +48,7 @@ func newReadDriveFileVersionTool() mcp.Tool {
 
 func newRestoreDriveFileVersionTool() mcp.Tool {
 	return driveTool("restore_drive_file_version",
-		"Destructive: replaces the current text of one iCloud Drive file with an earlier version, only when modified equals its current modified value from get_drive_item. The replaced text becomes no version and cannot be recovered. Refuses a conflict version (reason version_is_conflict) and a version with another file name extension (reason version_type_differs) before any write. Waits up to 120 seconds for iCloud to report the file as uploaded, with no wait when macOS says it is not an iCloud item. That report can predate the restore, so a success proves the text on this Mac, not its upload. Holds the helper for up to 135 seconds, so other Drive writes wait meanwhile. On a timeout, a cancel, or a failure after the replace the result is outcome_unknown: read the file before any retry. A normal write creates no version, so a file may have nothing to restore.",
+		"Destructive: replaces the current text of one iCloud Drive file with an earlier version, only when modified equals its current modified value from get_drive_item. This server cannot undo it. Refuses a conflict version (reason version_is_conflict) and a version with another file name extension (reason version_type_differs) before any write. A success has local_restored true: the file was read back on this Mac and holds the text of the version. upload_state is always unconfirmed: macOS gives no proof that this change reached iCloud. Waits up to 120 seconds for iCloud to report the file as uploaded, with no wait when macOS says it is not an iCloud item. Holds the helper for up to 135 seconds, so other Drive writes wait meanwhile. On a timeout, a cancel, or a failure after the replace the result is outcome_unknown: read the file before any retry.",
 		false, true, false, driveSchema([]string{"path", "version_id", "modified"}, map[string]any{
 			"path":       drivePathProperty(drivePathHelp),
 			"version_id": driveVersionIDProperty(),

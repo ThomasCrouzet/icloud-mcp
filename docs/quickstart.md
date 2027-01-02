@@ -59,7 +59,7 @@ platform from the [latest release](https://github.com/ThomasCrouzet/icloud-mcp/r
 Then verify and extract:
 
 ```bash
-VERSION=v1.17.0          # the release tag you downloaded
+VERSION=v1.18.0          # the release tag you downloaded
 PLATFORM=linux-arm64    # or linux-amd64, darwin-arm64
 shasum -a 256 -c --ignore-missing "icloud-mcp-$VERSION-checksums.txt"
 cosign verify-blob \
@@ -191,7 +191,7 @@ effect yourself when you need more. A token never replaces a domain gate.
 | Read iCloud Drive files | `drive.read` | `ICLOUD_MCP_ENABLE_DRIVE=true` on macOS 14 or later |
 | Write or delete iCloud Drive files | `drive.write`, `drive.delete` | the same gate, and `drive.read` |
 | Read photos | `photos.read` | `ICLOUD_MCP_ENABLE_PHOTOS=true` on macOS 14 or later |
-| Change favorites and albums | `photos.write` | the same gate, and `photos.read` |
+| Change favorites and albums, import a small image or video | `photos.write` | the same gate, and `photos.read` |
 
 Reminders, iCloud Drive, and Photos also need one macOS grant each. Run
 `icloud-mcp helper authorize` once at the Mac. See [macOS helper](macos-helper.md).

@@ -164,6 +164,43 @@ command has fixed arguments apart from the Apple ID, a 10-second limit, and
 the password arrives on stdout, never in the arguments. See
 [credential storage](setup.md#credential-storage).
 
+## Photos import boundary
+
+`stage_photo` takes content only as base64. It accepts no path and no URL, so a
+call cannot make the server read a local file. The file name is a label: a path
+separator, a control character, or an invisible format character refuses it, and
+no process uses it as a path. Staged content stays in server memory, with at most
+4 files of 1 MiB each. A timer drops each file 30 minutes after its last chunk.
+
+The helper checks the content before any change, and it compares the real type
+with the declared one. It decodes an image completely. For a video it reads the
+structure, the duration, and the tracks, and it decodes no frame. It follows no
+reference of a video to another file or host.
+
+Before the decode, the helper refuses an image whose bitmap would have more than
+200,000,000 bytes, as [Photos](photos.md#import) describes. This bounds the
+bitmap, not the complete memory of the process: the check of a 48 megapixel photo
+used about 400 MB on macOS 27.3.1. One helper runs one change at a time, so its
+checks do not add up.
+
+PhotoKit needs a file for a video, so the helper writes one with mode 0600 and an
+exclusive lock in `<user temp dir>/icloud-mcp-photos-<uid>/`, mode 0700. It
+refuses a directory that is a symbolic link, or that other users can read. It
+removes the file when PhotoKit ends the change, and after each refusal.
+
+A change can stay pending after the reply, for example while a confirmation of
+macOS is open. The helper then does not exit on idle and keeps the lock, for at
+most 30 minutes after it wrote the file. A helper start removes only files
+without a lock, so it keeps the file of a pending import of another helper. The
+file can outlive its helper in these cases: the change is still pending after
+the 30 minutes, the helper crashes or is stopped, or it stops itself for a
+request that does not end. The file then stays, with mode 0600, until the next
+helper start. That start removes it, also when PhotoKit has not ended the
+change.
+
+A failed PhotoKit call returns the domain and the code of the error. It never
+returns the error description, which can name a file.
+
 ## macOS helper boundary
 
 The macOS helper domains are off by default and work only in a darwin build.
@@ -332,7 +369,9 @@ it from an earlier request. Three outcomes are possible:
   `confirmation_failed` and runs no effect. It never skips the question.
 
 The prompt is a security boundary, so its text is built only from the tool name
-and the call arguments. The server never copies Calendar, Contacts, or Mail text
+and the call arguments. For `import_photo`, it also shows the file name and the
+content type that `stage_photo` received for the handle. These two values reach
+no log and no audit record. The server never copies Calendar, Contacts, or Mail text
 that it read from iCloud into a confirmation prompt, so remote data cannot
 address the person who answers. Each argument value is quoted, kept on one line,
 and capped. Control characters and every character that reorders text without

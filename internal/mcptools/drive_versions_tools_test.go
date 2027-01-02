@@ -250,7 +250,7 @@ func TestRestorePassesTheArgumentsAndAudits(t *testing.T) {
 	fixture := newDrivePhotosFixture(t, allDriveCapabilities(), "")
 	fixture.drive.restored = drive.RestoreResult{
 		Item:  drive.Item{Name: "a.txt", Kind: "file", DownloadState: "current"},
-		Bytes: 17,
+		Bytes: 17, LocalRestored: true, UploadState: drive.UploadUnconfirmed,
 	}
 	call := fixture.call(t, "restore_drive_file_version", versionToolArgs("restore_drive_file_version"))
 	if call.result == nil || call.result.IsError {
@@ -260,8 +260,10 @@ func TestRestorePassesTheArgumentsAndAudits(t *testing.T) {
 	if fixture.drive.lastRestore != want {
 		t.Fatalf("restore args = %+v", fixture.drive.lastRestore)
 	}
-	if !strings.Contains(resultText(t, call.result), `"bytes":17`) {
-		t.Fatalf("text = %s", resultText(t, call.result))
+	for _, want := range []string{`"item":{`, `"bytes":17`, `"local_restored":true`, `"upload_state":"unconfirmed"`} {
+		if !strings.Contains(resultText(t, call.result), want) {
+			t.Fatalf("result omits %s: %s", want, resultText(t, call.result))
+		}
 	}
 	audit := fixture.audit.String()
 	if !strings.Contains(audit, `"tool":"restore_drive_file_version"`) || !strings.Contains(audit, `"status":"success"`) {
@@ -328,14 +330,20 @@ func TestVersionToolDescriptionsAndAnnotations(t *testing.T) {
 			t.Fatalf("%s has no output schema", registered.Tool.Name)
 		}
 		description := registered.Tool.Description
-		if !strings.Contains(description, "no version") {
-			t.Fatalf("%s does not say that normal writes create no version: %s", registered.Tool.Name, description)
+		// The live check of 2027-01-02 found replaced text in iCloud, so no
+		// description may say that a write creates no version.
+		if strings.Contains(description, "creates no version") || strings.Contains(description, "cannot be recovered") {
+			t.Fatalf("%s makes a claim that the live check contradicts: %s", registered.Tool.Name, description)
 		}
-		if registered.Tool.Name == "list_drive_file_versions" && !strings.Contains(description, "empty list is not a fault") {
-			t.Fatalf("list does not say an empty history is not a fault: %s", description)
+		if registered.Tool.Name == "list_drive_file_versions" {
+			for _, phrase := range []string{"stored on this Mac", "iCloud can hold earlier versions that this list does not show", "empty list is not a fault"} {
+				if !strings.Contains(description, phrase) {
+					t.Fatalf("list description omits %q: %s", phrase, description)
+				}
+			}
 		}
 		if registered.Tool.Name == "restore_drive_file_version" {
-			for _, phrase := range []string{"Destructive", "120", "outcome_unknown", "modified"} {
+			for _, phrase := range []string{"Destructive", "120", "outcome_unknown", "modified", "local_restored true", "upload_state is always unconfirmed", "cannot undo"} {
 				if !strings.Contains(description, phrase) {
 					t.Fatalf("restore description omits %q: %s", phrase, description)
 				}

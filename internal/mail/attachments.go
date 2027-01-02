@@ -516,6 +516,8 @@ type stagedFile struct {
 	contentType string
 	data        []byte
 	expires     time.Time
+	// timer drops the file at expires. Each chunk replaces it.
+	timer *time.Timer
 	// reserved is true while a create_draft call uses the file.
 	reserved bool
 }
@@ -531,10 +533,29 @@ func newStagingStore() *stagingStore {
 func (st *stagingStore) expireLocked(now time.Time) {
 	for handle, file := range st.files {
 		if !now.Before(file.expires) {
-			st.total -= len(file.data)
-			delete(st.files, handle)
+			st.dropLocked(handle, file)
 		}
 	}
+}
+
+func (st *stagingStore) dropLocked(handle string, file *stagedFile) {
+	file.timer.Stop()
+	st.total -= len(file.data)
+	delete(st.files, handle)
+}
+
+// setDeadlineLocked starts the life of the file again. A timer that fired
+// before the lock was free finds a later deadline and drops nothing.
+func (st *stagingStore) setDeadlineLocked(file *stagedFile, now func() time.Time) {
+	if file.timer != nil {
+		file.timer.Stop()
+	}
+	file.expires = now().Add(StagedAttachmentTTL)
+	file.timer = time.AfterFunc(StagedAttachmentTTL, func() {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		st.expireLocked(now())
+	})
 }
 
 // StageAttachment appends one base64 chunk to an in-memory staged file.
@@ -552,8 +573,7 @@ func (s *Client) StageAttachment(_ context.Context, input StageInput) (StageResu
 	st := s.staging
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	now := s.now()
-	st.expireLocked(now)
+	st.expireLocked(s.now())
 	var handle string
 	var file *stagedFile
 	if input.Handle == "" {
@@ -591,7 +611,7 @@ func (s *Client) StageAttachment(_ context.Context, input StageInput) (StageResu
 		return StageResult{}, newRetryableError(CodeRateLimited, "staging memory is full; create a draft or wait for expiry")
 	}
 	file.data = append(file.data, chunk...)
-	file.expires = now.Add(StagedAttachmentTTL)
+	st.setDeadlineLocked(file, s.now)
 	st.total += len(chunk)
 	st.files[handle] = file
 	sum := sha256.Sum256(file.data)
@@ -656,8 +676,7 @@ func (st *stagingStore) release(handles []string) {
 	defer st.mu.Unlock()
 	for _, handle := range handles {
 		if file := st.files[handle]; file != nil {
-			st.total -= len(file.data)
-			delete(st.files, handle)
+			st.dropLocked(handle, file)
 		}
 	}
 }

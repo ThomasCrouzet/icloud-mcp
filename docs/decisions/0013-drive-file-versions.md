@@ -260,3 +260,89 @@ Apple wording of the first correction.
   restored text. The text in the file on the Mac was correct. The tool
   description and `docs/drive.md` now say so. The wait stays, because it
   still reports a file that iCloud does not report as uploaded.
+
+## Fifth correction after the live measurements for #345 (2027-01-02)
+
+The measurements ran on one Mac with macOS 27.3.1 (26C91, arm64), in folders
+named `icloud-mcp-test-<8 hex>` that the run created and deleted. This note
+gives the final answer on the upload, and it corrects two statements above.
+
+### The upload state stays unconfirmed
+
+**Final answer.** No public macOS signal ties an upload to one change. A
+restore reports what is known: `local_restored: true` after a read-back, and
+`upload_state: "unconfirmed"`, always. This replaces the criterion "one file,
+one confirmed upload" in the table of bounds. The 120 second bound stays as a
+bound of the wait only.
+
+| Candidate signal | Measured after a restore | Result |
+|------------------|--------------------------|--------|
+| `ubiquitousItemIsUploaded` is true | It kept its old value for 0.03 to 0.27 s in 15 restores with no other change in flight, and for 0.07 to 0.75 s in 29 restores with one. This explains the success in less than 0.1 s of the fourth correction. | Proves nothing |
+| The same flag goes false, then true | One rise in each of 32 traced restores, with 64 bytes and 3 MB. Over all 70 restores with a measured rise, it came after 2.3 to 4.3 s in the 15 with no other change in flight, and after 2.3 to 9.6 s in the 55 with one. In 11 of 34 other runs, macOS still refused an eviction at the instant of the rise. It accepted the eviction 0.5 to 0.6 s later. | Correlates. The flag names no content, and Apple documents no such order |
+| `uploadLocalVersionOfUbiquitousItem` | Failed at once in 3 of 3 calls with `NSCocoaErrorDomain` 3328, feature unsupported. `ubiquitousItemSupportedSyncControls` is nil. | Not available for iCloud Drive |
+| `fetchLatestRemoteVersionOfItem` | Returned the local current version in 5 to 8 ms while the upload was still pending. | Misleading |
+| Evict, download again, and compare | Equal bytes in each case where macOS accepted the eviction. | A test method only. It removes the local copy of the user, so the server never does it |
+
+The third correction let a file that changed its inode, size, or modification
+date count as a success without a look at the bytes. That is too weak for
+`local_restored`, so this note replaces it:
+
+- After a replace call that returns, the helper always compares the file with
+  the version, byte for byte, in the same coordination. Other bytes are
+  `outcome_unknown`.
+- The compare reads a regular file in chunks of 1 MiB and stops on a cancel. A
+  package is a folder, and its compare does not stop on a cancel.
+- The coordination does not stop a writer that does not use it. So the inode,
+  size, and modification date from before the compare must be the same after it.
+  If not, the result is `outcome_unknown`. The change date is not compared,
+  because an attribute change moves it and does not change the text.
+- A file that changes again during the upload wait ends as `outcome_unknown`,
+  because it no longer holds the text that the read-back saw.
+- The server also returns `outcome_unknown` when a helper reply carries no
+  `local_restored`. An older helper sends such a reply. In the other direction, an
+  older server refuses the two new fields of a new helper, with the same result.
+
+The upload wait stays. It reports a file that iCloud does not report as
+uploaded at all, as `outcome_unknown`. Its end is no proof.
+
+**Re-entry.** Reopen this answer when Apple supports
+`uploadLocalVersionOfUbiquitousItem` for iCloud Drive, or documents a signal
+that names the content or the version that reached iCloud.
+
+### iCloud keeps the text that a write replaces
+
+Q1, Q4, and the consequences above say that a normal write, or a restore,
+leaves no version. This is true only for `otherVersionsOfItem`, which lists the
+versions stored on the Mac. Probe 0009 did not call
+`getNonlocalVersionsOfItem`. That call listed the replaced texts:
+
+| Step | `otherVersionsOfItem` | `getNonlocalVersionsOfItem` |
+|------|-----------------------|-----------------------------|
+| First text A, uploaded | 0 | 0 |
+| `addOfItem` with text B | 1 (B) | 0 |
+| A normal write of text C, uploaded | 1 (B) | 1 (A) |
+| A restore of B over C, uploaded | 1 (B) | 2 (A, C) |
+| After a coordinated read of each one | 3 (A, B, C) | 0 |
+
+Two runs of the restore case and two runs with two normal writes gave the same
+pattern.
+
+- **A version that exists only in iCloud was produced on one Mac.** Each such
+  row had `hasLocalContents` false. A coordinated read downloaded the exact
+  replaced text in 0.6 to 2.3 s. This closes the open point of "What a read of
+  an evicted version does" for the API.
+- **The shipped tools do not see such a version.** They use
+  `otherVersionsOfItem`. Before the download, the identifier of the version
+  does not resolve. After the download, the version is in the local list with
+  the same identifier. So the download of a version body through
+  `read_drive_file_version` stays not verified: macOS refused to evict a
+  downloaded version body (`NSCocoaErrorDomain` 3328, POSIX 45), and no other
+  way made a listed version lose its local content.
+- **The tool text is corrected.** It no longer says that a normal write creates
+  no version, or that a replaced text cannot be recovered. It says that the
+  list shows the versions stored on this Mac, and that this server cannot undo
+  a restore.
+- **Re-entry condition 2 is met.** A list of the versions in iCloud is now
+  possible. It is a new capability with its own questions: how long iCloud
+  keeps a version, the cost of the call, and the network access of a list. It
+  needs its own issue and is not part of #345.

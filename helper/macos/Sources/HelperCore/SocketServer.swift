@@ -199,7 +199,8 @@ public final class SocketServer: @unchecked Sendable {
     // MARK: - Run
 
     /// Accepts connections until the idle interval passes with no
-    /// connection, or until `stop()`. Removes the socket file on return.
+    /// connection and the handler does not hold the helper, or until
+    /// `stop()`. Removes the socket file on return.
     public func run() -> ServerStop {
         lock.lock()
         let fd = listenFD
@@ -218,9 +219,10 @@ public final class SocketServer: @unchecked Sendable {
             lock.unlock()
             if stop { return .stopped }
             if stuck { return stopStuck() }
-            if !busy, idleFor >= config.idleInterval { return .idle }
+            let idle = !busy && idleFor >= config.idleInterval
+            if idle, !handler.holdsHelper { return .idle }
 
-            let remaining = busy ? 0.25 : min(0.25, config.idleInterval - idleFor)
+            let remaining = busy || idle ? 0.25 : min(0.25, config.idleInterval - idleFor)
             var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             let ready = poll(&descriptor, 1, Int32(max(1, (remaining * 1000).rounded(.up))))
             if ready < 0 {

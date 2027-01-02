@@ -90,10 +90,10 @@ public struct RequestRouter: RequestHandling {
         // first switch above refuses it as an unknown op. The cases stay so the
         // compiler asks for a decision when an operation is added.
         case .status, .requestAccess,
-             .listItems, .readFile, .createFolder, .writeFile, .moveItem,
+             .listItems, .searchItems, .readFile, .createFolder, .writeFile, .moveItem,
              .downloadItem, .evictItem, .listVersions, .readVersion, .restoreVersion,
              .listAlbums, .searchAssets, .getAsset, .exportAsset, .updateAsset,
-             .createAlbum, .addToAlbum:
+             .createAlbum, .addToAlbum, .removeFromAlbum, .importAsset:
             throw HelperError.internalFailure("unreachable operation")
         }
     }

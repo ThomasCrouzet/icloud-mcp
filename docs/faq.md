@@ -78,7 +78,8 @@ never retries a send. See
 
 Yes, on a Mac with macOS 14 or later. ThomasCrouzet/icloud-mcp reads and
 changes files in the iCloud Drive folder of the Mac. It searches the Photos
-library of the Mac and exports a downscaled JPEG of a photo. Both domains go
+library of the Mac, exports a downscaled JPEG of a photo, and imports an image
+or a video of at most 1 MiB. Both domains go
 through the
 signed helper app, with one macOS grant each. The server does not use the
 iCloud web interface or a private Apple API.

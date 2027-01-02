@@ -40,8 +40,8 @@ Reminders are enabled.
 | Mail | `list_mailboxes`, `search_messages`, `get_message`, `get_thread`, `get_mail_quota`, `get_attachment` | `set_message_flags`, `move_message`, `trash_message`, `stage_attachment`, `create_draft`, `create_mailbox`, `rename_mailbox`, `delete_mailbox` |
 | Mail send | | `send_message`, `reply_message` |
 | Reminders | `list_reminder_lists`, `search_reminders`, `get_reminder` | `create_reminder`, `update_reminder`, `delete_reminder`, `create_reminder_list`, `update_reminder_list`, `delete_reminder_list` |
-| iCloud Drive | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version`, `delete_drive_item` |
-| Photos | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| iCloud Drive | `list_drive_items`, `search_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version`, `delete_drive_item` |
+| Photos | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | `update_photo`, `create_photo_album`, `add_photos_to_album`, `remove_photos_from_album`, `stage_photo`, `import_photo` |
 | Global | `icloud_capabilities` | |
 
 `calendar_capabilities` describes the Calendar wire formats. It makes no account
@@ -49,8 +49,17 @@ request.
 
 `list_photo_albums` marks an iCloud Shared Album with kind `shared_album`, and
 its `kind` argument keeps one kind. A shared album is read only:
-`add_photos_to_album` refuses it with `validation` and reason
+each album write and import refuses it with `validation` and reason
 `shared_album_read_only`. Do not retry. No tool names an owner or a subscriber.
+
+To import, send the file to `stage_photo` in base64 chunks, compare the returned
+`size` and `sha256` with the source, then call `import_photo`. A file is at most
+1 MiB. Photos finds no duplicates, and an import that can have landed uses up
+its handle. After `outcome_unknown`, search the photos before you stage the file
+again. `remove_photos_from_album` keeps the item in the library. No tool deletes
+a photo. `update_photo` with `hidden: true` needs a person to confirm at the Mac;
+until then, later Photos changes can return `outcome_unknown` and land late. A
+hidden item is then out of reach of every tool.
 
 ## Permissions
 
@@ -113,13 +122,18 @@ Reminders use `last_modified`. `get_reminder` and `search_reminders` return it.
 latest read. A changed reminder returns `conflict` and stays as EventKit stored
 it, so re-read it before a retry.
 
+`search_drive_items` finds Drive items by name, kind, or date below `root`. A page
+can be empty and still have `truncated` true: pass `next_after` as `after` until
+`truncated` is false before you say that no item exists.
+
 Drive files use `modified`. `get_drive_item` returns it. `restore_drive_file_version`
 needs `path`, a `version_id` from `list_drive_file_versions`, and the current
-`modified`. A restore is destructive: the replaced text becomes no version.
-A normal write creates no version, so an empty list is not a fault. Pass
+`modified`. A restore is destructive, and this server cannot undo it. The list
+shows only the versions stored on this Mac, so an empty list is not a fault. Pass
 `version_id` back unchanged. After `outcome_unknown`, read the file with
 `get_drive_item` before any retry. The tool waits up to 120
-seconds. A success proves the text on this Mac, not its upload to iCloud.
+seconds. A success has `local_restored` true, which proves the text on this Mac.
+`upload_state` is always `unconfirmed`: never report the upload as done.
 
 Mail identity is the triple `mailbox`, `uid_validity`, `uid`. Reads never mark a
 message as seen. `set_message_flags` takes `expected_modseq` when CONDSTORE is
@@ -132,11 +146,13 @@ exact calendar or mailbox name. `delete_event` and `delete_contact` accept
 ## Idempotency and uncertain outcomes
 
 - Use `idempotency_key` on `create_event`, `update_event`, `create_contact`,
-  `update_contact`, `create_photo_album`, `send_message`, and `reply_message`.
+  `update_contact`, `create_photo_album`, `import_photo`, `send_message`, and
+  `reply_message`.
   On `create_event` the key is the resource UID. On `create_contact`,
   `client_uid` does the same. On `create_photo_album`, the key deduplicates a
   retry in the same process: the same key with the same title returns the
-  original outcome, and a different title conflicts.
+  original outcome, and a different title conflicts. On `import_photo`, the key
+  covers the handle and the album.
 - A key binds to one argument set. The same key with different arguments
   conflicts, and the server runs nothing.
 - `outcome_unknown` means the effect may have applied. Read the resource first.
