@@ -19,9 +19,9 @@ func importArgs(_ changes: [(String, JSONValue)] = []) -> JSONObject {
 
 /// Synthetic media, made by the system encoders at run time.
 private enum Media {
-    static func image(_ type: PhotoImportType, width: Int = 64, height: Int = 48) throws -> Data {
+    static func image(_ type: PhotoImportType, width: Int = 64, height: Int = 48, bits: Int = 8) throws -> Data {
         let context = try XCTUnwrap(CGContext(
-            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            data: nil, width: width, height: height, bitsPerComponent: bits, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ))
         for column in stride(from: 0, to: min(width, 512), by: 4) {
@@ -173,11 +173,52 @@ final class MediaCheckTests: XCTestCase {
         assertInvalid("empty") { try MediaCheck.image(Data(), type: .png) }
     }
 
-    /// 8,000 by 7,000 pixels of one color are a small PNG and a large bitmap.
-    func testAnImageAboveThePixelBoundIsRefusedBeforeTheDecode() throws {
-        let data = try Media.image(.png, width: 8_000, height: 7_000)
+    /// A few colors make a small PNG and a large bitmap. With 16 bits per
+    /// component, half of the pixels reach the bound.
+    func testAnImageAboveTheDecodedBoundIsRefusedBeforeTheDecode() throws {
+        for (width, height, bits) in [(8_000, 7_000, 8), (5_100, 5_000, 16)] {
+            let data = try Media.image(.png, width: width, height: height, bits: bits)
+            XCTAssertLessThan(data.count, PhotoLimits.maxImportBytes)
+            XCTAssertThrowsError(try MediaCheck.image(data, type: .png), "\(bits) bits") { error in
+                XCTAssertEqual(
+                    error as? PhotoStoreError, .invalidMedia("the decoded image is larger than 200000000 bytes")
+                )
+            }
+        }
+    }
+
+    func testA48MegapixelPhotoPasses() throws {
+        let data = try Media.image(.png, width: 8_064, height: 6_048)
         XCTAssertLessThan(data.count, PhotoLimits.maxImportBytes)
-        assertInvalid("pixel bound") { try MediaCheck.image(data, type: .png) }
+        XCTAssertNoThrow(try MediaCheck.image(data, type: .png))
+        XCTAssertEqual(MediaCheck.decodedBytes(width: 8_064, height: 6_048, depth: 8), 195_084_288)
+    }
+
+    func testTheDecodedSizeFollowsTheDepth() {
+        for (depth, bytes) in [(1, 4), (8, 4), (10, 8), (16, 8), (32, 16)] {
+            XCTAssertEqual(MediaCheck.decodedBytes(width: 10, height: 10, depth: depth), 100 * bytes, "\(depth)")
+        }
+        XCTAssertEqual(MediaCheck.decodedBytes(width: 10, height: 10, depth: nil), 1_600, "the deepest component")
+        XCTAssertNil(MediaCheck.decodedBytes(width: .max, height: 2, depth: 8))
+        XCTAssertNil(MediaCheck.decodedBytes(width: .max / 2, height: 1, depth: 8))
+    }
+
+    /// The bitmap that ImageIO makes is never larger than the counted size.
+    func testTheDecodedSizeCoversTheBitmapOfEachType() throws {
+        for type in images {
+            for bits in [8, 16] {
+                let data = try Media.image(type, width: 640, height: 480, bits: bits)
+                let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+                let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+                let depth = properties[kCGImagePropertyDepth] as? Int
+                let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                let bitmap = try XCTUnwrap(image.dataProvider?.data)
+                let counted = try XCTUnwrap(MediaCheck.decodedBytes(width: 640, height: 480, depth: depth))
+                XCTAssertLessThanOrEqual(
+                    CFDataGetLength(bitmap), counted, "\(type.rawValue), \(bits) bits, depth \(String(describing: depth))"
+                )
+            }
+        }
     }
 
     func testACompleteVideoOfEachTypePasses() throws {

@@ -10,9 +10,10 @@ import ImageIO
 /// Only a JPEG gets an error status. Each container has its own length rule
 /// for this reason, and the decode runs after it.
 enum MediaCheck {
-    /// Pixel bound of one image, checked before the decode. A 48 megapixel
-    /// photo passes. A small file that expands to gigabytes does not.
-    static let maxImagePixels = 50_000_000
+    /// Bound of the decoded bitmap of one image, checked before the decode. A
+    /// 48 megapixel photo with 8 bits per component needs 195 million bytes and
+    /// passes. A small file that expands to gigabytes does not.
+    static let maxDecodedBytes = 200_000_000
     /// Bound of the video check. The sum with the PhotoKit bound stays inside
     /// the work budget of a request.
     static let videoTimeout: TimeInterval = 1.5
@@ -33,9 +34,9 @@ enum MediaCheck {
               width > 0, height > 0 else {
             throw PhotoStoreError.invalidMedia("the image has no readable size")
         }
-        let pixels = width.multipliedReportingOverflow(by: height)
-        guard !pixels.overflow, pixels.partialValue <= maxImagePixels else {
-            throw PhotoStoreError.invalidMedia("the image has more than \(maxImagePixels) pixels")
+        let depth = properties[kCGImagePropertyDepth] as? Int
+        guard let bytes = decodedBytes(width: width, height: height, depth: depth), bytes <= maxDecodedBytes else {
+            throw PhotoStoreError.invalidMedia("the decoded image is larger than \(maxDecodedBytes) bytes")
         }
         // Copying the bitmap forces the full decode. After a properties read,
         // ImageIO defers the decode of CGImageSourceCreateImageAtIndex, and the
@@ -47,6 +48,23 @@ enum MediaCheck {
         }
     }
 
+    /// The size of the decoded bitmap. ImageIO decodes a color image to four
+    /// components per pixel, also without an alpha channel, so a gray image
+    /// counts too high. Without a stated depth, the largest component of
+    /// ImageIO counts, 32 bits. Nil: the size does not fit in an integer.
+    static func decodedBytes(width: Int, height: Int, depth: Int?) -> Int? {
+        let componentBytes: Int
+        switch depth ?? 32 {
+        case ...8: componentBytes = 1
+        case ...16: componentBytes = 2
+        default: componentBytes = 4
+        }
+        let pixels = width.multipliedReportingOverflow(by: height)
+        let bytes = pixels.partialValue.multipliedReportingOverflow(by: 4 * componentBytes)
+        return pixels.overflow || bytes.overflow ? nil : bytes.partialValue
+    }
+
+    /// Reads the structure, the duration, and the tracks. It decodes no frame.
     /// `url` holds the same bytes as `data`.
     static func video(_ data: Data, at url: URL, type: PhotoImportType, timeout: TimeInterval = videoTimeout) throws {
         guard let brand = majorBrand(data), (brand == "qt  ") == (type == .quickTime) else {
