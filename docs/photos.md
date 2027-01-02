@@ -186,8 +186,9 @@ Photos uses the public codes and adds `details.reason`. See
   with iCloud Photos off, on one album with one asset. A subscriber view and a
   cloud-only shared asset are not measured. See
   [probe 0010](research/0010-shared-albums-probe-20261210.md). The
-  `shared_album` kind and the `shared_album_read_only` refusal have tests with a
-  fake library, and no live check on a real shared album yet.
+  `shared_album` kind, its filter, one export, and the `shared_album_read_only`
+  refusal were checked live on 2027-01-02 with release 1.16.0. See
+  [probe 0013](research/0013-photos-write-live-20270102.md).
 - On macOS 27.3.1 the Photos prompt offers all photos or no access. It offers
   no limited selection.
 - `update_photo` needs full access. A limited selection does not name every

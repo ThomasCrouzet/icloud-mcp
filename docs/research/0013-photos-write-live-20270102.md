@@ -1,13 +1,14 @@
 # 0013 Photos write probe, 2027-01-02
 
-Sanitized record of the probe for issue #441 and of the live check that issue
-#346 still needs. The decision it supports is the 2027-01-02 section of
+Sanitized record of the probe for issue #441 and of the live check for issue
+#346. The decision it supports is the 2027-01-02 section of
 [decision 0009](../decisions/0009-photos-write-deferral.md). The raw reports
 stay in the private campaign evidence, outside this repository.
 
-**Result: the macOS run is blocked at the Photos grant. This record holds no
-macOS measurement of a Photos write.** A run in an iOS Simulator gives
-supporting evidence only.
+**Result for #441: the macOS run is blocked at the Photos grant. This record
+holds no macOS measurement of a Photos write.** A run in an iOS Simulator gives
+supporting evidence only. **Result for #346: every case of the live check
+passed.**
 
 ## 1. The macOS run
 
@@ -26,11 +27,29 @@ supporting evidence only.
 | Choices in the prompt | `Allow All Photos` and `Don't Allow`. No limited selection |
 | Accept the prompt | Not done. The automation driver of the Mac refuses to answer a system consent prompt, and no person was at the Mac |
 | Cases of section 2 on macOS | Not run |
-| #346 listing, filter, export, and add refusal | Not run |
+| #346 with the development helper | Not run. The installed release did it, see below |
 | Development helper without a grant | `list_photo_albums` through the Go server returned `authorization` with reason `tcc_not_determined`. It showed no prompt |
 | Cleanup | The shared album is deleted. The photo is in Recently Deleted, which macOS empties after 30 days |
 
 The probe did not go around the refusal. A grant is the decision of a person.
+
+### Live check of #346
+
+The check ran later on the same day through the installed release 1.16.0 and its
+signed helper, which the maintainer had granted full Photos access before. It
+used the shared album `icloud-mcp-test-shared-` of 2026-12-10, which was still
+on that Mac with one synthetic asset. After the first listing, scopes limited
+the server to this album.
+
+| Case | Result |
+|------|--------|
+| `list_photo_albums` with `kind: "shared_album"` | The test album is in the result, and each row has the kind `shared_album` |
+| The same tool with the scope and no filter | One row, kind `shared_album` |
+| The same tool with the kinds `album` and `smart_album` | No row |
+| `search_photos` in the album | One asset |
+| `export_photo_jpeg` of the asset | JPEG, 512 pixels wide, 10,342 bytes |
+| `add_photos_to_album` with the asset | Refused with `validation` and reason `shared_album_read_only` |
+| The album after the refusal | The same one asset |
 
 ## 2. The iOS Simulator run
 
@@ -91,7 +110,8 @@ These points hold only if a macOS run confirms them.
 
 ## 4. Not measured
 
-- Every case of section 2 on macOS, and every case on a shared album.
+- Every case of section 2 on macOS, and removal from or import into a shared
+  album.
 - A limited selection. The macOS prompt did not offer one, and
   `simctl privacy` has no such service for Photos.
 - Cancellation. The public API has no call that cancels a change.

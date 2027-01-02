@@ -161,8 +161,8 @@ Conditions 1 to 5 below still apply. The macOS run must also show:
 3. For a video: whether macOS also needs a file URL. If it does, the design
    names the private temporary file of the helper, its mode, and its removal.
 
-The live check of #346 on a real shared album needs the same grant. It is also
-not done.
+The live check of #346 on a real shared album is done. It used the installed
+release 1.16.0, which already had its Photos grant. See section 1 of probe 0013.
 
 ## Consequences
 
