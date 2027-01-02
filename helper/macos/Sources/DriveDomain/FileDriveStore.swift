@@ -18,7 +18,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     }
 
     private let root: URL
-    private let resolvedRoot: String
+    let resolvedRoot: String
 
     /// Test hook: runs at the start of a coordinated write, before the
     /// precondition check. Tests use it to place a concurrent change between
@@ -35,6 +35,8 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// before the walk reads one folder. Production code keeps the defaults.
     var searchBounds = SearchBounds()
     var searchReadHook: ((URL) -> Void)?
+    /// Runs after the path check of a search root, before its real path is read.
+    var searchRootHook: (() -> Void)?
 
     public init(root: URL = FileDriveStore.defaultRoot) {
         let standardized = root.standardizedFileURL

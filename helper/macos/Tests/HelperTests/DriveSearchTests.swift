@@ -233,6 +233,62 @@ final class DriveSearchStoreTests: XCTestCase {
         }
     }
 
+    /// The swap comes after the walk read the names of the folder. An item
+    /// behind the link can have a name that is also inside, and its size and
+    /// date must not become a row.
+    func testAFolderThatBecomesALinkAfterItsNamesGivesNoRow() throws {
+        let outside = fm.temporaryDirectory.appendingPathComponent("drive-search-out-\(UUID().uuidString)")
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: outside) }
+        for name in ["y.txt", "z.txt"] {
+            try Data(count: 4242).write(to: outside.appendingPathComponent(name))
+        }
+        let directory = root.appendingPathComponent("dir")
+        store.searchReadHook = { [fm] url in
+            guard url.lastPathComponent == "a" else { return }
+            try? fm.removeItem(at: directory)
+            try? fm.createSymbolicLink(at: directory, withDestinationURL: outside)
+        }
+        for limit in [1, 2, 3, 200] {
+            try make("dir/0.txt", "dir/a/inside.txt", "dir/y.txt", "dir/z.txt", "other.txt")
+            // The row from before the swap stays. With a small limit, the page
+            // ends inside the folder that changed.
+            XCTAssertEqual(
+                try allPages(limit: limit) { try query(name: ".txt", limit: limit, after: $0) },
+                ["/dir/0.txt", "/other.txt"], "limit \(limit)")
+            try fm.removeItem(at: directory)
+        }
+        try make("dir/0.txt", "dir/a/inside.txt", "dir/y.txt", "dir/z.txt")
+        let page = try store.search(query(name: ".txt"))
+        XCTAssertEqual(page.skipped, 2, "the folder a, and the rest of its parent")
+        XCTAssertNil(page.nextAfter)
+    }
+
+    /// A folder above the root becomes a link between the path check of the
+    /// root and the walk, so macOS follows it without an error. The link leads
+    /// out of iCloud Drive, or to a folder that the scope does not hold.
+    func testARootThatBecomesALinkIsRefused() throws {
+        let outside = fm.temporaryDirectory.appendingPathComponent("drive-search-out-\(UUID().uuidString)")
+        try fm.createDirectory(at: outside.appendingPathComponent("In"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: outside) }
+        try Data("x".utf8).write(to: outside.appendingPathComponent("In/secret.txt"))
+        try make("Private/In/secret.txt")
+        for (target, want) in [
+            (outside, DriveStoreError.outsideRoot), (root.appendingPathComponent("Private"), .symlinkRefused),
+        ] {
+            try make("Up/In/a.txt")
+            let directory = root.appendingPathComponent("Up")
+            store.searchRootHook = { [fm] in
+                try? fm.removeItem(at: directory)
+                try? fm.createSymbolicLink(at: directory, withDestinationURL: target)
+            }
+            XCTAssertThrowsError(try store.search(query("/Up/In", scopes: ["/Up/In"])), target.lastPathComponent) {
+                XCTAssertEqual($0 as? DriveStoreError, want)
+            }
+            try fm.removeItem(at: directory)
+        }
+    }
+
     func testARootThatIsMissingAFileOrAPackageIsRefused() throws {
         try make("a.txt", "Doc.rtfd/TXT.rtf")
         for (path, want) in [
