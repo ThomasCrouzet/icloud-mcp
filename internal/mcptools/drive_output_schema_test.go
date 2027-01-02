@@ -38,7 +38,7 @@ func TestDriveToolsDeclareAndValidateOutputSchema(t *testing.T) {
 
 	fake.versions = drive.VersionList{Versions: []drive.Version{{VersionID: "QUJD", Modified: mod, Local: true, Current: true}}}
 	fake.versionText = fake.text
-	fake.restored = drive.RestoreResult{Item: fake.items[0], Bytes: 5}
+	fake.restored = drive.RestoreResult{Item: fake.items[0], Bytes: 5, LocalRestored: true, UploadState: drive.UploadUnconfirmed}
 
 	plan := NewCapabilityPlanFromConfig(false, config.CapabilitySet{
 		DriveRead:   true,

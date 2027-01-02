@@ -91,11 +91,21 @@ type RestoreArgs struct {
 	Modified  string `json:"modified"`
 }
 
+// UploadUnconfirmed is the only upload state of a restore. macOS reports the
+// upload of an item, never of one change, so no observed state proves that the
+// restored text reached iCloud. Decision 0013 holds the measurements.
+const UploadUnconfirmed = "unconfirmed"
+
 // RestoreResult is the file after a restore. Bytes is the size of the restored
 // content.
 type RestoreResult struct {
 	Item  Item `json:"item"`
 	Bytes int  `json:"bytes"`
+	// LocalRestored is true when the helper read the file back on this Mac and
+	// found exactly the content of the version.
+	LocalRestored bool `json:"local_restored"`
+	// UploadState is always UploadUnconfirmed.
+	UploadState string `json:"upload_state"`
 }
 
 type versionArgs struct {
@@ -132,7 +142,8 @@ func ValidVersionID(id string) error {
 }
 
 // ListVersions returns the versions that exist for one file, the current file
-// first. An empty list is not a fault: a normal write creates no version.
+// first. An empty list is not a fault: the helper lists the versions stored on
+// this Mac, and iCloud can hold others.
 func (c *Client) ListVersions(ctx context.Context, path string) (VersionList, error) {
 	canonical, err := versionPath(path)
 	if err != nil {
@@ -214,6 +225,13 @@ func (c *Client) RestoreVersion(ctx context.Context, args RestoreArgs) (RestoreR
 	if result.Item.Path != canonical || result.Bytes < 0 {
 		return RestoreResult{}, outcomeUnknown("the Drive helper returned another item; read the file again before a retry")
 	}
+	if !result.LocalRestored {
+		// A helper older than this field replaces the file and does not always
+		// compare the text, so its success is no proof of a restore.
+		return RestoreResult{}, outcomeUnknown("the Drive helper did not confirm the restored text; read the file again before a retry, and update the helper app to the version of the server")
+	}
+	// The client sets the value, so no helper reply can claim an upload.
+	result.UploadState = UploadUnconfirmed
 	return result, nil
 }
 

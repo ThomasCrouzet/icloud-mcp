@@ -147,7 +147,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `unavailable` | `not_text` | The file is binary, not UTF-8, or corrupt. |
 | `conflict` | `already_exists` | The item exists, and a replace needs the `modified` token from `get_drive_item`. |
 | `conflict` | `stale` | The item changed since it was read. Read it again and retry with its new `modified`. A restore of a file version follows the same rule. |
-| `not_found` | `version_not_found` | The `version_id` of a file version tool matches no version of the file. List the versions again. An empty list is not a fault: a normal write creates no version. |
+| `not_found` | `version_not_found` | The `version_id` of a file version tool matches no version of the file. List the versions again. An empty list is not a fault: the list shows only the versions stored on this Mac. |
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
 | `validation` | `version_type_differs` | A restore refuses a version with another file name extension before any write. Read the version with `read_drive_file_version`, then write its text with `write_drive_file`. |
@@ -156,7 +156,7 @@ tool limits and [macOS helper](macos-helper.md) for setup.
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | The path leaves the root, goes through a symbolic link, or names an item without a download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
-| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch, or iCloud did not report the file as uploaded in 120 seconds after `restore_drive_file_version` (a file that macOS does not report as an iCloud item always waits the full time), or was cancelled or failed after it replaced the file, or its replace failed on a changed file, or returned and left the content as it was and not equal to the version. Read the item again before a retry. |
+| `outcome_unknown` | `unconfirmed` | A create, write, move, delete, or evict lost its reply after dispatch, or iCloud did not report the file as uploaded in 120 seconds after `restore_drive_file_version` (a file that macOS does not report as an iCloud item always waits the full time), or was cancelled or failed after it replaced the file, or its replace failed on a changed file, or returned and left content that is not equal to the version, or the file changed again during the wait, or an older helper reports no read-back. Read the item again before a retry. |
 | `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
 ## Photos

@@ -258,7 +258,7 @@ func TestRestoreVersionIsOneMutatingRequest(t *testing.T) {
 	helper := newFakeHelper()
 	helper.replies[OpRestoreVersion] = map[string]any{
 		"item":  map[string]any{"path": "/a.txt", "name": "a.txt", "kind": "file", "size": 8, "modified": "2026-12-10T21:00:00.000000001Z", "download_state": "current"},
-		"bytes": 8,
+		"bytes": 8, "local_restored": true,
 	}
 	result, err := newClient(helper).RestoreVersion(context.Background(), RestoreArgs{
 		Path: "/a.txt", VersionID: sampleVersionID, Modified: "2026-12-10T20:00:00.123456789Z",
@@ -272,6 +272,44 @@ func TestRestoreVersionIsOneMutatingRequest(t *testing.T) {
 	}
 	if helper.count() != 1 {
 		t.Fatalf("restore sent %d requests, want exactly 1", helper.count())
+	}
+}
+
+// A restore reports what is known: the local text, by a read-back of the
+// helper, and never an upload. A helper reply cannot claim one.
+func TestRestoreVersionNeverReportsAConfirmedUpload(t *testing.T) {
+	for _, claimed := range []any{nil, "", "unconfirmed", "confirmed"} {
+		helper := newFakeHelper()
+		reply := map[string]any{
+			"item":  map[string]any{"path": "/a.txt", "name": "a.txt", "kind": "file", "size": 8, "modified": "2026-12-10T21:00:00.000000001Z", "download_state": "current"},
+			"bytes": 8, "local_restored": true,
+		}
+		if claimed != nil {
+			reply["upload_state"] = claimed
+		}
+		helper.replies[OpRestoreVersion] = reply
+		result, err := newClient(helper).RestoreVersion(context.Background(), restoreArgsForTest())
+		if err != nil || !result.LocalRestored || result.UploadState != "unconfirmed" {
+			t.Fatalf("upload_state %v: %+v, err = %v", claimed, result, err)
+		}
+	}
+}
+
+// A success without the read-back is no proof of the restored text. An older
+// helper sends no field at all.
+func TestRestoreVersionWithoutAReadBackIsAnUnknownOutcome(t *testing.T) {
+	for _, readBack := range []any{nil, false} {
+		helper := newFakeHelper()
+		reply := map[string]any{
+			"item":  map[string]any{"path": "/a.txt", "name": "a.txt", "kind": "file", "size": 8, "modified": "2026-12-10T21:00:00.000000001Z", "download_state": "current"},
+			"bytes": 8,
+		}
+		if readBack != nil {
+			reply["local_restored"] = readBack
+		}
+		helper.replies[OpRestoreVersion] = reply
+		_, err := newClient(helper).RestoreVersion(context.Background(), restoreArgsForTest())
+		requireOutcomeUnknown(t, "no read-back", err, helper.count())
 	}
 }
 
@@ -299,7 +337,7 @@ func TestRestoreVersionRefusesAnotherItemInTheReply(t *testing.T) {
 	helper := newFakeHelper()
 	helper.replies[OpRestoreVersion] = map[string]any{
 		"item":  map[string]any{"path": "/b.txt", "name": "b.txt", "kind": "file", "size": 8, "modified": "2026-12-10T21:00:00.000000001Z", "download_state": "current"},
-		"bytes": 8,
+		"bytes": 8, "local_restored": true,
 	}
 	_, err := newClient(helper).RestoreVersion(context.Background(), RestoreArgs{
 		Path: "/a.txt", VersionID: sampleVersionID, Modified: "2026-12-10T20:00:00.123456789Z",
@@ -377,7 +415,7 @@ func (p *deadlineProbe) RoundTrip(ctx context.Context, _ string, _ []byte) ([]by
 	p.exchange = machelper.ExchangeTimeoutFrom(ctx)
 	payload, _ := json.Marshal(map[string]any{"v": ProtocolVersion, "ok": true, "result": map[string]any{
 		"item":  map[string]any{"path": "/a.txt", "name": "a.txt", "kind": "file", "size": 1, "modified": "2026-12-10T21:00:00.000000001Z", "download_state": "current"},
-		"bytes": 1,
+		"bytes": 1, "local_restored": true,
 	}})
 	return append(payload, '\n'), nil
 }

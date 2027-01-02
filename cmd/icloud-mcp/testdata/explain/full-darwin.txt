@@ -16,7 +16,7 @@ resource-scopes: not set
 mail-send: recipient policy set to exact addresses (1 configured, values not shown)
 platform-warnings: none
 tools: 70
-tools-list-bytes: 151348
+tools-list-bytes: 151347
 tool-names:
   add_photos_to_album
   calendar_capabilities

@@ -185,7 +185,8 @@ public struct DriveVersionList: Sendable, Equatable {
     }
 }
 
-/// The file after a restore, and the size of the restored content.
+/// The file after a restore, and the size of the restored content. The store
+/// returns it only when a read-back found the text of the version in the file.
 public struct DriveRestore: Sendable, Equatable {
     public var item: DriveItem
     public var bytes: Int

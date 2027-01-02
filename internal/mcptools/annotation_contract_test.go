@@ -81,7 +81,7 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		"write_drive_file":    {true, false},
 		"move_drive_item":     {true, false},
 		"evict_drive_item":    {false, true},
-		// A restore replaces the current text and leaves no version of it. A
+		// A restore replaces the current text, and no tool can undo it. A
 		// repeat with the old modified value is refused as stale.
 		"restore_drive_file_version": {true, false},
 		"delete_drive_item":          {true, true},

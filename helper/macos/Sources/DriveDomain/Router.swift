@@ -343,6 +343,12 @@ public struct DriveRouter: Sendable {
         var object = JSONObject()
         object["item"] = restore.item.json
         object["bytes"] = .number(Double(restore.bytes))
+        // The store returns only after it read the file back and found the
+        // text of the version. Every other end of a restore is an error.
+        object["local_restored"] = .bool(true)
+        // Decision 0013: no macOS signal names the content of one change, so
+        // the upload of this restore is never reported as confirmed.
+        object["upload_state"] = .string("unconfirmed")
         return .object(object)
     }
 
@@ -472,7 +478,7 @@ public struct DriveRouter: Sendable {
             // answer outcome_unknown for a mutation.
             return .timeout(
                 ErrorReason.changeUnconfirmed,
-                "the restore replaced the file, but the helper could not read the result; read the file again before a retry"
+                "the restore changed the file, but the helper could not confirm the restored text; read the file again before a retry"
             )
         case .uploadUnconfirmed:
             // The helper stops waiting but cannot cancel the change, so it

@@ -590,6 +590,8 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         }
         try ensureLocal(resolved.version)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: resolved.version.url.path)[.size] as? Int) ?? 0
+        // The modification time of the restored text, read in the coordination.
+        var restored: DriveModified?
         // The stale check runs inside the coordination, on the nanosecond
         // token, so a change that lands after the caller read the file is a
         // conflict and the version never replaces newer content.
@@ -601,13 +603,12 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             guard modified.text == ifModified else {
                 throw DriveStoreError.stale(current: modified.text)
             }
-            // Rule (N7, N9, R3-1): the state of the file decides, never the
-            // result of the system call alone. Apple documents an in-place
-            // overwrite and names no state after a throw. The state is read
-            // again here, in the same coordination, so no other writer can
-            // change it between the call and the read.
+            // Rule: the state of the file decides, never the result of the
+            // system call alone. Apple documents an in-place overwrite and
+            // names no state after a throw. The state is read again here, in
+            // the same coordination, so no other writer can change it between
+            // the call and the read.
             //
-            // The two paths use different signs of a change.
             //   - The call threw: "unchanged" is proven only when the inode,
             //     size, modification date, and change date are all equal to
             //     the values from before. The change date moves on every
@@ -615,21 +616,14 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             //     proven unchanged file keeps the plain failure, and the
             //     caller may retry. A state that cannot be read is an unknown
             //     outcome too.
-            //   - The call returned: the inode, size, and modification date
-            //     decide whether the file changed. The change date is left
-            //     out, because an extended attribute written by another
-            //     process moves it without any change of the text. A file that
-            //     changed is a success. When the three are equal, the bytes
-            //     decide: a file that already equals the version is a success,
-            //     because the restore had nothing to change. Any other bytes
-            //     are an unknown outcome, and the upload wait never runs for
-            //     it. A version with the same text or the same date is
-            //     therefore no false alarm.
+            //   - The call returned: the bytes decide. The file has to hold
+            //     exactly the text of the version. This read-back is what the
+            //     result reports as local_restored. Any other bytes are an
+            //     unknown outcome, and the upload wait never runs for them.
             //
-            // The byte compare is not cancellable and not bounded in time, so
-            // the coordination blocks other writers for a time that grows
-            // with the file size, but it runs only when the replace returned
-            // and the file shows no change, never on a normal restore.
+            // The read-back takes a time that grows with the file size, and
+            // the coordination blocks other writers for that time. It stops
+            // when the server abandons the work.
             let before = FileState(path: url.path)
             var replaceFailed = false
             do {
@@ -644,18 +638,22 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
                 }
                 throw DriveStoreError.restoreResultUnknown
             }
-            guard let after else { throw DriveStoreError.restoreResultUnknown }
-            let contentMoved = before.map { !$0.sameContentSigns(as: after) } ?? false
-            if !contentMoved,
-               !FileManager.default.contentsEqual(atPath: url.path, andPath: resolved.version.url.path) {
+            guard after != nil, try Self.sameContent(url, resolved.version.url) else {
                 throw DriveStoreError.restoreResultUnknown
             }
+            restored = DriveModified(path: url.path)
         }
         // The file changed on this Mac. From here every failure is an unknown
         // outcome, and the helper never repeats the write.
         do {
             try waitForUpload(target.url, seconds: uploadWait)
-            return DriveRestore(item: try item(at: path), bytes: bytes)
+            let final = try item(at: path)
+            // A file that changed again during the wait no longer holds the
+            // text that the read-back saw, and the result must not say so.
+            guard let restored, final.modified == restored else {
+                throw DriveStoreError.restoreResultUnknown
+            }
+            return DriveRestore(item: final, bytes: bytes)
         } catch DriveStoreError.uploadUnconfirmed {
             throw DriveStoreError.uploadUnconfirmed
         } catch let error as HelperError where error.code == .timeout {
@@ -663,6 +661,36 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
             throw error
         } catch {
             throw DriveStoreError.restoreResultUnknown
+        }
+    }
+
+    /// Bytes that the read-back of a restore compares at a time.
+    private static let compareChunkBytes = 1024 * 1024
+
+    /// True when two items hold the same bytes. It compares regular files in
+    /// chunks, so it uses bounded memory and stops on a cancel. A package is a
+    /// folder, and FileManager compares it as a whole.
+    static func sameContent(_ lhs: URL, _ rhs: URL) throws -> Bool {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: lhs.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            return FileManager.default.contentsEqual(atPath: lhs.path, andPath: rhs.path)
+        }
+        guard let left = try? FileHandle(forReadingFrom: lhs) else { return false }
+        defer { try? left.close() }
+        guard let right = try? FileHandle(forReadingFrom: rhs) else { return false }
+        defer { try? right.close() }
+        while true {
+            try checkNotCancelled(WorkCancellation.current)
+            // The chunks are released on each turn.
+            let more: Bool? = autoreleasepool {
+                guard let a = try? left.read(upToCount: compareChunkBytes) ?? Data(),
+                      let b = try? right.read(upToCount: compareChunkBytes) ?? Data(),
+                      a == b
+                else { return nil }
+                return !a.isEmpty
+            }
+            guard let more else { return false }
+            if !more { return true }
         }
     }
 
@@ -674,22 +702,15 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// `uploadUnconfirmed`. A transient error is normal here: the probe saw
     /// one before the upload landed.
     ///
-    /// Known limit (F6, N10): Apple documents `ubiquitousItemIsUploadedKey` as
-    /// "a Boolean value that indicates whether the system uploads the item's
-    /// data to iCloud storage", and says the value is true "if the system
-    /// uploads this item to iCloud" (read 2026-12-22,
-    /// https://developer.apple.com/documentation/foundation/urlresourcekey/ubiquitousitemisuploadedkey).
-    /// The flag belongs to the item, not to one change. Right after the replace
-    /// it can still hold its value from before the restore, and the wait can
-    /// end early. This code does not claim more than the flag states. The live
-    /// check of the restore covers it.
+    /// The end of this wait never proves the upload of the restored text.
+    /// Decision 0013 records the measurement of 2027-01-02: the flag belongs to
+    /// the item, it kept its old value for up to 0.3 seconds after a restore,
+    /// and no public call names the content that reached iCloud. So a restore
+    /// always reports upload_state unconfirmed. The wait only tells a file that
+    /// iCloud reports as uploaded from one that it does not.
     ///
-    /// The same page says not to poll the key inside a coordination block, and
-    /// to use `NSMetadataQuery` or an `NSFilePresenter` delegate to be told
-    /// when the status changes. This wait polls outside any coordination
-    /// block. `NSMetadataQuery` is the documented way a later version could
-    /// wait. The page names no signal for the content of one change, so that
-    /// would not remove the limit.
+    /// Apple says not to poll the key inside a coordination block. This wait
+    /// polls outside any coordination block.
     ///
     /// A file that macOS does not report as an iCloud item reports no
     /// `isUbiquitousItem` value (nil, not false) on the test Mac. That is not
@@ -937,15 +958,6 @@ struct FileState: Equatable {
         modifiedNanoseconds = Int(info.st_mtimespec.tv_nsec)
         changedSeconds = Int(info.st_ctimespec.tv_sec)
         changedNanoseconds = Int(info.st_ctimespec.tv_nsec)
-    }
-
-    /// True when the inode, size, and modification date are equal. The change
-    /// date is not compared: an extended attribute moves it with no change of
-    /// the content.
-    func sameContentSigns(as other: FileState) -> Bool {
-        inode == other.inode && size == other.size
-            && modifiedSeconds == other.modifiedSeconds
-            && modifiedNanoseconds == other.modifiedNanoseconds
     }
 }
 

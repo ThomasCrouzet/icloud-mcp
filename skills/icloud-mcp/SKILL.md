@@ -115,11 +115,12 @@ it, so re-read it before a retry.
 
 Drive files use `modified`. `get_drive_item` returns it. `restore_drive_file_version`
 needs `path`, a `version_id` from `list_drive_file_versions`, and the current
-`modified`. A restore is destructive: the replaced text becomes no version.
-A normal write creates no version, so an empty list is not a fault. Pass
+`modified`. A restore is destructive, and this server cannot undo it. The list
+shows only the versions stored on this Mac, so an empty list is not a fault. Pass
 `version_id` back unchanged. After `outcome_unknown`, read the file with
 `get_drive_item` before any retry. The tool waits up to 120
-seconds. A success proves the text on this Mac, not its upload to iCloud.
+seconds. A success has `local_restored` true, which proves the text on this Mac.
+`upload_state` is always `unconfirmed`: never report the upload as done.
 
 Mail identity is the triple `mailbox`, `uid_validity`, `uid`. Reads never mark a
 message as seen. `set_message_flags` takes `expected_modseq` when CONDSTORE is
