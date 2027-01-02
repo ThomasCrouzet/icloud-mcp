@@ -746,7 +746,7 @@ private final class PlaceholderBox: @unchecked Sendable {
 }
 
 /// Carries the outcome of one library change across a PhotoKit callback.
-private final class FailureBox: @unchecked Sendable {
+final class FailureBox: @unchecked Sendable {
     private let lock = NSLock()
     private var message: String?
 
@@ -754,7 +754,14 @@ private final class FailureBox: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !success else { return }
-        message = error?.localizedDescription ?? "Photos refused the change"
+        message = Self.text(error)
+    }
+
+    /// The text that the caller sees. The description of an error can name the
+    /// file of an import, so only the domain and the code leave the helper.
+    private static func text(_ error: Error?) -> String {
+        guard let error = error as NSError? else { return "Photos refused the change" }
+        return "Photos refused the change (\(error.domain) \(error.code))"
     }
 
     func failure() -> String? {

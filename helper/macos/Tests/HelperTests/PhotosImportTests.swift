@@ -758,6 +758,36 @@ final class PhotosImportRouterTests: XCTestCase {
         }
     }
 
+    /// A Cocoa file error names the file in its description and its user info.
+    /// The caller gets the domain and the code only.
+    func testAPhotosErrorNamesNoFile() throws {
+        let path = "/private/var/folders/xx/icloud-mcp-photos-501/import-1.mp4"
+        let error = NSError(domain: NSCocoaErrorDomain, code: 260, userInfo: [
+            NSLocalizedDescriptionKey: "The file \u{201C}beach.mp4\u{201D} at \(path) is missing.",
+            NSLocalizedFailureReasonErrorKey: "beach.mp4",
+            NSFilePathErrorKey: path,
+            NSURLErrorKey: URL(fileURLWithPath: path),
+            NSUnderlyingErrorKey: NSError(domain: "PHPhotosErrorDomain", code: 3302, userInfo: [NSFilePathErrorKey: path]),
+        ])
+        XCTAssertTrue(error.localizedDescription.contains("beach.mp4"))
+        let box = FailureBox()
+        box.set(success: false, error: error)
+        let library = FakePhotoLibrary()
+        library.failure = .failed(try XCTUnwrap(box.failure()))
+        XCTAssertThrowsError(try run(library, .importAsset, importArgs())) { error in
+            let sent = error as? HelperError
+            XCTAssertEqual(sent?.reason, ErrorReason.photoKitError)
+            XCTAssertEqual(sent?.message, "Photos refused the change (NSCocoaErrorDomain 260)")
+        }
+
+        let silent = FailureBox()
+        silent.set(success: false, error: nil)
+        XCTAssertEqual(silent.failure(), "Photos refused the change")
+        let success = FailureBox()
+        success.set(success: true, error: nil)
+        XCTAssertNil(success.failure())
+    }
+
     func testTheNewRefusalsHaveTheirWireReasons() {
         XCTAssertEqual(PhotosRouter.helperError(.albumNotEditable).code, .validation)
         XCTAssertEqual(PhotosRouter.helperError(.albumNotEditable).reason, "album_not_editable")
