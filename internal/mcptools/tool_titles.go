@@ -75,13 +75,16 @@ var toolTitles = map[string]string{
 	"restore_drive_file_version": "Restore Drive file version",
 	"delete_drive_item":          "Delete Drive item",
 
-	"list_photo_albums":   "List photo albums",
-	"search_photos":       "Search photos",
-	"get_photo_metadata":  "Get photo metadata",
-	"export_photo_jpeg":   "Export photo as JPEG",
-	"update_photo":        "Update photo",
-	"create_photo_album":  "Create photo album",
-	"add_photos_to_album": "Add photos to album",
+	"list_photo_albums":        "List photo albums",
+	"search_photos":            "Search photos",
+	"get_photo_metadata":       "Get photo metadata",
+	"export_photo_jpeg":        "Export photo as JPEG",
+	"update_photo":             "Update photo",
+	"create_photo_album":       "Create photo album",
+	"add_photos_to_album":      "Add photos to album",
+	"remove_photos_from_album": "Remove photos from album",
+	"stage_photo":              "Stage photo or video",
+	"import_photo":             "Import photo or video",
 }
 
 // newTool builds a tool with its title from toolTitles. Every tool definition

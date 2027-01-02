@@ -15,8 +15,8 @@ dependencies: reply_message implied by mail.read + mail.send
 resource-scopes: not set
 mail-send: recipient policy set to exact addresses (1 configured, values not shown)
 platform-warnings: none
-tools: 70
-tools-list-bytes: 151348
+tools: 73
+tools-list-bytes: 155982
 tool-names:
   add_photos_to_album
   calendar_capabilities
@@ -55,6 +55,7 @@ tool-names:
   get_reminder
   get_thread
   icloud_capabilities
+  import_photo
   list_address_books
   list_calendars
   list_contact_groups
@@ -67,6 +68,7 @@ tool-names:
   move_message
   read_drive_file
   read_drive_file_version
+  remove_photos_from_album
   rename_mailbox
   reply_message
   restore_drive_file_version
@@ -78,6 +80,7 @@ tool-names:
   send_message
   set_message_flags
   stage_attachment
+  stage_photo
   trash_message
   update_calendar
   update_contact

@@ -191,7 +191,7 @@ effect yourself when you need more. A token never replaces a domain gate.
 | Read iCloud Drive files | `drive.read` | `ICLOUD_MCP_ENABLE_DRIVE=true` on macOS 14 or later |
 | Write or delete iCloud Drive files | `drive.write`, `drive.delete` | the same gate, and `drive.read` |
 | Read photos | `photos.read` | `ICLOUD_MCP_ENABLE_PHOTOS=true` on macOS 14 or later |
-| Change favorites and albums | `photos.write` | the same gate, and `photos.read` |
+| Change favorites and albums, import a small image or video | `photos.write` | the same gate, and `photos.read` |
 
 Reminders, iCloud Drive, and Photos also need one macOS grant each. Run
 `icloud-mcp helper authorize` once at the Mac. See [macOS helper](macos-helper.md).

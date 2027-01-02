@@ -29,7 +29,7 @@ notifications.
 | Mail | Mailbox names, message metadata, message text, attachments, and drafts |
 | Reminders | Lists and reminders, with titles, dates, notes, links, locations, alarms, and recurrence |
 | iCloud Drive | File and folder names, metadata, text content, and earlier versions |
-| Photos | Albums, photo and video metadata, and small JPEG copies. The latitude and longitude of an item only when you set `ICLOUD_MCP_PHOTOS_LOCATION` and a call asks for them |
+| Photos | Albums, photo and video metadata, small JPEG copies, and the small images and videos that a call imports. The latitude and longitude of an item only when you set `ICLOUD_MCP_PHOTOS_LOCATION` and a call asks for them |
 
 Calendar reads are on by default. The default preset of the setup command also
 turns on Contacts reads, and Mail reads after you confirm an iCloud Mail address.
@@ -70,6 +70,10 @@ not sell or share it, because the maintainer does not receive it.
   mailbox name, and the recipients that you allow. It does not write the
   password. Setup keeps a backup of the previous file next to
   it, with all of its previous content.
+- **Staged photos and videos.** `stage_photo` keeps a file in the memory of the
+  server for at most 30 minutes after its last chunk. To import a video, the
+  helper writes it to a private temporary file and deletes that file after the
+  import. See [Photos](photos.md#import).
 - **MCPB bundle settings.** If you install the bundle, your host stores the
   settings that you enter, with the passwords. The bundle marks the passwords as
   sensitive. The host controls how it protects them.

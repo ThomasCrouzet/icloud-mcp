@@ -164,6 +164,21 @@ command has fixed arguments apart from the Apple ID, a 10-second limit, and
 the password arrives on stdout, never in the arguments. See
 [credential storage](setup.md#credential-storage).
 
+## Photos import boundary
+
+`stage_photo` takes content only as base64. It accepts no path and no URL, so a
+call cannot make the server read a local file. The file name is a label: a path
+separator or a control character refuses it, and no process uses it as a path.
+Staged content stays in server memory, with at most 4 files of 1 MiB each.
+
+The helper decodes the content before any change, and it compares the real type
+with the declared one. A video decoder follows no reference to another file or
+host. PhotoKit needs a file for a video, so the helper writes one with mode 0600
+and an exclusive lock in `<user temp dir>/icloud-mcp-photos-<uid>/`, mode 0700.
+It refuses a directory that is a symbolic link, or that other users can read. It
+removes the file when PhotoKit ends the change, and after each refusal. Each
+helper start removes the files that a crash left.
+
 ## macOS helper boundary
 
 The macOS helper domains are off by default and work only in a darwin build.

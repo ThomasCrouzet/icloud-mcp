@@ -1,10 +1,10 @@
 # Photos
 
-Photos tools read the local Photos library of the Mac and change favorite and
-hidden flags and albums. They run on macOS 14 or later, in the user session, through the
+Photos tools read the local Photos library of the Mac, change favorite and
+hidden flags and albums, and import one small image or video. They run on macOS 14 or later, in the user session, through the
 signed [macOS helper](macos-helper.md). The helper uses PhotoKit, and it owns
-the Photos grant. The server never reads a photo file and never contacts
-iCloud.
+the Photos grant. The server never reads a photo file from the disk and never
+contacts iCloud.
 
 On Linux and Windows the domain reads nothing. The capability plan has no
 platform switch, so an explicit `ICLOUD_MCP_ENABLE_PHOTOS` gate and its tokens
@@ -40,6 +40,9 @@ access. The `authorization` value is `full_access`, `limited`, `denied`,
 | `update_photo` | `photos.write` | Sets the favorite or hidden flag |
 | `create_photo_album` | `photos.write` | Creates one album; an optional `idempotency_key` makes a retry safe |
 | `add_photos_to_album` | `photos.write` | Adds one photo or video to one album |
+| `remove_photos_from_album` | `photos.write` | Takes one photo or video out of one personal album; the item stays in the library |
+| `stage_photo` | `photos.write` | Puts one image or video in server memory, in base64 chunks |
+| `import_photo` | `photos.write` | Imports one staged file, and optionally adds it to one personal album; an optional `idempotency_key` makes a retry safe |
 
 Global read-only removes every write tool. `photos.write` needs
 `photos.read`.
@@ -64,6 +67,63 @@ another album that refuses changes (for example a smart album, or a legacy
 album that PhotoKit marks read only), fails with code `internal_error`, reason
 `photokit_error`, and message `the album does not allow changes`.
 
+`remove_photos_from_album` never deletes an item from the library. An item that
+is not in the album is a success, without a change request. After a change, the
+helper reads the album and the library back: the item must be out of the album
+and still in the library, or the call returns `outcome_unknown`. A shared album
+is refused with `shared_album_read_only`, and a smart album with
+`album_not_editable`. The helper checks the album before the change request, and
+again inside it.
+
+## Import
+
+An import has two steps:
+
+1. `stage_photo` takes the file as standard padded base64. The first call sets
+   `filename` and `content_type`, and returns a `handle`. Each later call sends
+   the next chunk with that handle. Compare the returned `size` and `sha256`
+   with the source file.
+2. `import_photo` takes the `handle`, and optionally an `album_id`.
+
+The content types are `image/jpeg`, `image/heic`, `image/png`, `video/mp4`, and
+`video/quicktime`. The bytes of the file pass through the model, so a file is at
+most 1 MiB. A Mail attachment can have 2 MiB, but the import sends the whole
+file to the helper in one request line of at most 2 MiB, and base64 adds one
+third. Use the Photos app for a larger file.
+
+The helper checks the content before any change, because PhotoKit accepts a
+damaged image:
+
+- The real type must equal `content_type`. The file name extension proves
+  nothing.
+- The file must be complete. The helper reads the structure of the file to its
+  end.
+- An image must decode completely, and have at most 50 million pixels.
+- A video must have a readable duration and a video track, and refer to no other
+  file.
+
+A refusal returns `validation` with reason `invalid_media`. `filename` must be a
+plain name of at most 255 bytes, without a path separator (`/`, `\`, or `:`) or
+a control character. Photos stores it as the original file name.
+
+When the call names an album, the same change imports the item and adds it to the
+album. If the album disappeared, nothing is imported. The result is a success
+only when the helper reads back the new item, its media type, and its place in
+the album.
+
+Photos finds no duplicates: two imports of the same file make two items. So an
+import that succeeded, or that can have landed (`outcome_unknown` or
+`internal_error`), uses up its handle, and a repeat with the same handle returns
+`not_found` with reason `staged_file_missing`. A refused file stays staged, so
+you can correct the album and repeat. With an `idempotency_key`, the same key,
+handle, and album return the original outcome, also after the handle is used up.
+Another handle or album with the same key is refused with `conflict`.
+
+Staged files stay in server memory. They expire 30 minutes after their last
+chunk, and at a restart. PhotoKit reads a video only from a file, so the helper
+writes a video to one private temporary file and removes it after the import.
+See [security](security.md#photos-import-boundary).
+
 ## Bounds
 
 | Limit | Value |
@@ -73,7 +133,11 @@ album that PhotoKit marks read only), fails with code `internal_error`, reason
 | Longest side of an exported JPEG | 512 by default, 64 to 1,024 |
 | Encoded JPEG | 128 KiB; the base64 form stays below the 256 KiB result budget |
 | Album title | 255 bytes |
-| Idempotency key of `create_photo_album` | 255 bytes; known outcomes stay 15 minutes, uncertain ones 24 hours |
+| Staged file | 1 MiB, in chunks of at most 524,288 base64 characters |
+| Staged files at one time | 4; each expires 30 minutes after its last chunk |
+| File name of an import | 255 bytes |
+| Pixels of an imported image | 50,000,000 |
+| Idempotency key of `create_photo_album` and `import_photo` | 255 bytes; known outcomes stay 15 minutes, uncertain ones 24 hours |
 
 A search returns `next_offset` when the limit cut the result. Pass it back as
 `offset` for the next page. Results are ordered by creation date, newest first.
@@ -87,7 +151,9 @@ change can still land after the answer. Read the albums or the photo again
 before a retry. For `create_photo_album`, repeat the call with the same
 `idempotency_key` and the same title: the server returns the saved outcome
 instead of creating a second album. Never repeat it with a new key on a guess,
-because a call without a key creates a second album with the same title.
+because a call without a key creates a second album with the same title. After
+an uncertain `import_photo`, search the newest photos before you stage the file
+again: a new import can make a second copy.
 
 ## Sensitive data
 
@@ -129,7 +195,10 @@ With a restricted scope:
   identifier does not show its albums without an unbounded scan. Use an
   unscoped `photos.read` grant for those two tools.
 - `create_photo_album` is refused: a new album is inside no scope.
-- `add_photos_to_album` needs an allowed `album_id`.
+- `add_photos_to_album` and `remove_photos_from_album` need an allowed
+  `album_id`.
+- `import_photo` needs an allowed `album_id`. An import without an album is
+  refused.
 
 ## Error codes
 
@@ -142,13 +211,18 @@ Photos uses the public codes and adds `details.reason`. See
 | `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
 | `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
 | `validation` | `shared_album_read_only` | The album is an iCloud Shared Album. Add the photo to a personal album, or change the shared album in the Photos app. |
-| `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`. |
+| `validation` | `album_not_editable` | A removal or an import named a smart album, or an album that Photos does not let the helper change. Use a personal album. |
+| `validation` | `invalid_media` | The staged content is damaged, incomplete, or not of its `content_type`. Stage a correct file. |
+| `not_found` | `staged_file_missing` | The handle is unknown, expired, or used up. Search the photos for the earlier import first. |
+| `rate_limited` | none | Four files are staged. Import one, or wait for an expiry. |
+| `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or an import under a scope names no album. |
 | `authorization` | `location_not_enabled` | The call sets `include_location`, but `ICLOUD_MCP_PHOTOS_LOCATION` is not `true`. |
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
+| `payload_too_large` | none | The staged file is above 1 MiB. |
 | `validation` | `invalid_field` | A date has no offset, a media type is unknown, or a flag is missing. |
-| `conflict` | none | The `idempotency_key` was reused with a different title, is still pending, or the key cache is full. Retry with the same key and title, or read the albums before a new key. |
+| `conflict` | none | The `idempotency_key` was reused with other parameters, is still pending, or the key cache is full; or another import uses the staged file. Retry with the same key and parameters, or read the albums or the photos before a new key. |
 | `outcome_unknown` | `unconfirmed` | The library did not confirm the change in time. Read the albums or the photo again before a retry. |
 | `internal_error` | `photokit_error` | A PhotoKit call failed, or a non-shared album refused a change. Report it with redacted logs. Read the album or photo before a retry. |
 
@@ -158,13 +232,12 @@ Photos uses the public codes and adds `details.reason`. See
   name. Date, album, media type, favorite, hidden, and source type are the
   filters.
 - The write surface is deliberately small. Caption, keyword, and rating edits
-  need macOS 27 evidence, and delete needs a proven confirmation flow. Removal
-  from an album and import wait for a live run on macOS. See
+  need macOS 27 evidence, and delete needs a proven confirmation flow. See
   [decision 0009](decisions/0009-photos-write-deferral.md) and
   [probe 0013](research/0013-photos-write-live-20270102.md).
 - Shared albums stay read only. `list_photo_albums` returns an iCloud Shared
   Album (PhotoKit subtype `albumCloudShared`) with kind `shared_album`, and
-  `kind: "shared_album"` lists only those. `add_photos_to_album` refuses a
+  `kind: "shared_album"` lists only those. Each album write and import refuses a
   shared album with code `validation` and reason `shared_album_read_only`,
   before any change request. Its assets read and export like any other asset.
   The `kind` filter needs a helper of the same release: an older helper
@@ -195,16 +268,23 @@ Photos uses the public codes and adds `details.reason`. See
   asset that a change can reach.
 - The estimated album count can differ from the real count, because the
   library reports an estimate.
-- The `idempotency_key` of `create_photo_album` lives in process memory only.
+- The completeness check of a PNG, HEIC, MP4, or QuickTime file reads the
+  structure of the file. Damage inside a file of the right length is not always
+  found: macOS decodes such an image without an error.
+- `remove_photos_from_album` and `import_photo` need the helper of the same
+  release. An older helper answers `validation` with reason `unknown_op`.
+- The `idempotency_key` of `create_photo_album` and `import_photo` lives in
+  process memory only.
   The key is released after 15 minutes for a known outcome, after 24 hours for
-  an uncertain one, and at a restart. A retry can then create a second album.
-  The release of a key does not prove that the first write failed. Read the albums with `list_photo_albums` before you
-  choose a new key.
+  an uncertain one, and at a restart. A retry can then create a second album or
+  a second copy. The release of a key does not prove that the first write failed.
+  Read the albums or the photos before you choose a new key.
 
 ## Evidence
 
 The argument rules, the router, and the error mapping have Swift tests that run
-on macOS with a fake library, and the wire client, the bounds, the image
+on macOS with a fake library, the content checks have Swift tests with files that
+the system encoders make, and the wire client, the bounds, the image
 decode, and the location rule have Go tests. A live check needs a real grant
 for `IcloudMcpHelper.app` and a dedicated test album; it is recorded in the
 campaign evidence, not in this page.

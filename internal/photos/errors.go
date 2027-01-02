@@ -24,6 +24,8 @@ const (
 	CodeProtocolError   = helperclient.CodeProtocolError
 	CodeOutcomeUnknown  = helperclient.CodeOutcomeUnknown
 	CodeInternal        = helperclient.CodeInternal
+	// CodeRateLimited marks a full staging store. The helper never sends it.
+	CodeRateLimited = Code("rate_limited")
 )
 
 // Stable reasons. The machine reasons come from the shared client. The helper
@@ -49,6 +51,15 @@ const (
 	// ReasonSharedAlbumReadOnly marks a write to a shared album, with code
 	// validation. The helper refuses it before any change request.
 	ReasonSharedAlbumReadOnly = "shared_album_read_only"
+	// ReasonAlbumNotEditable marks a removal or an import that names a smart
+	// album, or an album that PhotoKit does not let the helper change.
+	ReasonAlbumNotEditable = "album_not_editable"
+	// ReasonInvalidMedia marks an import whose content is damaged, incomplete,
+	// or of another type than the declared one.
+	ReasonInvalidMedia = "invalid_media"
+	// ReasonStagedFileMissing marks a staging handle that names no file. It is
+	// a client reason: the helper never sends it.
+	ReasonStagedFileMissing = "staged_file_missing"
 	// ReasonFilterUnsupported marks a list_albums kind filter that the
 	// installed helper does not know, with code unavailable. It is a client
 	// reason: the helper never sends it. Only a helper update clears it.
