@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ThomasCrouzet/icloud-mcp/internal/helperclient"
@@ -334,9 +335,103 @@ func TestAReservedFileBelongsToOneImport(t *testing.T) {
 	wantCode(t, "second import", err, CodeConflict)
 	_, err = store.add(StageArgs{Handle: staged.Handle, Data: "AAAA"}, after)
 	wantCode(t, "chunk", err, CodeConflict)
-	store.finish(staged.Handle, false)
+	store.finish(staged.Handle, false, now)
 	if _, err := store.reserve(staged.Handle, now); err != nil {
 		t.Fatalf("after a refusal: %v", err)
+	}
+}
+
+// stagedCount reads the store after every timer that is due has run.
+func stagedCount(s *stagingStore) int {
+	synctest.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.files)
+}
+
+// The content leaves memory at the deadline, without another call. The bubble
+// of synctest has its own clock, and the test fails if a goroutine stays.
+func TestAStagedFileLeavesMemoryAtItsDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := newClient(newFakeHelper())
+		staged := stageFile(t, client, "image/jpeg", []byte("abc"))
+		stageFile(t, client, "image/jpeg", []byte("other"))
+		time.Sleep(StagedFileTTL - time.Second)
+		if count := stagedCount(&client.staging); count != 2 {
+			t.Fatalf("files before the deadline = %d, want 2", count)
+		}
+		// A later chunk moves the deadline of its own file only.
+		later, err := client.Stage(t.Context(), StageArgs{Handle: staged.Handle, Data: "AAAA"})
+		if err != nil || !later.ExpiresAt.Equal(time.Now().Add(StagedFileTTL)) {
+			t.Fatalf("later chunk = %+v, err = %v", later, err)
+		}
+		time.Sleep(time.Second)
+		if count := stagedCount(&client.staging); count != 1 {
+			t.Fatalf("files after the first deadline = %d, want 1", count)
+		}
+		if _, ok := client.Staged(staged.Handle); !ok {
+			t.Fatal("the later chunk did not move the deadline")
+		}
+		time.Sleep(StagedFileTTL - time.Second)
+		if count := stagedCount(&client.staging); count != 0 {
+			t.Fatalf("files after the last deadline = %d, want 0", count)
+		}
+	})
+}
+
+// A deadline that passes during an import leaves the file to this import. A
+// refusal after the deadline drops it, and one before the deadline keeps it
+// until then.
+func TestADeadlineDuringAnImportWaitsForItsEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := newClient(newFakeHelper())
+		store := &client.staging
+		late := stageFile(t, client, "image/jpeg", []byte("abc")).Handle
+		file, err := store.reserve(late, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(StagedFileTTL + time.Second)
+		if count := stagedCount(store); count != 1 || string(file.data) != "abc" {
+			t.Fatalf("files during the import = %d, data = %q", count, file.data)
+		}
+		store.finish(late, false, time.Now())
+		if count := stagedCount(store); count != 0 {
+			t.Fatalf("files after a late refusal = %d, want 0", count)
+		}
+
+		early := stageFile(t, client, "image/jpeg", []byte("abc")).Handle
+		if _, err := store.reserve(early, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		store.finish(early, false, time.Now())
+		if count := stagedCount(store); count != 1 {
+			t.Fatalf("files after a refusal in time = %d, want 1", count)
+		}
+		time.Sleep(StagedFileTTL)
+		if count := stagedCount(store); count != 0 {
+			t.Fatalf("files after the deadline = %d, want 0", count)
+		}
+	})
+}
+
+// Staged names the file for a confirmation prompt, without its content.
+func TestStagedNamesAFileUntilItIsGone(t *testing.T) {
+	helper := newFakeHelper()
+	helper.replies[OpImportAsset] = importedReply("image", nil)
+	client := newClient(helper)
+	if file, ok := client.Staged("stg_" + strings.Repeat("0", 32)); ok || file != (StagedFile{}) {
+		t.Fatalf("unknown handle = %+v, %v", file, ok)
+	}
+	handle := stageFile(t, client, "image/png", []byte("abc")).Handle
+	if file, ok := client.Staged(handle); !ok || file != (StagedFile{Filename: "icloud-mcp-test.jpg", ContentType: "image/png"}) {
+		t.Fatalf("staged = %+v, %v", file, ok)
+	}
+	if _, err := client.Import(context.Background(), ImportArgs{Handle: handle}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := client.Staged(handle); ok {
+		t.Fatal("an imported file is still named")
 	}
 }
 

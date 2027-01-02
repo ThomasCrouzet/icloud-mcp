@@ -28,7 +28,8 @@ const (
 	MaxStageChunkBase64 = 512 << 10
 	// MaxStagedFiles bounds the staged files, and so the staging memory.
 	MaxStagedFiles = 4
-	// StagedFileTTL is the life of a staged file after its last chunk.
+	// StagedFileTTL is the life of a staged file after its last chunk. A timer
+	// drops the file then, so its content does not wait for another call.
 	StagedFileTTL = 30 * time.Minute
 	// MaxFilenameBytes bounds the file name.
 	MaxFilenameBytes = 255
@@ -81,6 +82,18 @@ func (c *Client) Stage(_ context.Context, args StageArgs) (StageResult, error) {
 	return c.staging.add(args, time.Now())
 }
 
+// StagedFile names one staged file for a confirmation prompt.
+type StagedFile struct {
+	Filename    string
+	ContentType string
+}
+
+// Staged returns the name and the type of a staged file, as its first chunk
+// set them. No later chunk can change them.
+func (c *Client) Staged(handle string) (StagedFile, bool) {
+	return c.staging.name(handle, time.Now())
+}
+
 // Import sends one staged file to the helper, which checks the content and
 // imports it. A file that can have reached the library is released, so a
 // repeat of the call cannot import it again. A refused file stays staged.
@@ -95,7 +108,7 @@ func (c *Client) Import(ctx context.Context, args ImportArgs) (ImportResult, err
 		return ImportResult{}, err
 	}
 	release := true
-	defer func() { c.staging.finish(args.Handle, release) }()
+	defer func() { c.staging.finish(args.Handle, release, time.Now()) }()
 	reply := importReply{albumID: args.AlbumID, mediaType: strings.SplitN(file.contentType, "/", 2)[0]}
 	err = c.helper.Call(ctx, OpImportAsset, importArgs{
 		Data:     base64.StdEncoding.EncodeToString(file.data),
@@ -163,7 +176,7 @@ func (r *removeReply) Check() error {
 	return nil
 }
 
-// stagingStore keeps the staged files in memory only.
+// stagingStore keeps the staged files in memory only, each until its deadline.
 type stagingStore struct {
 	mu    sync.Mutex
 	files map[string]*stagedFile
@@ -174,6 +187,8 @@ type stagedFile struct {
 	contentType string
 	data        []byte
 	expires     time.Time
+	// timer drops the file at expires. Each chunk replaces it.
+	timer *time.Timer
 	// reserved is true while an import uses the file.
 	reserved bool
 }
@@ -224,7 +239,7 @@ func (s *stagingStore) add(args StageArgs, now time.Time) (StageResult, error) {
 		return StageResult{}, &helperclient.Error{Code: CodePayloadTooLarge, Message: "the staged file exceeds the 1 MiB size limit"}
 	}
 	file.data = append(file.data, chunk...)
-	file.expires = now.Add(StagedFileTTL)
+	s.setDeadlineLocked(handle, file, now)
 	if s.files == nil {
 		s.files = make(map[string]*stagedFile)
 	}
@@ -253,23 +268,60 @@ func (s *stagingStore) reserve(handle string, now time.Time) (*stagedFile, error
 	return file, nil
 }
 
-// finish ends the reservation and drops the file when release is true.
-func (s *stagingStore) finish(handle string, release bool) {
+// finish ends the reservation. It drops the file when release is true, or when
+// the deadline passed during the import.
+func (s *stagingStore) finish(handle string, release bool, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if release {
-		delete(s.files, handle)
-	} else if file := s.files[handle]; file != nil {
-		file.reserved = false
+	file := s.files[handle]
+	if file == nil {
+		return
 	}
+	file.reserved = false
+	if release {
+		s.dropLocked(handle, file)
+	}
+	s.expireLocked(now)
 }
 
+func (s *stagingStore) name(handle string, now time.Time) (StagedFile, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked(now)
+	file := s.files[handle]
+	if file == nil {
+		return StagedFile{}, false
+	}
+	return StagedFile{Filename: file.filename, ContentType: file.contentType}, true
+}
+
+// setDeadlineLocked starts the life of the file again. A timer that fired
+// before the lock was free finds a later deadline and drops nothing.
+func (s *stagingStore) setDeadlineLocked(handle string, file *stagedFile, now time.Time) {
+	if file.timer != nil {
+		file.timer.Stop()
+	}
+	file.expires = now.Add(StagedFileTTL)
+	file.timer = time.AfterFunc(StagedFileTTL, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.expireLocked(time.Now())
+	})
+}
+
+// expireLocked drops each file whose deadline passed. An import keeps its
+// reserved file, and finish drops it then.
 func (s *stagingStore) expireLocked(now time.Time) {
 	for handle, file := range s.files {
 		if !file.reserved && !now.Before(file.expires) {
-			delete(s.files, handle)
+			s.dropLocked(handle, file)
 		}
 	}
+}
+
+func (s *stagingStore) dropLocked(handle string, file *stagedFile) {
+	file.timer.Stop()
+	delete(s.files, handle)
 }
 
 func unknownHandle() error {
