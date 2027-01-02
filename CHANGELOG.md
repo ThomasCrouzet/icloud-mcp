@@ -31,7 +31,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `photos.write` now also grants album removal and import. Both need the helper
   app of the same release. (#441)
 - The Photos guide states that hiding a photo needs a confirmation at the Mac,
-  holds later Photos changes of the helper, and can put the item out of reach
+  can hold later Photos changes of the helper, and can put the item out of reach
   of the tools. (#441)
 - The `full` preset has 74 tools on macOS, and its `tools/list` ceiling is now
   166,021 bytes. (#440, #441)

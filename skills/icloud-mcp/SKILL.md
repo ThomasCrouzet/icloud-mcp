@@ -58,7 +58,7 @@ To import, send the file to `stage_photo` in base64 chunks, compare the returned
 its handle. After `outcome_unknown`, search the photos before you stage the file
 again. `remove_photos_from_album` keeps the item in the library. No tool deletes
 a photo. `update_photo` with `hidden: true` needs a person to confirm at the Mac;
-until then, later Photos changes return `outcome_unknown` and can land late. A
+until then, later Photos changes can return `outcome_unknown` and land late. A
 hidden item is then out of reach of every tool.
 
 ## Permissions

@@ -102,7 +102,7 @@ same Mac.
 |------|--------|
 | JPEG cut at 34 to 95 percent | ImageIO returns an image. The source status is an error after a full decode only |
 | JPEG without its last one or two bytes | An image, and a complete status |
-| PNG or HEIC, cut or damaged at any place | An image, and a complete status |
+| PNG or HEIC, cut at 34 to 95 percent, without its last 1, 2, or 12 bytes, or damaged in the middle | An image, and a complete status |
 | MP4 with its index first, cut | AVFoundation reads the duration and the video track |
 | MOV with its index last, cut | AVFoundation error -11829 |
 | Playlist text or JPEG bytes as an MP4 | AVFoundation error -11829 |
@@ -172,26 +172,26 @@ The macOS run confirms each point.
 
 The run used the Go server and an ad hoc signed helper of the commits of #441,
 over stdio, on the Mac of section 1. A person accepted the Photos prompt. Each
-run made one new personal album `icloud-mcp-test-` plus 8 characters. The same
-helper build served both runs.
+run made one new personal album `icloud-mcp-test-` plus 8 characters.
 
 ### Run 1
 
 35 of 37 checks passed. Two returned `outcome_unknown` at the bound of 8 seconds:
 the removal of an item that the run had hidden before, and an import of exactly
-1 MiB. The first guess was a delete confirmation that another app had open. That
-guess was wrong: the other app had finished before the first slow call.
+1 MiB. The likely cause is the confirmation that macOS opens for the hide step:
+run 2 shows that an import waits behind it. Run 1 did not record the open
+windows, so this cause is not proved.
 
 ### Run 2
 
-The run repeated the matrix with no dialog open, moved the hide step to the end,
-and counted the confirmation windows of macOS.
+The run repeated the matrix, moved the hide step to the end, and counted the
+confirmation windows of macOS in that step. None was open before it.
 
 | Case | Result |
 |------|--------|
 | Import of JPEG, HEIC, PNG, MP4, and MOV into the album | Success in 31 to 192 ms, with the expected media type |
 | Import without an album | Success in 26 ms |
-| Import of exactly 1 MiB, three times | Success in 45 ms each time. It also passed alone after run 1, in 179 ms |
+| Import of exactly 1 MiB, three times | Success in 45 ms each time |
 | Same key again, and same key with another album | The same result with one new asset, and `conflict` |
 | Used handle without a key | `not_found`, `staged_file_missing` |
 | Cut JPEG, HEIC, PNG, MP4, and MOV; PNG as JPEG; text as MP4 | `validation`, `invalid_media`, and no new asset |
@@ -210,8 +210,7 @@ and counted the confirmation windows of macOS.
 |------|--------|
 | `update_photo` with `hidden: true` | One confirmation window of macOS opened. The call returned `outcome_unknown` after 8 seconds |
 | Import in the same helper while that window was open | `outcome_unknown` after 8 seconds. The asset landed after the window closed |
-| The 1 MiB import of run 1, behind the same kind of window | It landed too, about two minutes after the call |
-| Import while another app had a delete confirmation open | Success in 27 ms |
+| The library after the cleanup of run 1 | A later listing found one more asset to delete. It is likely the 1 MiB import of run 1, which landed late |
 | The item after the hide | No fetch of an app with full access returned it, by identifier or in its album, with and without `includeHiddenAssets` |
 | `remove_photos_from_album` for the hidden item | `not_found`, `asset_missing` |
 

@@ -158,11 +158,10 @@ again: a new import can make a second copy.
 
 macOS asks a person at the Mac to confirm some changes. `update_photo` with
 `hidden: true` opens such a confirmation, and the call returns `outcome_unknown`
-when nobody answers within 8 seconds. Until the answer, each later change of the
-same helper waits behind it and returns `outcome_unknown` too, also an import or
-a removal. Those changes can land after the answer. So answer the open
-confirmation at the Mac first, then read the library again. An open confirmation
-of another app did not delay an import in the live run.
+when nobody answers within 8 seconds. Until the answer, a later change of the
+same helper can wait behind it and return `outcome_unknown` too. In the live run,
+an import did so, and it landed after the confirmation closed. So answer the open
+confirmation at the Mac first, then read the library again.
 
 ## Sensitive data
 
