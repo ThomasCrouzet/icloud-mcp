@@ -1,7 +1,8 @@
 # 0009 Photos writes stay deferred
 
 Status: accepted for v1.9. Shared album result added 2026-12-10. Idempotency
-key on `create_photo_album` added 2026-12-30 (#437).
+key on `create_photo_album` added 2026-12-30 (#437). Remove-from-album and
+import evaluated 2027-01-02 (#441): both stay deferred.
 Date: 2026-12-05.
 Issues: #297 (write surface), #284 (read surface).
 
@@ -132,6 +133,36 @@ that the first write failed; the caller reads the albums with
 Outside Photos, `create_calendar`, `create_reminder`, `create_draft`, and
 `create_contact_group` without `client_uid` are not idempotent today. This
 record changes no tool outside Photos.
+
+## Remove from album and import: evaluation, 2027-01-02 (#441)
+
+[Probe 0013](../research/0013-photos-write-live-20270102.md) tried to collect
+the macOS evidence that the re-entry conditions ask for. macOS showed the
+Photos prompt of the probe, and no person was at the Mac to accept it. The run
+measured no Photos write on macOS.
+
+| Effect | Decision | Reason |
+|--------|----------|--------|
+| `remove_photos_from_album` | No-go for now | Re-entry conditions 1 and 2 are not met. The iOS Simulator removed the asset from the album and kept it in the library, and a repeat changed nothing. |
+| Import of one staged image or video | No-go for now | Re-entry conditions 1, 2, and 4 are not met. The iOS Simulator imported JPEG, HEIC, and PNG from memory. It refused a video from memory with error 3300 and accepted it from a file. |
+| Delete, captions, and other metadata edits | Deferred, not evaluated | They are outside #441. |
+
+The Simulator result supports the design, but it does not replace the macOS
+run: the platform, the library, and the signed helper differ, and the
+Simulator has no shared album. No tool, token, or helper operation changes.
+
+Conditions 1 to 5 below still apply. The macOS run must also show:
+
+1. For a removal: the asset leaves the personal album and stays in the
+   library, a repeat is harmless, and a shared album refuses before any change
+   request.
+2. For an import: one JPEG, one HEIC, and one short video each become one asset
+   with the expected media type, and the placeholder identifier reads back.
+3. For a video: whether macOS also needs a file URL. If it does, the design
+   names the private temporary file of the helper, its mode, and its removal.
+
+The live check of #346 on a real shared album needs the same grant. It is also
+not done.
 
 ## Consequences
 

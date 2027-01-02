@@ -158,8 +158,10 @@ Photos uses the public codes and adds `details.reason`. See
   name. Date, album, media type, favorite, hidden, and source type are the
   filters.
 - The write surface is deliberately small. Caption, keyword, and rating edits
-  need macOS 27 evidence, and import and delete need a proven confirmation
-  flow. See [decision 0009](decisions/0009-photos-write-deferral.md).
+  need macOS 27 evidence, and delete needs a proven confirmation flow. Removal
+  from an album and import wait for a live run on macOS. See
+  [decision 0009](decisions/0009-photos-write-deferral.md) and
+  [probe 0013](research/0013-photos-write-live-20270102.md).
 - Shared albums stay read only. `list_photo_albums` returns an iCloud Shared
   Album (PhotoKit subtype `albumCloudShared`) with kind `shared_album`, and
   `kind: "shared_album"` lists only those. `add_photos_to_album` refuses a
@@ -183,7 +185,11 @@ Photos uses the public codes and adds `details.reason`. See
 - The live behavior of shared albums was measured on 2026-12-10 in a library
   with iCloud Photos off, on one album with one asset. A subscriber view and a
   cloud-only shared asset are not measured. See
-  [probe 0010](research/0010-shared-albums-probe-20261210.md).
+  [probe 0010](research/0010-shared-albums-probe-20261210.md). The
+  `shared_album` kind and the `shared_album_read_only` refusal have tests with a
+  fake library, and no live check on a real shared album yet.
+- On macOS 27.3.1 the Photos prompt offers all photos or no access. It offers
+  no limited selection.
 - `update_photo` needs full access. A limited selection does not name every
   asset that a change can reach.
 - The estimated album count can differ from the real count, because the
