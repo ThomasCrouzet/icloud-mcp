@@ -36,6 +36,7 @@ func TestDriveToolsDeclareAndValidateOutputSchema(t *testing.T) {
 		},
 	}
 
+	fake.search = drive.SearchResult{Items: fake.items, Truncated: true, NextAfter: "L1JlcG9ydHMvbm90ZS50eHQ="}
 	fake.versions = drive.VersionList{Versions: []drive.Version{{VersionID: "QUJD", Modified: mod, Local: true, Current: true}}}
 	fake.versionText = fake.text
 	fake.restored = drive.RestoreResult{Item: fake.items[0], Bytes: 5, LocalRestored: true, UploadState: drive.UploadUnconfirmed}
@@ -52,8 +53,8 @@ func TestDriveToolsDeclareAndValidateOutputSchema(t *testing.T) {
 
 	s := server.NewMCPServer("test", "0.0.0", server.WithToolCapabilities(true))
 	names := registerDrive(s, deps, plan)
-	if len(names) != 12 {
-		t.Fatalf("registered %d Drive tools, want 12", len(names))
+	if len(names) != 13 {
+		t.Fatalf("registered %d Drive tools, want 13", len(names))
 	}
 
 	tools := s.ListTools()
@@ -74,6 +75,7 @@ func TestDriveToolsDeclareAndValidateOutputSchema(t *testing.T) {
 		args map[string]any
 	}{
 		{"list_drive_items", map[string]any{"path": "/Reports"}},
+		{"search_drive_items", map[string]any{"root": "/Reports"}},
 		{"get_drive_item", map[string]any{"path": "/Reports/note.txt"}},
 		{"read_drive_file", map[string]any{"path": "/Reports/note.txt"}},
 		{"download_drive_item", map[string]any{"path": "/Reports/note.txt"}},

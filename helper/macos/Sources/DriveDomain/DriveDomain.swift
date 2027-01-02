@@ -10,7 +10,7 @@ public struct DriveDomain: DomainHandling {
 
     /// The operations that this domain serves.
     public static let operations: Set<RequestOp> = [
-        .status, .requestAccess, .listItems, .get, .readFile,
+        .status, .requestAccess, .listItems, .searchItems, .get, .readFile,
         .createFolder, .writeFile, .moveItem, .delete,
         .downloadItem, .evictItem, .listVersions, .readVersion, .restoreVersion,
     ]

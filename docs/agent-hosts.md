@@ -157,7 +157,7 @@ stderr. The default format is `json`.
 ## Permissions and tools
 
 There are 29 permissions. Each one adds the tools or the effect of one row.
-The server registers 8 tools with the default read-only profile, and 70 when
+The server registers 8 tools with the default read-only profile, and 71 when
 explicit permissions and domain gates enable every capability.
 `icloud_capabilities` is always present. It shows the enabled domains and
 tools, and it makes no account request. A disabled tool does not exist for the
@@ -189,7 +189,7 @@ host: the server does not put it in the tool list.
 | `reminders.delete` | `delete_reminder` | Yes |
 | `reminders.lists` | `create_reminder_list`, `update_reminder_list`. Needs `reminders.read`; `reminders.write` does not imply it | Yes |
 | `reminders.lists.delete` | `delete_reminder_list`. Needs `reminders.read`; `reminders.delete` does not imply it | Yes |
-| `drive.read` | `list_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | Yes |
+| `drive.read` | `list_drive_items`, `search_drive_items`, `get_drive_item`, `read_drive_file`, `download_drive_item`, `list_drive_file_versions`, `read_drive_file_version` | Yes |
 | `drive.write` | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version`. Needs `drive.read` | Yes |
 | `drive.delete` | `delete_drive_item`. Needs `drive.read` | Yes |
 | `photos.read` | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | Yes |

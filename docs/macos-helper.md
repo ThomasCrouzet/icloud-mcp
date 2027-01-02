@@ -177,9 +177,9 @@ it already returned `outcome_unknown`.
 
 The server and the helper app ship together. A helper app older than the server
 does not know a newer operation, and answers `validation` with reason
-`unknown_op`. The three file version tools (`list_drive_file_versions`,
-`read_drive_file_version`, `restore_drive_file_version`) need the helper of the
-same release. Update `IcloudMcpHelper.app` when a call returns `unknown_op`.
+`unknown_op`. `search_drive_items` and the three file version tools
+(`list_drive_file_versions`, `read_drive_file_version`,
+`restore_drive_file_version`) need the helper of the same release. Update `IcloudMcpHelper.app` when a call returns `unknown_op`.
 
 ## Upgrade from IcloudMcpReminders.app
 

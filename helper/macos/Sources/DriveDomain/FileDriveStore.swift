@@ -31,6 +31,11 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// is not on this Mac.
     var versionSystem = VersionSystem()
 
+    /// Test seams of the search: its bounds and clock, and a hook that runs
+    /// before the walk reads one folder. Production code keeps the defaults.
+    var searchBounds = SearchBounds()
+    var searchReadHook: ((URL) -> Void)?
+
     public init(root: URL = FileDriveStore.defaultRoot) {
         let standardized = root.standardizedFileURL
         self.root = standardized
@@ -57,7 +62,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// Builds the file URL of a canonical path. It refuses a path that goes
     /// through a symbolic link, and, when `followLast` is true, a path that
     /// ends in one. It also refuses a parent that resolves outside the root.
-    private func url(for path: DrivePath, followLast: Bool) throws -> URL {
+    func url(for path: DrivePath, followLast: Bool) throws -> URL {
         var url = root
         let components = path.components
         for (index, component) in components.enumerated() {
@@ -85,7 +90,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// The real path of one URL: every symbolic link resolved, in the true
     /// absolute form, so `/var/x` becomes `/private/var/x`. It returns nil when
     /// the path does not exist.
-    private static func realPath(_ url: URL) -> String? {
+    static func realPath(_ url: URL) -> String? {
         guard let resolved = url.path.withCString({ realpath($0, nil) }) else { return nil }
         defer { free(resolved) }
         return String(cString: resolved)
@@ -129,7 +134,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         var rows: [DriveItem] = []
         rows.reserveCapacity(limit)
         for case let child as URL in enumerator {
-            guard let item = record(child, parent: path) else { continue }
+            guard let item = record(child, parent: path.absolute) else { continue }
             if let after, item.name <= after { continue }
             Self.keep(item, in: &rows, limit: limit)
         }
@@ -744,23 +749,39 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     /// downloaded. `report.pdf.icloud` is the stand-in of `report.pdf`.
     private static let placeholderSuffix = ".icloud"
 
+    /// True for a stand-in file. A folder can have any name, so a folder with
+    /// this suffix is a folder.
+    private static func isPlaceholder(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        guard name.hasSuffix(placeholderSuffix), name.count > placeholderSuffix.count else { return false }
+        return fileInfo(url.path).map { $0.st_mode & S_IFMT == S_IFREG } ?? false
+    }
+
+    /// The name that a caller sees: Unicode NFC, without the stand-in suffix.
+    static func visibleName(_ url: URL) -> String {
+        var name = url.lastPathComponent
+        if isPlaceholder(url) { name = String(name.dropLast(placeholderSuffix.count)) }
+        name = name.precomposedStringWithCanonicalMapping
+        name.makeContiguousUTF8()
+        return name
+    }
+
     /// Builds the record of one directory entry from its URL. A hidden entry
     /// returns nil: it is not part of the listing. An iCloud stand-in returns
     /// the record of the real name, marked not downloaded.
-    private func record(_ url: URL, parent: DrivePath) -> DriveItem? {
-        var name = url.lastPathComponent.precomposedStringWithCanonicalMapping
-        if name.hasPrefix(".") { return nil }
+    func record(_ url: URL, parent: String) -> DriveItem? {
+        if url.lastPathComponent.hasPrefix(".") { return nil }
+        let name = Self.visibleName(url)
         let values = try? url.resourceValues(forKeys: Set(Self.resourceKeys))
         var kind = Self.kind(values)
         var size = values?.fileSize
         var downloadState = Self.downloadState(values)
-        if name.hasSuffix(Self.placeholderSuffix), name.count > Self.placeholderSuffix.count {
-            name = String(name.dropLast(Self.placeholderSuffix.count))
+        if Self.isPlaceholder(url) {
             kind = .file
             size = nil
             downloadState = .notDownloaded
         }
-        let path = parent.isRoot ? "/" + name : parent.absolute + "/" + name
+        let path = parent == "/" ? "/" + name : parent + "/" + name
         return DriveItem(
             path: path,
             name: name,
@@ -854,7 +875,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         try Self.checkNotCancelled(cancellation)
     }
 
-    private static func checkNotCancelled(_ cancellation: WorkCancellation?) throws {
+    static func checkNotCancelled(_ cancellation: WorkCancellation?) throws {
         if cancellation?.isCancelled == true {
             throw HelperError.timeout(
                 ErrorReason.workTimeout,

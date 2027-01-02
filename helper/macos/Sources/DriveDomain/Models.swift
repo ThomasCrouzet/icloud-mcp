@@ -25,7 +25,7 @@ public enum DriveDownloadState: String, Sendable, Equatable {
 /// Modification time of one item at the full precision of the file system.
 /// APFS keeps nanoseconds. A Date holds binary seconds and loses them, so the
 /// store reads the time with lstat and keeps the two integer parts.
-public struct DriveModified: Sendable, Equatable {
+public struct DriveModified: Sendable, Equatable, Comparable {
     public var seconds: Int
     public var nanoseconds: Int
 
@@ -40,6 +40,18 @@ public struct DriveModified: Sendable, Equatable {
         var info = stat()
         guard lstat(path, &info) == 0 else { return nil }
         self.init(seconds: Int(info.st_mtimespec.tv_sec), nanoseconds: Int(info.st_mtimespec.tv_nsec))
+    }
+
+    public static func < (lhs: DriveModified, rhs: DriveModified) -> Bool {
+        (lhs.seconds, lhs.nanoseconds) < (rhs.seconds, rhs.nanoseconds)
+    }
+
+    /// Reads the nanosecond wire text of a valid moment, or returns nil.
+    public static func parse(_ value: String) -> DriveModified? {
+        guard value.utf8.count == 30, isExact(value), let nanoseconds = Int(value.dropLast().suffix(9)),
+              let moment = TimestampText.parse(String(value.prefix(19)) + ".000Z")
+        else { return nil }
+        return DriveModified(seconds: Int(moment.timeIntervalSince1970.rounded()), nanoseconds: nanoseconds)
     }
 
     /// Wire text: UTC with nanoseconds, YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ. The
@@ -231,6 +243,8 @@ public enum DriveStoreError: Error, Sendable, Equatable {
     /// The restore replaced the file, but iCloud did not report the file as uploaded in the
     /// bound. The change can still land.
     case uploadUnconfirmed
+    /// One folder holds more names than one search call reads.
+    case searchTooLarge
     case failed(String)
 }
 
@@ -245,6 +259,8 @@ public protocol DriveStore: Sendable {
     func requestRootAccess() -> Bool
     func items(at path: DrivePath, limit: Int, after: String?) throws -> [DriveItem]
     func item(at path: DrivePath) throws -> DriveItem
+    /// One page of the items below a folder that match, in path order.
+    func search(_ query: DriveSearchQuery) throws -> DriveSearchPage
     func text(at path: DrivePath, maxBytes: Int) throws -> DriveText
     func createFolder(at path: DrivePath) throws -> DriveItem
     /// Creates the file, or replaces it only when the current modification

@@ -1,9 +1,10 @@
 # 0020 Metadata-only Drive search
 
-- Status: go for a FileManager search with the bounds below, conditional on
-  two live checks. No-go for NSMetadataQuery as the search engine. Full-text
-  search deferred. Accepted 2026-12-30.
-- Issue: #440. Implementation: not started, a separate issue.
+- Status: go for a FileManager search. No-go for NSMetadataQuery as the search
+  engine. Full-text search deferred. Accepted 2026-12-30. The two live checks
+  hold, and the tool ships as the [amendment of 2027-01-02](#amendment-after-the-live-checks-2027-01-02)
+  states it. The amendment replaces the text above it where the two differ.
+- Issue: #440. Implementation: `search_drive_items`, with the amendment.
 - Scope: probe and decision record only. No tool, no variable, no new token,
   no new credential, no network call.
 - Decision owner: maintainers.
@@ -295,9 +296,121 @@ appear and how late the results are.
 - `docs/drive.md`, the error codes, the tool counts, and the compatibility
   matrix change only when the tool ships, not with this record.
 
+## Amendment after the live checks (2027-01-02)
+
+The text above stays as accepted. This section gives the results of the live
+checks, and it states the tool that ships.
+
+### The conditional decisions hold
+
+[Research note 0012](../research/0012-drive-search-live-20270102.md) holds the
+method and all values.
+
+1. **iCloud-only items: holds.** 100 evicted files cost 0.69 to 1.35 ms each, and
+   2,000 evicted files 0.77 to 0.87 ms. The limit was 10 ms. No download
+   started. So the values phase does not skip an evicted item.
+2. **A large real folder: holds, with a slower values phase.** The names pass
+   read 367,000 to 555,000 items per second. The values pass read 920 to 1,298
+   items per second, against 11,500 to 15,000 in a local folder.
+
+### Order: a path is compared component by component
+
+The record says "path ascending, name first and then path, the same comparator
+as `list_drive_items`". These are two different orders. A list holds one
+folder, where both give the same result. A tree does not.
+
+The order is the path, compared component by component, with the names of a
+folder in the order of `list_drive_items`. A folder comes before its content,
+and its content comes before the next name: `/a`, `/a/b.txt`, `/a b.txt`. A
+compare of the whole text would put `/a b.txt` before `/a/b.txt`.
+
+This is also the order of a walk that sorts each folder, goes depth first, and
+reports a folder before its content. So the helper finds the rows in their
+final order. It never collects and sorts all matches.
+
+### The cursor names the last examined item
+
+The record takes the last row as the cursor, and it stops an unsorted scan at a
+bound. Together, these two rules lose matches: an unsorted scan that stops has
+not seen every path before its last row, and the next page starts after that
+row. A bound that stops before the first match has no row for a cursor at all.
+
+The rule that ships:
+
+- The walk runs in the order above. At each moment, every path before its
+  position is done.
+- The cursor is the last path that the walk examined, match or not. It is the
+  base64 of that path, at most 2,048 characters, as before.
+- The next page skips each name before the cursor without a look at it, and
+  continues exactly there.
+- `truncated` is true exactly when `next_after` is present, for each reason: the
+  row limit, the time, or the number of items. A page can therefore be empty
+  with `truncated: true`. A caller that follows `next_after` until `truncated` is
+  false has seen every match of a tree that did not change.
+- After a full page, the walk looks for one more match before it reports a next
+  page.
+- A bound that stops the walk before it passed one item is an error, never a
+  page with the same cursor: `payload_too_large` with reason `too_many_results`
+  for the number of items, and `timeout` with reason `work_timeout` for the time.
+- The cursor can hold the name of an item in the scope that is not a match. It
+  never holds a name outside the scope.
+
+The measured stability of a name cursor stays true. An item that is added,
+moved, or renamed during the paging can be missed or stale. No path comes
+twice, but an item that moves to a later path can come again under that path.
+
+### Bounds
+
+| Bound | Record | Ships | Reason |
+|---|---|---|---|
+| Scan time | 10 s | 8 s | The whole work budget of a helper call is 10 s. A scan of 10 s would end as a `timeout` error, and the rows would be lost. |
+| Items scanned | 200,000 | 200,000 | The same. Each name that one call reads counts, hidden names and names before the cursor too. |
+| Candidates with full values | 10,000 | The row limit, at most 200 | The name, the kind, and the date come from the directory and from `lstat`. Only a row that the page returns needs the iCloud values. At the live speed, 10,000 values would take 8 to 11 s. |
+| Rows, name text, cursor | as recorded | as recorded | |
+| Cancel | between items | between items, in the read of the names and in the walk | |
+
+### Scopes, links, and packages
+
+- `root` is inside a scope or above one. Any other root is `authorization` with
+  reason `out_of_scope`, before the helper runs. A search above a scope returns
+  only what the scope holds.
+- The helper takes the folders between `root` and a scope from the scope list. It
+  never reads the names in them. This is stronger than `skipDescendants`, which
+  reads the name of each folder that it skips, and a scope deep in a large folder
+  costs nothing. The server then checks each row again.
+- `root` cannot be a symbolic link or a package. In the walk, a link is a row of
+  kind `symlink` and a package is a row of kind `file`. The walk enters neither.
+- After it read the names of a folder, the helper checks the real path of that
+  folder again. A link that took the place of a folder during the walk gives no
+  name.
+
+### Other details
+
+- The reply has one more field than the record: `skipped`, the items of this page
+  that the walk could not look at. These are a folder that macOS refuses, and a
+  path above 64 components or 1,024 bytes, which no Drive tool accepts. Without
+  the count, such an item would be missing in silence.
+- `modified_from` and `modified_to` are RFC 3339 moments with an offset, and both
+  ends are part of the range.
+- `name_contains` has 1 to 255 bytes. It looks at the name of the item only, not
+  at the folders of its path. The compare ignores case and the Unicode form, and
+  it keeps accents.
+- A hidden item (a name that starts with a point) is not a row, and the walk does
+  not enter it, as in `list_drive_items`.
+- A helper that is older than the server answers `validation` with reason
+  `unknown_op`.
+
+### What stays open
+
+A folder whose names were never on this Mac was not measured. macOS can contact
+iCloud to read it, and the work budget then ends the call with `timeout`. Lower
+the cost for that case only with a measurement.
+
 ## References
 
 - Issue #440, the feature request.
+- [Research note 0012](../research/0012-drive-search-live-20270102.md), the live
+  checks and the live run of the tool.
 - [iCloud Drive](../drive.md), the existing tool surface and path rules.
 - [Decision 0013](0013-drive-file-versions.md), the Drive version tools and
   the ubiquity key documentation.

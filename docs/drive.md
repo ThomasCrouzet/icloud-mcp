@@ -34,6 +34,7 @@ and `denied` otherwise.
 | Tool | Token | Effect |
 |------|-------|--------|
 | `list_drive_items` | `drive.read` | One folder, sorted by name, with `next_after` for the next page |
+| `search_drive_items` | `drive.read` | Searches the names and metadata below one folder, in path order, with `next_after` for the next page |
 | `get_drive_item` | `drive.read` | Metadata of one item, including the `modified` token |
 | `read_drive_file` | `drive.read` | UTF-8 text of one file, at most 262,144 bytes |
 | `download_drive_item` | `drive.read` | Downloads an iCloud-only item to the local disk. It does not wait |
@@ -153,6 +154,49 @@ and `confirm_name` still has to repeat the folder name exactly.
 iCloud Drive, so `drive.read` is enough. It declares `readOnlyHint=false`,
 because a tool that writes the disk is not a read. `evict_drive_item` declares
 `readOnlyHint=false` for the same reason.
+
+## Search
+
+`search_drive_items` finds items below one folder by their metadata. It never
+reads the content of a file, and it starts no download.
+[Decision 0020](decisions/0020-drive-search.md) records the design, and
+[research note 0012](research/0012-drive-search-live-20270102.md) the live
+measurements.
+
+| Argument | Meaning |
+|---|---|
+| `root` | Required. The folder to search. `/` is the whole iCloud Drive. The folder itself is not a row |
+| `name_contains` | A part of the item name, 1 to 255 bytes. Case does not count, accents do |
+| `kind` | `file` or `folder`. Without it, the rows also hold links |
+| `modified_from`, `modified_to` | RFC 3339 moments with an offset. Both ends are part of the range |
+| `limit` | Rows of one page. The default is 100 and the maximum is 200 |
+| `after` | The `next_after` of the page before. Keep the other arguments equal |
+
+A row has the fields of `list_drive_items`. The order is the path, compared
+component by component: a folder, then its content, then the next name.
+
+**Read every page.** `truncated` is true exactly when `next_after` is present. One
+call stops at its row limit, after 8 seconds, or after 200,000 names. Each stop
+gives a cursor, so a page can be empty and still have `truncated: true`. Repeat
+the call with `next_after` until `truncated` is false. You have then seen every
+match. An item that is added, moved, or renamed during the paging can be missed
+or stale.
+
+`skipped` counts the items of the page that the helper could not look at: a
+folder that macOS refuses, or a path above the limits of this page. A result with
+`skipped` above 0 can miss items.
+
+One folder with more than 200,000 items returns `payload_too_large` with reason
+`too_many_results`. Search a folder below it, or list it with
+`list_drive_items`.
+
+The search reports a symbolic link and never follows it. It reports a package as
+a file and never looks inside. A `root` that is a link or a package is refused.
+
+With `ICLOUD_MCP_RESOURCE_SCOPES`, `root` can be inside an allowed folder or above
+one. A search above returns only the items of the allowed folders, and the
+helper does not read the names of the other folders. Any other `root` returns
+`authorization` with reason `out_of_scope`.
 
 ## File versions
 
@@ -321,7 +365,8 @@ A value is an absolute path inside the root. `*` means no restriction. The
 server refuses a path outside every allowed folder with `authorization` and
 reason `out_of_scope` before the helper runs. `drive.write` and
 `drive.delete` fall back to `drive.read` when they are not set. A restricted
-read scope refuses a listing of the root without a path.
+read scope refuses a listing of the root without a path. `search_drive_items`
+also accepts a root above an allowed folder (see [Search](#search)).
 
 ## Error codes
 
@@ -340,10 +385,12 @@ Drive uses the public codes and adds `details.reason`. See
 | `validation` | `version_not_for_item`, `version_is_current` | The `version_id` belongs to another file, or names the current file. List the versions of this file again. |
 | `validation` | `version_is_conflict` | A restore refuses a conflict version before any write. Pick a version with `conflict: false`. |
 | `validation` | `version_type_differs` | A restore refuses a version with another file name extension before any write. Read the version with `read_drive_file_version`, then write its text with `write_drive_file`. |
-| `validation` | `unknown_op` | The helper app is older than the server and does not know the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
+| `validation` | `unknown_op` | The helper app is older than the server and does not know the search or the version tools. Update `IcloudMcpHelper.app` to the version of the server. |
 | `outcome_unknown` | `unconfirmed` | iCloud did not report the restored file as uploaded in 120 seconds (a file that macOS does not report as an iCloud item always waits the full time), or it was cancelled or failed after the file was replaced, or the replace failed on a changed file, or returned and left content that is not equal to the version, or the file changed again during the wait, or the helper is older than the server and reports no read-back. Read the item before any retry. |
 | `validation` | `outside_root`, `symlink_refused`, `not_ubiquitous` | Fix the path, or the item has no download state. |
 | `validation` | `directory_not_empty` | The folder holds entries. Pass `recursive: true` to move it and its content to the Trash. |
+| `payload_too_large` | `too_many_results` | One folder holds more than 200,000 items. Search a folder below it, or list it with `list_drive_items`. |
+| `timeout` | `work_timeout` | The search did not pass one folder in 8 seconds, or a call did not end in the work budget. Search a smaller folder. |
 | `payload_too_large` | `field_too_large` | The file is above 4 MiB, the text is above 256 KiB, or the escaped text of a read does not fit the 1 MiB reply. |
 | `internal_error` | `file_error` | A file system call failed. Report it with redacted logs. Read the item before a retry. |
 
@@ -367,6 +414,10 @@ Drive uses the public codes and adds `details.reason`. See
 - No tool proves an upload. `upload_state` of a restore is always `unconfirmed`.
 - A listed version without local content was not produced, so the download
   inside `read_drive_file_version` is not verified live.
+- A search looks at names and metadata only. There is no search in the text of
+  the files.
+- A search of a folder whose names were never on this Mac was not measured.
+  macOS can contact iCloud to read them, and the call can end with `timeout`.
 - `list_drive_items` sorts by name only. It has no modification-date order.
 - A call can wait on a file coordination while another app or iCloud holds
   the item. When the work budget of 10 seconds ends, the helper cancels the

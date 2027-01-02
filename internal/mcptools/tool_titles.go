@@ -63,6 +63,7 @@ var toolTitles = map[string]string{
 	"delete_reminder_list": "Delete reminder list",
 
 	"list_drive_items":           "List Drive items",
+	"search_drive_items":         "Search Drive items",
 	"get_drive_item":             "Get Drive item",
 	"read_drive_file":            "Read Drive file",
 	"download_drive_item":        "Download Drive item",

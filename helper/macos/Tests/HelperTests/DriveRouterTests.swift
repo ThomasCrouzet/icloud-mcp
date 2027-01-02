@@ -36,6 +36,16 @@ final class FakeDriveStore: DriveStore, @unchecked Sendable {
         return Array(listing.prefix(limit))
     }
 
+    private(set) var searches: [DriveSearchQuery] = []
+    var searchPage = DriveSearchPage(items: [], nextAfter: nil, skipped: 0)
+
+    func search(_ query: DriveSearchQuery) throws -> DriveSearchPage {
+        note("search")
+        if let failure { throw failure }
+        searches.append(query)
+        return searchPage
+    }
+
     func item(at path: DrivePath) throws -> DriveItem {
         note("item")
         if let failure { throw failure }

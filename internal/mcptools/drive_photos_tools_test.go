@@ -36,6 +36,9 @@ type fakeDrive struct {
 	restored    drive.RestoreResult
 	lastRestore drive.RestoreArgs
 	lastVersion string
+
+	search     drive.SearchResult
+	lastSearch drive.SearchArgs
 }
 
 func (f *fakeDrive) record(name string) {
@@ -61,6 +64,20 @@ func (f *fakeDrive) ListItems(_ context.Context, args drive.ListArgs) (drive.Lis
 		return drive.ListResult{}, f.fail
 	}
 	return drive.ListResult{Path: args.Path, Items: f.items}, nil
+}
+
+func (f *fakeDrive) Search(_ context.Context, args drive.SearchArgs) (drive.SearchResult, error) {
+	f.record("search")
+	f.lastSearch = args
+	if f.fail != nil {
+		return drive.SearchResult{}, f.fail
+	}
+	result := f.search
+	result.Root = args.Root
+	if result.Items == nil {
+		result.Items = []drive.Item{}
+	}
+	return result, nil
 }
 
 func (f *fakeDrive) Get(_ context.Context, path string) (drive.Item, error) {

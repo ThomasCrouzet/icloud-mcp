@@ -15,8 +15,8 @@ dependencies: reply_message not registered (mail.read without mail.send)
 resource-scopes: not set
 mail-send: not granted
 platform-warnings: none
-tools: 38
-tools-list-bytes: 90752
+tools: 39
+tools-list-bytes: 93170
 tool-names:
   calendar_capabilities
   create_draft
@@ -48,6 +48,7 @@ tool-names:
   read_drive_file
   read_drive_file_version
   search_contacts
+  search_drive_items
   search_events
   search_messages
   search_photos
