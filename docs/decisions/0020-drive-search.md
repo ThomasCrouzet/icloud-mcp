@@ -380,7 +380,8 @@ twice, but an item that moves to a later path can come again under that path.
   never reads the names in them. This is stronger than `skipDescendants`, which
   reads the name of each folder that it skips, and a scope deep in a large folder
   costs nothing. The server then checks each row again.
-- `root` cannot be a symbolic link or a package. In the walk, a link is a row of
+- `root` cannot be a symbolic link, a package, or a folder inside a package. In
+  the walk, a link is a row of
   kind `symlink` and a package is a row of kind `file`. The walk enters neither.
 - After it read the names of a folder, the helper checks the real path of that
   folder again. A link that took the place of a folder during the walk gives no

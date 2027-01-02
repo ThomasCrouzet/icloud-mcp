@@ -97,8 +97,12 @@ extension FileDriveStore {
     public func search(_ query: DriveSearchQuery) throws -> DriveSearchPage {
         let directory = try url(for: query.root, followLast: true)
         guard let info = Self.fileInfo(directory.path) else { throw DriveStoreError.notFound }
-        guard info.st_mode & S_IFMT == S_IFDIR, query.root.isRoot || !Self.isPackage(directory) else {
-            throw DriveStoreError.notDirectory
+        guard info.st_mode & S_IFMT == S_IFDIR else { throw DriveStoreError.notDirectory }
+        // The walk never enters a package, so a root inside one is refused too.
+        var folder = directory
+        for _ in query.root.components {
+            guard !Self.isPackage(folder) else { throw DriveStoreError.notDirectory }
+            folder.deleteLastPathComponent()
         }
         searchRootHook?()
         guard let real = Self.realPath(directory) else { throw DriveStoreError.notFound }

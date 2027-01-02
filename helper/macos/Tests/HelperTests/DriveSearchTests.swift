@@ -295,12 +295,16 @@ final class DriveSearchStoreTests: XCTestCase {
     }
 
     func testARootThatIsMissingAFileOrAPackageIsRefused() throws {
-        try make("a.txt", "Doc.rtfd/TXT.rtf")
+        try make("a.txt", "Doc.rtfd/TXT.rtf", "Doc.rtfd/sub/deep/b.txt", "Folder/sub/c.txt")
         for (path, want) in [
             ("/none", DriveStoreError.notFound), ("/a.txt", .notDirectory), ("/Doc.rtfd", .notDirectory),
+            ("/Doc.rtfd/sub", .notDirectory), ("/Doc.rtfd/sub/deep", .notDirectory),
         ] {
             XCTAssertThrowsError(try store.search(query(path)), path) { XCTAssertEqual($0 as? DriveStoreError, want) }
         }
+        XCTAssertEqual(try paths(query("/Folder/sub")), ["/Folder/sub/c.txt"])
+        // A scope does not open a package either.
+        XCTAssertEqual(try paths(query(scopes: ["/Doc.rtfd/sub"])), [])
     }
 
     func testAHiddenItemIsNotListedAndNotEntered() throws {

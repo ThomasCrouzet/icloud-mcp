@@ -201,7 +201,9 @@ checks is not detected. Such a row can hold the name, size, and date of an item
 outside the folder, but never its content.
 
 The search reports a symbolic link and never follows it. It reports a package as
-a file and never looks inside. A `root` that is a link or a package is refused.
+a file and never looks inside. A `root` that is a link is refused with reason
+`symlink_refused`. A `root` that is a package, or a folder inside one, returns
+`not_found`. `list_drive_items` has no such rule.
 
 With `ICLOUD_MCP_RESOURCE_SCOPES`, `root` can be inside an allowed folder or above
 one. A search above returns only the items of the allowed folders, and the
