@@ -85,8 +85,10 @@ not sell or share it, because the maintainer does not receive it.
   event, contact, or message content. Your host decides how long to keep them.
 - **Memory.** The server keeps some results in memory for a limited time, for
   example to answer a repeated update. A file that a tool prepares for a draft
-  expires 30 minutes after its last part. All of this disappears when the process
-  stops.
+  leaves memory 30 minutes after its last part, or when the draft is saved. A
+  draft that is being saved at that moment keeps its own copy until it ends.
+  The time can stand still while the computer sleeps. All of this disappears
+  when the process stops.
 - **Helper session token.** On macOS, the server writes a random token in a
   private temporary directory. It holds no personal data. The helper deletes the
   file when it reads the token.

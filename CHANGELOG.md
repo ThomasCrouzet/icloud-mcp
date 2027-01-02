@@ -55,6 +55,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (#345)
 - `list_drive_items` reports a folder with the suffix `.icloud` as a folder,
   with its full name. (#440)
+- A file of `stage_attachment` leaves the server memory 30 minutes after its
+  last chunk. An expired file could not be used, but its content stayed in
+  memory until the next staging or draft call. (#441)
 
 ## [1.17.0] - 2027-01-02
 
