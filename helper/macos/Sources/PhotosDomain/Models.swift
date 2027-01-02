@@ -353,3 +353,12 @@ public protocol PhotoLibrary: Sendable {
     func removeAsset(id: String, fromAlbum albumID: String, abandoned: () -> Bool) throws -> PhotoAlbum
     func importMedia(_ item: PhotoImport, abandoned: () -> Bool) throws -> PhotoImportResult
 }
+
+/// What one import asked PhotoKit for in its change block.
+enum PhotoImportRequest: Sendable, Equatable {
+    /// No change request exists, so nothing can land.
+    case refused
+    /// The creation request exists, so the asset can land. PhotoKit gave no
+    /// placeholder when the identifier is nil.
+    case requested(placeholder: String?)
+}

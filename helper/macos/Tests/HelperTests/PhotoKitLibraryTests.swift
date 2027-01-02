@@ -67,8 +67,7 @@ final class FakePhotoChangeBackend: PhotoChangeBackend, @unchecked Sendable {
     var afterChange: (() -> Void)?
     /// Returns false in the change block, like a nil change request.
     var removeRequestCreated = true
-    /// The placeholder identifier of an import. Nil: no change request.
-    var importedID: String? = "NEW/1"
+    var importRequest = PhotoImportRequest.requested(placeholder: "NEW/1")
     var record: PhotoAsset? = PhotoAsset(
         id: "NEW/1", createdAt: nil, modifiedAt: nil, mediaType: .image,
         favorite: false, hidden: false, width: 4, height: 3
@@ -80,10 +79,10 @@ final class FakePhotoChangeBackend: PhotoChangeBackend, @unchecked Sendable {
         return removeRequestCreated
     }
 
-    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> String? {
+    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> PhotoImportRequest {
         note("importInChangeBlock")
         imports.append((item, file, file.map { FileManager.default.fileExists(atPath: $0.path) } ?? false))
-        return importedID
+        return importRequest
     }
 
     func assetRecord(_ id: String) -> PhotoAsset? {

@@ -343,10 +343,13 @@ public final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
                 if let albumID = item.albumID {
                     _ = try Self.personalAlbum(backend, albumID, for: .addContent)
                 }
-                guard let identifier = backend.importInChangeBlock(item, file: source?.url) else {
-                    throw PhotoStoreError.albumNotEditable
+                switch backend.importInChangeBlock(item, file: source?.url) {
+                case .refused: throw PhotoStoreError.albumNotEditable
+                // Without a placeholder, no read-back can prove the import,
+                // and the guard below reports it as unconfirmed.
+                case .requested(let identifier?): placeholder.set(identifier: identifier)
+                case .requested(nil): break
                 }
-                placeholder.set(identifier: identifier)
             }
         }, finished: { source?.remove() })
         if let error = refusal.error { throw error }
@@ -506,10 +509,10 @@ protocol PhotoChangeBackend: Sendable {
     func createAlbumInChangeBlock(title: String) -> String?
     /// Returns false when PhotoKit makes no change request for the album.
     func removeInChangeBlock(assetID: String, albumID: String) -> Bool
-    /// Requests the new asset and returns its placeholder identifier. A video
-    /// comes from `file`. Returns nil, and requests nothing, when the item
-    /// names an album that PhotoKit makes no change request for.
-    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> String?
+    /// Requests the new asset. A video comes from `file`. Returns `refused`,
+    /// and requests nothing, when the item names an album that PhotoKit makes
+    /// no change request for.
+    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> PhotoImportRequest
     /// Reads back one asset, without its location.
     func assetRecord(_ id: String) -> PhotoAsset?
 }
@@ -599,12 +602,12 @@ struct PhotoKitChangeBackend: PhotoChangeBackend {
         return true
     }
 
-    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> String? {
+    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> PhotoImportRequest {
         var album: PHAssetCollectionChangeRequest?
         if let albumID = item.albumID {
             guard let collection = Self.collection(id: albumID),
                   let request = PHAssetCollectionChangeRequest(for: collection) else {
-                return nil
+                return .refused
             }
             album = request
         }
@@ -617,9 +620,9 @@ struct PhotoKitChangeBackend: PhotoChangeBackend {
         } else {
             request.addResource(with: .photo, data: item.data, options: options)
         }
-        guard let placeholder = request.placeholderForCreatedAsset else { return nil }
+        guard let placeholder = request.placeholderForCreatedAsset else { return .requested(placeholder: nil) }
         album?.addAssets([placeholder] as NSArray)
-        return placeholder.localIdentifier
+        return .requested(placeholder: placeholder.localIdentifier)
     }
 
     func assetRecord(_ id: String) -> PhotoAsset? {

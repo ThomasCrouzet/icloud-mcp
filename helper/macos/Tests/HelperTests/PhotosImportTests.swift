@@ -546,6 +546,7 @@ final class PhotosRemoveAndImportTests: XCTestCase {
             ("not in the album", { $0.member = false }),
             ("album gone", { backend in backend.afterChange = { backend.albumState = nil } }),
             ("late", { $0.performChangesError = .unconfirmed }),
+            ("no placeholder", { $0.importRequest = .requested(placeholder: nil) }),
         ]
         for (label, prepare) in setups {
             let backend = FakePhotoChangeBackend()
@@ -553,6 +554,14 @@ final class PhotosRemoveAndImportTests: XCTestCase {
             assertError(.unconfirmed, label) { _ = try self.library(backend).importMedia(item, abandoned: { false }) }
             XCTAssertEqual(backend.count("performChanges"), 1, label)
         }
+    }
+
+    /// Without a change request, nothing can land, so the refusal is certain.
+    func testAnImportWithoutAChangeRequestIsRefused() throws {
+        let backend = FakePhotoChangeBackend()
+        backend.importRequest = .refused
+        let item = try jpeg()
+        assertError(.albumNotEditable) { _ = try self.library(backend).importMedia(item, abandoned: { false }) }
     }
 
     func testDamagedContentNeverReachesTheChangeRequest() throws {
@@ -586,7 +595,8 @@ final class PhotosRemoveAndImportTests: XCTestCase {
         let setups: [(String, (FakePhotoChangeBackend) -> Void)] = [
             ("refused by PhotoKit", { $0.performChangesError = .failed("refused") }),
             ("refused in the block", { $0.albumStateInBlock = { nil } }),
-            ("no request", { $0.importedID = nil }),
+            ("no request", { $0.importRequest = .refused }),
+            ("no placeholder", { $0.importRequest = .requested(placeholder: nil) }),
             ("unconfirmed", { $0.record = nil }),
         ]
         for (label, prepare) in setups {
