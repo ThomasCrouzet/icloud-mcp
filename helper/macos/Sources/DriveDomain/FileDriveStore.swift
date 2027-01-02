@@ -595,7 +595,8 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
         }
         try ensureLocal(resolved.version)
         let bytes = (try? FileManager.default.attributesOfItem(atPath: resolved.version.url.path)[.size] as? Int) ?? 0
-        // The modification time of the restored text, read in the coordination.
+        // The modification time of the restored text, read in the coordination
+        // and before the compare.
         var restored: DriveModified?
         // The stale check runs inside the coordination, on the nanosecond
         // token, so a change that lands after the caller read the file is a
@@ -643,10 +644,17 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
                 }
                 throw DriveStoreError.restoreResultUnknown
             }
-            guard after != nil, try Self.sameContent(url, resolved.version.url) else {
+            guard let after, try self.versionSystem.sameContent(url, resolved.version.url) else {
                 throw DriveStoreError.restoreResultUnknown
             }
-            restored = DriveModified(path: url.path)
+            // A writer without a file coordination can change a part that the
+            // compare already passed. So the state from before the compare has
+            // to hold after it. The change date is left out: an attribute
+            // change moves it and does not change the text.
+            guard let compared = FileState(path: url.path), compared.holdsContent(of: after) else {
+                throw DriveStoreError.restoreResultUnknown
+            }
+            restored = after.modified
         }
         // The file changed on this Mac. From here every failure is an unknown
         // outcome, and the helper never repeats the write.
@@ -969,6 +977,16 @@ struct FileState: Equatable {
     var changedSeconds: Int
     var changedNanoseconds: Int
 
+    var modified: DriveModified {
+        DriveModified(seconds: modifiedSeconds, nanoseconds: modifiedNanoseconds)
+    }
+
+    /// True when no write changed the file between the two states: the same
+    /// inode, size, and modification date. The change date can differ.
+    func holdsContent(of other: FileState) -> Bool {
+        inode == other.inode && size == other.size && modified == other.modified
+    }
+
     /// Nil when the path cannot be read.
     init?(path: String) {
         var info = stat()
@@ -1005,6 +1023,8 @@ struct VersionSystem {
     var replace: (NSFileVersion, URL) throws -> Void = { version, url in
         _ = try version.replaceItem(at: url, options: [])
     }
+    /// Compares the restored file with the body of the version.
+    var sameContent: (URL, URL) throws -> Bool = { try FileDriveStore.sameContent($0, $1) }
     /// Opens the body of a version for reading.
     var openBody: (URL) throws -> FileHandle = { try FileHandle(forReadingFrom: $0) }
     /// Reads the upload state of a file without a cached value.

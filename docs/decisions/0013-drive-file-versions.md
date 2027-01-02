@@ -292,6 +292,10 @@ date count as a success without a look at the bytes. That is too weak for
   `outcome_unknown`.
 - The compare reads a regular file in chunks of 1 MiB and stops on a cancel. A
   package is a folder, and its compare does not stop on a cancel.
+- The coordination does not stop a writer that does not use it. So the inode,
+  size, and modification date from before the compare must be the same after it.
+  If not, the result is `outcome_unknown`. The change date is not compared,
+  because an attribute change moves it and does not change the text.
 - A file that changes again during the upload wait ends as `outcome_unknown`,
   because it no longer holds the text that the read-back saw.
 - The server also returns `outcome_unknown` when a helper reply carries no

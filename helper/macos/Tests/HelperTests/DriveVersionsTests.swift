@@ -1288,6 +1288,57 @@ final class FileDriveVersionStoreTests: XCTestCase {
         XCTAssertEqual(result.bytes, text.utf8.count)
     }
 
+    /// A writer without a file coordination changes the file after the compare
+    /// read it. The equal bytes are then old, so the restore never says that the
+    /// file holds the version. Each case moves one value only.
+    func testAChangeDuringTheReadBackIsAnUnknownOutcome() throws {
+        let cases: [(String, (URL, timespec) throws -> Void)] = [
+            ("in place, new date", { url, _ in try "XXX".write(to: url, atomically: false, encoding: .utf8) }),
+            ("inode", { url, mtime in
+                try "XXX".write(to: url, atomically: true, encoding: .utf8)
+                self.keepTheDate(url, mtime)
+            }),
+            ("size", { url, mtime in
+                try "XXXX".write(to: url, atomically: false, encoding: .utf8)
+                self.keepTheDate(url, mtime)
+            }),
+            ("gone", { url, _ in try FileManager.default.removeItem(at: url) }),
+        ]
+        for (name, change) in cases {
+            let f = try fixture()
+            let script = UploadScript { _ in UploadState(isUbiquitousItem: true, isUploaded: true) }
+            useUpload(script)
+            store.versionSystem.sameContent = { file, version in
+                let same = try FileDriveStore.sameContent(file, version)
+                XCTAssertTrue(same, name)
+                var info = stat()
+                XCTAssertEqual(lstat(file.path, &info), 0)
+                try change(file, info.st_mtimespec)
+                return same
+            }
+            XCTAssertThrowsError(try store.restoreVersion(
+                at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1
+            ), name) {
+                XCTAssertEqual($0 as? DriveStoreError, .restoreResultUnknown, name)
+            }
+            XCTAssertEqual(script.count, 0, "no upload wait for a file that changed: \(name)")
+            try? FileManager.default.removeItem(at: f.url)
+        }
+    }
+
+    /// An attribute change moves the change date and not the text, so it does
+    /// not hide a restore that worked.
+    func testAnAttributeChangeDuringTheReadBackIsASuccess() throws {
+        let f = try fixture()
+        store.versionSystem.sameContent = { file, version in
+            XCTAssertEqual(setxattr(file.path, "com.icloud-mcp.test", "x", 1, 0, 0), 0)
+            return try FileDriveStore.sameContent(file, version)
+        }
+        XCTAssertNoThrow(try store.restoreVersion(
+            at: f.path, versionID: f.versionID, ifModified: f.token, uploadWait: 1))
+        XCTAssertEqual(try String(contentsOf: f.url, encoding: .utf8), "OLD")
+    }
+
     /// The read-back of a large file stops when the server abandons the work.
     func testTheReadBackStopsOnACancel() throws {
         let url = root.appendingPathComponent("same.txt")
