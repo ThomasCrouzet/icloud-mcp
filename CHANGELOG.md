@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.17.0] - 2027-01-02
+
+This release makes contacts with a blank full name readable, and keeps a
+contact search or group list working when a card does not decode.
+
 ### Changed
 
 - The Go dependency `github.com/emersion/go-smtp` moves to v0.26.1. When a
@@ -21,6 +26,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   preflight already refuses nesting deeper than 32 with `payload_too_large`
   and "Calendar event data exceeded its component-depth limit" before the
   decoder runs, so the refusal a caller sees is unchanged.
+- Repeated tool and parameter descriptions are shorter, with no limit, enum, or
+  safety rule dropped. A test now holds each preset below its own `tools/list`
+  byte ceiling. (#439, #454)
 
 ### Fixed
 
@@ -43,7 +51,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An `update_contact` call that clears `display_name` on a contact without a
   structured name now writes the organization, when it has one, as the FN. It
   was refused before. The FN that it derives from a structured name with an
-  escaped semicolon is now correct.
+  escaped semicolon is now correct. (#455)
 
 ## [1.16.0] - 2026-12-31
 
