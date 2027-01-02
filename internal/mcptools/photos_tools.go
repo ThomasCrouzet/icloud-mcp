@@ -28,6 +28,7 @@ type PhotosService interface {
 	AddToAlbum(ctx context.Context, id, albumID string) (photos.Album, error)
 	RemoveFromAlbum(ctx context.Context, id, albumID string) (photos.Album, error)
 	Stage(ctx context.Context, args photos.StageArgs) (photos.StageResult, error)
+	Staged(handle string) (photos.StagedFile, bool)
 	Import(ctx context.Context, args photos.ImportArgs) (photos.ImportResult, error)
 }
 

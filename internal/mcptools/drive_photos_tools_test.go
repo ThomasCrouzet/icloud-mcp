@@ -310,6 +310,8 @@ func (f *fakePhotos) Stage(_ context.Context, args photos.StageArgs) (photos.Sta
 	return photos.StageResult{Handle: testStageHandle, Filename: args.Filename, ContentType: args.ContentType, Size: 3}, f.fail
 }
 
+func (f *fakePhotos) Staged(string) (photos.StagedFile, bool) { return photos.StagedFile{}, false }
+
 func (f *fakePhotos) Import(_ context.Context, args photos.ImportArgs) (photos.ImportResult, error) {
 	f.record("import")
 	result := photos.ImportResult{Asset: photos.Asset{ID: "NEW/1", MediaType: "image", Width: 4, Height: 3}}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	mcpclient "github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
@@ -206,6 +207,53 @@ func TestImportPhotoE2E(t *testing.T) {
 		t.Fatalf("audit = %v, want the handle of the refused repeat", records)
 	}
 	wantAudit(t, records[2], "import_photo", "photo", "error")
+}
+
+// The import prompt names the staged file, in the same bounded and quoted form
+// as each other value. The name reaches neither the audit log nor the prompt of
+// an unknown handle.
+func TestImportPhotoPromptNamesTheStagedFile(t *testing.T) {
+	for _, protocol := range []string{"2025-11-25", ""} {
+		var audit bytes.Buffer
+		helper := &wireHelper{}
+		client := photos.NewClient(helperclient.Options{Launcher: helper, Connector: helper})
+		handler := &confirmAnswerHandler{action: mcp.ElicitationResponseActionDecline}
+		f := newContractRuntime(t, contractProfile{name: "confirm-import", plan: NewCapabilityPlanFromConfig(false, allPhotosCapabilities())}, func(f *contractRuntime) {
+			f.deps = func(d *Deps) {
+				d.PhotosService, d.ConfirmEffects, d.Audit = client, config.ConfirmAll, security.NewAuditLogger(&audit)
+			}
+			f.protocolVersion = protocol
+			f.clientOptions = append(f.clientOptions, mcpclient.WithElicitationHandler(handler))
+		})
+		name := `beach "day" ` + strings.Repeat("n", 200) + ".jpg"
+		staged, err := client.Stage(t.Context(), photos.StageArgs{Filename: name, ContentType: "image/jpeg", Data: "AAAA"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		album := strings.Repeat("A", 80)
+		res := f.call(t, "import_photo", map[string]any{"handle": staged.Handle, "album_id": album})
+		if code := confirmErrorCode(t, res); code != codeDeclinedByUser || helper.count() != 0 {
+			t.Fatalf("code = %q, helper calls = %d", code, helper.count())
+		}
+		message := handler.lastMessage()
+		for _, want := range []string{
+			`filename="beach 'day' nnn`, `content_type="image/jpeg"`, `handle="` + staged.Handle + `"`, `album_id="AAA`,
+		} {
+			if !strings.Contains(message, want) {
+				t.Errorf("prompt %q omits %q", message, want)
+			}
+		}
+		if strings.Contains(message, strings.Repeat("n", maxConfirmFieldBytes)) || len(message) > maxConfirmMessageBytes {
+			t.Errorf("the prompt is not bounded: %q", message)
+		}
+		f.call(t, "import_photo", map[string]any{"handle": testStageHandle})
+		if message := handler.lastMessage(); handler.asked() != 2 || strings.Contains(message, "filename") || strings.Contains(message, "content_type") {
+			t.Errorf("prompt of an unknown handle = %q", message)
+		}
+		if text := audit.String(); strings.Count(text, `"status":"denied"`) != 2 || strings.Contains(text, "beach") || strings.Contains(text, "jpeg") {
+			t.Errorf("audit = %q", text)
+		}
+	}
 }
 
 // An uncertain import is audited as outcome_unknown.
