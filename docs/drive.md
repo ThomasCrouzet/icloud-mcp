@@ -344,7 +344,7 @@ a confirmed upload: the wait keeps polling and ends as `outcome_unknown`. Only a
 explicit answer that the file is not an iCloud item skips the wait.
 
 The live measurements of 2027-01-02 (macOS 27.3.1) settle the question. The flag
-kept its old value for 0.05 to 0.75 seconds after a restore. The two macOS calls
+kept its old value for 0.03 to 0.75 seconds after a restore. The two macOS calls
 that upload or fetch a named version do not work for iCloud Drive, or return the
 local version. [Decision 0013](decisions/0013-drive-file-versions.md) holds the
 values. `upload_state` is therefore `unconfirmed` on each success. To be sure,

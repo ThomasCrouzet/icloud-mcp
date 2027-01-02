@@ -310,7 +310,7 @@ method and all values.
    2,000 evicted files 0.77 to 0.87 ms. The limit was 10 ms. No download
    started. So the values phase does not skip an evicted item.
 2. **A large real folder: holds, with a slower values phase.** The names pass
-   read 367,000 to 555,000 items per second. The values pass read 920 to 1,298
+   read 367,000 to 761,000 items per second. The values pass read 920 to 1,298
    items per second, against 11,500 to 15,000 in a local folder.
 
 ### Order: a path is compared component by component

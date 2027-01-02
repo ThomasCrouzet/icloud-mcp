@@ -277,8 +277,8 @@ bound of the wait only.
 
 | Candidate signal | Measured after a restore | Result |
 |------------------|--------------------------|--------|
-| `ubiquitousItemIsUploaded` is true | It kept its old value for 0.05 to 0.25 s, and up to 0.75 s with another write in flight. This explains the success in less than 0.1 s of the fourth correction. | Proves nothing |
-| The same flag goes false, then true | One rise in each of 32 traced restores, with 64 bytes and 3 MB. The rise came after 2.3 to 3.8 s. In 11 of 34 other runs, macOS still refused an eviction at the instant of the rise. It accepted the eviction about 0.6 s later. | Correlates. The flag names no content, and Apple documents no such order |
+| `ubiquitousItemIsUploaded` is true | It kept its old value for 0.03 to 0.27 s in 15 restores with no other change in flight, and for 0.07 to 0.75 s in 29 restores with one. This explains the success in less than 0.1 s of the fourth correction. | Proves nothing |
+| The same flag goes false, then true | One rise in each of 32 traced restores, with 64 bytes and 3 MB. Over all 70 restores with a measured rise, it came after 2.3 to 4.3 s in the 15 with no other change in flight, and after 2.3 to 9.6 s in the 55 with one. In 11 of 34 other runs, macOS still refused an eviction at the instant of the rise. It accepted the eviction 0.5 to 0.6 s later. | Correlates. The flag names no content, and Apple documents no such order |
 | `uploadLocalVersionOfUbiquitousItem` | Failed at once in 3 of 3 calls with `NSCocoaErrorDomain` 3328, feature unsupported. `ubiquitousItemSupportedSyncControls` is nil. | Not available for iCloud Drive |
 | `fetchLatestRemoteVersionOfItem` | Returned the local current version in 5 to 8 ms while the upload was still pending. | Misleading |
 | Evict, download again, and compare | Equal bytes in each case where macOS accepted the eviction. | A test method only. It removes the local copy of the user, so the server never does it |
@@ -319,8 +319,8 @@ versions stored on the Mac. Probe 0009 did not call
 | A restore of B over C, uploaded | 1 (B) | 2 (A, C) |
 | After a coordinated read of each one | 3 (A, B, C) | 0 |
 
-Two runs of the restore case and two runs with two normal writes (one with the
-extension `.pages`) gave the same pattern.
+Two runs of the restore case and two runs with two normal writes gave the same
+pattern.
 
 - **A version that exists only in iCloud was produced on one Mac.** Each such
   row had `hasLocalContents` false. A coordinated read downloaded the exact

@@ -29,8 +29,12 @@ The limit of decision 0020 is 10 ms for one evicted item, and no download.
 |---|---|---|---|
 | `small`, on this Mac | 0.91 to 1.31 | 1.06 to 1.40 | 2.1 ms |
 | `small`, evicted | 0.69 to 1.35 | 0.79 to 0.94 | 3.2 ms |
-| `large`, on this Mac | 0.90 to 1.09 | 0.87 to 1.09 | 3.4 ms |
-| `large`, evicted | 0.77 to 0.84 | 0.82 to 0.87 | 2.3 ms |
+| `large`, on this Mac | 0.90 to 1.09 | 0.82 to 1.09 | 3.4 ms |
+| `large`, evicted | 0.77 to 0.87 | 0.80 to 0.87 | 2.6 ms |
+
+The rows hold every pass: 3 and 4 passes on this Mac, one of them before the
+upload of `large`, and 6 passes for each evicted folder, 3 of them after the
+eviction of the folder itself.
 
 - **The check holds.** An evicted item costs the same as a local one.
 - **No download started.** After the passes, three samples in 30 seconds (two in
@@ -45,11 +49,12 @@ The limit of decision 0020 is 10 ms for one evicted item, and no download.
 
 | Pass | iCloud Drive, 2,000 items | Local folder of decision 0020 |
 |---|---|---|
-| Names only | 367,000 to 555,000 items per second | 617,000 items per second |
+| Names only | 367,000 to 761,000 items per second | 617,000 items per second |
 | Full values | 920 to 1,298 items per second | 11,500 to 15,000 items per second |
 
-- The names pass has the speed of a local folder.
-- The values pass is about 10 times slower than in a local folder, because
+- The names pass has the speed of a local folder. The highest value comes from the
+  pass before the upload. After the upload, the highest value is 555,000.
+- The values pass is 9 to 16 times slower than in a local folder, because
   macOS asks the file provider for the state of each item. A pass with full
   values over 10,000 candidates would take 8 to 11 seconds.
 - The design of two phases is therefore required, not only useful. The tool

@@ -709,7 +709,7 @@ public final class FileDriveStore: DriveStore, @unchecked Sendable {
     ///
     /// The end of this wait never proves the upload of the restored text.
     /// Decision 0013 records the measurement of 2027-01-02: the flag belongs to
-    /// the item, it kept its old value for up to 0.3 seconds after a restore,
+    /// the item, it kept its old value for up to 0.75 seconds after a restore,
     /// and no public call names the content that reached iCloud. So a restore
     /// always reports upload_state unconfirmed. The wait only tells a file that
     /// iCloud reports as uploaded from one that it does not.
