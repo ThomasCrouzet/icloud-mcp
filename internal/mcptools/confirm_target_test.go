@@ -71,6 +71,10 @@ var confirmTargetCases = map[string]confirmTargetCase{
 	// A move names both ends: the source and the destination.
 	"move_drive_item": {args: map[string]any{"from": "/Inbox/x.txt", "to": "/Archive/x.txt"},
 		want: []string{`from="/Inbox/x.txt"`, `to="/Archive/x.txt"`}},
+	"import_photo": {args: map[string]any{"handle": "stg_00000000000000000000000000000001", "album_id": "album-9"},
+		want: []string{`handle="stg_00000000000000000000000000000001"`, `album_id="album-9"`}},
+	"remove_photos_from_album": {args: map[string]any{"id": "asset-9", "album_id": "album-9"}, want: []string{`id="asset-9"`, `album_id="album-9"`}},
+	"stage_photo":              {args: map[string]any{"filename": "beach.jpg"}, want: []string{`filename="beach.jpg"`}},
 	"move_message": {args: map[string]any{"mailbox": "INBOX", "uid": 7, "destination": "Archive"},
 		want: []string{`mailbox="INBOX"`, `destination="Archive"`}},
 	"rename_mailbox": {args: map[string]any{"name": "Projects", "new_name": "Work"},

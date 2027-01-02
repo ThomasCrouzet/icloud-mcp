@@ -129,6 +129,9 @@ use System Settings, Privacy and Security.
   and its own session token. The socket directory is
   `<user temp dir>/icloud-mcp-helper-<uid>/`, mode 0700, from
   `getconf DARWIN_USER_TEMP_DIR`. There is no fallback to `TMPDIR` or `/tmp`.
+- A video import uses one private temporary file in
+  `<user temp dir>/icloud-mcp-photos-<uid>/`, mode 0700. The helper removes it
+  after the import, and each start removes the files that a crash left.
 - The helper serves the domains that the launching client enables. When the
   client names a domain that this build does not serve, the helper starts and
   refuses that domain with `validation` and reason `unknown_domain`. A helper
@@ -177,9 +180,10 @@ it already returned `outcome_unknown`.
 
 The server and the helper app ship together. A helper app older than the server
 does not know a newer operation, and answers `validation` with reason
-`unknown_op`. `search_drive_items` and the three file version tools
+`unknown_op`. `search_drive_items`, the three file version tools
 (`list_drive_file_versions`, `read_drive_file_version`,
-`restore_drive_file_version`) need the helper of the same release. Update
+`restore_drive_file_version`), and two Photos tools (`remove_photos_from_album`,
+`import_photo`) need the helper of the same release. Update
 `IcloudMcpHelper.app` when a call returns `unknown_op`.
 
 Update the server and the helper app together, in both directions. The reply of

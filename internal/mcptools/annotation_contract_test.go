@@ -50,6 +50,9 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		newUpdatePhotoTool(),
 		newCreatePhotoAlbumTool(),
 		newAddPhotosToAlbumTool(),
+		newRemovePhotosFromAlbumTool(),
+		newStagePhotoTool(),
+		newImportPhotoTool(),
 	}
 	want := map[string]struct {
 		destructive bool
@@ -88,6 +91,11 @@ func TestMutationAnnotationsAreConservative(t *testing.T) {
 		"update_photo":               {false, true},
 		"create_photo_album":         {false, false},
 		"add_photos_to_album":        {false, true},
+		// A removal drops the place of the item in the album. A repeat finds
+		// the item absent and changes nothing.
+		"remove_photos_from_album": {true, true},
+		"stage_photo":              {false, false},
+		"import_photo":             {false, false},
 	}
 	names := make(map[string]bool, len(tools))
 	for _, tool := range tools {

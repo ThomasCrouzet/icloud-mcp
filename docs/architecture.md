@@ -119,7 +119,7 @@ not change a successful discovery cache.
 | `internal/reminders/reminderstest` | Test support only: a fake Reminders helper on a real Unix socket, a fake launcher, and a fake peer verifier |
 | `internal/helperclient` | Shared helper wire client for the Reminders, Drive, and Photos domains: request line, response decoder, retry and outcome rules |
 | `internal/drive` | iCloud Drive client, path rules, and bounds; the helper owns the consent and the file system |
-| `internal/photos` | Photos client, query bounds, and the export limit; the helper owns PhotoKit |
+| `internal/photos` | Photos client, query bounds, the export limit, and the staged files of an import; the helper owns PhotoKit |
 | `helper/macos` | Swift package of the `IcloudMcpHelper.app` helper: domain registry, socket server, and one module per domain; the Reminders module holds the EventKit store and the serialized writes. Built by `scripts/build-macos-helper.sh` |
 | `internal/health` | Optional loopback-only `/healthz` and `/status` with version, domain enablement, and multi-domain rate limits |
 
@@ -149,10 +149,10 @@ The following table groups the complete surface:
 | iCloud Drive write | none | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version` |
 | iCloud Drive delete | none | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` | none |
-| Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| Photos write | none | `update_photo`, `create_photo_album`, `add_photos_to_album`, `remove_photos_from_album`, `stage_photo`, `import_photo` |
 
 Default registration has eight tools: seven Calendar read tools and the global
-capability tool. An explicit operator profile enables all 71 tools. Without a
+capability tool. An explicit operator profile enables all 74 tools. Without a
 permission list, the domain switches grant read tools only. Calendar, Contacts,
 and Mail permissions without the attachment, draft, mailbox, and calendar
 collection tokens reach 33 tools. Disabled
@@ -168,7 +168,7 @@ or runtime error. `calendar_capabilities` contains only Calendar data.
 
 ## Tool inventory
 
-The server exposes at most **71** tools. Disabled tools are absent from
+The server exposes at most **74** tools. Disabled tools are absent from
 `tools/list`. A disabled optional domain has no client.
 
 | Group | Tools |
@@ -196,10 +196,10 @@ The server exposes at most **71** tools. Disabled tools are absent from
 | iCloud Drive write | `create_drive_folder`, `write_drive_file`, `move_drive_item`, `evict_drive_item`, `restore_drive_file_version` |
 | iCloud Drive delete | `delete_drive_item` |
 | Photos read | `list_photo_albums`, `search_photos`, `get_photo_metadata`, `export_photo_jpeg` |
-| Photos write | `update_photo`, `create_photo_album`, `add_photos_to_album` |
+| Photos write | `update_photo`, `create_photo_album`, `add_photos_to_album`, `remove_photos_from_album`, `stage_photo`, `import_photo` |
 
 The default surface has eight read-only tools. The complete surface has exactly
-71 tools with explicit permissions and domain gates.
+74 tools with explicit permissions and domain gates.
 
 ## Domain request paths
 
@@ -433,15 +433,16 @@ result text in memory under the contract below.
 
 ## Update idempotency
 
-Only `update_event`, `update_contact`, and `create_photo_album` use this
-result cache when the caller supplies `idempotency_key`. The Calendar and
+Only `update_event`, `update_contact`, `create_photo_album`, and `import_photo`
+use this result cache when the caller supplies `idempotency_key`. The Calendar and
 Contacts create tools use resource UIDs for conflict detection instead. The
 other create tools do not use this cache.
 
 Each entry identifies a tool, a key, and a SHA-256 hash of the parsed
 parameters. For the update tools the parameters include the resource identity,
 changed fields, and `etag`. Calendar scope and `recurrence_id` also participate.
-For `create_photo_album` the parameters are the album title. Tool namespaces
+For `create_photo_album` the parameters are the album title. For `import_photo`
+they are the staging handle and the album identifier. Tool namespaces
 prevent a Calendar key from matching a Contacts key.
 
 The first valid request owns a pending claim. Concurrent calls with the same key
@@ -480,7 +481,7 @@ All entries exist only in process memory. Another process cannot use them.
 Process exit removes every entry. After expiry or restart, the same key can
 start a new write. Neither condition proves that the previous write failed.
 Before choosing a new key after an ambiguous result, use `get_event`,
-`get_contact`, or `list_photo_albums` to reconcile the resource.
+`get_contact`, `list_photo_albums`, or `search_photos` to reconcile the resource.
 
 See [error recovery](error-codes.md#update-idempotency-and-recovery) for caller
 procedures, including full-cache conflicts.

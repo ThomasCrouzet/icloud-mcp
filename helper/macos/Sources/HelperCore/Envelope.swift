@@ -38,6 +38,8 @@ public enum RequestOp: String, Sendable, CaseIterable {
     case updateAsset = "update_asset"
     case createAlbum = "create_album"
     case addToAlbum = "add_to_album"
+    case removeFromAlbum = "remove_from_album"
+    case importAsset = "import_asset"
 
     /// True for the operations that change user data. One mutation runs at a
     /// time in the helper.
@@ -46,7 +48,7 @@ public enum RequestOp: String, Sendable, CaseIterable {
         case .create, .update, .delete,
              .createList, .updateList, .deleteList,
              .createFolder, .writeFile, .moveItem, .evictItem, .restoreVersion,
-             .updateAsset, .createAlbum, .addToAlbum:
+             .updateAsset, .createAlbum, .addToAlbum, .removeFromAlbum, .importAsset:
             return true
         case .status, .requestAccess, .listLists, .search, .get,
              .listItems, .searchItems, .readFile, .downloadItem, .listVersions, .readVersion,

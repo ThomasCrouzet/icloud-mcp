@@ -22,11 +22,15 @@ private final class AbandonFlag: @unchecked Sendable {
     }
 }
 
-/// The three Photos writes, as the helper receives them.
+/// The Photos writes, as the helper receives them.
 private let photoWrites: [(RequestOp, JSONObject)] = [
     (.updateAsset, object([("id", .string("ASSET/1")), ("favorite", .bool(true))])),
     (.createAlbum, object([("title", .string("Trips"))])),
     (.addToAlbum, object([("id", .string("ASSET/1")), ("album_id", .string("ALBUM/1"))])),
+    (.removeFromAlbum, object([("id", .string("ASSET/1")), ("album_id", .string("ALBUM/1"))])),
+    (.importAsset, object([
+        ("data", .string("AAAA")), ("filename", .string("a.jpg")), ("content_type", .string("image/jpeg")),
+    ])),
 ]
 
 private func photoDomain() -> (PhotosDomain, FakePhotoLibrary) {

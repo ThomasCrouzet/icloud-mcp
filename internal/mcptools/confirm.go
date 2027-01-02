@@ -78,7 +78,7 @@ var alwaysConfirmToolNames = []string{"send_message", "reply_message"}
 var confirmTextFieldNames = []string{
 	"calendar", "address_book", "list", "mailbox", "uid", "uid_validity", "id",
 	"list_id", "path", "from", "to", "destination", "name", "new_name",
-	"confirm_name", "album_id", "filename", "title", "summary", "display_name",
+	"confirm_name", "album_id", "handle", "filename", "title", "summary", "display_name",
 	"subject", "mode", "operation", "version_id",
 }
 

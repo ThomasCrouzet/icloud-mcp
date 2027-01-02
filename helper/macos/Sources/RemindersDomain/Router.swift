@@ -93,7 +93,7 @@ public struct RequestRouter: RequestHandling {
              .listItems, .searchItems, .readFile, .createFolder, .writeFile, .moveItem,
              .downloadItem, .evictItem, .listVersions, .readVersion, .restoreVersion,
              .listAlbums, .searchAssets, .getAsset, .exportAsset, .updateAsset,
-             .createAlbum, .addToAlbum:
+             .createAlbum, .addToAlbum, .removeFromAlbum, .importAsset:
             throw HelperError.internalFailure("unreachable operation")
         }
     }

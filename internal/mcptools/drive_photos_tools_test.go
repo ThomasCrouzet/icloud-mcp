@@ -300,6 +300,25 @@ func (f *fakePhotos) AddToAlbum(_ context.Context, id, albumID string) (photos.A
 	return photos.Album{ID: albumID, Title: "Trips", Kind: "album"}, nil
 }
 
+func (f *fakePhotos) RemoveFromAlbum(_ context.Context, _, albumID string) (photos.Album, error) {
+	f.record("remove_from_album")
+	return photos.Album{ID: albumID, Title: "Trips", Kind: "album"}, f.fail
+}
+
+func (f *fakePhotos) Stage(_ context.Context, args photos.StageArgs) (photos.StageResult, error) {
+	f.record("stage")
+	return photos.StageResult{Handle: testStageHandle, Filename: args.Filename, ContentType: args.ContentType, Size: 3}, f.fail
+}
+
+func (f *fakePhotos) Import(_ context.Context, args photos.ImportArgs) (photos.ImportResult, error) {
+	f.record("import")
+	result := photos.ImportResult{Asset: photos.Asset{ID: "NEW/1", MediaType: "image", Width: 4, Height: 3}}
+	if args.AlbumID != "" {
+		result.Album = &photos.Album{ID: args.AlbumID, Title: "Trips", Kind: "album"}
+	}
+	return result, f.fail
+}
+
 type drivePhotosFixture struct {
 	server *server.MCPServer
 	drive  *fakeDrive

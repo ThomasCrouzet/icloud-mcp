@@ -34,16 +34,61 @@ final class FakePhotoChangeBackend: PhotoChangeBackend, @unchecked Sendable {
         return assetExists
     }
 
-    func albumState(_ id: String) -> (album: PhotoAlbum, allowsChanges: Bool)? {
+    /// The album state inside the change block. Nil: the same as outside.
+    var albumStateInBlock: (() -> (album: PhotoAlbum, allowsChanges: Bool)?)?
+    private(set) var operations: [PHCollectionEditOperation] = []
+    private var inBlock = false
+
+    func albumState(_ id: String, for operation: PHCollectionEditOperation) -> (album: PhotoAlbum, allowsChanges: Bool)? {
         note("albumState")
+        operations.append(operation)
+        if inBlock, let albumStateInBlock { return albumStateInBlock() }
         defer { afterReads?() }
         return albumState
     }
 
-    func performChanges(_ changes: @escaping () -> Void) throws {
+    /// Keeps the end signal of the change back, like a change that PhotoKit
+    /// still runs after the wait ended.
+    var holdsTheEnd = false
+    private(set) var heldEnd: (@Sendable () -> Void)?
+
+    func performChanges(_ changes: @escaping () -> Void, finished: @escaping @Sendable () -> Void) throws {
         note("performChanges")
+        if holdsTheEnd { heldEnd = finished }
+        defer { if !holdsTheEnd { finished() } }
         if let performChangesError { throw performChangesError }
+        inBlock = true
         changes()
+        inBlock = false
+        afterChange?()
+    }
+
+    /// Runs after the change, before the read-back.
+    var afterChange: (() -> Void)?
+    /// Returns false in the change block, like a nil change request.
+    var removeRequestCreated = true
+    /// The placeholder identifier of an import. Nil: no change request.
+    var importedID: String? = "NEW/1"
+    var record: PhotoAsset? = PhotoAsset(
+        id: "NEW/1", createdAt: nil, modifiedAt: nil, mediaType: .image,
+        favorite: false, hidden: false, width: 4, height: 3
+    )
+    private(set) var imports: [(item: PhotoImport, file: URL?, fileExisted: Bool)] = []
+
+    func removeInChangeBlock(assetID: String, albumID: String) -> Bool {
+        note("removeInChangeBlock")
+        return removeRequestCreated
+    }
+
+    func importInChangeBlock(_ item: PhotoImport, file: URL?) -> String? {
+        note("importInChangeBlock")
+        imports.append((item, file, file.map { FileManager.default.fileExists(atPath: $0.path) } ?? false))
+        return importedID
+    }
+
+    func assetRecord(_ id: String) -> PhotoAsset? {
+        note("assetRecord")
+        return record
     }
 
     func addInChangeBlock(assetID: String, albumID: String) -> Bool {

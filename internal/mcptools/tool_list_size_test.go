@@ -27,13 +27,12 @@ import (
 // costs context on every turn, so each list must not grow silently. A new
 // ceiling is the measured size plus 5 percent, rounded up; raise it in the
 // same change that adds a tool, and only after the new description was made
-// as short as it can be. fullProfileCeilingBytes keeps the value set on an
-// earlier revision, which the reduced full size now sits below. docs/setup.md
-// states the size and the ceiling of every preset.
+// as short as it can be. docs/setup.md states the size and the ceiling of every
+// preset.
 const (
 	readOnlyPresetCeilingBytes  = 43138
 	assistantPresetCeilingBytes = 94999
-	fullProfileCeilingBytes     = 158014
+	fullProfileCeilingBytes     = 166021
 )
 
 // measuredToolListBytes returns the serialized tools array of one server.

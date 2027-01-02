@@ -20,6 +20,7 @@ import (
 // idempotency tests. CreateAlbum can block until the test releases it, so a
 // test can hold the owner inside the change request while a second call runs.
 type idemPhotosFake struct {
+	PhotosService
 	mu          sync.Mutex
 	creates     int
 	fail        error

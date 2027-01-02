@@ -172,6 +172,13 @@ surface.
 | `authorization` | `tcc_not_determined` | Run `icloud-mcp helper authorize photos` at the Mac. |
 | `authorization` | `tcc_denied`, `tcc_restricted` | Change System Settings, Privacy and Security, Photos. |
 | `authorization` | `photos_read_only` | The grant is a limited selection. Choose full access to use the write tools. |
+| `validation` | `album_not_editable` | `remove_photos_from_album` or `import_photo` named a smart album, or an album that PhotoKit does not let the helper change. The refusal comes before any change request. Use a personal album. |
+| `validation` | `invalid_media` | `import_photo` refused the content before any change: it is damaged, incomplete, of another type than `content_type`, above 50 million pixels, or a video without a readable duration or video track. Stage a correct file. |
+| `validation` | `unknown_op` | The helper app is older than the server. Update `IcloudMcpHelper.app`. |
+| `not_found` | `staged_file_missing` | The handle is unknown, expired, or already used by an import. Search the photos for the earlier import, then stage the file again. |
+| `conflict` | none | The `idempotency_key` was used with other parameters, is pending, or the cache is full; or another import uses the staged file. |
+| `rate_limited` | none | Four files are staged. Import one, or wait for an expiry. |
+| `payload_too_large` | none | The staged file is above 1 MiB. |
 | `validation` | `shared_album_read_only` | The album is an iCloud Shared Album (kind `shared_album`). It is read only, and the helper refuses before any change request. Retry cannot work. Use a personal album. |
 | `unavailable` | `helper_filter_unsupported` | `list_photo_albums` got a `kind` filter, and the installed helper is older than the filter. The client sets this reason itself. Not retryable until the helper is updated. Install the current `IcloudMcpHelper.app`, or list without `kind`. |
 | `authorization` | `out_of_scope` | The album is outside `ICLOUD_MCP_RESOURCE_SCOPES`, or the tool cannot prove the album of one asset. |
@@ -179,8 +186,8 @@ surface.
 | `unavailable` | `asset_not_local` | The photo is in iCloud only. The helper never downloads a full original. |
 | `not_found` | `album_missing`, `asset_missing` | The identifier is gone. List albums or search again. |
 | `payload_too_large` | `field_too_large` | The downscaled JPEG is above 128 KiB. Lower `max_pixels`. |
-| `outcome_unknown` | `unconfirmed` | A flag change, album creation, or album add lost its reply after dispatch, or the library did not confirm the change in time. Read the album or photo again before a retry. |
-| `internal_error` | `photokit_error` | A PhotoKit call failed, or a non-shared album refused a change. A smart album, and a legacy album that PhotoKit marks read only, give this reason, not `shared_album_read_only`. Report it with redacted logs. Read the album or photo before a retry. |
+| `outcome_unknown` | `unconfirmed` | A flag change, album creation, album add, album removal, or import lost its reply after dispatch, or the library did not confirm the change in time. An open macOS confirmation of an earlier change also causes this: answer it at the Mac. Read the album or photo again before a retry. |
+| `internal_error` | `photokit_error` | A PhotoKit call failed, or a non-shared album refused a change. `add_photos_to_album` also gives this reason for a smart album, and for a legacy album that PhotoKit marks read only. Report it with redacted logs. Read the album or photo before a retry. |
 
 ## Mail doctor diagnostics
 
@@ -199,8 +206,8 @@ read-only IMAP. It does not probe SMTP or provide a credential-free mode.
 
 ## Update idempotency and recovery
 
-Only `update_event`, `update_contact`, and `create_photo_album` use the
-process-local result cache through `idempotency_key`. In the same tool namespace,
+Only `update_event`, `update_contact`, `create_photo_album`, and `import_photo`
+use the process-local result cache through `idempotency_key`. In the same tool namespace,
 the same key and parameters
 return the saved result, including its error flag. The domain applies redaction
 and result limits again. A cached error remains an error.
@@ -238,7 +245,8 @@ original claim stays active.
 - **Different parameters:** read the resource before deciding on a new operation.
   A changed `etag` also counts as different parameters. The keyed tools return
   `conflict`; a Contacts key conflict is not `validation_error`. On
-  `create_photo_album` a different title counts as different parameters.
+  `create_photo_album` a different title counts as different parameters. For
+  `import_photo` it is another handle or another album.
 - **Full cache:** the cache holds 1,024 entries. The new claim returns
   `conflict` with the message `idempotency_key cache is full` and sends no
   mutation. An immediate retry fails again. Uncertain entries free capacity

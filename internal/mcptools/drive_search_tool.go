@@ -21,15 +21,15 @@ func newSearchDriveItemsTool() mcp.Tool {
 		return map[string]any{"type": "string", "format": "date-time", "maxLength": 64, "description": description}
 	}
 	return driveTool("search_drive_items",
-		"Searches the names and metadata of the items below one iCloud Drive folder through the local signed helper, never file contents, and downloads nothing. Rows have the fields of list_drive_items, in path order, a folder before its content. A page can be empty and still have truncated true: repeat the call with next_after as after until truncated is false. An item that is added, moved, or renamed between two pages can be missed or stale. A package counts as a file, and a symbolic link is never followed. skipped counts the items of this page that could not be read."+driveUntrusted,
+		"Searches the names and metadata of the items below one iCloud Drive folder, never file contents, and downloads nothing. Rows have the fields of list_drive_items, in path order, a folder before its content. A page can be empty and still have truncated true: repeat the call with next_after as after until truncated is false. An item that changes between two pages can be missed or stale. A package counts as a file, and a symbolic link is never followed. skipped counts the items of this page that could not be read."+driveUntrusted,
 		true, false, true, driveSchema([]string{"root"}, map[string]any{
 			"root":          drivePathProperty("Folder to search, for example /Reports; / is the whole iCloud Drive"),
 			"name_contains": map[string]any{"type": "string", "minLength": 1, "maxLength": drive.MaxSearchNameBytes, "description": "Part of the item name, in any case; at most 255 bytes"},
 			"kind":          map[string]any{"type": "string", "enum": []string{"file", "folder"}},
 			"modified_from": moment("Earliest modification date, included, RFC 3339 with an offset"),
 			"modified_to":   moment("Latest modification date, included, RFC 3339 with an offset"),
-			"limit":         map[string]any{"type": "integer", "minimum": 1, "maximum": drive.MaxListLimit, "default": drive.DefaultListLimit, "description": "Maximum rows; default 100, maximum 200"},
-			"after":         map[string]any{"type": "string", "minLength": 1, "maxLength": drive.MaxSearchCursorBytes, "description": "Opaque next_after of the page before, with the same other arguments"},
+			"limit":         map[string]any{"type": "integer", "minimum": 1, "maximum": drive.MaxListLimit, "default": drive.DefaultListLimit, "description": "Maximum rows"},
+			"after":         map[string]any{"type": "string", "minLength": 1, "maxLength": drive.MaxSearchCursorBytes, "description": "next_after of the page before, with the same other arguments"},
 		}), mcp.WithOutputSchema[driveSearchResponse]())
 }
 

@@ -12,6 +12,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or modification date. It reads metadata only, downloads nothing, applies the
   resource scopes before the limit, and pages in path order. It needs the
   `drive.read` permission and the helper app of the same release. (#440)
+- `remove_photos_from_album` takes one photo or video out of a personal album
+  and keeps it in the library. (#441)
+- `stage_photo` and `import_photo` import one JPEG, HEIC, PNG, MP4, or
+  QuickTime file of at most 1 MiB, with an optional album and
+  `idempotency_key`. (#441)
 
 ### Changed
 
@@ -23,6 +28,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   has this release, each `restore_drive_file_version` replaces the file and
   then returns `outcome_unknown`: an older helper reports no read-back, and an
   older server refuses the two new fields. (#345)
+- `photos.write` now also grants album removal and import. Both need the helper
+  app of the same release. (#441)
+- The Photos guide states that hiding a photo needs a confirmation at the Mac,
+  holds later Photos changes of the helper, and can put the item out of reach
+  of the tools. (#441)
+- The `full` preset has 74 tools on macOS, and its `tools/list` ceiling is now
+  166,021 bytes. (#440, #441)
 
 ### Fixed
 

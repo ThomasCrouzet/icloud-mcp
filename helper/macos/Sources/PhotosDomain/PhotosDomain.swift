@@ -12,6 +12,7 @@ public struct PhotosDomain: DomainHandling {
     public static let operations: Set<RequestOp> = [
         .status, .requestAccess, .listAlbums, .searchAssets, .getAsset,
         .exportAsset, .updateAsset, .createAlbum, .addToAlbum,
+        .removeFromAlbum, .importAsset,
     ]
 
     private let router: PhotosRouter
@@ -22,15 +23,21 @@ public struct PhotosDomain: DomainHandling {
         router = PhotosRouter(library: library, context: context)
     }
 
-    /// A flag change, a new album, and an asset added to an album change the
-    /// library, so each runs alone.
+    /// A flag change, a new album, an album add or removal, and an import
+    /// change the library, so each runs alone.
     public func isMutation(_ op: RequestOp) -> Bool {
         switch op {
-        case .updateAsset, .createAlbum, .addToAlbum:
+        case .updateAsset, .createAlbum, .addToAlbum, .removeFromAlbum, .importAsset:
             return true
         default:
             return false
         }
+    }
+
+    /// Removes the private video files that a crashed helper left. The helper
+    /// calls it once at start, before it serves a request.
+    public static func removeStaleImportFiles() {
+        ImportFileStore.system()?.removeStale()
     }
 
     /// Only request_access waits for a person at the Mac.
