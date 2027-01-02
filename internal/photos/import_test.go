@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -187,19 +189,50 @@ func TestImportDropsAnUnrequestedLocation(t *testing.T) {
 	}
 }
 
+type fileNameEntry struct {
+	Name string `json:"name"`
+	Why  string `json:"why"`
+}
+
+// fileNameTable reads the file names that the Swift tests of the helper read
+// too, so the two checks cannot drift apart.
+func fileNameTable(t *testing.T) (table struct{ Refused, Accepted []fileNameEntry }) {
+	t.Helper()
+	raw, err := os.ReadFile("../../helper/macos/Tests/Fixtures/photo_filenames.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &table); err != nil || len(table.Refused) == 0 || len(table.Accepted) == 0 {
+		t.Fatalf("table = %+v, err = %v", table, err)
+	}
+	return table
+}
+
+func TestStageAcceptsAPlainFileName(t *testing.T) {
+	for _, entry := range fileNameTable(t).Accepted {
+		result, err := newClient(newFakeHelper()).Stage(context.Background(), StageArgs{
+			Filename: entry.Name, ContentType: "image/jpeg", Data: "AAAA",
+		})
+		if err != nil || result.Filename != entry.Name {
+			t.Errorf("%s: %+q = %+q, err = %v", entry.Why, entry.Name, result.Filename, err)
+		}
+	}
+}
+
 func TestStageRefusesABadFile(t *testing.T) {
 	good := StageArgs{Filename: "a.jpg", ContentType: "image/jpeg", Data: "AAAA"}
-	names := []string{
-		"", ".", "..", "../a.jpg", "a/b.jpg", `a\b.jpg`, "a:b.jpg", "a\nb.jpg", "a\x00b.jpg", "a\x7f.jpg",
-		"a\u0085.jpg", "a\u2028.jpg", " a.jpg", "a.jpg ", "a\xff.jpg", strings.Repeat("a", MaxFilenameBytes+1),
-	}
 	client := newClient(newFakeHelper())
+	// JSON cannot hold the first name, and the limit is a byte count.
+	names := []string{"a\xff.jpg", strings.Repeat("a", MaxFilenameBytes+1)}
+	for _, entry := range fileNameTable(t).Refused {
+		names = append(names, entry.Name)
+	}
 	for _, name := range names {
 		args := good
 		args.Filename = name
 		_, err := client.Stage(context.Background(), args)
-		wantCode(t, name, err, CodeValidation)
-		if name != "" && len(name) > 2 && strings.Contains(err.Error(), name) {
+		wantCode(t, fmt.Sprintf("%+q", name), err, CodeValidation)
+		if len(name) > 2 && strings.Contains(err.Error(), name) {
 			t.Fatalf("the refusal repeats the name: %v", err)
 		}
 	}

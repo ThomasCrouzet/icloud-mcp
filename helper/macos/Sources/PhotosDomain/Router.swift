@@ -269,20 +269,24 @@ public struct PhotosRouter: Sendable {
     // MARK: - Argument helpers
 
     /// PhotoKit stores any file name unchanged, a path included, so the name
-    /// is checked here. The colon is a separator in the macOS file dialogs.
+    /// is checked here. The colon is a separator in the macOS file dialogs. A
+    /// format character is invisible or reorders the text. The Go client
+    /// applies the same rule, and both test suites read the table
+    /// Tests/Fixtures/photo_filenames.json.
     private func importFilename(_ args: JSONObject) throws -> String {
         let name = try args.requiredText("filename", limit: PhotoLimits.maxFilenameBytes)
-        let refused = name.unicodeScalars.contains { scalar in
+        let scalars = name.unicodeScalars
+        let refused = scalars.contains { scalar in
             switch scalar.properties.generalCategory {
-            case .control, .lineSeparator, .paragraphSeparator: return true
+            case .control, .format, .lineSeparator, .paragraphSeparator: return true
             default: return scalar == "/" || scalar == "\\" || scalar == ":"
             }
         }
-        guard !refused, !name.isEmpty, name != ".", name != "..",
-              name == name.trimmingCharacters(in: .whitespacesAndNewlines) else {
+        guard !refused, let first = scalars.first, let last = scalars.last, name != ".", name != "..",
+              !first.properties.isWhitespace, !last.properties.isWhitespace else {
             throw HelperError.validation(
                 ErrorReason.invalidField,
-                "filename must be a plain name without a path separator, a control character, or outer white space"
+                "filename must be a plain name without a path separator, a control or format character, or outer white space"
             )
         }
         return name

@@ -595,14 +595,40 @@ final class PhotosImportRouterTests: XCTestCase {
         XCTAssertEqual(result.objectValue?["album"]?.objectValue?["id"]?.stringValue, "ALBUM/1")
     }
 
-    func testAnImportRefusesABadFileName() {
-        let names = [
-            "", ".", "..", "../a.jpg", "a/b.jpg", "a\\b.jpg", "a:b.jpg", "a\nb.jpg", "a\u{0}b.jpg", "a\u{7F}.jpg",
-            "a\u{85}.jpg", "a\u{2028}.jpg", " a.jpg", "a.jpg ",
-        ]
-        for name in names {
-            let error = refusal(importArgs([("filename", .string(name))]))
-            XCTAssertEqual(error?.reason, ErrorReason.invalidField, name.debugDescription)
+    /// The table that the Go tests read too, so the two checks cannot drift
+    /// apart.
+    private struct FileNames: Decodable {
+        struct Entry: Decodable {
+            var name: String
+            var why: String
+        }
+
+        var refused: [Entry]
+        var accepted: [Entry]
+
+        static func load() throws -> FileNames {
+            let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            let table = tests.appendingPathComponent("Fixtures/photo_filenames.json")
+            return try JSONDecoder().decode(FileNames.self, from: Data(contentsOf: table))
+        }
+    }
+
+    func testAnImportAcceptsAPlainFileName() throws {
+        let names = try FileNames.load().accepted
+        XCTAssertFalse(names.isEmpty)
+        for entry in names {
+            let library = FakePhotoLibrary()
+            XCTAssertNoThrow(try run(library, .importAsset, importArgs([("filename", .string(entry.name))])), entry.why)
+            XCTAssertEqual(library.imported?.filename, entry.name, entry.why)
+        }
+    }
+
+    func testAnImportRefusesABadFileName() throws {
+        let names = try FileNames.load().refused
+        XCTAssertFalse(names.isEmpty)
+        for entry in names {
+            let error = refusal(importArgs([("filename", .string(entry.name))]))
+            XCTAssertEqual(error?.reason, ErrorReason.invalidField, entry.why)
         }
         let long = refusal(importArgs([("filename", .string(String(repeating: "a", count: 256)))]))
         XCTAssertEqual(long?.reason, ErrorReason.fieldTooLarge)

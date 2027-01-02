@@ -284,16 +284,18 @@ func fileInUse() error {
 }
 
 // checkFilename accepts a plain name. PhotoKit stores any name unchanged, a
-// path included. The colon is a separator in the macOS file dialogs. The
-// helper applies the same rule.
+// path included. The colon is a separator in the macOS file dialogs. A format
+// character (Cf) is invisible or reorders the text, so a name could show as
+// another one. The helper applies the same rule, and both test suites read the
+// table helper/macos/Tests/Fixtures/photo_filenames.json.
 func checkFilename(name string) error {
 	refused := name == "" || len(name) > MaxFilenameBytes || !utf8.ValidString(name) ||
 		name == "." || name == ".." || strings.TrimSpace(name) != name ||
 		strings.ContainsFunc(name, func(r rune) bool {
-			return strings.ContainsRune(`/\:`, r) || unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp)
+			return strings.ContainsRune(`/\:`, r) || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
 		})
 	if refused {
-		return validation("filename must be a plain name of 1 to 255 bytes without a path separator, a control character, or outer white space")
+		return validation("filename must be a plain name of 1 to 255 bytes without a path separator, a control or format character, or outer white space")
 	}
 	return nil
 }
