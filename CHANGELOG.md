@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.18.0] - 2027-01-02
+
+This release adds a metadata search of iCloud Drive, album removal and import
+for Photos, and a restore of a Drive file version that reports only what it
+proves. Update the server and the helper app together.
+
 ### Added
 
 - `search_drive_items` finds iCloud Drive items below a folder by name, kind,
