@@ -314,16 +314,8 @@ func validateRawCard(raw *rawCard) error {
 	if strings.TrimSpace(uid.value) == "" {
 		return invalidCardError()
 	}
-	displayName := false
-	for _, property := range formattedNames {
-		if strings.TrimSpace(property.value) != "" {
-			displayName = true
-			break
-		}
-	}
-	if !displayName {
-		return invalidCardError()
-	}
+	// An FN can be blank: iCloud sends such cards. displayName derives a name
+	// for a read, and requireFormattedName keeps a blank FN out of a write.
 	group := rawCardIsGroup(raw)
 	for _, property := range names {
 		// Apple's Contacts writes a group's N as the bare group name.
@@ -581,6 +573,14 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 		return nil, newError(CodeInternalError, 0, "the contact raw representation is unavailable")
 	}
 	patched := cloneCard(card)
+	// A blank FN is never sent, neither a stored one nor a cleared one. When N and
+	// ORG have no text after the patch, applyPatch refuses the update.
+	blank := patch.DisplayName == nil && preferredFormattedName(card) == ""
+	if blank || patch.DisplayName != nil && strings.TrimSpace(*patch.DisplayName) == "" {
+		if name := patchedFallbackName(newCardView(card, raw), patch); name != "" {
+			patch.DisplayName = &name
+		}
+	}
 	if err := applyPatch(patched, patch); err != nil {
 		return nil, err
 	}
@@ -700,10 +700,12 @@ func encodePatchedCard(raw *rawCard, card vcard.Card, patch ContactPatch, server
 	if int64(len(encoded)) > limit {
 		return nil, newError(CodePayloadTooLarge, 0, "the encoded contact exceeds its resource limit")
 	}
-	if _, version, _, err := decodeRawCard(encoded); err != nil {
+	if written, version, _, err := decodeRawCard(encoded); err != nil {
 		return nil, err
 	} else if version != "3.0" {
 		return nil, validationError("only vCard 3.0 contacts can be updated")
+	} else if err := requireFormattedName(written); err != nil {
+		return nil, err
 	}
 	return append([]byte(nil), encoded...), nil
 }
@@ -875,6 +877,60 @@ func preferredFormattedName(card vcard.Card) string {
 	return selected
 }
 
+// requireFormattedName refuses a blank FN in a card that a write would send.
+func requireFormattedName(card vcard.Card) error {
+	if preferredFormattedName(card) == "" {
+		return validationError("the written card must have a display name")
+	}
+	return nil
+}
+
+// displayName returns the preferred FN. When every FN is blank it derives a
+// name from N, then the organization, then the first email, then the first
+// phone. It is empty when the card has none of them.
+func displayName(view cardView) string {
+	if name := preferredFormattedName(view.card); name != "" {
+		return name
+	}
+	if name := patchedFallbackName(view, ContactPatch{}); name != "" {
+		return name
+	}
+	for _, property := range []string{vcard.FieldEmail, vcard.FieldTelephone} {
+		for _, value := range view.card.Values(property) {
+			if value = strings.TrimSpace(value); value != "" {
+				return value
+			}
+		}
+	}
+	return ""
+}
+
+// patchedFallbackName derives a name from N, then the organization, as they are
+// after the patch. It reads the wire values, so an escaped separator stays text.
+func patchedFallbackName(view cardView, patch ContactPatch) string {
+	var name StructuredName
+	if patch.Name != nil {
+		name = *patch.Name
+	} else if components, err := structuredComponents(view.firstValue(vcard.FieldName)); err == nil {
+		for index, target := range []*string{&name.FamilyName, &name.GivenName, &name.AdditionalName, &name.HonorificPrefix, &name.HonorificSuffix} {
+			if index < len(components) {
+				*target = components[index]
+			}
+		}
+	}
+	if display := displayFromName(name); display != "" {
+		return display
+	}
+	if patch.Organization != nil {
+		return strings.TrimSpace(*patch.Organization)
+	}
+	components, err := structuredComponents(view.firstValue(vcard.FieldOrganization))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(components[0])
+}
+
 // cardView pairs a decoded card with its folded-line raw properties. The raw
 // values are needed for structured fields because go-vcard does not decode
 // escaped semicolons, and its partial decoding makes a post-decode split
@@ -972,7 +1028,7 @@ func searchableText(value string) string {
 
 func cardSummary(view cardView, addressBook, etag string) ContactSummary {
 	uid := truncateUTF8(view.card.Value(vcard.FieldUID), maxUIDBytes)
-	display := truncateUTF8(preferredFormattedName(view.card), maxDisplayNameBytes)
+	display := truncateUTF8(displayName(view), maxDisplayNameBytes)
 	organization := ""
 	if components, err := structuredComponents(view.firstValue(vcard.FieldOrganization)); err == nil && len(components) > 0 {
 		organization = truncateUTF8(components[0], maxTextBytes)

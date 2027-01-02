@@ -276,7 +276,12 @@ func TestAppleGroupCardWithoutBareNameIsRefused(t *testing.T) {
 		card := strings.Replace(group, "N:Synthetic Family\r\n", bare+"\r\n", 1)
 		fixture := newGroupFixture(map[string]string{"/home/book/group.vcf": card})
 		client, book := groupFixtureBook(t, fixture)
-		_, err := client.ListContactGroups(context.Background(), book.Identifier)
+		// The list skips and counts the card. An exact read still refuses it.
+		list, err := client.ListContactGroups(context.Background(), book.Identifier)
+		if err != nil || list.Count != 0 || list.UndecodableCards != 1 {
+			t.Fatalf("groups = %#v, error = %v, want no group and 1 undecodable card", list, err)
+		}
+		_, err = client.GetContactGroup(context.Background(), book.Identifier, "group-empty")
 		requireCode(t, err, CodeProtocolError)
 	}
 }
